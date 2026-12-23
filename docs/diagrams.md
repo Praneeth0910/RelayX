@@ -63,28 +63,37 @@ sequenceDiagram
     participant O as Orchestrator
     participant L as Language Model
     participant P as Policy Engine
-    participant D as Database / Outbox
+    participant D as Database (Tx + Outbox)
+    participant W as Outbox Worker
+    participant CH as Customer Channel (Web / WhatsApp-style)
     participant C as Customer
     T-->>R: NDR webhook or polling result
-    R->>D: Deduplicate + persist NDR event
+    R->>D: Deduplicate + persist NDR event (single tx)
     R->>O: Enqueue conversation job
     O->>D: Load shipment, brand and conversation state
     O->>L: Send masked context + allowed intent schema
     L-->>O: Intent + extracted fields + draft reply
     O->>P: Validate intent, fields, consent and business rules
     P-->>O: Approved action or clarification required
-    O->>C: Ask clarification / confirm proposed resolution
-    C-->>O: Customer confirmation or correction
+    O->>D: Persist outbound message + outbox job (single tx)
+    W->>D: Claim outbox job
+    W->>CH: Deliver clarification / confirmation prompt
+    CH->>C: Render message to customer
+    C-->>CH: Customer confirmation or correction
+    CH-->>O: Forward inbound customer reply
     O->>P: Revalidate confirmed action
-    P->>D: Persist action + idempotency key in outbox
-    P->>T: TMS write through adapter
-    T-->>P: Write result
-    P->>D: Store result + timeline event
-    O->>C: Confirm only the outcome TMS accepted
+    P->>D: Persist action + idempotency key + outbox job (single tx)
+    W->>D: Claim action outbox job
+    W->>T: TMS write through adapter (with idempotency key)
+    T-->>W: Write result (accepted / rejected / timeout)
+    W->>D: Store attempt result + timeline event
+    O->>D: Persist outcome message + outbox job (single tx)
+    W->>CH: Deliver only the outcome TMS accepted
+    CH->>C: Render confirmed outcome
     O->>D: Update conversation status and metrics
 ```
 
-A customer-facing success message must be sent only after the corresponding TMS write is accepted and the result is recorded. For prepaid conversion, `PREPAID_PENDING` and a payment link do **not** mean payment is complete.
+A customer-facing success message must be sent only after the corresponding TMS write is accepted and the result is recorded. Outbound customer messages and TMS writes are both persisted in the same database transaction as their outbox jobs before asynchronous dispatch. For prepaid conversion, `PREPAID_PENDING` and a payment link do **not** mean payment is complete.
 
 ## 4. Reason-based conversation routing
 
@@ -146,7 +155,34 @@ stateDiagram-v2
     OPTED_OUT --> [*]
 ```
 
-`OPTED_OUT` is a consent state that blocks all further outbound messages. It is not the same as `RTO_CONFIRMED` and does not automatically close the shipment's NDR lifecycle. Human takeover pauses automated customer messaging until control is explicitly returned.
+`OPTED_OUT` is a consent state that blocks all further outbound messages. Consent scope is explicit:
+- **Customer-level opt-out** (`scope = CUSTOMER`, keyed by `tenant_id` + customer phone/contact): blocks outbound automation across all current and future shipments for that customer within the tenant.
+- **Shipment-level opt-out** (`scope = SHIPMENT`, keyed by `tenant_id` + `shipment_id`): blocks outbound automation only for that specific shipment's NDR conversation.
+
+`OPTED_OUT` is not the same as `RTO_CONFIRMED` and does not automatically close the shipment's NDR lifecycle. Human takeover pauses automated customer messaging until control is explicitly returned.
+
+## 5b. Action lifecycle (unknown outcomes, retries & reconciliation)
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: action + outbox persisted
+    PENDING --> DISPATCHING: worker claims outbox job
+    DISPATCHING --> ACCEPTED: TMS 2xx accepted
+    DISPATCHING --> REJECTED: TMS 4xx validation / business error
+    DISPATCHING --> RETRY_SCHEDULED: TMS 429 / transient 5xx
+    DISPATCHING --> UNKNOWN_OUTCOME: network timeout / connection reset
+    RETRY_SCHEDULED --> DISPATCHING: backoff elapsed
+    RETRY_SCHEDULED --> HUMAN_REVIEW: retry budget exhausted
+    UNKNOWN_OUTCOME --> RECONCILING: reconciliation job queries TMS state
+    RECONCILING --> ACCEPTED: TMS state reflects write
+    RECONCILING --> RETRY_SCHEDULED: TMS state unchanged; safe to retry
+    RECONCILING --> HUMAN_REVIEW: state mismatch or max reconcile attempts
+    REJECTED --> HUMAN_REVIEW: requires ops intervention
+    ACCEPTED --> [*]
+    HUMAN_REVIEW --> [*]
+```
+
+**Idempotency & reconciliation:** Every TMS write carries a deterministic `idempotency_key`. When a write ends in `UNKNOWN_OUTCOME` (e.g., timeout), the worker does **not** blindly retry or report success; it transitions to `RECONCILING` to inspect TMS state first.
 
 ## 6. Human takeover in the operations console
 
@@ -174,6 +210,10 @@ flowchart TD
 ```mermaid
 erDiagram
     TENANT ||--o{ BRAND : owns
+    TENANT ||--o{ SHIPMENT : isolates
+    TENANT ||--o{ CONVERSATION : isolates
+    TENANT ||--o{ ACTION : isolates
+    TENANT ||--o{ CONSENT_RECORD : scopes
     BRAND ||--o{ SHIPMENT : configures
     SHIPMENT ||--o{ NDR_EVENT : has
     SHIPMENT ||--o{ CONVERSATION : may_have
@@ -182,78 +222,102 @@ erDiagram
     CONVERSATION ||--o{ HUMAN_INTERVENTION : may_escalate_to
     SHIPMENT ||--o{ SHIPMENT_TIMELINE_EVENT : records
     SHIPMENT ||--o{ ACTION : receives
+    ACTION ||--o{ ACTION_ATTEMPT : records
     ACTION ||--o| OUTBOX_EVENT : dispatches_through
-    TENANT ||--o{ CONSENT_RECORD : scopes
     SHIPMENT ||--o{ CONSENT_RECORD : subject_of
     TENANT {
       uuid id PK
-      string name
+      string name UK
     }
     BRAND {
       uuid id PK
       uuid tenant_id FK
-      string name
+      string name "UK(tenant_id, name)"
       json config
     }
     SHIPMENT {
       uuid id PK
+      uuid tenant_id FK "IDX(tenant_id, status)"
       uuid brand_id FK
-      string awb
+      string awb "UK(tenant_id, awb)"
       string status
       string payment_mode
     }
     NDR_EVENT {
       uuid id PK
-      uuid shipment_id FK
+      uuid tenant_id FK
+      uuid shipment_id FK "IDX(shipment_id, occurred_at)"
+      string external_event_id "UK(tenant_id, external_event_id)"
       string reason_code
       datetime occurred_at
     }
     CONVERSATION {
       uuid id PK
-      uuid shipment_id FK
+      uuid tenant_id FK "IDX(tenant_id, state)"
+      uuid shipment_id FK "UK(tenant_id, shipment_id)"
       string state
       string language
       boolean human_owned
     }
     MESSAGE {
       uuid id PK
-      uuid conversation_id FK
+      uuid tenant_id FK
+      uuid conversation_id FK "IDX(conversation_id, created_at)"
       string direction
       text masked_body
+      datetime created_at
     }
     ACTION {
       uuid id PK
+      uuid tenant_id FK "IDX(tenant_id, status)"
       uuid shipment_id FK
       string action_type
-      string idempotency_key
+      string idempotency_key "UK(tenant_id, idempotency_key)"
       string status
+    }
+    ACTION_ATTEMPT {
+      uuid id PK
+      uuid tenant_id FK
+      uuid action_id FK "IDX(action_id, attempt_no)"
+      int attempt_no
+      string outcome "ACCEPTED|REJECTED|RETRY|UNKNOWN"
+      int http_status
+      string error_code
+      datetime attempted_at
     }
     OUTBOX_EVENT {
       uuid id PK
+      uuid tenant_id FK "IDX(status, next_attempt_at)"
       uuid action_id FK
       string status
       int attempts
+      datetime next_attempt_at
     }
     SHIPMENT_TIMELINE_EVENT {
       uuid id PK
-      uuid shipment_id FK
+      uuid tenant_id FK
+      uuid shipment_id FK "IDX(shipment_id, occurred_at)"
       string event_type
       datetime occurred_at
     }
     CONVERSATION_OUTCOME {
       uuid id PK
-      uuid conversation_id FK
+      uuid tenant_id FK
+      uuid conversation_id FK "UK(conversation_id)"
       string outcome_type
     }
     CONSENT_RECORD {
       uuid id PK
-      uuid tenant_id FK
-      uuid shipment_id FK
-      string consent_state
+      uuid tenant_id FK "IDX(tenant_id, scope, customer_key)"
+      uuid shipment_id FK "nullable when scope=CUSTOMER"
+      string scope "CUSTOMER|SHIPMENT"
+      string customer_key
+      string consent_state "OPTED_IN|OPTED_OUT"
     }
     HUMAN_INTERVENTION {
       uuid id PK
-      uuid conversation_id FK
+      uuid tenant_id FK
+      uuid conversation_id FK "IDX(conversation_id, status)"
       string status
       string assigned_to
     }
