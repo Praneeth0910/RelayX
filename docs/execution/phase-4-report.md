@@ -10,7 +10,7 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). SENTINEL's operator-token verifier and immutable principal are now accepted on `main` via [PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Customer grant/session transport and persistence behaviors remain conditional; no customer or operator routes are implemented in this pure-core milestone.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Latest accepted `main` at this documentation reconciliation: `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`.
+- Latest accepted `main` at this documentation reconciliation: `58d29a662bb18bfbc039cf58c357285a7768073a` after owner-merged status refresh PR #52.
 - FORGE was synchronized to that exact main head by normal two-parent merge commit `12f5819a938d810aebd10dfbe48922edcdc33836`, preserving the tested FORGE head `ed573af5bb957a480d4799b83c7a149c1ba94a4c` as first parent and current main as second parent. No rebase, cherry-pick or force push was used.
 - After synchronization, comparison is **74 commits ahead / 0 behind**, merge base exactly `6ee2562066352b187c0961e67444d9bc4499b250`. The FORGE diff remains exactly the 15 paths listed in this report; the latest mainline change was only `.github/workflows/frontend-validation.yml` and did not overlap FORGE-owned files.
 - The source tests below ran on `ed573af5bb957a480d4799b83c7a149c1ba94a4c`. The merge added only the disjoint accepted mainline workflow change; this report-only update is being followed by another exact-head CI pass so the final branch tip has its own evidence.
@@ -101,7 +101,7 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
 
 ## Next steps
 
-1. Run Phase 1 and Phase 2 on the final report-updated branch head; record those exact-head run IDs and counts.
-2. Keep customer routes blocked on the missing grant/session/revocation contract. Keep operator route integration deferred even though the verifier/principal primitive is accepted on main.
-3. Implement persistence only after SENTINEL service contracts and explicit owner authorization; do not invent idempotency, consent, delivery or CAS semantics.
-4. Once the pure-core slice and contract boundaries are reviewed, open one consolidated Phase 4 PR for owner review; do not split work into intermediate PRs.
+1. **SENTINEL operator-request idempotency store:** complete the owner-authorized storage increment on one dedicated branch/PR. Require exact replay, changed-payload conflict, concurrent-request serialization, caller-owned transaction atomicity, tenant RLS/least-privilege and bounded TTL/cleanup evidence on the exact PR head.
+2. **FORGE takeover/release HTTP handlers:** remain blocked until the SENTINEL store is reviewed and merged. Then implement the two approved POST handlers using the accepted PR #49 service and persisted replay contract, on a separate bounded FORGE branch and one consolidated PR.
+3. **Other Phase 4 gates:** customer grants/BFF/session/revocation, customer message idempotency/delivery, effective consent/suppression, provider receipts, timeline/metrics and real provider/TMS integration require their own accepted contracts and authorization. Do not infer them from the three accepted increments.
+4. Keep Phase 4 marked **IN PROGRESS** until the remaining integration gates are implemented, exact-head validated and accepted. No live provider or customer side effects are authorized by this report.
