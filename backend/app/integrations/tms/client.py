@@ -34,6 +34,7 @@ from app.integrations.tms.schemas import (
 )
 from pydantic import BaseModel, SecretStr, ValidationError
 
+
 class _HttpxRequestTargetFilter(logging.Filter):
     """Prevent HTTPX INFO logs from emitting shipment identifiers in request paths."""
 
