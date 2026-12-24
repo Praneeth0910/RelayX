@@ -1,6 +1,6 @@
 # ADR-006 — Read-only TMS Client Boundary
 
-- **Status:** Proposed for owner review; Phase 2A implementation and CI evidence complete on branch
+- **Status:** Accepted by owner through merge of PR #6 on 2026-12-24
 - **Date:** 2026-12-24
 - **Related:** ADR-002, ADR-005, TMS integration specification, Phase 2 report
 
@@ -62,3 +62,8 @@ The proposed boundary is implemented on `phase/2-tms-read-client` and verified b
 - Full-history fetch and `git diff --check` pass.
 
 The ADR remains Proposed until owner review. No live provider contract or TMS write was exercised.
+
+
+## Owner disposition — 2026-12-24
+
+ADR-006 was included in PR [#6](https://github.com/Praneeth0910/RelayX/pull/6), reviewed and merged by the owner at 4910d726f3f2b7335f4f082a02c73d4001462c48. The read-only boundary is accepted. This acceptance does not certify live provider behavior, webhook trust, event identity or distributed rate limiting; those remain separate Phase 2B gates.
