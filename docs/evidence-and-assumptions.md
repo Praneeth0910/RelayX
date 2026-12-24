@@ -96,3 +96,10 @@ flowchart LR
 - Account-specific reason/status mappings, identity-critical field semantics, or trusted tenant/account secret binding.
 
 **Action:** keep source adapters disabled. Obtain the CloudFront OpenAPI and account-specific Scan Push Webhook Requirement Document, plus a provider-confirmed NDR read-feed and event-identity contract. Do not infer these from a public NDR write/action endpoint or from the local proxy spec alone.
+
+
+## 8. Minimal implementation threat model — 2026-12-24
+
+The principal product risks are unauthorized or incorrect shipment-changing actions caused by misinterpreted customer input, missing consent/authorization checks, duplicate dispatch, or ambiguous TMS outcomes. Customer PII and credentials must also be protected against leakage through LLM prompts, logs, traces, persisted payloads and frontend assets.
+
+Current code response: canonical transition guards, conservative recovery classification, dry-run-first write controls and disabled-by-default global TMS writes. Remaining P0 work includes end-to-end PII redaction tests, authorization/consent integration, durable dispatch gating and endpoint-specific reconciliation evidence.

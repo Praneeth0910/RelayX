@@ -13,6 +13,8 @@ def test_settings_validate_and_normalize_log_level() -> None:
 
     assert settings.log_level == "DEBUG"
     assert settings.tms_rpm_limit == 24
+    assert settings.tms_writes_enabled is False
+    assert settings.tms_dry_run is True
     assert settings.enable_eval_endpoints is False
 
 

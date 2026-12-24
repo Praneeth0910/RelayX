@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     enable_eval_endpoints: bool = False
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
+    tms_writes_enabled: bool = False
+    tms_dry_run: bool = True
     timezone: str = "Asia/Kolkata"
 
     @field_validator("auth_jwt_secret")

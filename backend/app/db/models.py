@@ -289,6 +289,18 @@ CONVERSATION_ACTIVE_STATUSES = (
 CONVERSATION_TERMINAL_STATUSES = ("RESOLVED", "CLOSED_REFUSED", "OPTED_OUT")
 CONVERSATION_STATUSES = CONVERSATION_ACTIVE_STATUSES + CONVERSATION_TERMINAL_STATUSES
 
+ACTION_STATUSES = (
+    "PENDING",
+    "DISPATCHING",
+    "RETRY_SCHEDULED",
+    "UNKNOWN_OUTCOME",
+    "RECONCILING",
+    "ACCEPTED",
+    "REJECTED",
+    "HUMAN_REVIEW",
+    "CANCELLED",
+)
+
 
 class Conversation(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "conversations"
@@ -437,8 +449,7 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
             name="action_type_valid",
         ),
         CheckConstraint(
-            "status IN ('PENDING','DISPATCHING','RETRY_SCHEDULED','UNKNOWN_OUTCOME',"
-            "'RECONCILING','ACCEPTED','REJECTED','HUMAN_REVIEW','CANCELLED')",
+            "status IN (" + ",".join(f"'{status}'" for status in ACTION_STATUSES) + ")",
             name="status_valid",
         ),
         Index("ix_actions_tenant_status_created", "tenant_id", "status", "created_at"),
