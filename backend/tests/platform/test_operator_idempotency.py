@@ -520,7 +520,10 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
         assert d_other_op.outcome == OperatorIdempotencyOutcome.NEW
         assert d_other_op.reservation is not None
         complete_operator_idempotency(
-            session, d_other_op.reservation, status_code=200, projection={"conversation_id": str(conv_a)}
+            session,
+            d_other_op.reservation,
+            status_code=200,
+            projection={"conversation_id": str(conv_a)},
         )
 
 
