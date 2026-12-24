@@ -8,6 +8,7 @@ authorize through the established backend boundaries.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
 from app.domain.conversation import (
@@ -54,6 +55,7 @@ class ReplyTemplate(StrEnum):
     ASK_LANDMARK = "ASK_LANDMARK"
     ASK_CITY = "ASK_CITY"
     ASK_PINCODE = "ASK_PINCODE"
+    CONFIRM_ADDRESS_CORRECTION = "CONFIRM_ADDRESS_CORRECTION"
     ASK_PREPAID_CHOICE = "ASK_PREPAID_CHOICE"
     CONFIRM_PREPAID = "CONFIRM_PREPAID"
     CLARIFY_REFUSAL = "CLARIFY_REFUSAL"
@@ -170,7 +172,7 @@ def evaluate_conversation(
     context: ConversationContext,
     extraction: ConversationExtraction | None,
     *,
-    now,
+    now: datetime,
 ) -> ConversationDecision:
     """Evaluate one turn using trusted context plus validated untrusted extraction.
 
@@ -188,14 +190,18 @@ def evaluate_conversation(
 
     stop_detected = detect_opt_out(context.customer_message)
     if context.customer_opted_out or context.shipment_opted_out or stop_detected:
+        action_allowed = ActionType.OPT_OUT in context.allowed_actions
         return _decision(
             DecisionKind.SUPPRESS_OUTBOUND,
             reply=ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING,
             status=ConversationStatus.OPTED_OUT,
             action=ActionType.OPT_OUT,
-            action_ready=True,
+            action_ready=action_allowed,
             suppress=True,
-            reason="communication suppression takes effect immediately; opt-out TMS intent is separate",
+            reason=(
+                "communication suppression takes effect immediately; TMS opt-out intent "
+                + ("is allow-listed for dispatcher submission" if action_allowed else "is not allow-listed")
+            ),
         )
 
     if context.status in {
@@ -224,6 +230,17 @@ def evaluate_conversation(
     if extraction.confidence < context.minimum_confidence:
         return _human("extraction confidence is below the trusted policy threshold")
 
+    if extraction.intent is CustomerIntent.OFF_TOPIC:
+        return _decision(
+            DecisionKind.SAFE_REDIRECT,
+            reply=ReplyTemplate.SAFE_REDIRECT,
+            reason="off-topic content receives a single safe redirect; it cannot create an action",
+        )
+    if extraction.intent is CustomerIntent.HUMAN_HELP:
+        return _human("customer explicitly requested human assistance")
+    if extraction.intent is CustomerIntent.ABUSE:
+        return _human("abusive or unsafe interaction requires a human")
+
     try:
         reason = NdrReasonCode(context.reason_code)
     except ValueError:
@@ -238,11 +255,6 @@ def evaluate_conversation(
                 reason="one reminder is allowed before handing a no-reply case to a human",
             )
         return _human("the single reminder has already been used without a customer reply")
-
-    if extraction.intent is CustomerIntent.HUMAN_HELP:
-        return _human("customer explicitly requested human assistance")
-    if extraction.intent is CustomerIntent.ABUSE:
-        return _human("abusive or unsafe interaction requires a human")
 
     if reason is NdrReasonCode.CUSTOMER_NOT_REACHABLE:
         if extraction.intent is not CustomerIntent.REATTEMPT_REQUEST:
@@ -270,7 +282,7 @@ def evaluate_conversation(
                 DecisionKind.ASK_CLARIFICATION,
                 reply=ReplyTemplate.ASK_ADDRESS_LINE1,
                 status=ConversationStatus.NEEDS_CLARIFICATION,
-                missing_fields=("address_line1", "landmark", "city", "pincode"),
+                missing=("address_line1", "landmark", "city", "pincode"),
                 reason="collect the full required address tuple",
             )
         address = validate_address_fields(extraction.fields)
@@ -279,7 +291,7 @@ def evaluate_conversation(
                 DecisionKind.ASK_CLARIFICATION,
                 reply=_first_missing_address_reply(address.code),
                 status=ConversationStatus.NEEDS_CLARIFICATION,
-                missing_fields=address.missing_fields,
+                missing=address.missing_fields,
                 validation=address.code,
                 reason="address correction is missing one or more required fields",
             )
@@ -299,14 +311,14 @@ def evaluate_conversation(
                 DecisionKind.ASK_CLARIFICATION,
                 reply=ReplyTemplate.ASK_PINCODE,
                 status=ConversationStatus.NEEDS_CLARIFICATION,
-                missing_fields=("pincode",),
+                missing=("pincode",),
                 validation=pincode.code,
                 reason="pincode is invalid or not serviceable; do not create an address action",
             )
         return _confirm_or_ready(
             context,
             ActionType.ADDRESS_CORRECTION,
-            ReplyTemplate.CONFIRM_REATTEMPT,
+            ReplyTemplate.CONFIRM_ADDRESS_CORRECTION,
         )
 
     if reason is NdrReasonCode.COD_NOT_READY:
@@ -352,7 +364,7 @@ def _evaluate_reattempt(
     context: ConversationContext,
     extraction: ConversationExtraction,
     *,
-    now,
+    now: datetime,
 ) -> ConversationDecision:
     validation: PolicyValidation = validate_reattempt(
         extraction.fields.reattempt_date,
