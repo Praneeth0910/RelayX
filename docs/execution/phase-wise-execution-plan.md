@@ -1,3 +1,5 @@
+> **Latest execution checkpoint — 2026-12-24 23:20 IST:** `main` remains `9a83b8d870e9811de9384ff94cb523c7c235d6d3`; Phases 0–3, including Phase 3B PR #37, remain ACCEPTED / MERGED. FORGE Phase 4 is IN PROGRESS with tests not yet run on its exact head. PIXEL M1 is IN PROGRESS, still missing a committed lockfile and exact-head frontend validation. SENTINEL's full Phase 1 (**275 passed**) and Phase 2 (**237 passed**) checks passed on prior branch head `7ae9b8d...`; revalidation on its latest docs-evidence head `5b8eaf7...` is running. No PRs are open. A one-hour gate-closure sprint runs until 2026-12-25 00:17 IST. Phases 5–8 remain ahead and must not be marked complete. See [current-status.md](current-status.md) and [engineering-log.md](engineering-log.md) for exact refs and constraints.
+
 # RelayX — Phase-wise Execution Plan
 
 

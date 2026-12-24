@@ -5,6 +5,7 @@ on:
     branches:
       - phase/1-backend-foundation
       - phase/3b-durable-action-dispatcher
+      - agent/**
     paths:
       - "backend/**"
       - "docs/execution/**"
@@ -89,6 +90,11 @@ jobs:
               connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
               connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
           PY
+
+      - name: Verify minimum supported PyJWT security behavior
+        run: |
+          python -m pip install "PyJWT[crypto]==2.14.0"
+          python -m pytest -c backend/pyproject.toml backend/tests/platform/test_operator_auth.py -k "patched_pyjwt" -v
 
       - name: Compile backend
         run: python -m compileall -q backend/app backend/tests
