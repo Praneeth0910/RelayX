@@ -301,6 +301,48 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
   - `human_owner`: masked/pseudonymous operator reference and intervention status.
 - Large transcripts should use a bounded page or a separately paginated messages resource; do not load unbounded history.
 
+Proposed detail response shape:
+
+```json
+{
+  "conversation": {
+    "id": "uuid",
+    "status": "HUMAN_ACTIVE",
+    "language": "en",
+    "script": "Latin",
+    "started_at": "2026-12-24T09:00:00Z",
+    "last_message_at": "2026-12-24T10:10:00Z",
+    "closed_at": null,
+    "reminder_count": 1,
+    "updated_at": "2026-12-24T10:10:00Z",
+    "human_owner": {"operator_ref": "opaque-operator-ref"}
+  },
+  "shipment": {
+    "masked_awb": "********1234",
+    "tms_status": "NDR",
+    "payment_mode": "COD"
+  },
+  "ndr": {
+    "reason_code": "CUSTOMER_NOT_REACHABLE",
+    "attempt_no": 1,
+    "occurred_at": "2026-12-24T08:30:00Z",
+    "courier_remark_redacted": null
+  },
+  "latest_outcome": {
+    "action_type": "REATTEMPT",
+    "validation_status": "VALIDATED",
+    "confidence": 0.91,
+    "fields": {"date": "2026-12-26", "slot": "afternoon"}
+  },
+  "actions": [
+    {"id": "uuid", "type": "REATTEMPT", "status": "UNKNOWN_OUTCOME", "reason_code": "PROVIDER_OUTCOME_UNKNOWN"}
+  ],
+  "request_id": "..."
+}
+```
+
+The `updated_at` value is the proposed optimistic-concurrency token for takeover/release. The actual token encoding and precision must be confirmed with SENTINEL before clients depend on it.
+
 ### 5.4 Conversation timeline
 
 `GET /api/v1/ops/conversations/{conversation_id}/timeline?limit=50&cursor=...`
@@ -315,6 +357,28 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 - Each item carries `id`, `source`, `event_type`, `occurred_at`, safe `summary`, optional `actor` and optional redacted `attributes`. Provider data remains sanitized; do not mix RelayX observation time with provider occurrence time without exposing both.
 - Stable ordering is `occurred_at` plus unique event ID. Cross-source ties use a documented deterministic rule; no claim of provider global ordering.
 
+Proposed response:
+
+```json
+{
+  "items": [
+    {
+      "id": "uuid",
+      "source": "ACTION",
+      "event_type": "ACTION_OUTCOME_UNKNOWN",
+      "occurred_at": "2026-12-24T10:12:00Z",
+      "summary": "The provider outcome could not be confirmed; human review is required.",
+      "actor": {"type": "SYSTEM", "ref": null},
+      "attributes": {"action_type": "REATTEMPT", "action_status": "UNKNOWN_OUTCOME"}
+    }
+  ],
+  "page": {"next_cursor": null, "limit": 50, "has_more": false},
+  "request_id": "..."
+}
+```
+
+The sample event is synthetic. The service may join the provider timeline with Message, Action, HumanIntervention and AuditEvent records, but must preserve each source discriminator and must not synthesize provider facts from RelayX audit events.
+
 ### 5.5 Operator message send
 
 `POST /api/v1/ops/conversations/{conversation_id}/messages`
@@ -325,6 +389,16 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 - Body: `{"text":"..." , "expected_updated_at":"2026-12-24T10:10:00Z"}`.
 - Response `202` means durably accepted for channel processing, not delivered. Provider acceptance/delivery is a later state.
 - If another operator owns the case, return `409 CONVERSATION_OWNED_BY_OTHER`. If consent is opted out or revoked before enqueue, return `409 OUTBOUND_SUPPRESSED`; do not create an outbound message job.
+
+Proposed `202` response:
+
+```json
+{
+  "message": {"id": "uuid", "direction": "OUTBOUND", "processing_state": "ACCEPTED_FOR_PROCESSING", "created_at": "2026-12-24T10:15:00Z"},
+  "conversation": {"id": "uuid", "status": "HUMAN_ACTIVE"},
+  "request_id": "..."
+}
+```
 
 ### 5.6 Human takeover
 
@@ -338,6 +412,16 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 - Transaction: lock/compare the tenant-scoped conversation; set `human_owner_id` from verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically.
 - Response `200` returns the authoritative conversation status, owner reference and new concurrency token. A same-key replay returns that result.
 - Another active owner or stale `expected_updated_at` returns `409`; terminal conversation returns `409 CONVERSATION_TERMINAL`.
+
+Proposed `200` response:
+
+```json
+{
+  "conversation": {"id": "uuid", "status": "HUMAN_ACTIVE", "human_owner": {"operator_ref": "opaque-operator-ref"}, "updated_at": "2026-12-24T10:20:00Z"},
+  "intervention": {"id": "uuid", "status": "ACTIVE", "reason_code": "CUSTOMER_REQUEST"},
+  "request_id": "..."
+}
+```
 - Human ownership pauses automated messages/reminders and new bot-originated actions at backend authorization/state transitions, not only in the UI.
 
 ### 5.7 Explicit release to automation
@@ -352,6 +436,16 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 - If an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, do not resume automation; return `409 ACTION_REQUIRES_HUMAN_REVIEW`.
 - Response `200` returns the authoritative new status and concurrency token. A release is never inferred from session expiry or a UI navigation event.
 
+Proposed `200` response:
+
+```json
+{
+  "conversation": {"id": "uuid", "status": "ACTIVE", "human_owner": null, "updated_at": "2026-12-24T10:25:00Z"},
+  "intervention": {"id": "uuid", "status": "RELEASED", "released_at": "2026-12-24T10:25:00Z"},
+  "request_id": "..."
+}
+```
+
 ### 5.8 Brand configuration
 
 - `GET /api/v1/ops/brands` and `GET /api/v1/ops/brands/{brand_id}` — permission `brand:read`.
@@ -359,6 +453,35 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 - Initial editable allowlist proposed only for persisted/enforced fields: `tone`, `supported_languages` and `allowed_actions`. Supported languages are currently `en`, `hi`, `hinglish`, `ta`; action values are canonical Action types.
 - Do not expose arbitrary `config` JSON or promise reminder/escalation controls until each field has typed persistence, deterministic enforcement and owner-approved semantics.
 - All changes append an audit event. Cross-tenant brand IDs do not disclose existence.
+
+Proposed `PATCH` body:
+
+```json
+{
+  "expected_updated_at": "2026-12-24T10:00:00Z",
+  "tone": "clear, calm and concise",
+  "supported_languages": ["en", "hi", "hinglish", "ta"],
+  "allowed_actions": ["REATTEMPT", "ADDRESS_CORRECTION", "PREPAID"]
+}
+```
+
+Proposed `200` response:
+
+```json
+{
+  "brand": {
+    "id": "uuid",
+    "name": "Brand A",
+    "tone": "clear, calm and concise",
+    "supported_languages": ["en", "hi", "hinglish", "ta"],
+    "allowed_actions": ["REATTEMPT", "ADDRESS_CORRECTION", "PREPAID"],
+    "updated_at": "2026-12-24T10:05:00Z"
+  },
+  "request_id": "..."
+}
+```
+
+A stale `expected_updated_at` returns `409 BRAND_VERSION_CONFLICT`; a field outside the editable allowlist returns `422 FIELD_NOT_EDITABLE`.
 
 ## 6. Common status and error mapping
 
