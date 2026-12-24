@@ -1,23 +1,24 @@
 """Guards against mutating the initial Alembic baseline through live ORM models."""
 
-from pathlib import Path
-
 from app.db.migrations.phase1_schema import Base as FrozenBase
 
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-REVISION_PATH = (
-    BACKEND_ROOT
-    / "app"
-    / "db"
-    / "migrations"
-    / "versions"
-    / "0001_phase1_foundation.py"
-)
+def _revision_path():
+    from pathlib import Path
+
+    backend_root = Path(__file__).resolve().parents[2]
+    return (
+        backend_root
+        / "app"
+        / "db"
+        / "migrations"
+        / "versions"
+        / "0001_phase1_foundation.py"
+    )
 
 
 def test_initial_revision_imports_frozen_schema_only() -> None:
-    source = REVISION_PATH.read_text(encoding="utf-8")
+    source = _revision_path().read_text(encoding="utf-8")
 
     assert "from app.db.migrations.phase1_schema import Base as Phase1Base" in source
     assert "app.db.models" not in source
