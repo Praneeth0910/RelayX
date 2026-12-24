@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-25  
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)  
-**Current `main`:** `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`
+**Current `main`:** `58d29a662bb18bfbc039cf58c357285a7768073a`
 
 ## At a glance — live checkpoint 2026-12-25
 
@@ -26,8 +26,8 @@
 
 - **FORGE #27 — active task:** documentation reconciliation on branch `agent/forge-27-phase4-doc-reconciliation-v2`, created from exact main `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`. The branch contains only this docs/contract reconciliation increment; no HTTP handlers or schema changes are authorized here.
 - **SENTINEL #30 — active task:** implement the operator-request idempotency store separately from `Action.idempotency_key` and `OutboxEvent.dedupe_key`. Required semantics: tenant + verified operator + operation + key digest identity; canonical request hash; exact committed safe-result replay; deterministic 409 on changed payload; concurrency serialization; caller-owned transaction atomicity; RLS/least privilege; digest-only key storage; bounded TTL/cleanup. At this checkpoint no dedicated store branch or SENTINEL implementation acknowledgement is visible. Store PR must be reviewed/merged before FORGE handlers begin.
-- **PIXEL #28 — M1 gate:** latest observed branch ref `bd2f1aa5ec60578db9ee7e3bee632eb018a19228`; normal frontend validation run #51648587133 is green on that SHA. Current main advanced to `cfe7a254...`; branch compare at the latest check was 39 commits ahead / 10 behind main. Its diff still contains `.agents/skills/frontend-design/**` and `skills-lock.json`, outside PIXEL's declared ownership. PIXEL must merge current main normally, remove those paths unless ownership is reassigned, and rerun the full frontend matrix on the final clean SHA before one consolidated M1 PR.
-- **Current mainline dependency state:** PR #50 and PR #51 are merged. PR #51's shared package update uses Node 22.16.0/npm 11.21.3 with jsdom 29.1.1 and parse5 8.1.1; the inspected importer run reports zero audit findings.
+- **PIXEL #28 — M1 gate:** latest observed branch ref `bd2f1aa5ec60578db9ee7e3bee632eb018a19228`; normal frontend validation run #51648587133 is green on that SHA. Current main is `58d29a66...`; branch compare at the latest check is 40 commits ahead / 4 behind main (merge base `cfe7a254...`). Its diff still contains `.agents/skills/frontend-design/**` and `skills-lock.json`, outside PIXEL's declared ownership. PIXEL must merge current main normally, remove those paths unless ownership is reassigned, and rerun the full frontend matrix on the final clean SHA before one consolidated M1 PR.
+- **Current mainline dependency state:** PR #50, PR #51 and orchestrator status refresh PR #52 are merged. PR #52 is the current shared status snapshot; this branch updates the FORGE-owned Phase 4 report/API details and keeps the three accepted Phase 4 increments explicit. PR #51's shared package update uses Node 22.16.0/npm 11.21.3 with jsdom 29.1.1 and parse5 8.1.1; the inspected importer run reports zero audit findings.
 - **Phase 4 safety boundary:** no takeover/release HTTP routes, operator message-send route, customer grant/BFF, effective-consent resolver, delivery receipt integration, queue/detail/timeline/metrics implementation or provider/TMS integration is implied by the three accepted Phase 4 increments.
 - **Owner merge authority:** the project owner alone reviews and merges PRs. Each workstream uses one branch per bounded increment and one consolidated PR. No self-merge or direct main push.
 - **Safety:** no live TMS writes, shipment changes, customer messages, webhook registrations or external provider side effects were performed.
