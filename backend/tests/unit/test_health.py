@@ -1,8 +1,7 @@
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
 from app.core.config import Settings
 from app.main import create_app
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 
 def make_test_settings() -> Settings:
