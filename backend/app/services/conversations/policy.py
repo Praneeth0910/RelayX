@@ -60,13 +60,9 @@ def validate_reattempt(
     if target_date < today:
         return PolicyValidation(False, ValidationCode.DATE_IN_PAST, ("reattempt_date",))
     if target_date > today + timedelta(days=REATTEMPT_HORIZON_DAYS):
-        return PolicyValidation(
-            False, ValidationCode.DATE_OUT_OF_RANGE, ("reattempt_date",)
-        )
+        return PolicyValidation(False, ValidationCode.DATE_OUT_OF_RANGE, ("reattempt_date",))
     if target_date.weekday() == 6:
-        return PolicyValidation(
-            False, ValidationCode.SUNDAY_NOT_ALLOWED, ("reattempt_date",)
-        )
+        return PolicyValidation(False, ValidationCode.SUNDAY_NOT_ALLOWED, ("reattempt_date",))
     return PolicyValidation(True, ValidationCode.VALID)
 
 

@@ -160,7 +160,9 @@ def _human(
         DecisionKind.ESCALATE_TO_HUMAN,
         reply=ReplyTemplate.HUMAN_HANDOFF,
         status=target,
-        reason=reason if target is not None else f"{reason}; current state requires a separate valid transition",
+        reason=reason
+        if target is not None
+        else f"{reason}; current state requires a separate valid transition",
     )
 
 
@@ -251,9 +253,7 @@ def evaluate_conversation(
             and not consent_already_opted_out
             and context.status is not ConversationStatus.ACTION_PENDING
         )
-        action_allowed = (
-            request_tms_opt_out and ActionType.OPT_OUT in context.allowed_actions
-        )
+        action_allowed = request_tms_opt_out and ActionType.OPT_OUT in context.allowed_actions
         opt_out_status = (
             context.status
             if context.status
@@ -330,16 +330,28 @@ def evaluate_conversation(
                 "current conversation state cannot send a reminder",
                 current_status=context.status,
             )
-        return _human("the single reminder has already been used without a customer reply", current_status=context.status)
+        return _human(
+            "the single reminder has already been used without a customer reply",
+            current_status=context.status,
+        )
 
     if extraction is None:
-        return _human("no validated structured extraction is available", current_status=context.status)
+        return _human(
+            "no validated structured extraction is available", current_status=context.status
+        )
     if extraction.prompt_injection_detected or extraction.abuse_detected or extraction.needs_human:
-        return _human("untrusted input was flagged for human handling", current_status=context.status)
+        return _human(
+            "untrusted input was flagged for human handling", current_status=context.status
+        )
     if context.minimum_confidence is None:
-        return _human("no accepted confidence threshold is configured", current_status=context.status)
+        return _human(
+            "no accepted confidence threshold is configured", current_status=context.status
+        )
     if extraction.confidence < context.minimum_confidence:
-        return _human("extraction confidence is below the trusted policy threshold", current_status=context.status)
+        return _human(
+            "extraction confidence is below the trusted policy threshold",
+            current_status=context.status,
+        )
 
     if extraction.intent is CustomerIntent.OFF_TOPIC:
         if context.off_topic_redirect_count == 0:
@@ -348,7 +360,9 @@ def evaluate_conversation(
                 reply=ReplyTemplate.SAFE_REDIRECT,
                 reason="off-topic content receives one safe redirect; it cannot create an action",
             )
-        return _human("off-topic content continued after the single redirect", current_status=context.status)
+        return _human(
+            "off-topic content continued after the single redirect", current_status=context.status
+        )
     if extraction.intent is CustomerIntent.NO_REPLY:
         if context.reminder_count == 0:
             target = _next_status(
@@ -372,9 +386,13 @@ def evaluate_conversation(
             current_status=context.status,
         )
     if extraction.intent is CustomerIntent.HUMAN_HELP:
-        return _human("customer explicitly requested human assistance", current_status=context.status)
+        return _human(
+            "customer explicitly requested human assistance", current_status=context.status
+        )
     if extraction.intent is CustomerIntent.ABUSE:
-        return _human("abusive or unsafe interaction requires a human", current_status=context.status)
+        return _human(
+            "abusive or unsafe interaction requires a human", current_status=context.status
+        )
 
     if reason is NdrReasonCode.CUSTOMER_NOT_REACHABLE:
         if extraction.intent is not CustomerIntent.REATTEMPT_REQUEST:
@@ -476,10 +494,15 @@ def evaluate_conversation(
                 reason="clarify a refusal once before considering RTO",
             )
         if extraction.intent is CustomerIntent.UNCLEAR_REFUSAL:
-            return _human("refusal remains ambiguous after one clarification", current_status=context.status)
+            return _human(
+                "refusal remains ambiguous after one clarification", current_status=context.status
+            )
         return _confirm_or_ready(context, ActionType.RTO, ReplyTemplate.CONFIRM_RTO)
 
-    return _human("no deterministic policy is defined for this reason and intent", current_status=context.status)
+    return _human(
+        "no deterministic policy is defined for this reason and intent",
+        current_status=context.status,
+    )
 
 
 def _evaluate_reattempt(
