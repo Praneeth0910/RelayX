@@ -34,6 +34,10 @@ from app.services.conversations.policy import (
     detect_script,
     normalize_language,
 )
+from app.services.conversations.state_machine import (
+    InvalidConversationTransition,
+    transition_conversation,
+)
 from app.services.conversations.templates import render_reply
 
 
@@ -46,6 +50,8 @@ class ConversationTurnResult:
     reply_text: str
     redaction_replacements: int
     interpreter_used: bool
+    state_transition_from: ConversationStatus | None = None
+    state_transition_to: ConversationStatus | None = None
 
 
 def _reply_language(
@@ -93,6 +99,33 @@ def process_customer_turn(
         raise ValueError("now must be timezone-aware")
 
     turn_context = replace(context, customer_message=customer_text)
+    transition_from: ConversationStatus | None = None
+    transition_to: ConversationStatus | None = None
+    if (
+        context.customer_has_replied
+        and not context.explicit_confirmation_recorded
+        and context.status
+        in {
+            ConversationStatus.CONTACT_PENDING,
+            ConversationStatus.REMINDER_SENT,
+            ConversationStatus.NEEDS_CLARIFICATION,
+            ConversationStatus.AWAITING_CONFIRMATION,
+        }
+    ):
+        try:
+            transition_to = transition_conversation(
+                context.status,
+                ConversationStatus.ACTIVE,
+                reminder_count=context.reminder_count,
+            )
+            transition_from = context.status
+            turn_context = replace(turn_context, status=transition_to)
+        except InvalidConversationTransition:
+            # Do not invent a recovery path. The engine will fail closed using
+            # the original persisted status; the caller must resolve the state.
+            transition_from = None
+            transition_to = None
+
     skip_interpreter = (
         context.customer_opted_out
         or context.shipment_opted_out
@@ -147,4 +180,6 @@ def process_customer_turn(
         reply_text=reply,
         redaction_replacements=replacements,
         interpreter_used=interpreter_used,
+        state_transition_from=transition_from,
+        state_transition_to=transition_to,
     )
