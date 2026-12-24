@@ -484,7 +484,7 @@ The CI evidence above refers to the exact code head shown. The consolidated PR a
 
 ### 14.2 PostgreSQL acceptance matrix
 
-The platform suite `backend/tests/platform/test_operator_idempotency.py` covers same-key replay, changed-payload conflict, two independent concurrent Sessions, rollback-before-completion, tenant/operator/operation isolation, DB-clock expiry/reuse, runtime DELETE denial, tenant-scoped maintenance cleanup, forced RLS, missing transaction context, and deferred rejection of incomplete reservations at commit. Projection validation tests reject unallowlisted/nested values, invalid field types and oversized envelopes.
+The platform suite `backend/tests/platform/test_operator_idempotency.py` covers same-key replay, changed-payload conflict, two independent concurrent Sessions, rollback-before-completion, tenant/operator/operation isolation, DB-clock expiry/reuse, both cleanup/reuse lock orderings across independent Sessions, runtime DELETE denial, tenant-scoped maintenance cleanup, forced RLS, missing transaction context, and deferred rejection of incomplete reservations at commit. Projection validation tests reject unallowlisted/nested values, invalid field types and oversized envelopes.
 
 The migration suite verifies the Alembic head, required tenant table RLS and force-RLS state. Exact-head P0 acceptance still requires fresh migration, repeat upgrade, the complete Phase 1 PostgreSQL/backend suite and Phase 2 unit/TMS/platform suite to succeed on one identical final SHA, plus source review and owner merge.
 
