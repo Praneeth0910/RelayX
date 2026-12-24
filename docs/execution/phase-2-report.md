@@ -65,3 +65,10 @@ Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ing
 - **Additional security checks:** HTTPS-only origin validation; redirect refusal; header-only tenant credential; PII-dropping DTOs; safe errors; 2 MiB bounded streaming; HTTPX AWB/key request log suppression; 24/minute process-local per-key rate limiter.
 - **No live provider evidence:** all HTTP tests used synthetic HTTPX MockTransport fixtures. Provider schema completeness, 30 RPM compliance under real conditions, webhook authentication, event identity, tenant secret resolution and cross-process rate limiting remain unverified.
 - **Disposition:** Phase 2A read-only foundation is READY FOR OWNER REVIEW. Phase 2B remains blocked on the listed provider/security design decisions. No PR is merged and no TMS write has been performed.
+
+
+## 6. Current-main synchronization and final revalidation
+
+Phase 2A was synchronized with the six documentation-only updates on main after its original start point. Merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc` has Phase 2 branch head `db94bc817517ae0f650614a37ace9d357edf18e0` as first parent and current main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1` as second parent. The merged tree preserves main's updated Phase 1 report and the Phase 2 read-only implementation/docs. Compare: 55 ahead, 0 behind.
+
+Latest CI [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) passed on the sync merge head: compile, Ruff lint/format, all 59 tests (1 warning, 0 failures/errors, 0.71s), base fetch and whitespace check. No live TMS call or write was made. Phase 2A is ready for PR review.
