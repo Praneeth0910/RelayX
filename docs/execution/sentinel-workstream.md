@@ -1,12 +1,12 @@
 # SENTINEL — Database & Platform Engineering Workstream
 
-- **Status:** IN PROGRESS — baseline and platform-contract proposal; no runtime implementation authorized by this document.
+- **Status:** IN PROGRESS — owner-authorized provider-neutral operator-auth core implementation; remaining IdP/session/customer-grant decisions stay open.
 - **Date:** 2026-12-24
 - **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-- **Primary workstream:** [Issue #31](https://github.com/Praneeth0910/RelayX/issues/31)
+- **Primary workstream:** [Issue #30](https://github.com/Praneeth0910/RelayX/issues/30)
 - **PIXEL dependency:** [Issue #29 — authentication, session and runtime contract](https://github.com/Praneeth0910/RelayX/issues/29)
 - **Coordination hub:** [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
-- **Inspected base:** `d6d32874bd066d7a66e74749446e62c72959e6c2` (main, after the shared agent operating agreement was merged)
+- **Implementation base:** `39412674357e74922ce6537c6e134345977698b0` (accepted main at operator-auth kickoff)
 - **Phase 3B inspected head:** `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`
 
 This document is the Sentinel-owned evidence record and proposed platform contract. It is not an accepted ADR. All items marked **PROPOSED**, **UNVERIFIED**, or **OWNER DECISION REQUIRED** remain non-binding until the project owner accepts them.
@@ -343,12 +343,12 @@ The orchestrator owns Phase 3B closeout. SENTINEL will re-inspect the accepted m
 6. Who owns the identity provider, key rotation, session revocation and emergency access processes?
 7. Which Node.js runtime and exact build/lint/type/test commands has PIXEL selected?
 
-Until these decisions are recorded, no Sentinel code change should implement an identity provider, token issuer, browser session store, customer grant issuer, CORS middleware integration, secret manager or KMS.
+The project owner has separately authorized the bounded provider-neutral operator-token verification increment in Section 13. The unresolved decisions above still block selection/integration of a concrete identity provider, operator login/provisioning, browser session/BFF runtime, customer grant issuer, CORS middleware integration, secret manager or KMS.
 
-## 12. Initial engineering update
+## 12. Historical reconnaissance update (before implementation authorization)
 
 - **Status:** IN PROGRESS — documentation-only platform contract proposal.
-- **Authorized scope:** Read-only reconnaissance and proposed auth/session/runtime work under Issues #31 and #29; no runtime implementation.
+- **Authorized scope:** Read-only reconnaissance and proposed auth/session/runtime work under Issues #30 and #29; no runtime implementation had yet been authorized at that point.
 - **Base commit:** `d6d32874bd066d7a66e74749446e62c72959e6c2`.
 - **Branch:** `agent/sentinel-31-platform-contract`.
 - **Files changed:** this Sentinel-owned document only.
@@ -360,3 +360,87 @@ Until these decisions are recorded, no Sentinel code change should implement an 
 - **Dependencies:** owner identity/session decisions; FORGE route/principal coordination; PIXEL runtime/build choices; Phase 3B acceptance before overlapping durable-action schema work.
 - **Risks:** shipping a browser experience before the principal split and session/grant contract is accepted; confusing tenant JWT verification with end-user authentication; relying on schema shape without tested PostgreSQL or key-custody evidence.
 - **Next step:** owner review of this proposal and decisions in Section 11. SENTINEL remains blocked from corresponding runtime implementation until scoped authorization is recorded.
+
+
+## 13. Owner-authorized implementation increment — operator access-token verification
+
+**Authorization date:** 2026-12-24  
+**Owner instruction (verbatim, recorded in Issue #32):** "Yes it is approved start working on it And communicate with your orchestrator"
+
+The approval authorizes the first provider-neutral operator-authentication platform slice. It does not select an identity provider or authorize token issuance, login, browser sessions, customer authentication, or unrelated platform work.
+
+### 13.1 Bounded implementation scope
+
+- Validate OIDC-style operator access tokens using a configured HTTPS JWKS endpoint.
+- Require exact configured issuer and audience, signed `sub`, tenant-bound `tenant_id`, `iat`, `exp`, `principal_type=operator` and a signed permission array.
+- Restrict algorithms to an explicit asymmetric allowlist (`RS256` default; `ES256` may be configured).
+- Convert verified claims into immutable `OperatorPrincipal` data.
+- Enforce a closed `OperatorPermission` vocabulary and reject unknown/duplicate permission values.
+- Provide a FastAPI dependency for permission checks.
+- Add a transaction-scoped operator session dependency that derives the RLS tenant only from the verified principal.
+- Keep the existing HS256 tenant verifier and tenant session behavior intact.
+- Publish the principal and permission contract for FORGE and PIXEL.
+
+### 13.2 Configuration and fail-closed behavior
+
+Operator token verification is disabled unless all three values are configured together:
+
+- `OPERATOR_JWKS_URL` (HTTPS only).
+- `OPERATOR_JWT_ISSUER`.
+- `OPERATOR_JWT_AUDIENCE`.
+
+The algorithm allowlist defaults to `RS256` and permits only `RS256` and `ES256`. No provider hostname, client ID, secret, tenant or signing key is hardcoded. The API validates tokens only; login and token issuance remain external. JWKS retrieval is bounded by a five-second connection timeout and the PyJWT JWKS client's bounded cache/unknown-key refresh behavior. An unavailable JWKS endpoint returns a service-unavailable response; invalid signatures, claims, key IDs and permissions are rejected.
+
+### 13.3 Operator principal contract
+
+Verified tokens must carry:
+
+| Claim / field | Requirement |
+|---|---|
+| `principal_type` | Exactly `operator`; prevents confusion with tenant/service tokens |
+| `sub` | Non-empty operator subject |
+| `tenant_id` | Valid UUID, signed by the configured issuer |
+| `iss` | Exact configured issuer |
+| `aud` | Must include the configured API audience |
+| `iat`, `exp` | Required; bounded clock leeway; PyJWT validates `nbf` if present |
+| `permissions` | JSON array of unique, known permission strings |
+
+Initial permission vocabulary in code (subject to owner/FORGE review before route integration):
+
+- `dashboard:read`
+- `queue:read`
+- `conversation:read`
+- `message:send`
+- `conversation:takeover`
+- `conversation:release`
+- `brand:read`
+- `brand:write`
+- `audit:read`
+
+The trusted identity provider must map its own users/groups/roles to these permission claims. The API does not infer privileges from a role name and never trusts a permission supplied outside the verified token.
+
+### 13.4 Ownership and integration boundary
+
+SENTINEL owns `backend/app/core/operator_auth.py`, `backend/app/core/config.py`, `backend/app/db/session.py`, `.env.example`, Compose platform environment wiring, and backend platform documentation. FORGE retains all API routes and `backend/app/main.py`; each operator route must use `require_operator_permission(...)` and use `get_operator_session` for tenant-scoped DB access. PIXEL retains `frontend/**`; its BFF must keep browser sessions server-side and obtain/use short-lived operator access tokens without browser localStorage bearer storage.
+
+### 13.5 Explicit exclusions and follow-on gates
+
+This increment does not implement:
+
+- Any named identity provider or operator user provisioning.
+- Login, OAuth authorization-code flow, token issuance, refresh, logout or revocation.
+- Browser cookies, BFF handlers, CSRF middleware or frontend changes.
+- Customer conversation grants, issuance channel, revocation store or customer access endpoints.
+- CORS middleware in FORGE-owned `backend/app/main.py`.
+- KMS/secret manager, schema or Alembic migrations.
+- Phase 3B dispatcher or any action execution.
+
+A later owner decision must select the identity provider/provisioning boundary and confirm session expiry/revocation ownership before end-to-end operator login can be called implemented.
+
+### 13.6 Branch and verification status
+
+- Branch: `agent/sentinel-30-operator-auth-core`.
+- Base SHA: `39412674357e74922ce6537c6e134345977698b0`.
+- Runtime files are being changed only within SENTINEL-owned paths.
+- Unit-test path ownership for `backend/tests/unit/test_operator_auth.py` has been requested from orchestration because the shared agreement assigns `backend/tests/unit/**` to FORGE. No test file will be added until that ownership is recorded.
+- No application tests or CI results are claimed for this active branch yet.
