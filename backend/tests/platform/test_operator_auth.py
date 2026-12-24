@@ -432,6 +432,49 @@ def run_session_dependency(
     return fake, fake.context_events
 
 
+def test_existing_tenant_hs256_verifier_is_preserved_and_separate(
+    rsa_key: rsa.RSAPrivateKey,
+    jwks: FakeJwksClient,
+) -> None:
+    settings = base_settings(
+        auth_jwt_issuer="relayx-test",
+        auth_jwt_audience="relayx-api-test",
+    )
+    now = datetime.now(UTC).replace(microsecond=0)
+    claims = {
+        "sub": "tenant-service",
+        "tenant_id": str(TENANT_ID),
+        "iss": "relayx-test",
+        "aud": "relayx-api-test",
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+    }
+    tenant_token = jwt.encode(
+        claims,
+        SECRET.get_secret_value(),
+        algorithm="HS256",
+    )
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer",
+        credentials=tenant_token,
+    )
+
+    principal = get_current_tenant(request, credentials)
+
+    assert principal == TenantPrincipal(tenant_id=TENANT_ID, subject="tenant-service")
+    with pytest.raises(InvalidOperatorToken):
+        verify_operator_token(tenant_token, operator_settings(), jwks_client=jwks)
+
+    operator_token = make_token(rsa_key)
+    with pytest.raises(HTTPException) as rejected:
+        get_current_tenant(request, HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials=operator_token,
+        ))
+    assert rejected.value.status_code == 401
+
+
 def test_operator_session_derives_transaction_local_rls_tenant_from_verified_principal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
