@@ -24,6 +24,7 @@
 
 - **Main base for Phase 1:** ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
 - **Working branch:** phase/1-backend-foundation.
+- **Latest recorded code head:** d90873889ce16c2ba4edf104c82e6e23724ba667.
 - **Work is not merged:** Phase 1 has no PR yet. Do not treat the branch as accepted.
 - **Phase 1 report:** [phase-1-report.md](phase-1-report.md).
 - **Technology decision:** [ADR-005](adr-005-backend-foundation-technology.md).
@@ -50,9 +51,9 @@ These are branch contents. The migration, PostgreSQL RLS behavior and test suite
 
 Recent CI has repeatedly exposed real issues. Failed runs remain recorded in the engineering log and experiment registry; they are not hidden or counted as passes.
 
-- The last completed failures include Ruff import/format errors and a Python compilation error in the first version of the frozen migration snapshot.
-- The snapshot syntax and identified import-order issues have since been corrected in later commits.
-- A new workflow was triggered for the import-order correction; the latest branch head advanced after that trigger. A fresh run against the exact latest head is required.
+- Completed CI failures include Ruff import/format errors and an initial frozen migration snapshot future-import error. Those exact issues have corrective commits.
+- The last observed failures were Ruff lint on 6fcbb73 and Ruff format on 44d2398. Both were corrected in later commits.
+- Runs 51564011286 and 51564005561 were queued for latest head d908738; their final outcomes must be verified.
 - PostgreSQL migration, migration-head idempotence, the expanded unit suite and RLS tests are still pending a green run on the latest head.
 
 ## Phase 0 provider-risk disposition
