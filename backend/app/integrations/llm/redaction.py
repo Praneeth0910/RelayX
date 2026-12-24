@@ -3,17 +3,25 @@
 The caller must provide exact sensitive values already known to the server
 (customer name, address, phone, AWB and payment-link values). The helper also
 masks common email, phone, URL, name/address-introduction and long numeric
-identifier patterns. This is not a complete NER/DLP system; an external provider
-must remain disabled until an approved upstream detector is integrated.
+identifier patterns. This is not a complete NER/DLP system; deployments must
+not enable an external provider until an approved upstream detector is
+integrated and reviewed.
+
+`RedactedText` cannot be constructed through its public initializer. Only
+`redact_customer_text` creates an instance carrying this module's private
+provenance token. This protects against accidental marker forgery at the
+application boundary; it is not a security boundary against arbitrary code
+execution inside the Python process.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 _REDACTED = "[REDACTED]"
+_REDACTION_PROVENANCE = object()
 _PATTERNS = (
     re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
     re.compile(r"(?<!\w)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\w)"),
@@ -32,18 +40,25 @@ _PATTERNS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class RedactedText:
-    """Marker type created by the redaction helper, not by request parsing."""
+    """Text created by the trusted redaction function, not request parsing."""
 
     value: str
     replacements: int
+    _provenance: object = field(repr=False, compare=False)
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.value, str) or self.replacements < 0:
-            raise ValueError("invalid redacted-text value")
-        if _contains_common_pii(self.value):
-            raise ValueError("redacted text still contains a detectable PII pattern")
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        raise TypeError("RedactedText must be created by redact_customer_text")
+
+
+def is_redacted_text(value: object) -> bool:
+    """Check that a text marker originated from this module's redactor."""
+
+    return (
+        isinstance(value, RedactedText)
+        and getattr(value, "_provenance", None) is _REDACTION_PROVENANCE
+    )
 
 
 def _contains_common_pii(value: str) -> bool:
@@ -69,7 +84,11 @@ def redact_customer_text(
     replacements = 0
 
     known_values = sorted(
-        {item.strip() for item in sensitive_values if isinstance(item, str) and len(item.strip()) >= 3},
+        {
+            item.strip()
+            for item in sensitive_values
+            if isinstance(item, str) and len(item.strip()) >= 3
+        },
         key=len,
         reverse=True,
     )
@@ -84,4 +103,11 @@ def redact_customer_text(
         redacted, count = pattern.subn(_REDACTED, redacted)
         replacements += count
 
-    return RedactedText(value=redacted, replacements=replacements)
+    if _contains_common_pii(redacted):
+        raise ValueError("redaction left a detectable PII pattern in the prompt text")
+
+    instance = object.__new__(RedactedText)
+    object.__setattr__(instance, "value", redacted)
+    object.__setattr__(instance, "replacements", replacements)
+    object.__setattr__(instance, "_provenance", _REDACTION_PROVENANCE)
+    return instance
