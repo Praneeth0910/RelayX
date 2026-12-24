@@ -128,12 +128,12 @@ def upgrade() -> None:
         """
     )
 
+    op.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
+    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO relayx_app")
+    op.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO relayx_app")
     op.execute(
         """
-        GRANT USAGE ON SCHEMA public TO relayx_app;
-        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO relayx_app;
-        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO relayx_app;
-        DO $
+        DO $relayx$
         DECLARE
             migration_owner name := current_user;
         BEGIN
@@ -148,7 +148,7 @@ def upgrade() -> None:
                 migration_owner
             );
         END;
-        $
+        $relayx$
         """
     )
 
