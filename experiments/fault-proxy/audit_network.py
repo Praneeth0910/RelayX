@@ -24,7 +24,7 @@ def _joined_python_path(entries: list[Path], existing: str | None) -> str:
     return os.pathsep.join(paths)
 
 
-def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> None:
+def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> bool:
     def assert_blocked(label: str, operation: Callable[[], object]) -> None:
         try:
             operation()
@@ -116,6 +116,8 @@ print("all supported Python network calls blocked")
             f"exit={child.returncode}; stdout={child.stdout!r}; stderr={child.stderr!r}"
         )
 
+    return callable(getattr(socket.socket, "sendmsg", None))
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -172,11 +174,12 @@ def main() -> int:
             child_env.get("PYTHONPATH"),
         )
         os.environ["PYTHONPATH"] = child_env["PYTHONPATH"]
-        _verify_guard_blocks_non_loopback(child_env)
+        sendmsg_supported = _verify_guard_blocks_non_loopback(child_env)
 
+        sendmsg_status = "enabled" if sendmsg_supported else "not available on this platform"
         print(
             "Python-level offline network guard active (DNS APIs, bind, connect, connect_ex, "
-            "sendto, and sendmsg where supported; child Python processes included). "
+            f"sendto; sendmsg={sendmsg_status}; child Python processes included). "
             "This is not an OS-level sandbox and does not constrain native extensions or "
             f"un-instrumented interpreters; tests: {', '.join(str(path) for path in test_dirs)}"
         )
