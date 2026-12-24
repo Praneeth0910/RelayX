@@ -12,6 +12,10 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import SecretStr, ValidationError
 
 from app.core import operator_auth
 from app.core.config import Settings
