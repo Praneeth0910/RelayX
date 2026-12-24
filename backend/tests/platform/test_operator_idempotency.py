@@ -303,7 +303,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
         assert intervention_count == 1
 
 
-def test_same_key_different_payload_raises_conflict(postgres_engine: Engine) -> None:
+def test_same_key_different_payload_returns_typed_conflict(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-conflict-1")
     idem_key = f"takeover-{uuid4()}"
@@ -432,7 +432,7 @@ def test_rollback_before_completion_allows_next_caller_to_acquire(
             request_payload=payload,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d2.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d2.outcome == OperatorIdempotencyOutcome.NEW
         assert d2.reservation is not None
         complete_operator_idempotency(
             session,
@@ -603,6 +603,39 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
             assert deleted == 1
     finally:
         admin_engine.dispose()
+
+def test_requires_active_transaction_and_operation_permission(postgres_engine: Engine) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(
+        tenant_id,
+        "op-limited",
+        permissions=frozenset({OperatorPermission.CONVERSATION_TAKEOVER}),
+    )
+    payload = {"conversation_id": str(conversation_id), "reason": "permission-test"}
+
+    with Session(postgres_engine) as session:
+        with pytest.raises(OperatorIdempotencyStateError, match="active caller-owned transaction"):
+            begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=f"no-tx-{uuid4()}",
+                request_payload=payload,
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        with pytest.raises(OperatorIdempotencyStateError, match="lacks permission"):
+            begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_RELEASE,
+                idempotency_key=f"no-release-permission-{uuid4()}",
+                request_payload=payload,
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+
 
 def test_incomplete_reservation_cannot_commit(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
