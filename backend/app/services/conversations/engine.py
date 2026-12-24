@@ -18,10 +18,6 @@ from app.domain.conversation import (
     NdrReasonCode,
 )
 from app.domain.enums import ActionType, ConversationStatus
-from app.services.conversations.state_machine import (
-    InvalidConversationTransition,
-    transition_conversation,
-)
 from app.services.conversations.policy import (
     PolicyValidation,
     ValidationCode,
@@ -29,6 +25,10 @@ from app.services.conversations.policy import (
     validate_address_fields,
     validate_pincode_result,
     validate_reattempt,
+)
+from app.services.conversations.state_machine import (
+    InvalidConversationTransition,
+    transition_conversation,
 )
 
 
