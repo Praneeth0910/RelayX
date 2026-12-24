@@ -143,26 +143,30 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
     with engine.connect() as connection:
-        app_can_select, app_can_insert, app_can_delete, app_can_update_key, app_can_update_expiry = (
-            connection.execute(
-                text(
-                    """
-                    SELECT
-                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'SELECT'),
-                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'INSERT'),
-                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'DELETE'),
-                        has_column_privilege(
-                            'relayx_app', 'operator_request_idempotency',
-                            'idempotency_key_digest', 'UPDATE'
-                        ),
-                        has_column_privilege(
-                            'relayx_app', 'operator_request_idempotency',
-                            'expires_at', 'UPDATE'
-                        )
-                    """
-                )
-            ).one()
-        )
+        (
+            app_can_select,
+            app_can_insert,
+            app_can_delete,
+            app_can_update_key,
+            app_can_update_expiry,
+        ) = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'SELECT'),
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'INSERT'),
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'DELETE'),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency',
+                        'idempotency_key_digest', 'UPDATE'
+                    ),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency',
+                        'expires_at', 'UPDATE'
+                    )
+                """
+            )
+        ).one()
         maintenance_can_login, maintenance_is_superuser, maintenance_bypasses_rls = (
             connection.execute(
                 text(
