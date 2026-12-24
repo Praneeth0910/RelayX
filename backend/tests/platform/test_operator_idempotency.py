@@ -616,6 +616,7 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
     finally:
         admin_engine.dispose()
 
+
 def test_requires_active_transaction_and_operation_permission(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(
