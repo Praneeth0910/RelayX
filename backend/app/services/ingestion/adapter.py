@@ -18,14 +18,15 @@ from types import MappingProxyType
 from typing import Literal, Protocol
 from uuid import UUID
 
+from pydantic import SecretStr
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
 from app.db.models import Shipment
 from app.db.session import set_tenant_context
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
 from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
-from pydantic import SecretStr
-from sqlalchemy import select, text
-from sqlalchemy.orm import Session
 
 PollRecordDisposition = Literal["ACCEPTED", "DUPLICATE", "CONFLICT", "UNMATCHED"]
 

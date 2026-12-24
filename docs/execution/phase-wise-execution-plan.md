@@ -657,3 +657,6 @@ A design document or class alone does not count as a completed capability. It mu
 ### Next implementation slice — durable dispatcher
 
 Wire the existing Action, ActionAttempt, ActionAttemptEvent, ActionDispatchPermit and OutboxEvent models into short database transactions with `FOR UPDATE SKIP LOCKED`, one-shot permits, lease/fencing checks, same-shipment single-flight, append-only attempt evidence and reconciliation. Do not hold a DB transaction open during network I/O.
+## Phase 3A merge and validation follow-up — 2026-12-24
+
+PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The adapter is implemented but the first exact-head CI run stopped on Ruff import-order findings before the backend and TMS contract tests executed. Ubuntu and Windows offline proxy jobs passed. PR #25 carries import-only cleanup; do not treat Phase 3A as fully validated until full backend and contract CI pass.

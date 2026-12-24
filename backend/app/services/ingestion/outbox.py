@@ -12,9 +12,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from app.db.models import NdrIngestionOutbox
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
+
+from app.db.models import NdrIngestionOutbox
 
 
 class NdrOutboxLeaseError(RuntimeError):
