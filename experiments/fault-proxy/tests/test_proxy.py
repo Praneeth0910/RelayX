@@ -649,6 +649,38 @@ class TestProxyBehavior(unittest.TestCase):
             "***REDACTED***",
         )
 
+    def test_rejects_and_redacts_fragment_credentials_in_request_target(self) -> None:
+        secret = "synthetic_fragment_access_token_SECRET987"
+        proof_dir = self.proof_dir / "fragment_credential"
+        log_file = self.tmp_path / "fragment_credential.log"
+        cfg = self._make_config(
+            fault_mode="none",
+            proof_dir=proof_dir,
+            log_file=log_file,
+        )
+
+        raw_target = f"/v1/ndr#access_token={secret}"
+        self.assertEqual(
+            redact_path_and_query(raw_target),
+            "/v1/ndr#***REDACTED***",
+        )
+
+        with create_proxy_server(cfg) as proxy:
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=5.0)
+            try:
+                conn.request("GET", raw_target)
+                response = conn.getresponse()
+                response.read()
+            finally:
+                conn.close()
+
+        self.assertEqual(response.status, 400)
+        self.assertEqual(len(self.upstream.received_requests), 0)
+        self.assertFalse(proof_dir.exists() and any(proof_dir.iterdir()))
+        log_raw = log_file.read_text(encoding="utf-8")
+        self.assertNotIn(secret, log_raw)
+        self.assertIn("/v1/ndr#***REDACTED***", log_raw)
+
     def test_proof_persistence_failure_returns_500_and_log_failure_still_completes(self) -> None:
         unwritable_dir = self.tmp_path / "not_a_directory"
         unwritable_dir.write_text("occupied", encoding="utf-8")
