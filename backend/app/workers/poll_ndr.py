@@ -44,13 +44,14 @@ class NdrPollSummary:
     unidentified: int
 
 
-def _has_poll_identity(record: TmsNdrRecord) -> bool:
-    """Require the pack's event ID and an aware attempt timestamp for dedupe."""
-    if not record.ndr_id or not record.ndr_id.strip():
-        return False
+def _has_fallback_identity(record: TmsNdrRecord) -> bool:
+    """Require attempt number and an aware timestamp for fallback event identity."""
     timestamp = record.attempted_at
     return (
-        timestamp is not None and timestamp.tzinfo is not None and timestamp.utcoffset() is not None
+        record.attempt_no is not None
+        and timestamp is not None
+        and timestamp.tzinfo is not None
+        and timestamp.utcoffset() is not None
     )
 
 
@@ -94,7 +95,7 @@ def poll_ndr_feed(
         max_pages=max_pages,
     ):
         records_seen += 1
-        if not _has_poll_identity(record):
+        if not _has_fallback_identity(record):
             unidentified += 1
             continue
 

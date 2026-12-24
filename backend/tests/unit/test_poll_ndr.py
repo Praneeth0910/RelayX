@@ -24,13 +24,14 @@ def _record(
     ndr_id: str | None,
     *,
     attempted_at: datetime | None = datetime(2026, 12, 24, 10, 0, tzinfo=UTC),
+    attempt_no: int | None = 1,
 ) -> TmsNdrRecord:
     return TmsNdrRecord(
         ndr_id=ndr_id,
         awb="PACK-AWB-PRIVATE",
         brand="Demo",
         reason_code="CUSTOMER_NOT_REACHABLE",
-        attempt_no=1,
+        attempt_no=attempt_no,
         attempted_at=attempted_at,
     )
 
@@ -57,10 +58,10 @@ def test_poll_sweeps_pages_and_counts_callback_dispositions() -> None:
         }
     )
     returned = iter(["ACCEPTED", "DUPLICATE", "UNMATCHED"])
-    seen: list[str] = []
+    seen: list[str | None] = []
 
     def ingest(record: TmsNdrRecord) -> str:
-        seen.append(record.ndr_id or "")
+        seen.append(record.ndr_id)
         return next(returned)
 
     result = poll_ndr_feed(client, ingest_record=ingest)
@@ -89,15 +90,15 @@ def test_each_poll_restarts_at_page_one_for_webhook_gap_recovery() -> None:
     assert client.calls == [("open", 1, 50), ("open", 1, 50)]
 
 
-def test_records_without_stable_id_or_aware_timestamp_are_not_ingested() -> None:
+def test_records_without_fallback_identity_are_not_ingested() -> None:
     client = FakeTmsClient(
         {
             1: _page(
                 1,
                 [
-                    _record(None),
-                    _record("NDR-2", attempted_at=None),
-                    _record("NDR-3", attempted_at=datetime(2026, 12, 24, 10, 0)),
+                    _record("NDR-1", attempted_at=None),
+                    _record("NDR-2", attempted_at=datetime(2026, 12, 24, 10, 0)),
+                    _record("NDR-3", attempt_no=None),
                 ],
                 None,
             )
@@ -116,6 +117,13 @@ def test_records_without_stable_id_or_aware_timestamp_are_not_ingested() -> None
     assert result.records_seen == 3
     assert result.unidentified == 3
     assert result.accepted == 0
+
+
+def test_provider_ndr_id_is_not_required_for_fallback_identity() -> None:
+    client = FakeTmsClient({1: _page(1, [_record(None)], None)})
+    result = poll_ndr_feed(client, ingest_record=lambda record: "ACCEPTED")
+    assert result.accepted == 1
+    assert result.unidentified == 0
 
 
 def test_callback_failure_aborts_partial_poll() -> None:

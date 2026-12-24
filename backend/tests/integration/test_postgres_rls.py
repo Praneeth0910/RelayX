@@ -511,3 +511,79 @@ def test_ndr_outbox_tenant_context_is_required_and_nonretryable_is_dead_lettered
             )
             assert result.status == "DEAD_LETTER"
             assert result.available_at is None
+
+
+
+def test_tenant_poll_callback_resolves_awb_and_records_repeat_observations(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    from app.integrations.tms.schemas import TmsNdrRecord
+    from app.services.ingestion.adapter import (
+        TenantNdrKeyMaterial,
+        build_awb_lookup_hmac,
+        build_tenant_poll_ingest_callback,
+    )
+
+    tenant_a, tenant_b, brand_a, _ = tenant_pair
+    material = TenantNdrKeyMaterial(
+        awb_lookup_key=SecretStr("integration-awb-lookup-key-material-32"),
+        fingerprint_keys={
+            1: SecretStr("integration-fingerprint-key-material-v1-32"),
+            2: SecretStr("integration-fingerprint-key-material-v2-32"),
+        },
+        primary_fingerprint_key_version=2,
+    )
+    awb = "TEST-AWB-INGEST-001"
+    lookup_token = build_awb_lookup_hmac(tenant_a, awb, key=material.awb_lookup_key)
+
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            seed.add(
+                Shipment(
+                    tenant_id=tenant_a,
+                    brand_id=brand_a,
+                    awb_ciphertext=b"ciphertext-fixture-only",
+                    awb_lookup_hmac=lookup_token,
+                    tms_status="NDR",
+                )
+            )
+
+    class FakeResolver:
+        def resolve(self, tenant_id):
+            return material
+
+    callback = build_tenant_poll_ingest_callback(
+        lambda: Session(postgres_engine),
+        tenant_a,
+        FakeResolver(),
+    )
+    record = TmsNdrRecord(
+        ndr_id="NDR-PACK-001",
+        awb=awb,
+        brand="Demo",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        attempt_no=2,
+        attempted_at=datetime(2026, 12, 24, 10, 0, tzinfo=UTC),
+    )
+
+    assert callback(record) == "ACCEPTED"
+    assert callback(record) == "DUPLICATE"
+
+    with Session(postgres_engine) as verify:
+        with verify.begin():
+            _set_tenant(verify, tenant_a)
+            event = verify.scalar(select(NdrEvent))
+            assert event is not None
+            assert event.external_ndr_id is None
+            assert event.source == "POLL"
+            assert event.reason_code == "CUSTOMER_NOT_REACHABLE"
+            assert verify.scalar(select(func.count()).select_from(NdrIngestionReceipt)) == 2
+            assert verify.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1
+
+    wrong_tenant_callback = build_tenant_poll_ingest_callback(
+        lambda: Session(postgres_engine),
+        tenant_b,
+        FakeResolver(),
+    )
+    assert wrong_tenant_callback(record) == "UNMATCHED"

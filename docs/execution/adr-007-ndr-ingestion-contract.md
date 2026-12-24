@@ -204,3 +204,14 @@ The public material reviewed does not specify a webhook signature algorithm, sig
 The repository's `docs/tms-integration-spec.md` describes a CloudFront base URL, Bearer token and page-number NDR read feed. This may be a project-specific proxy or sandbox wrapper; the public documentation does not establish its provenance or mapping. Preserve the Phase 2A client unchanged until the owner/account POC confirms the service's identity and provides its current OpenAPI contract.
 
 **Disposition:** webhook and polling source adapters remain BLOCKED. Do not guess authentication, event identity, replay behavior, pagination completeness or secret resolution. See [provider-contract evidence report](phase-2b-provider-contract-evidence.md).
+
+
+## Tenant-scoped poll ingestion callback — implementation update — 2026-12-24
+
+PR #19 implements the local AWB-HMAC shipment resolver and callback boundary described in this ADR. It uses Shipment.awb_lookup_hmac under the exact tenant RLS context, constructs the NDR fallback fingerprint from the opaque AWB token + reason code + attempt number + timezone-aware attempted_at, and delegates all durable writes to record_ndr_event in a caller-owned transaction.
+
+The sandbox ndr_id remains excluded from NdrIngestionCandidate.external_ndr_id because the pack demonstrates uniqueness in its poll seed but does not establish that the same identifier is stable and reused across webhook and poll representations. The poller therefore admits records based on the fallback identity fields rather than requiring a provider ID.
+
+The TenantNdrKeyResolver is an injected protocol boundary only. No concrete KMS/secret manager exists yet. It must resolve an AWB lookup key separately from the versioned fingerprint keyring. The schema does not store an AWB lookup-key version; keep that key stable for existing shipments until an explicit reindex/rotation migration is reviewed.
+
+Still gated: production polling, snapshot/watermark completeness, shared per-key throttle and single-poller lease, tenant TMS-secret resolution, shipment provisioning/encryption/reindexing, downstream conversation consumer, and webhook registration. The local full-page sweep is not a lossless snapshot under concurrent feed mutation.
