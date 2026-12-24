@@ -517,3 +517,16 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 Phase 2A was owner-reviewed and merged in PR #6 at 4910d726f3f2b7335f4f082a02c73d4001462c48. Its reviewed head 67ad00db59b7b3a6971281017f6be0bd2504f1d9 passed Phase2 push/PR, Phase1 PostgreSQL and Phase0 Ubuntu/Windows regression workflows (51574000688, 51574002529, 51574002511, 51574002517).
 
 Phase 2B begins as a design gate only. Proposed ADR-007 separates NDR feed records from shipment Scan Push. Persistent NDR ingestion remains blocked on stable ndr_id/timestamp semantics, secure AWB HMAC resolution, atomic NDR outbox ownership, stable pagination/checkpoint behavior and trusted secret resolution. Scan Push is optional shipment-timeline enrichment only; no callback creates an NDR or customer conversation. Public webhook documentation does not specify cryptographic signatures, stable event IDs or replay semantics, so no receiver is enabled yet.
+
+
+### Phase 2B0 — Provider contract and schema gate (current design increment)
+
+**Objective:** Establish the exact event identity, trust, tenant mapping, transaction and recovery contracts before accepting external callbacks or persisting NDR records.
+
+**Evidence reviewed:** Public Delhivery One Webhook Functionality, FAQ and API Token Generation pages. Scan Push is an AWB-level shipment-status feed separate from NDR reason events. A failed push is retried immediately; after a second failure Track API is needed to recover the missed scan. Public docs do not specify signature, stable scan event ID or replay window.
+
+**Current blockers:** ndr_id stability and attempted_at time semantics; dedicated AWB HMAC-key resolver; NDR-specific outbox/checkpoint schema; mutable page ordering/snapshot behavior; account-specific webhook header/auth/replay/ack contract; shared per-key throttling before multiple pollers.
+
+**Deliverables:** ADR-007, Phase 2B contract gate report, provider confirmation checklist and updated evidence register. Runtime receiver/poller remains disabled.
+
+**Gate:** Owner approves ADR-007 and the provider contract evidence. Only then create a migration/normalizer implementation branch; no Phase 3 write functionality is included.
