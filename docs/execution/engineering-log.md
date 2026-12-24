@@ -64,3 +64,12 @@
 - Owner review and acceptance of ADR-002 and any provider risks deferred without live A/B/C experiments.
 - Live TMS experiments A/B/C remain BLOCKED pending credentials and scoped authorization.
 - Phase 1 remains NOT STARTED.
+
+
+### 2026-12-24 — First cross-platform CI failure and correction
+
+- **Run:** [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), tested commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`.
+- **Observed:** Ubuntu and Windows jobs both compiled the proxy successfully, then failed in the child-process guard assertion before the unittest suite ran.
+- **Root cause:** The child process printed `all supported Python network calls blocked`, while the parent still searched for the older text `all network calls blocked`. The network guard's synthetic non-loopback probes had returned as blocked; the verification sentinel itself was inconsistent.
+- **Correction:** Commit `62c010627f4328ad4e03417277d486ed1877ed16` aligns the parent assertion with the child success text.
+- **Status:** A fresh CI run is required. The failed run is recorded as FAIL; it is not counted as a passed test run.
