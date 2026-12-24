@@ -1,36 +1,72 @@
 # RelayX
+
 **Multilingual, reliability-first NDR recovery and operations platform**
 
-RelayX helps delivery operations recover eligible non-delivery reports (NDRs) through customer conversations, validated actions, reliable TMS write-back, and human-supervised operations.
+RelayX helps delivery operations recover eligible non-delivery reports (NDRs) through structured multilingual customer conversations, deterministic policy validation, reliable TMS write-back with idempotency and reconciliation, and a human-supervised operations console.
 
-> AI understands the customer. Deterministic policy decides what is allowed. Durable workflows execute actions. The TMS remains authoritative for shipment state.
+> **Core philosophy:** AI understands the customer. Deterministic policy decides what is allowed. Durable workflows execute actions. The TMS remains authoritative for shipment state.
 
 ## Current phase
-Pre-implementation design. This repository pack contains specifications and a proposed structure; application code has not started.
+
+Pre-implementation design baseline. This repository contains complete architecture specifications, Mermaid diagrams, and the scaffolded project structure; application code has not started yet.
 
 ## Evidence baseline
-- Pilot pack v1.1 contains a client brief, kickoff transcript, 2,000 NDR events and 300 labelled conversations.
-- TMS sandbox contract supplied in the competition brief and verified interactively for tenant creation, NDR pagination, shipment retrieval, pincode lookup and the five write operations.
-- See `docs/evidence-and-assumptions.md` for what is verified versus still unproven.
 
-## Visual architecture and workflows
+- **Pilot pack v1.1**: client brief, kickoff transcript, 2,000 NDR events (5 reason codes, 10 brands), and 300 labelled conversations (`en`, `hinglish`, `hi`, `ta`).
+- **TMS sandbox**: verified interactively for tenant creation, paginated NDR reads, shipment retrieval, pincode lookup, and all 5 write endpoints.
+- See [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) for what is verified, observed, or still unproven.
 
-See [docs/diagrams.md](docs/diagrams.md) for the end-to-end architecture, ingestion resilience, conversation/TMS sequence, reason-based routing, lifecycle state machine, human takeover, conceptual ER model, and deployment view.
+## System at a glance
 
-## Documentation
-- `docs/discovery.md` — users, workflow, goals and scope
-- `docs/architecture.md` — system architecture and boundaries
-- `docs/tms-integration-spec.md` — sandbox contract and resilience
-- `docs/domain-model.md` — entities, relationships and invariants
-- `docs/workflow-state-machine.md` — conversation/action lifecycle
-- `docs/safety-and-policy.md` — consent, PII, customer promises and policy
-- `docs/evaluation.md` — labelled dataset, metrics and acceptance tests
-- `docs/ops-console.md` — operations workflows and metrics
-- `docs/deployment-and-observability.md` — environments, secrets and runbooks
-- `docs/evidence-and-assumptions.md` — verified facts, assumptions and open questions
+```mermaid
+flowchart LR
+    C["Customer"] <-->|"WhatsApp-style web chat"| UI["Customer Chat UI"]
+    OPS["Human NDR Desk"] <--> CON["Ops Console"]
+    UI <--> API["RelayX API"]
+    CON <--> API
+    CON -->|"Takeover / release"| ORCH["Conversation Orchestrator"]
+    API <--> ORCH
 
-## Proposed repository layout
-See `docs/repository-structure.md`.
+    TMS["Delhivery TMS API"]
+    TMS -->|"Webhook events"| WH["Webhook Receiver"]
+    POLL["Polling Worker"] -->|"Fallback fetch"| TMS
+    WH --> Q["Event Queue / Outbox"]
+    POLL --> Q
+    Q --> ORCH
 
-## Important
-Never commit `.env`, API keys, real customer data, raw screenshots containing identifiers, or unmasked logs. The sandbox API key shown in an earlier screenshot should be considered exposed; use a fresh tenant/key for future testing.
+    ORCH <--> DB[("PostgreSQL")]
+    ORCH <--> REDIS[("Redis")]
+    ORCH <--> LLM["LLM (masked context only)"]
+    ORCH --> POLICY["Deterministic Policy Engine"]
+    POLICY --> ADAPTER["TMS Adapter"]
+    ADAPTER -->|"Idempotent writes"| TMS
+
+    ORCH --> OBS["Logs, Metrics & Traces"]
+    API --> OBS
+```
+
+**Trust boundary:** The LLM interprets customer language and drafts replies, but never calls the TMS directly. Every external write passes through the deterministic policy engine, is persisted in PostgreSQL with an idempotency key and outbox job, and is executed solely by the TMS adapter.
+
+## Documentation map
+
+Every document below includes the relevant Mermaid diagrams and full design details. For a single consolidated gallery of all diagrams, see [docs/diagrams.md](docs/diagrams.md).
+
+| Document | Focus | Included Diagrams |
+|---|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Executive architecture summary & trust boundaries | System context, Deployment view |
+| [docs/discovery.md](docs/discovery.md) | Users, pain points, goals, scope, risks & open questions | Current vs. target flow, NDR & language breakdown |
+| [docs/architecture.md](docs/architecture.md) | Modular monolith design, boundaries, reliability & scaling | System context, Write-back sequence, AI boundary |
+| [docs/tms-integration-spec.md](docs/tms-integration-spec.md) | Delhivery TMS contracts, pagination, retries & idempotency | Ingestion & resilience, Action lifecycle |
+| [docs/domain-model.md](docs/domain-model.md) | Entities, keys, indexes, tenant isolation & invariants | Conceptual ER diagram |
+| [docs/workflow-state-machine.md](docs/workflow-state-machine.md) | Conversation states, reason playbooks & action execution | Reason routing, Conversation state machine, Action lifecycle |
+| [docs/safety-and-policy.md](docs/safety-and-policy.md) | PII redaction, consent scopes, STOP & prompt-injection defense | Policy gate, Consent scope decision flow |
+| [docs/evaluation.md](docs/evaluation.md) | Pilot dataset, metrics, test pyramid & acceptance gates | Evaluation pipeline, Gold outcome distribution |
+| [docs/ops-console.md](docs/ops-console.md) | Command center, queues, metric formulas & takeover | Human takeover workflow |
+| [docs/deployment-and-observability.md](docs/deployment-and-observability.md) | Environments, config, telemetry, alerts & runbooks | Deployment view, Incident response flow |
+| [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) | Verified facts vs. assumptions vs. unproven items | Evidence confidence tiers |
+| [docs/repository-structure.md](docs/repository-structure.md) | Repo layout, module ownership & hygiene | Module dependency boundaries |
+| [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
+
+## Security notice
+
+Never commit `.env`, API keys, real customer data, raw screenshots containing identifiers, or unmasked logs. Any sandbox API key shown in an earlier screenshot should be considered exposed; use a fresh tenant/key for future testing.

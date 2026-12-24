@@ -1,56 +1,133 @@
-# Visual workflow diagrams
-
-See [diagrams.md](diagrams.md) for reason-based conversation routing, the conversation lifecycle state machine, and human takeover flow.
-
 # RelayX — Workflow and State Machine
 
-## Conversation states
-`NEW` → `CONTACT_PENDING` → `ACTIVE` → `OUTCOME_CAPTURED` → `POLICY_VALIDATING` → `ACTION_PENDING` → `ACTION_CONFIRMED` → `CLOSED`
+RelayX coordinates three interconnected lifecycles: **reason-based dialogue routing**, **conversation lifecycle with safety exits**, and **durable action execution**.
 
-Alternative states:
-- `WAITING_FOR_CUSTOMER`
-- `REMINDER_SCHEDULED`
-- `HUMAN_REVIEW`
-- `HUMAN_ACTIVE`
-- `CUSTOMER_REFUSED`
-- `OPTED_OUT`
-- `ABUSIVE_CLOSED`
-- `NO_REPLY_ESCALATED`
-- `ACTION_UNKNOWN`
+For the consolidated diagram gallery, see [diagrams.md](diagrams.md).
 
-## Shipment state
-Shipment status is read from TMS and stored as a synchronized projection. Do not invent TMS statuses. Observed examples include `NDR`, `REATTEMPT_SCHEDULED`, `RTO_CONFIRMED`. Payment mode includes `COD`, `PREPAID_PENDING`. Consent is separate (`opted_out`).
+## 1. Reason-based conversation routing
 
-## Reason-specific playbooks
-### CUSTOMER_NOT_REACHABLE
-Open with a brief explanation of failed attempt; ask whether a suitable delivery time is available. Capture date and slot. If no reply, one reminder, then desk queue.
+```mermaid
+flowchart TD
+    S["Open NDR received"] --> R{"Reason code"}
+    R -->|"CUSTOMER_NOT_REACHABLE"| NR["Ask preferred contact / delivery availability"]
+    R -->|"FUTURE_DELIVERY_REQUESTED"| FD["Offer valid IST reattempt date & slot"]
+    R -->|"ADDRESS_ISSUE"| AD["Collect house/street, landmark, city, pincode"]
+    R -->|"COD_NOT_READY"| COD["Offer prepaid option; no discount or pressure"]
+    R -->|"CUSTOMER_REFUSED"| RF["Clarify once; mistaken vs. firm refusal"]
 
-### ADDRESS_ISSUE
-Ask for complete house/flat number and street/address line, landmark, city and pincode. Validate pincode via TMS. If invalid/unserviceable, ask for correction; do not write. Pincode serviceability does not prove address accuracy.
+    NR --> V["Validate response and policy constraints"]
+    FD --> V
+    AD --> PC["Check pincode validity & serviceability"]
+    PC --> V
+    COD --> PP{"Customer chooses prepaid?"}
+    PP -->|"Yes"| V
+    PP -->|"No"| V
+    RF --> DEC{"Customer insists on refusal?"}
+    DEC -->|"Yes"| RTO["Confirm RTO intent & submit RTO"]
+    DEC -->|"No / unclear"| V
 
-### FUTURE_DELIVERY_REQUESTED
-Collect preferred date and slot; validate IST range today through +3 days and exclude Sunday. Confirm exact requested slot before write.
+    V --> CONF{"Enough info & explicit confirmation?"}
+    CONF -->|"No"| ASK["Ask one focused follow-up"]
+    ASK --> V
+    CONF -->|"Yes"| ACT["Policy-gated TMS action (via outbox)"]
+    ACT --> RESULT{"TMS accepted?"}
+    RESULT -->|"Yes"| DONE["Confirm accepted outcome to customer"]
+    RESULT -->|"No / unknown"| HUMAN["Explain delay safely; reconcile / route to human"]
+    DONE --> CLOSE["Close or await final delivery result"]
+```
 
-### CUSTOMER_REFUSED / “I never ordered this”
-Do not argue. Clarify once if appropriate. If customer insists they did not order/refuses, politely close and request RTO according to explicit customer intent and policy. Never infer cancellation from a single ambiguous statement.
+## 2. Conversation lifecycle and safety exits
 
-### COD_NOT_READY
-Offer prepaid conversion neutrally as an option. If customer agrees, call payment-mode endpoint and share returned payment link. Say payment is pending until authoritative confirmation; no discounts or refund promises.
+```mermaid
+stateDiagram-v2
+    [*] --> NDR_RECEIVED
+    NDR_RECEIVED --> CONTACT_PENDING
+    CONTACT_PENDING --> ACTIVE: first customer reply
+    CONTACT_PENDING --> REMINDER_SENT: no response
+    REMINDER_SENT --> ACTIVE: customer replies
+    REMINDER_SENT --> HUMAN_QUEUE: still no response after 1 reminder
 
-## Language policy
-Supported input: English, Hindi, Hinglish/Roman Hindi and Tamil. Preserve script where practical. If preference is missing, detect from first message; if uncertain, ask preference. Do not treat language detection as customer consent.
+    ACTIVE --> NEEDS_CLARIFICATION: missing / ambiguous details
+    NEEDS_CLARIFICATION --> ACTIVE: details received
+    ACTIVE --> AWAITING_CONFIRMATION: proposed resolution ready
+    AWAITING_CONFIRMATION --> ACTIVE: customer changes details
+    AWAITING_CONFIRMATION --> ACTION_PENDING: customer confirms
 
-## Reminder
-At most one reminder. Before sending, re-check opt-out, conversation state, human takeover and shipment state. No reply after reminder → `NO_REPLY_ESCALATED`.
+    ACTION_PENDING --> RESOLVED: TMS write accepted
+    ACTION_PENDING --> HUMAN_QUEUE: repeated / unresolved TMS failure
 
-## Abuse/off-topic
-Do not mirror abuse. Briefly set a boundary and close politely or route to human according to severity. Off-topic requests should be redirected once; do not hallucinate policy.
+    ACTIVE --> HUMAN_QUEUE: asks for person / complex case
+    ACTIVE --> CLOSED_REFUSED: firm refusal / polite close
 
-## STOP
-Recognize STOP and clear equivalents in supported languages/scripts. Immediately persist opt-out intent, call TMS opt-out endpoint, suppress queued messages/reminders and confirm only after TMS acknowledgement. If TMS unavailable, suppress locally immediately and retry the opt-out write; never continue outreach while pending.
+    ACTIVE --> OPTED_OUT: STOP or equivalent opt-out
+    CONTACT_PENDING --> OPTED_OUT: STOP or equivalent opt-out
+    REMINDER_SENT --> OPTED_OUT: STOP or equivalent opt-out
 
-## Human takeover
-Human takeover pauses automated replies and reminders. Agent can resume or close. Every intervention is recorded.
+    HUMAN_QUEUE --> ACTIVE: agent returns control to bot
+    HUMAN_QUEUE --> RESOLVED: agent completes resolution
+    HUMAN_QUEUE --> CLOSED_REFUSED: agent closes as refused
 
-## Action execution
-Structured LLM extraction → schema validation → deterministic policy → durable action/outbox → TMS adapter → reconciliation → customer confirmation. Low confidence or incomplete fields produce clarification, not a write.
+    RESOLVED --> [*]
+    CLOSED_REFUSED --> [*]
+    OPTED_OUT --> [*]
+```
+
+### Consent scope clarification
+
+`OPTED_OUT` is a consent state that blocks all further outbound messages. It is **not** the same as `RTO_CONFIRMED` and does **not** automatically close the shipment's NDR lifecycle.
+
+- **Customer-level opt-out** (`scope = CUSTOMER`, keyed by `tenant_id` + `customer_key`): blocks outbound automation across all current and future shipments for that customer within the tenant.
+- **Shipment-level opt-out** (`scope = SHIPMENT`, keyed by `tenant_id` + `shipment_id`): blocks outbound automation only for that specific shipment's NDR conversation.
+
+## 3. Action execution lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: action + outbox persisted
+    PENDING --> DISPATCHING: worker claims outbox job
+    DISPATCHING --> ACCEPTED: TMS 2xx accepted
+    DISPATCHING --> REJECTED: TMS 4xx validation / business error
+    DISPATCHING --> RETRY_SCHEDULED: TMS 429 / transient 5xx
+    DISPATCHING --> UNKNOWN_OUTCOME: network timeout / connection reset
+    RETRY_SCHEDULED --> DISPATCHING: backoff elapsed
+    RETRY_SCHEDULED --> HUMAN_REVIEW: retry budget exhausted
+    UNKNOWN_OUTCOME --> RECONCILING: reconciliation job queries TMS state
+    RECONCILING --> ACCEPTED: TMS state reflects write
+    RECONCILING --> RETRY_SCHEDULED: TMS state unchanged; safe to retry
+    RECONCILING --> HUMAN_REVIEW: state mismatch or max reconcile attempts
+    REJECTED --> HUMAN_REVIEW: requires ops intervention
+    ACCEPTED --> [*]
+    HUMAN_REVIEW --> [*]
+```
+
+## 4. Shipment state projection
+
+Shipment status is read from Delhivery TMS and stored as a synchronized projection. **Never invent TMS statuses.**
+- Observed statuses: `NDR`, `REATTEMPT_SCHEDULED`, `RTO_CONFIRMED`.
+- Observed payment modes: `COD`, `PREPAID_PENDING`.
+- Consent flag is separate: `opted_out`.
+
+## 5. Reason-specific playbooks
+
+| Reason Code | Dialogue Strategy | Validation & Exit |
+|---|---|---|
+| `CUSTOMER_NOT_REACHABLE` | Briefly explain failed delivery attempt; ask for a suitable contact/delivery time. | Capture date + slot; if no reply → 1 reminder → `HUMAN_QUEUE`. |
+| `ADDRESS_ISSUE` | Collect house/flat number & street line, landmark, city, and pincode. | Validate pincode via TMS (`valid` & `serviceable`). If invalid, ask to correct; do not write. Note: pincode serviceability ≠ full address accuracy. |
+| `FUTURE_DELIVERY_REQUESTED` | Offer/collect preferred date and slot. | Enforce IST range **today through +3 days**, **no Sundays**, slot in `morning`/`afternoon`/`evening`. Confirm exact slot before write. |
+| `CUSTOMER_REFUSED` / “I never ordered this” | Do not argue. Clarify once to distinguish mistaken vs. firm refusal. | Never infer RTO from a single ambiguous statement. If customer insists on refusal → confirm RTO intent → submit RTO. |
+| `COD_NOT_READY` | Offer prepaid conversion neutrally (no discounts, pressure, or refund promises). | On agreement, call payment-mode endpoint and share returned link. Explicitly state payment is **pending** until verified. |
+
+## 6. Cross-cutting conversation rules
+
+- **Language policy:** Support English (`en`), Hindi (`hi`), Hinglish/Roman Hindi (`hinglish`), and Tamil (`ta`). Preserve script where practical. If preference is missing (30.65% of pilot NDRs), detect from first customer reply; if uncertain, ask preference. Never treat language detection as consent.
+- **Reminder policy:** At most **one reminder**. Immediately before sending, re-check opt-out, conversation state, human takeover, and shipment state. Still no reply → `HUMAN_QUEUE`.
+- **Abuse & off-topic:** Do not mirror abuse. Set a calm boundary and close politely or route to human depending on severity. Redirect off-topic messages once; never hallucinate policy.
+- **STOP / opt-out:** Recognize `STOP` and clear equivalents in supported languages/scripts. Immediately persist local opt-out suppression, cancel queued messages/reminders, call TMS opt-out endpoint, and confirm only after TMS acknowledgement. If TMS is unavailable, keep local suppression active and retry opt-out write.
+- **Human takeover:** Immediately pauses automated replies and reminders. Only an explicit operator release resumes automation. Every intervention is audited.
+- **Action pipeline:** Structured LLM extraction → Pydantic schema validation → deterministic policy → durable `Action` + `OutboxEvent` → TMS adapter → reconciliation (if unknown) → customer confirmation. Low confidence or missing fields produce **clarification**, never a write.
+
+## Related documents
+
+- [domain-model.md](domain-model.md) — persisted tables and invariants
+- [safety-and-policy.md](safety-and-policy.md) — PII, consent, and prompt-injection rules
+- [ops-console.md](ops-console.md) — human takeover workflow in the UI
