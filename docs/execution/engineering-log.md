@@ -286,3 +286,15 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Tests:** 59 passed, 1 warning, 0 failures/errors in 0.76s on Ubuntu / Python 3.11.18. The warning is the known Starlette TestClient deprecation for HTTPX; it is unrelated to TMS client behavior.
 - **Scope limitations:** no live TMS, no real API key, no webhook registration/receiver, no persistent poll/checkpoint/ingestion, no shipment/customer upsert, no distributed rate limiter, no TMS writes, no synthetic shipment, no customer messages. P0-TMS-A/B/C remain deferred/unverified.
 - **Status:** Phase 2A read-only transport and pagination are CI-verified and ready for owner review. Phase 2B persistent ingestion remains blocked on webhook authentication/event identity, trusted secret resolution, PII retention/redaction and distributed throttling decisions.
+
+
+### 2026-12-24 — Phase 2 branch synchronized with latest main and revalidated
+
+- **Current main at sync:** `e92e4000fc6f08d45d65f11f3c25178ffabfaac1`; it contains six documentation-only follow-up commits after the Phase 1 merge.
+- **Phase 2 branch:** `phase/2-tms-read-client`.
+- **Synchronization:** created merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc`, first parent Phase 2 head `db94bc817517ae0f650614a37ace9d357edf18e0`, second parent current main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1`. The merged tree overlays the verified Phase 2 code/docs onto current main and preserves main's updated Phase 1 report. Compare result: 55 commits ahead, 0 behind.
+- **CI:** [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) — SUCCESS on the exact sync merge commit.
+- **Environment:** Ubuntu, Python 3.11.18.
+- **Results:** compile, Ruff lint, Ruff format, all 59 unit/contract tests, base fetch and `git diff --check origin/main...HEAD` passed. 59 passed, 1 Starlette TestClient/httpx deprecation warning, 0 failures/errors in 0.71s.
+- **No external TMS:** synthetic HTTPX MockTransport only; no live requests, keys, webhooks, ingestion, writes or customer messages.
+- **Next:** open a draft PR for Phase 2A owner/independent review; do not implement Phase 2B until provider trust, stable event identity, secret resolution, PII persistence and distributed rate-limit decisions are resolved.
