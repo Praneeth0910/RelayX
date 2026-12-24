@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 has been accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and the conservative controls in ADR-002 remain mandatory. Phase 1 — Backend foundation is implemented and CI-verified on `phase/1-backend-foundation`, created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`; draft owner review is pending. Phase 2 remains blocked until Phase 1 is accepted.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and conservative ADR-002 controls remain mandatory. Phase 1 — Backend foundation was merged to `main` via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` after the owner reviewed and merged it. Phase 1 code verification passed (36 PostgreSQL/backend tests, fresh migration, idempotence, Alembic head, Ruff and whitespace checks). Phase 2A — read-only TMS client is authorized and IN PROGRESS on `phase/2-tms-read-client`; latest CI [51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) succeeded on `0d34e9334f851997bc581bbf2266254df3ab4d85`. Phase 2B webhook/polling ingestion remains blocked pending provider trust, stable event identity, secret resolution and PII-safe persistence decisions.
 
 ## 1. Execution model
 
@@ -136,7 +136,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - No secrets or raw sensitive customer data appear in logs.
 - Static checks, type checks, and tests pass from documented commands.
 
-**Gate:** Owner reviews PR and accepts Phase 1.
+**Gate:** ACCEPTED by owner merge of PR #5 on 2026-12-24; merge commit `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`.
 
 ## Phase 2 — TMS integration & NDR event ingestion
 
@@ -166,7 +166,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - Invalid signatures/unknown tenants are rejected if signature verification is part of the provider contract.
 - Tests do not depend on live customer data.
 
-**Gate:** Owner accepts Phase 2.
+**Gate:** Owner accepts Phase 2A after independent review and PR disposition; Phase 2B has separate prerequisite decisions.
 
 ## Phase 3 — Durable TMS action execution
 
