@@ -90,14 +90,16 @@ def _human_retry(
     current: ActionStatus, context: RecoveryContext
 ) -> RecoveryDecision:
     proof = context.evidence
-    if not proof.human_approved or not proof.safe_to_retry:
+    if not proof.safe_to_retry:
         next_status = transition_action(current, ActionStatus.HUMAN_REVIEW)
         return RecoveryDecision(
             status=next_status,
-            reason="manual retry lacks approval or endpoint-specific safety evidence",
+            reason="manual retry lacks endpoint-specific safety evidence",
             requires_human_review=True,
         )
 
+    # HUMAN_APPROVED_RETRY is an explicit event. A missing approval must be
+    # rejected by the canonical transition guard, not treated as a no-op.
     next_status = transition_action(
         current, ActionStatus.RETRY_SCHEDULED, evidence=proof
     )

@@ -157,7 +157,7 @@ def test_address_acknowledgement_does_not_retain_returned_pii() -> None:
             200,
             json={
                 "address": {
-                    "line1": private_address,
+                    "line1": "99 Private Street",
                     "landmark": "Secret Landmark",
                     "city": "Chennai",
                     "pincode": "600001",
