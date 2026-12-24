@@ -76,6 +76,7 @@ class ConversationContext:
     human_owner_active: bool = False
     customer_has_replied: bool = True
     refusal_clarification_count: int = 0
+    off_topic_redirect_count: int = 0
     explicit_confirmation_recorded: bool = False
     minimum_confidence: float | None = None
     allowed_actions: frozenset[ActionType] = field(default_factory=frozenset)
@@ -185,6 +186,8 @@ def evaluate_conversation(
         raise ValueError("reminder_count must be zero or one")
     if context.refusal_clarification_count < 0:
         raise ValueError("refusal_clarification_count cannot be negative")
+    if context.off_topic_redirect_count < 0:
+        raise ValueError("off_topic_redirect_count cannot be negative")
     if context.minimum_confidence is not None and not 0.0 <= context.minimum_confidence <= 1.0:
         raise ValueError("minimum_confidence must be between zero and one")
 
@@ -214,12 +217,32 @@ def evaluate_conversation(
             reason="terminal conversation cannot be reopened by another customer turn",
         )
 
-    if context.human_owner_active or context.status is ConversationStatus.HUMAN_ACTIVE:
+    if context.human_owner_active or context.status in {
+        ConversationStatus.HUMAN_QUEUE,
+        ConversationStatus.HUMAN_ACTIVE,
+    }:
         return _decision(
             DecisionKind.PAUSE_FOR_HUMAN,
-            status=ConversationStatus.HUMAN_ACTIVE,
-            reason="human ownership pauses automated replies, reminders and new bot actions",
+            status=context.status,
+            reason="human queue/ownership pauses automated replies, reminders and new bot actions",
         )
+
+    try:
+        reason = NdrReasonCode(context.reason_code)
+    except ValueError:
+        return _human("unsupported NDR reason code")
+
+    # A no-reply event has no customer turn to interpret. Handle it before
+    # requiring an LLM extraction so the one-reminder workflow remains usable.
+    if not context.customer_has_replied:
+        if context.reminder_count == 0:
+            return _decision(
+                DecisionKind.SEND_SINGLE_REMINDER,
+                reply=ReplyTemplate.REMINDER,
+                status=ConversationStatus.REMINDER_SENT,
+                reason="one reminder is allowed before handing a no-reply case to a human",
+            )
+        return _human("the single reminder has already been used without a customer reply")
 
     if extraction is None:
         return _human("no validated structured extraction is available")
@@ -231,22 +254,14 @@ def evaluate_conversation(
         return _human("extraction confidence is below the trusted policy threshold")
 
     if extraction.intent is CustomerIntent.OFF_TOPIC:
-        return _decision(
-            DecisionKind.SAFE_REDIRECT,
-            reply=ReplyTemplate.SAFE_REDIRECT,
-            reason="off-topic content receives a single safe redirect; it cannot create an action",
-        )
-    if extraction.intent is CustomerIntent.HUMAN_HELP:
-        return _human("customer explicitly requested human assistance")
-    if extraction.intent is CustomerIntent.ABUSE:
-        return _human("abusive or unsafe interaction requires a human")
-
-    try:
-        reason = NdrReasonCode(context.reason_code)
-    except ValueError:
-        return _human("unsupported NDR reason code")
-
-    if not context.customer_has_replied or extraction.intent is CustomerIntent.NO_REPLY:
+        if context.off_topic_redirect_count == 0:
+            return _decision(
+                DecisionKind.SAFE_REDIRECT,
+                reply=ReplyTemplate.SAFE_REDIRECT,
+                reason="off-topic content receives one safe redirect; it cannot create an action",
+            )
+        return _human("off-topic content continued after the single redirect")
+    if extraction.intent is CustomerIntent.NO_REPLY:
         if context.reminder_count == 0:
             return _decision(
                 DecisionKind.SEND_SINGLE_REMINDER,
@@ -255,6 +270,10 @@ def evaluate_conversation(
                 reason="one reminder is allowed before handing a no-reply case to a human",
             )
         return _human("the single reminder has already been used without a customer reply")
+    if extraction.intent is CustomerIntent.HUMAN_HELP:
+        return _human("customer explicitly requested human assistance")
+    if extraction.intent is CustomerIntent.ABUSE:
+        return _human("abusive or unsafe interaction requires a human")
 
     if reason is NdrReasonCode.CUSTOMER_NOT_REACHABLE:
         if extraction.intent is not CustomerIntent.REATTEMPT_REQUEST:
