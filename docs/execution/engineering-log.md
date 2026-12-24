@@ -7,10 +7,10 @@
 - Repository: `Praneeth0910/RelayX`
 - Default branch: `main`
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase branches: `phase/0-security-hardening` (merged) and `phase/1-backend-foundation` (current)
-- Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase 1: IN PROGRESS on phase/1-backend-foundation
-- Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
+- Phase branches: `phase/0-security-hardening` (merged), `phase/1-backend-foundation` (merged), `phase/2-tms-read-client` (merged via PR #6), and `phase/2b-ingestion-contracts` (current design preflight)
+- Phase 0 baseline PR #2 and Phase 0 hardening PR #3/#4 are merged into `main`.
+- Phase 1 PR #5 is merged; Phase 2A PR #6 is merged to `main` at `4910d726f3f2b7335f4f082a02c73d4001462c48`.
+- Current status: Phase 0/1 accepted; Phase 2A accepted/merged; Phase 2B design-only preflight in progress. Phase 2B runtime ingestion remains blocked pending provider contract and security decisions.
 
 ## Engineering operating contract
 
@@ -298,3 +298,35 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Results:** compile, Ruff lint, Ruff format, all 59 unit/contract tests, base fetch and `git diff --check origin/main...HEAD` passed. 59 passed, 1 Starlette TestClient/httpx deprecation warning, 0 failures/errors in 0.71s.
 - **No external TMS:** synthetic HTTPX MockTransport only; no live requests, keys, webhooks, ingestion, writes or customer messages.
 - **Next:** open a draft PR for Phase 2A owner/independent review; do not implement Phase 2B until provider trust, stable event identity, secret resolution, PII persistence and distributed rate-limit decisions are resolved.
+
+
+### 2026-12-24 — Phase 2A merged; Phase 2B ingestion contract preflight started
+
+- **Merge:** PR #6 merged; `main` resolves to `4910d726f3f2b7335f4f082a02c73d4001462c48`. PR head was `67ad00db59b7b3a6971281017f6be0bd2504f1d9`.
+- **CI:** Phase 2 push run [51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688), Phase 2 PR run [51574002529](https://github.com/Praneeth0910/RelayX/actions/runs/51574002529), Phase 1 PR run [51574002511](https://github.com/Praneeth0910/RelayX/actions/runs/51574002511), Phase 0 PR run [51574002517](https://github.com/Praneeth0910/RelayX/actions/runs/51574002517) all SUCCESS. Phase 2 suite: 59 passed, 1 warning, 0 failures/errors.
+- **Review note:** Copilot review was unavailable because its requester had insufficient remaining quota. No bot review is claimed.
+- **Next branch:** `phase/2b-ingestion-contracts`, created from the merge commit.
+- **Design documents:** proposed ADR-007 and Phase 2B preflight report.
+- **Findings:** webhook signature/tenant/replay/ack contract is unverified; tenant secret resolver absent; event ID/fallback HMAC semantics need provider confirmation; raw PII must not persist; current Action/Message outbox cannot hold NDR ingestion because of its XOR constraint; page-number polling lacks a verified snapshot/cursor/watermark; process-local rate limiter cannot coordinate replicas.
+- **Disposition:** design-only preflight. No webhook route, poller, model, migration, live provider request, credential or customer data was added. Phase 2B runtime implementation remains BLOCKED until the ADR-007 gates are resolved or accepted by the owner.
+
+
+### 2026-12-24 — Phase 2B design preflight CI matrix passed
+
+- **Tested branch head:** `0278b36ba3e7296ae14b2cff4364b8734c0ebe4e`.
+- **Phase 2 workflow:** [51574864858](https://github.com/Praneeth0910/RelayX/actions/runs/51574864858) SUCCESS — compile, Ruff lint/format, 59 tests (1 warning; 0 failures/errors), base fetch and diff-check.
+- **Phase 1/PostgreSQL workflow:** [51574864816](https://github.com/Praneeth0910/RelayX/actions/runs/51574864816) SUCCESS — fresh PostgreSQL 16 migration, migration idempotence, Alembic head, 67 tests (1 warning; 0 failures/errors), compile, Ruff, base fetch and diff-check.
+- **Phase 0 regression:** [51574864730](https://github.com/Praneeth0910/RelayX/actions/runs/51574864730) SUCCESS on Ubuntu and Windows; each platform passed 4 documentation tests, the canonical-state validator, 20 loopback-guarded proxy tests and patch hygiene.
+- The workflow warnings are known non-blocking toolchain deprecations; no tests failed.
+- CI verifies only existing code/docs compatibility, not any live webhook or TMS provider guarantees. No ingestion route, poller, migration, provider credential or customer payload was used.
+- PR #7 is ready for design review. Phase 2B runtime implementation remains blocked pending the ADR-007 provider/owner gates.
+
+
+### 2026-12-24 — Final PR #7 design-preflight CI revalidation
+
+- **Exact tested head:** `06c06aaf9851427b13c952b99fcfc458d02e88b7`.
+- **Phase 2 TMS contract workflow:** [51575112253](https://github.com/Praneeth0910/RelayX/actions/runs/51575112253) — SUCCESS; 59 tests, 1 warning, 0 failures/errors; compile, Ruff and diff-check passed.
+- **Phase 1 PostgreSQL workflow:** [51575112248](https://github.com/Praneeth0910/RelayX/actions/runs/51575112248) — SUCCESS; fresh migration, idempotence, Alembic head, 67 tests, 1 warning, 0 failures/errors (0.90s); compile, Ruff and diff-check passed.
+- **Phase 0 offline regression:** [51575112289](https://github.com/Praneeth0910/RelayX/actions/runs/51575112289) — SUCCESS on Ubuntu and Windows; each passed 4 doc tests, canonical-state validation, 20 proxy tests and whitespace check.
+- This is documentation/design validation only. No webhook/polling runtime, schema migration, live TMS call, key, customer payload or write was used.
+- PR #7 remains draft for owner/engineering review. The runtime gate remains blocked under ADR-007.
