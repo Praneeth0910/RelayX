@@ -299,6 +299,28 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
     assert confirmed.action_ready is True
 
 
+def test_positive_lookup_for_another_pincode_cannot_authorize_address_action() -> None:
+    decision = evaluate_conversation(
+        context(
+            NdrReasonCode.ADDRESS_ISSUE.value,
+            allowed=frozenset({ActionType.ADDRESS_CORRECTION}),
+            address_fields=AddressCorrectionFields(
+                address_line1="12 Main Road",
+                landmark="Near the post office",
+                city="Chennai",
+                pincode="600001",
+            ),
+            pincode_valid=True,
+            pincode_serviceable=True,
+            validated_pincode="600002",
+        ),
+        extraction(CustomerIntent.ADDRESS_CORRECTION),
+        now=NOW,
+    )
+    assert decision.kind is DecisionKind.VALIDATE_PINCODE
+    assert decision.action_ready is False
+
+
 def test_customer_refusal_requires_one_clarification_then_confirmation() -> None:
     refusal = extraction(CustomerIntent.FIRM_REFUSAL)
     base = context(
