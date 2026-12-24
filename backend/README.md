@@ -44,6 +44,20 @@ uvicorn app.main:app --reload --app-dir backend
 
 The tenant endpoint requires a JWT signed by the trusted issuer using the configured HS256 secret, issuer and audience. Required claims: sub, tenant_id, iss, aud, iat, exp. There is intentionally no public token-issuance endpoint and no X-Tenant-ID override.
 
+## Operator token verification (platform primitive)
+
+The API can optionally validate operator access tokens using a provider-neutral OIDC/JWKS verifier. It remains disabled unless all three settings are configured together:
+
+- `OPERATOR_JWKS_URL` — HTTPS JWKS endpoint for the selected trusted issuer.
+- `OPERATOR_JWT_ISSUER` — exact expected `iss` claim.
+- `OPERATOR_JWT_AUDIENCE` — exact API audience.
+
+Allowed asymmetric algorithms are restricted to `RS256` and `ES256` (default `RS256`). The verified token must contain `principal_type=operator`, `tenant_id`, `sub`, `iat`, `exp`, and a `permissions` string array. Unknown permission values are rejected. The current allowed permission vocabulary is defined by `app.core.operator_auth.OperatorPermission`.
+
+This is token verification only: it does not create users, log users in, issue or refresh tokens, or provide browser cookies. A same-origin BFF must keep browser sessions server-side and send the short-lived access token to the API over the trusted server boundary. Every operator route must enforce a permission dependency; database access must use `get_operator_session` so transaction-local RLS is established from the verified operator tenant.
+
+Leave the JWKS URL, issuer and audience blank to keep operator verification disabled. Do not use the tenant HS256 secret as the operator signing key.
+
 ## Database roles and bootstrap
 
 - relayx_admin is the privileged local bootstrap/migration account. It is never passed into the API container.
