@@ -157,3 +157,6 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 
 | P1-CI-020 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | 1347def5af6bea19e46ddd91143c9cf6f1a9d21c | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI — full workflow | Compile, Ruff, fresh migration, repeat Alembic upgrade, Alembic head, 36 tests, base fetch and diff-check all passed. 1 Starlette deprecation warning; 0 failures/errors. |
+
+
+| P1-CI-021 | [51567103271](https://github.com/Praneeth0910/RelayX/actions/runs/51567103271) | a9b317a251817d0db282472d75bee28d9cb0db6b | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PARTIAL PASS — backend/migration/tests PASS; diff-check FAIL | Full workflow passed compile, Ruff lint/format, fresh migration, repeated Alembic upgrade, Alembic head and 36 tests (1 warning). Final diff-check found three trailing-space Markdown lines in benchmarks.md/current-status.md; removed in b13df0c and cfcbd42. This is a docs whitespace failure after functional gates passed. |
