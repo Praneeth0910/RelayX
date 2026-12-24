@@ -119,3 +119,20 @@
 - **Network observations:** only `127.0.0.1` and `::1`. `sendmsg` enabled/exercised on Ubuntu; API unavailable on Windows and explicitly reported.
 - **PR:** [#3](https://github.com/Praneeth0910/RelayX/pull/3), currently draft/ready for owner review. The PR is not merged by this entry.
 - **Remaining:** ADR-002 and ADR-004 are Proposed, not accepted. Live TMS A/B/C and provider guarantees remain unverified. Phase 1 remains not started.
+
+
+### 2026-12-24 — PR #3 merged to main
+
+- **PR:** [#3 — Phase 0 proxy hardening and canonical conversation state contract](https://github.com/Praneeth0910/RelayX/pull/3).
+- **Merge method:** squash.
+- **Merge commit:** `0abee682f8ee6fe763881a37920fd12dad16f0bd`.
+- **Merged tested head:** `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`.
+- **CI evidence:** push run `51547936155` and PR run `51547940083`; both Ubuntu and Windows jobs passed the entire workflow.
+- **Merged scope:** fragment rejection/redaction, `sendmsg` audit coverage where supported, synthetic regression tests, cross-platform CI, ADR-003/ADR-004 proposals, canonical status docs/validator, benchmarks, experiment registry, current status and Phase 0 report.
+- **No external side effects:** no TMS calls/writes, synthetic shipments, customer messages, migrations or app implementation.
+- **Phase state:** Phase 0 offline-hardening subtask is complete and merged. Phase 0 overall remains blocked on owner acceptance/revision of ADR-002 and ADR-004 and an explicit residual-provider-risk decision. Phase 1 has not started.
+
+### 2026-12-24 — Post-merge status record branch
+
+- Created `docs/phase-0-merge-record` from the merged `main` commit to refresh current status, README, engineering history, experiment registry, benchmark register, phase plan and Phase 0 report.
+- This documentation-only closeout records the verified PR #3 merge without changing any application or TMS behavior.
