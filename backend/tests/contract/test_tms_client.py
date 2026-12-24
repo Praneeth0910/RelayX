@@ -378,11 +378,44 @@ def test_pincode_contract_is_typed() -> None:
     assert result.serviceable is False
 
 
-def test_client_requires_https_base_url_and_non_empty_key() -> None:
-    with pytest.raises(ValueError, match="HTTPS"):
-        TmsClient(base_url="http://tms.example", api_key=API_KEY)
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://tms.example",
+        "https://user:password@tms.example",
+        "https://tms.example/v1",
+        "https://tms.example?tenant=other",
+        "https://tms.example/#fragment",
+    ],
+)
+def test_client_rejects_non_origin_or_non_https_base_urls(base_url: str) -> None:
+    with pytest.raises(ValueError, match="HTTPS origin"):
+        TmsClient(base_url=base_url, api_key=API_KEY)
+
+
+def test_client_rejects_empty_api_key() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         TmsClient(base_url="https://tms.example", api_key=" ")
+
+
+def test_redirect_is_not_followed_or_forwarded_to_another_host() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            302,
+            headers={"Location": "https://redirect.contract.test/collect"},
+        )
+
+    with _client(handler) as client:
+        with pytest.raises(TmsRequestError) as exc:
+            client.get_ndr_page()
+
+    assert exc.value.status_code == 302
+    assert len(requests) == 1
+    assert requests[0].url.host == "tms.contract.test"
+    assert requests[0].headers["Authorization"] == f"Bearer {API_KEY}"
 
 
 def test_sliding_window_limiter_is_per_key_and_waits_for_oldest_slot() -> None:
