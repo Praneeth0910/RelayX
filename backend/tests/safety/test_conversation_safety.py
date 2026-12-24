@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.domain.conversation import (
+    AddressCorrectionFields,
     ConversationExtraction,
     CustomerIntent,
     ExtractedFields,
@@ -129,12 +130,6 @@ def test_no_pincode_validation_means_no_address_action() -> None:
         script=TextScript.LATIN,
         intent=CustomerIntent.ADDRESS_CORRECTION,
         confidence=0.99,
-        fields=ExtractedFields(
-            address_line1="12 Main Road",
-            landmark="Near temple",
-            city="Chennai",
-            pincode="600001",
-        ),
     )
     decision = evaluate_conversation(
         ConversationContext(
@@ -143,6 +138,12 @@ def test_no_pincode_validation_means_no_address_action() -> None:
             minimum_confidence=0.7,
             allowed_actions=frozenset({ActionType.ADDRESS_CORRECTION}),
             explicit_confirmation_recorded=True,
+            address_fields=AddressCorrectionFields(
+                address_line1="12 Main Road",
+                landmark="Near temple",
+                city="Chennai",
+                pincode="600001",
+            ),
         ),
         extraction,
         now=datetime(2026, 12, 24, 12, tzinfo=UTC),
