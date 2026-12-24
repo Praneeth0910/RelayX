@@ -31,10 +31,6 @@ from app.core.operator_auth import (
 )
 from app.core.security import TenantPrincipal, get_current_tenant
 from app.db import session as db_session
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from fastapi import HTTPException
-from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import SecretStr, ValidationError
 
 
 ISSUER = "https://identity.example.test/"
