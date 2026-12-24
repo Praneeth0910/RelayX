@@ -46,7 +46,9 @@ class Settings(BaseSettings):
             raise ValueError("AUTH_JWT_SECRET must contain at least 32 characters")
         return value
 
-    @field_validator("operator_jwks_url", "operator_jwt_issuer", "operator_jwt_audience", mode="before")
+    @field_validator(
+        "operator_jwks_url", "operator_jwt_issuer", "operator_jwt_audience", mode="before"
+    )
     @classmethod
     def normalize_optional_operator_settings(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -58,7 +60,9 @@ class Settings(BaseSettings):
     def validate_operator_jwt_algorithms(cls, value: list[str]) -> list[str]:
         allowed = {"RS256", "ES256"}
         if not value or len(value) != len(set(value)) or not set(value).issubset(allowed):
-            raise ValueError("OPERATOR_JWT_ALGORITHMS must contain unique RS256 and/or ES256 values")
+            raise ValueError(
+                "OPERATOR_JWT_ALGORITHMS must contain unique RS256 and/or ES256 values"
+            )
         return value
 
     @model_validator(mode="after")
