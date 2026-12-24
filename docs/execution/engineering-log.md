@@ -1,0 +1,66 @@
+# RelayX — Engineering Log and Decision Ledger
+
+> Append an entry for each meaningful implementation, experiment, review, merge, schema change or accepted decision. Keep this log factual: identify what was changed, what was actually run, and what remains unverified.
+
+## Repository snapshot
+
+- Repository: `Praneeth0910/RelayX`
+- Default branch: `main`
+- Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
+- Phase branch: `phase/0-security-hardening`
+- Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
+- Phase 1: NOT STARTED
+- Current status: Phase 0 hardening follow-up IN PROGRESS; CI result pending.
+
+## Engineering operating contract
+
+1. One active phase at a time. Implementation sub-branches may be used for isolated changes, but integration occurs through a phase branch and PR.
+2. Every meaningful code change updates the relevant ADR/spec, phase report, engineering log, experiment registry and benchmark register in the same workstream.
+3. Every test/experiment record includes exact commit SHA, environment, command, exit code, counts, duration when available, artifacts, failures and limitations.
+4. A reported test is not an independently verified test. A local test is not CI. An offline mock is not sandbox evidence. Sandbox evidence is not production evidence.
+5. Do not claim a feature is implemented because its specification exists.
+6. Merge only after the phase gate is satisfied and the user has authorized merge as part of the staged execution approach. Never force-push or push directly to `main`.
+7. External side effects (synthetic shipment provisioning, TMS writes, customer messaging, payment changes, RTO or opt-out) require scoped authorization and valid sandbox credentials held outside chat/repo.
+
+## Entries
+
+### 2026-12-24 — Phase 0 baseline and ADR-002 merged
+
+- **Change:** Phase 0 baseline report and proposed ADR-002 published with experiment branch reconciliation, action conflict matrix, endpoint-specific reconciliation evidence, consent/action separation and dispatch fencing.
+- **GitHub:** PR #2 merged; merge commit `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+- **Evidence recorded in PR:** Previous offline candidate reported 44 tests and 64 subtests passed; 26 Python and 8 PowerShell files linted; 135-file targeted scan found zero non-placeholder matches.
+- **Important limitation:** These results were reported by the prior execution agent. They were not rerun by this session. No application tests, database migrations, live TMS calls or synthetic shipments were run.
+- **Decision state:** ADR-002 remains proposed, not accepted. Conversation status vocabulary and provider guarantees remain open. Phase 1 was not started.
+
+### 2026-12-24 — Phase 0 security-hardening branch started
+
+- **Branch:** `phase/0-security-hardening`, fast-forwarded to the current `main` merge commit before changes.
+- **Reason:** Keep follow-up security fixes isolated from `main` and preserve the merged Phase 0 baseline.
+- **Changes committed:**
+  - `e54f716` — redact request-target fragments in proxy evidence.
+  - `39f6955` — reject fragment-bearing HTTP request targets before upstream forwarding.
+  - `8c42eb4` — guard `socket.sendmsg` explicit destinations where supported.
+  - `5b64aff` — add parent/child `sendmsg` probes and clarify Python-level guard limits.
+  - `0e4fc64` — add synthetic fragment-credential regression test.
+  - `e473a91` — document the network guard's trust boundary in code.
+  - `c0a7e3c` — add cross-platform GitHub Actions workflow.
+- **Tests:** CI run `51545888619` was triggered by push and was IN PROGRESS when this log was prepared. No pass is claimed yet.
+- **Local execution limitation:** A direct public GitHub clone attempt from the execution container failed because DNS resolution for github.com was unavailable. Therefore no local pytest/unittest result is claimed by this session; GitHub Actions is the executable verification path.
+- **External operations:** No TMS requests, synthetic shipments, customer messages, payment actions, production endpoints or migrations were used.
+
+## Current decisions (summary)
+
+| ID | Decision | Status |
+|---|---|---|
+| ADR-001 | One active conversation per NDR event; shipment may have multiple NDR events and historical conversations | Existing accepted domain decision |
+| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Proposed; owner acceptance still required |
+| ADR-003 | Offline proxy evidence must reject/redact fragments and test all supported Python network egress entry points, including `sendmsg`; Python monkeypatch is not an OS sandbox | Proposed; CI pending |
+
+## Open items
+
+- Confirm final CI results for this branch on Ubuntu and Windows.
+- Obtain an independent review not performed by the PR author/implementation agent.
+- Resolve workflow/schema conversation-state vocabulary mismatch.
+- Owner review and acceptance of ADR-002 and any provider risks deferred without live A/B/C experiments.
+- Live TMS experiments A/B/C remain BLOCKED pending credentials and scoped authorization.
+- Phase 1 remains NOT STARTED.
