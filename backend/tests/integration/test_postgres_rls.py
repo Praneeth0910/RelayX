@@ -265,8 +265,6 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
                     .values(disposition="CONFLICT")
                 )
 
-
-
 def _seed_outbox_item(
     session: Session,
     tenant_id,
@@ -317,16 +315,12 @@ def test_ndr_outbox_claim_uses_skip_locked_and_increments_fence(
     with Session(postgres_engine) as seed:
         with seed.begin():
             _set_tenant(seed, tenant_a)
-            item_id = _seed_outbox_item(
-                seed, tenant_a, brand_a, available_at=current
-            )
+            item_id = _seed_outbox_item(seed, tenant_a, brand_a, available_at=current)
 
     with Session(postgres_engine) as first, Session(postgres_engine) as second:
         with first.begin():
             _set_tenant(first, tenant_a)
-            first_lease = claim_ndr_outbox_items(
-                first, tenant_a, worker_id="worker-a", now=current
-            )
+            first_lease = claim_ndr_outbox_items(first, tenant_a, worker_id="worker-a", now=current)
             assert len(first_lease) == 1
             assert first_lease[0].item_id == item_id
             assert first_lease[0].attempt == 1
@@ -383,19 +377,13 @@ def test_expired_ndr_outbox_lease_is_reclaimed_and_old_fence_rejected(
             assert new_lease.fencing_token == old_lease.fencing_token + 1
             assert new_lease.attempt == old_lease.attempt + 1
             with pytest.raises(NdrOutboxLeaseError):
-                complete_ndr_outbox_item(
-                    session, old_lease, now=current + timedelta(seconds=12)
-                )
-            complete_ndr_outbox_item(
-                session, new_lease, now=current + timedelta(seconds=12)
-            )
+                complete_ndr_outbox_item(session, old_lease, now=current + timedelta(seconds=12))
+            complete_ndr_outbox_item(session, new_lease, now=current + timedelta(seconds=12))
 
         with session.begin():
             _set_tenant(session, tenant_a)
             row = session.scalar(
-                select(NdrIngestionOutbox).where(
-                    NdrIngestionOutbox.id == new_lease.item_id
-                )
+                select(NdrIngestionOutbox).where(NdrIngestionOutbox.id == new_lease.item_id)
             )
             assert row is not None
             assert row.status == "COMPLETED"
@@ -434,12 +422,15 @@ def test_ndr_outbox_retry_uses_bounded_exponential_backoff_then_dead_letters(
 
         with session.begin():
             _set_tenant(session, tenant_a)
-            assert claim_ndr_outbox_items(
-                session,
-                tenant_a,
-                worker_id="retry-worker",
-                now=current + timedelta(seconds=5),
-            ) == ()
+            assert (
+                claim_ndr_outbox_items(
+                    session,
+                    tenant_a,
+                    worker_id="retry-worker",
+                    now=current + timedelta(seconds=5),
+                )
+                == ()
+            )
             second = claim_ndr_outbox_items(
                 session,
                 tenant_a,
@@ -482,9 +473,7 @@ def test_ndr_outbox_retry_uses_bounded_exponential_backoff_then_dead_letters(
         with session.begin():
             _set_tenant(session, tenant_a)
             row = session.scalar(
-                select(NdrIngestionOutbox).where(
-                    NdrIngestionOutbox.id == third.item_id
-                )
+                select(NdrIngestionOutbox).where(NdrIngestionOutbox.id == third.item_id)
             )
             assert row is not None
             assert row.status == "DEAD_LETTER"
@@ -506,9 +495,7 @@ def test_ndr_outbox_tenant_context_is_required_and_nonretryable_is_dead_lettered
         with session.begin():
             _set_tenant(session, tenant_b)
             with pytest.raises(PermissionError):
-                claim_ndr_outbox_items(
-                    session, tenant_a, worker_id="wrong-tenant", now=current
-                )
+                claim_ndr_outbox_items(session, tenant_a, worker_id="wrong-tenant", now=current)
 
         with session.begin():
             _set_tenant(session, tenant_a)
