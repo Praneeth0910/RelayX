@@ -947,6 +947,7 @@ def test_action_intent_is_rejected_when_brand_disallows_action_type(
         assert _count(session, Action, scenario.tenant_id) == 1
         assert _count(session, OutboxEvent, scenario.tenant_id) == 1
 
+
 def test_concurrent_workers_same_shipment_only_one_claims_permit(
     postgres_engine: Engine,
     scenario: ActionScenario,
@@ -1142,4 +1143,3 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
             )
             == 2
         )
-
