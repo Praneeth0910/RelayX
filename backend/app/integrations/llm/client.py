@@ -12,7 +12,7 @@ from app.domain.conversation import (
     NdrReasonCode,
     SupportedLanguage,
 )
-from app.integrations.llm.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+from app.integrations.llm.prompt_assets import PROMPT_VERSION, SYSTEM_PROMPT
 from app.integrations.llm.redaction import RedactedText
 
 
