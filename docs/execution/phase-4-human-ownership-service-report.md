@@ -12,7 +12,7 @@
 - Merge commit: `c82b36dbdf98a58f1397789f03dd75751f8e813f`.
 - No schema, Alembic migration, SENTINEL-owned file, PIXEL frontend file or infrastructure path is changed.
 
-## Implemented in this candidate
+## Implemented in accepted PR #49
 
 - `backend/app/services/conversations/human_ownership.py` provides transaction-local `takeover_conversation` and `release_conversation` services. Both require a verified immutable `OperatorPrincipal`, the matching takeover/release permission, an active transaction and an RLS tenant value equal to the principal tenant.
 - Lock order is Conversation first, followed by active `HumanIntervention` rows in stable `created_at, id` order, then relevant Action rows in stable order. No `updated_at` optimistic version or CAS semantics are claimed.
