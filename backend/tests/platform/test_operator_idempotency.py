@@ -1,0 +1,587 @@
+"""Unit and PostgreSQL platform tests for the operator-request idempotency store."""
+
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import UUID, uuid4
+
+import pytest
+from app.core.config import Settings, get_settings
+from app.core.operator_auth import OperatorPermission, OperatorPrincipal
+from app.core.operator_idempotency import (
+    InvalidIdempotencyKeyError,
+    OperatorIdempotencyConflictError,
+    OperatorIdempotencyError,
+    OperatorIdempotencyOperation,
+    OperatorIdempotencyOutcome,
+    OperatorIdempotencyStateError,
+    begin_operator_idempotency,
+    cleanup_expired_operator_idempotency,
+    complete_operator_idempotency,
+    compute_canonical_request_hash,
+    compute_idempotency_key_digest,
+    normalize_idempotency_key,
+    sanitize_replay_projection,
+)
+from app.db.models import (
+    Brand,
+    Conversation,
+    HumanIntervention,
+    NdrEvent,
+    OperatorRequestIdempotency,
+    Shipment,
+    Tenant,
+)
+from app.db.session import build_engine, set_tenant_context
+from app.domain.enums import ConversationStatus
+from app.services.conversations.human_ownership import takeover_conversation
+from pydantic import SecretStr, ValidationError
+from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.orm import Session
+
+_TEST_HMAC_SECRET = SecretStr("test-operator-idempotency-hmac-secret-32chars-min")
+_TEST_JWT_SECRET = "test-only-signing-secret-not-for-production-0001"
+
+
+def _make_principal(
+    tenant_id: UUID,
+    subject: str = "op-user-1",
+    permissions: frozenset[OperatorPermission] | None = None,
+) -> OperatorPrincipal:
+    return OperatorPrincipal(
+        tenant_id=tenant_id,
+        subject=subject,
+        permissions=permissions
+        or frozenset(
+            {
+                OperatorPermission.CONVERSATION_TAKEOVER,
+                OperatorPermission.CONVERSATION_RELEASE,
+            }
+        ),
+        expires_at=datetime.now(UTC) + timedelta(minutes=15),
+        issuer="https://idp.example.test",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pure unit tests (no PostgreSQL required)
+# ---------------------------------------------------------------------------
+
+
+def test_settings_reject_short_or_reused_idempotency_hmac_secret() -> None:
+    with pytest.raises(ValidationError, match="at least 32"):
+        Settings(
+            auth_jwt_secret=SecretStr(_TEST_JWT_SECRET),
+            operator_idempotency_hmac_secret=SecretStr("too-short"),
+        )
+
+    with pytest.raises(ValidationError, match="must not reuse AUTH_JWT_SECRET"):
+        Settings(
+            auth_jwt_secret=SecretStr(_TEST_JWT_SECRET),
+            operator_idempotency_hmac_secret=SecretStr(_TEST_JWT_SECRET),
+        )
+
+
+def test_key_normalization_and_versioned_hmac_digest() -> None:
+    with pytest.raises(InvalidIdempotencyKeyError):
+        normalize_idempotency_key("short-key")
+
+    key = "op-takeover-req-0123456789abcdef"
+    d1 = compute_idempotency_key_digest(key, hmac_secret=_TEST_HMAC_SECRET, key_version=1)
+    d2 = compute_idempotency_key_digest(key, hmac_secret=_TEST_HMAC_SECRET, key_version=2)
+
+    assert len(d1) == 32
+    assert len(d2) == 32
+    assert d1 != d2
+    assert key.encode("utf-8") not in d1
+
+
+def test_canonical_request_hash_is_order_independent_and_operation_bound() -> None:
+    h1 = compute_canonical_request_hash(
+        operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+        request_payload={"conversation_id": "abc", "reason": "escalation"},
+    )
+    h2 = compute_canonical_request_hash(
+        operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+        request_payload={"reason": "escalation", "conversation_id": "abc"},
+    )
+    h3 = compute_canonical_request_hash(
+        operation=OperatorIdempotencyOperation.CONVERSATION_RELEASE,
+        request_payload={"reason": "escalation", "conversation_id": "abc"},
+    )
+
+    assert h1 == h2
+    assert h1 != h3
+
+
+def test_sanitize_replay_projection_rejects_non_allowlisted_keys() -> None:
+    clean = sanitize_replay_projection(
+        {"operation": "conversation:takeover", "human_owned": True, "status": "HUMAN_QUEUE"}
+    )
+    assert clean["schema_version"] == 1
+
+    with pytest.raises(OperatorIdempotencyError, match="non-allowlisted"):
+        sanitize_replay_projection({"customer_phone": "+919999999999"})
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL integration & concurrency tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def postgres_engine() -> Engine:
+    engine = build_engine(get_settings().database_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        engine.dispose()
+        if (
+            get_settings().app_env == "test"
+            and os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1"
+        ):
+            pytest.fail(f"PostgreSQL platform tests are required but DB is unavailable: {exc}")
+        pytest.skip(f"PostgreSQL platform database unavailable: {exc}")
+    yield engine
+    engine.dispose()
+
+
+def _seed_conversation(engine: Engine) -> tuple[UUID, UUID]:
+    tenant_id = uuid4()
+    brand_id = uuid4()
+    shipment_id = uuid4()
+    ndr_id = uuid4()
+    conversation_id = uuid4()
+
+    with Session(engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        session.execute(
+            insert(Tenant).values(
+                id=tenant_id,
+                name=f"idem-tenant-{tenant_id}",
+                tms_secret_ref="secret://test-only",
+            )
+        )
+        session.execute(
+            insert(Brand).values(
+                id=brand_id,
+                tenant_id=tenant_id,
+                name=f"idem-brand-{brand_id}",
+                allowed_actions=[],
+                supported_languages=["en"],
+                config={},
+            )
+        )
+        session.execute(
+            insert(Shipment).values(
+                id=shipment_id,
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                awb_lookup_hmac=os.urandom(32),
+                tms_status="NDR",
+                payment_mode="COD",
+            )
+        )
+        session.execute(
+            insert(NdrEvent).values(
+                id=ndr_id,
+                tenant_id=tenant_id,
+                shipment_id=shipment_id,
+                tms_ndr_id=f"ndr-{ndr_id}",
+                reason_code="CUSTOMER_NOT_REACHABLE",
+                attempt_no=1,
+                attempted_at=datetime.now(UTC),
+                source="webhook",
+                payload_hash=os.urandom(32),
+            )
+        )
+        session.execute(
+            insert(Conversation).values(
+                id=conversation_id,
+                tenant_id=tenant_id,
+                shipment_id=shipment_id,
+                ndr_event_id=ndr_id,
+                state=ConversationStatus.ACTIVE.value,
+                language="en",
+                human_owned=False,
+            )
+        )
+
+    return tenant_id, conversation_id
+
+
+def test_same_key_same_payload_replays_and_executes_one_transition(
+    postgres_engine: Engine,
+) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-replay-1")
+    idem_key = f"takeover-{uuid4()}"
+    payload = {"conversation_id": str(conversation_id), "reason": "Customer requested agent"}
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        decision1 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert decision1.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert decision1.reservation is not None
+
+        result = takeover_conversation(
+            session,
+            principal,
+            conversation_id=conversation_id,
+            reason=payload["reason"],
+        )
+        complete_operator_idempotency(
+            session,
+            decision1.reservation,
+            status_code=200,
+            projection={
+                "operation": OperatorIdempotencyOperation.CONVERSATION_TAKEOVER.value,
+                "conversation_id": str(result.conversation_id),
+                "human_owned": result.human_owned,
+                "human_owner_id": result.human_owner_id,
+                "status": result.state,
+            },
+        )
+
+    # Replay with exact same key and payload
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        decision2 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert decision2.outcome == OperatorIdempotencyOutcome.REPLAY
+        assert decision2.response_status_code == 200
+        assert decision2.response_version == 1
+        assert decision2.response_projection == {
+            "schema_version": 1,
+            "operation": "conversation:takeover",
+            "conversation_id": str(conversation_id),
+            "human_owned": True,
+            "human_owner_id": "op-replay-1",
+            "status": ConversationStatus.HUMAN_QUEUE.value,
+        }
+
+        intervention_count = session.scalar(
+            select(func.count(HumanIntervention.id)).where(
+                HumanIntervention.conversation_id == conversation_id
+            )
+        )
+        assert intervention_count == 1
+
+
+def test_same_key_different_payload_raises_conflict(postgres_engine: Engine) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-conflict-1")
+    idem_key = f"takeover-{uuid4()}"
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        d1 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload={"conversation_id": str(conversation_id), "reason": "reason-A"},
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d1.reservation is not None
+        complete_operator_idempotency(
+            session,
+            d1.reservation,
+            status_code=200,
+            projection={"conversation_id": str(conversation_id), "human_owned": True},
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        with pytest.raises(OperatorIdempotencyConflictError):
+            begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=idem_key,
+                request_payload={"conversation_id": str(conversation_id), "reason": "reason-B"},
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+
+
+def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
+    postgres_engine: Engine,
+) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-concurrent-1")
+    idem_key = f"takeover-concurrent-{uuid4()}"
+    payload = {"conversation_id": str(conversation_id), "reason": "concurrent-test"}
+    barrier = Barrier(2)
+
+    def _worker() -> OperatorIdempotencyOutcome:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            barrier.wait(timeout=5)
+            decision = begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=idem_key,
+                request_payload=payload,
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+            if decision.outcome == OperatorIdempotencyOutcome.ACQUIRED:
+                assert decision.reservation is not None
+                res = takeover_conversation(
+                    session,
+                    principal,
+                    conversation_id=conversation_id,
+                    reason=payload["reason"],
+                )
+                complete_operator_idempotency(
+                    session,
+                    decision.reservation,
+                    status_code=200,
+                    projection={
+                        "conversation_id": str(res.conversation_id),
+                        "human_owned": res.human_owned,
+                    },
+                )
+            return decision.outcome
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: _worker(), range(2)))
+
+    assert sorted(o.value for o in outcomes) == ["ACQUIRED", "REPLAY"]
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        count = session.scalar(
+            select(func.count(HumanIntervention.id)).where(
+                HumanIntervention.conversation_id == conversation_id
+            )
+        )
+        assert count == 1
+
+
+def test_rollback_before_completion_allows_next_caller_to_acquire(
+    postgres_engine: Engine,
+) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-rollback-1")
+    idem_key = f"takeover-rollback-{uuid4()}"
+    payload = {"conversation_id": str(conversation_id), "reason": "rollback-test"}
+
+    # Caller 1 acquires and rolls back
+    with Session(postgres_engine) as session:
+        session.begin()
+        set_tenant_context(session, tenant_id)
+        d1 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d1.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        session.rollback()
+
+    # Caller 2 acquires cleanly
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        d2 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d2.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d2.reservation is not None
+        complete_operator_idempotency(
+            session,
+            d2.reservation,
+            status_code=200,
+            projection={"conversation_id": str(conversation_id), "human_owned": True},
+        )
+
+
+def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) -> None:
+    tenant_a, conv_a = _seed_conversation(postgres_engine)
+    tenant_b, conv_b = _seed_conversation(postgres_engine)
+    shared_key = f"shared-idem-key-{uuid4()}"
+    payload = {"resource": "same-shape"}
+
+    p_a1 = _make_principal(tenant_a, "op-shared")
+    p_b1 = _make_principal(tenant_b, "op-shared")
+    p_a2 = _make_principal(tenant_a, "op-other")
+
+    # Tenant A, op-shared, takeover
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a)
+        d = begin_operator_idempotency(
+            session,
+            p_a1,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=shared_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d.reservation is not None
+        complete_operator_idempotency(
+            session, d.reservation, status_code=200, projection={"conversation_id": str(conv_a)}
+        )
+
+    # Tenant B, same operator_subject, same operation, same key -> isolated
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_b)
+        d_b = begin_operator_idempotency(
+            session,
+            p_b1,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=shared_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d_b.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        visible_rows = session.scalars(select(OperatorRequestIdempotency.tenant_id)).all()
+        assert all(t == tenant_b for t in visible_rows)
+
+    # Tenant A, different operator_subject, same operation, same key -> isolated
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a)
+        d_op = begin_operator_idempotency(
+            session,
+            p_a2,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=shared_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
+
+    # Tenant A, same operator_subject, different operation, same key -> isolated
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a)
+        d_other_op = begin_operator_idempotency(
+            session,
+            p_a1,
+            operation=OperatorIdempotencyOperation.CONVERSATION_RELEASE,
+            idempotency_key=shared_key,
+            request_payload=payload,
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert d_other_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
+
+
+def test_expiry_reuse_and_least_privilege_delete_restriction(
+    postgres_engine: Engine,
+) -> None:
+    tenant_id, conv_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-expiry-1")
+    idem_key = f"takeover-expiry-{uuid4()}"
+    t0 = datetime.now(UTC)
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        d1 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload={"conversation_id": str(conv_id), "step": 1},
+            hmac_secret=_TEST_HMAC_SECRET,
+            ttl=timedelta(seconds=10),
+            now=t0,
+        )
+        assert d1.reservation is not None
+        complete_operator_idempotency(
+            session,
+            d1.reservation,
+            status_code=200,
+            projection={"conversation_id": str(conv_id)},
+            now=t0,
+        )
+
+        # Runtime role (relayx_app) must NOT have DELETE privilege
+        with pytest.raises((ProgrammingError, DBAPIError)):
+            session.execute(
+                delete(OperatorRequestIdempotency).where(
+                    OperatorRequestIdempotency.id == d1.reservation.record_id
+                )
+            )
+
+    # Reuse after expiry succeeds via UPDATE without DELETE
+    t_expired = t0 + timedelta(seconds=20)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        d2 = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload={"conversation_id": str(conv_id), "step": 2},
+            hmac_secret=_TEST_HMAC_SECRET,
+            ttl=timedelta(seconds=30),
+            now=t_expired,
+        )
+        assert d2.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d2.reservation is not None
+        complete_operator_idempotency(
+            session,
+            d2.reservation,
+            status_code=200,
+            projection={"conversation_id": str(conv_id)},
+            now=t_expired,
+        )
+
+    # If MIGRATION_DATABASE_URL is configured, verify privileged cleanup deletes expired rows
+    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if migration_url:
+        admin_engine = build_engine(migration_url)
+        try:
+            with Session(admin_engine) as admin_session, admin_session.begin():
+                deleted = cleanup_expired_operator_idempotency(
+                    admin_session, now=t_expired + timedelta(seconds=60)
+                )
+                assert deleted >= 1
+        finally:
+            admin_engine.dispose()
+
+
+def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
+    tenant_id, _ = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-rls-1")
+
+    with Session(postgres_engine) as session, session.begin():
+        with pytest.raises(OperatorIdempotencyStateError, match="Missing"):
+            begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=f"rls-fail-{uuid4()}",
+                request_payload={"x": 1},
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+
+    # Direct raw SQL query without relayx.tenant_id returns zero rows (RLS fail-closed)
+    with Session(postgres_engine) as session, session.begin():
+        rows = session.scalars(select(OperatorRequestIdempotency.id)).all()
+        assert rows == []

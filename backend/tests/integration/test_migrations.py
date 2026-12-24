@@ -49,6 +49,7 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "consent_records",
         "human_interventions",
         "audit_events",
+        "operator_request_idempotency",
     }
     assert expected.issubset(tables)
 
@@ -86,6 +87,7 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "consent_records",
         "human_interventions",
         "audit_events",
+        "operator_request_idempotency",
     ]
     with engine.connect() as connection:
         rows = connection.execute(

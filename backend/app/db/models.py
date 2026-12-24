@@ -796,3 +796,54 @@ class AuditEvent(Base, UUIDPrimaryKey, CreatedAt):
     before_redacted: Mapped[dict | None] = mapped_column(JSONB)
     after_redacted: Mapped[dict | None] = mapped_column(JSONB)
     correlation_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+
+
+class OperatorRequestIdempotency(Base, UUIDPrimaryKey, CreatedAt):
+    __tablename__ = "operator_request_idempotency"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        UniqueConstraint(
+            "tenant_id",
+            "operator_subject",
+            "operation",
+            "idempotency_key_digest",
+            name="uq_op_idempotency_scope_key",
+        ),
+        CheckConstraint(
+            "length(trim(operator_subject)) > 0",
+            name="ck_op_idempotency_subject_nonempty",
+        ),
+        CheckConstraint(
+            "key_version > 0",
+            name="ck_op_idempotency_key_version_positive",
+        ),
+        CheckConstraint(
+            "status IN ('IN_PROGRESS', 'COMPLETED')",
+            name="ck_op_idempotency_status_valid",
+        ),
+        CheckConstraint(
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL "
+            "AND response_version IS NOT NULL AND response_version > 0 "
+            "AND response_status_code IS NOT NULL "
+            "AND response_status_code BETWEEN 100 AND 599 "
+            "AND response_projection IS NOT NULL) "
+            "OR (status = 'IN_PROGRESS' AND completed_at IS NULL "
+            "AND response_version IS NULL AND response_status_code IS NULL "
+            "AND response_projection IS NULL)",
+            name="ck_op_idempotency_completion_fields",
+        ),
+        Index("ix_op_idempotency_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    operator_subject: Mapped[str] = mapped_column(String(256), nullable=False)
+    operation: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    response_version: Mapped[int | None] = mapped_column(Integer)
+    response_status_code: Mapped[int | None] = mapped_column(Integer)
+    response_projection: Mapped[dict | None] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -461,3 +461,29 @@ A later owner decision must select the identity provider/provisioning boundary a
 - FORGE's eight persistence questions were answered with source-backed current-schema semantics and explicit gaps in [Issue #30 comment 8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). No schema or migration change was required for this bounded operator-auth increment.
 
 The CI evidence above refers to the exact code head shown. The consolidated PR also carries this final evidence-record update; its pull-request-triggered checks must remain green on the resulting PR head before merge.
+
+
+---
+
+## 14. Operator-Request Idempotency Store (Issue #30)
+
+### 14.1 Design checkpoint
+
+- **Table:** `operator_request_idempotency` (Alembic revision `0004_operator_request_idempotency`, parent `0003_action_dispatch_runtime`).
+- **Scope & uniqueness:** `UNIQUE (tenant_id, operator_subject, operation, idempotency_key_digest)` where `operation` is a closed vocabulary (`conversation:takeover`, `conversation:release`, `message:send`, `brand:write`) and `idempotency_key_digest` is a 32-byte versioned, domain-separated HMAC-SHA256 digest (`relayx:op-idempotency:v<key_version>:<key>`).
+- **Secret isolation:** `OPERATOR_IDEMPOTENCY_HMAC_SECRET` (`>= 32` chars) is validated independently in `Settings` and explicitly rejected if equal to `AUTH_JWT_SECRET`.
+- **Canonical request binding:** `request_hash` is SHA-256 over canonical JSON (`sort_keys=True`, `separators=(",", ":")`, `allow_nan=False`) of `{operation, payload}`.
+- **Caller-owned transaction:** `begin_operator_idempotency` and `complete_operator_idempotency` operate exclusively on the caller's active SQLAlchemy `Session` and verified `OperatorPrincipal`—they never open, commit, or roll back a second transaction.
+- **Concurrency & rollback:** `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... FOR UPDATE` serializes concurrent same-key callers until the owner commits or rolls back. Rollback releases the reservation cleanly.
+- **RLS & least-privilege grants:** `ENABLE` + `FORCE ROW LEVEL SECURITY` with `relayx_tenant_isolation` (`NULLIF(current_setting('relayx.tenant_id', true), '')::uuid`). Accounts for `0001`'s broad default `relayx_app` grants by explicitly granting `SELECT, INSERT, UPDATE` and revoking `DELETE` from `relayx_app`. Expired slots are reused in-place via `UPDATE`; `cleanup_expired_operator_idempotency` is reserved for a privileged maintenance role.
+- **Allowlisted replay projection:** `response_projection` is versioned (`schema_version`) and restricted to an explicit allowlist of non-PII status/identifier keys.
+
+### 14.2 Files changed
+
+- `backend/app/core/config.py`
+- `backend/app/core/operator_idempotency.py`
+- `backend/app/db/models.py`
+- `backend/app/db/migrations/versions/0004_operator_request_idempotency.py`
+- `backend/tests/integration/test_migrations.py`
+- `backend/tests/platform/test_operator_idempotency.py`
+- `docs/execution/sentinel-workstream.md`
