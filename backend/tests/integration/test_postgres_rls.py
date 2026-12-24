@@ -3,14 +3,14 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, insert, select, text, update
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import AuditEvent, Brand, Tenant
 from app.db.session import build_engine
+from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 
 @pytest.fixture(scope="module")
