@@ -20,9 +20,10 @@ def postgres_engine() -> Engine:
             connection.execute(text("SELECT 1"))
     except Exception as exc:
         engine.dispose()
-        if get_settings().app_env == "test" and __import__("os").environ.get(
-            "RELAYX_REQUIRE_POSTGRES_TESTS"
-        ) == "1":
+        if (
+            get_settings().app_env == "test"
+            and __import__("os").environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1"
+        ):
             pytest.fail(f"PostgreSQL integration tests are required but DB is unavailable: {exc}")
         pytest.skip(f"PostgreSQL integration database unavailable: {exc}")
     yield engine
@@ -76,9 +77,7 @@ def _set_tenant(session: Session, tenant_id) -> None:
     )
 
 
-def test_tenant_a_cannot_read_tenant_b_rows(
-    postgres_engine: Engine, tenant_pair: tuple
-) -> None:
+def test_tenant_a_cannot_read_tenant_b_rows(postgres_engine: Engine, tenant_pair: tuple) -> None:
     tenant_a, tenant_b, brand_a, brand_b = tenant_pair
     with Session(postgres_engine) as session, session.begin():
         _set_tenant(session, tenant_a)
@@ -89,9 +88,7 @@ def test_tenant_a_cannot_read_tenant_b_rows(
     assert tenant_b != tenant_a
 
 
-def test_tenant_a_cannot_write_tenant_b_rows(
-    postgres_engine: Engine, tenant_pair: tuple
-) -> None:
+def test_tenant_a_cannot_write_tenant_b_rows(postgres_engine: Engine, tenant_pair: tuple) -> None:
     tenant_a, tenant_b, _, _ = tenant_pair
     new_brand_id = uuid4()
 
@@ -172,7 +169,5 @@ def test_append_only_audit_events_reject_updates(
                 {"tenant_id": str(tenant_a)},
             )
             connection.execute(
-                update(AuditEvent)
-                .where(AuditEvent.id == event_id)
-                .values(event_type="TAMPERED")
+                update(AuditEvent).where(AuditEvent.id == event_id).values(event_type="TAMPERED")
             )
