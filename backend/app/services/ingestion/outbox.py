@@ -87,9 +87,15 @@ def claim_ndr_outbox_items(
     """
 
     worker = _validate_worker(worker_id)
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 100:
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or not 1 <= batch_size <= 100
+    ):
         raise ValueError("batch_size must be an integer between 1 and 100")
-    if not isinstance(lease_ttl, timedelta) or not timedelta(seconds=1) <= lease_ttl <= timedelta(hours=1):
+    if not isinstance(lease_ttl, timedelta) or not timedelta(seconds=1) <= lease_ttl <= timedelta(
+        hours=1
+    ):
         raise ValueError("lease_ttl must be between one second and one hour")
 
     _require_transaction_tenant(session, tenant_id)
@@ -208,7 +214,11 @@ def retry_ndr_outbox_item(
 
     if not isinstance(retryable, bool):
         raise TypeError("retryable must be a boolean")
-    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 32:
+    if (
+        isinstance(max_attempts, bool)
+        or not isinstance(max_attempts, int)
+        or not 1 <= max_attempts <= 32
+    ):
         raise ValueError("max_attempts must be an integer between 1 and 32")
     if (
         isinstance(base_delay_seconds, bool)
