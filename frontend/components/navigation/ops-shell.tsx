@@ -27,14 +27,14 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
   return (
     <div className="ops-frame">
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <aside className="ops-sidebar" aria-label="Primary navigation">
+      <aside className="ops-sidebar" aria-label="Operations sidebar">
         <Link className="brand-lockup" href="/dashboard" aria-label="RelayX operations overview">
           <span className="brand-mark" aria-hidden="true"><Activity size={17} strokeWidth={2.2} /></span>
           <span className="brand-wordmark"><strong>relay<span>x</span></strong><small>DELIVERY RECOVERY</small></span>
         </Link>
         <div className="sidebar-section">
           <span className="sidebar-label">WORKSPACE</span>
-          <nav className="primary-nav">
+          <nav className="primary-nav" aria-label="Primary navigation">
             {navigation.map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               const Icon = item.icon;
