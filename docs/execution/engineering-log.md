@@ -136,3 +136,14 @@
 
 - Created `docs/phase-0-merge-record` from the merged `main` commit to refresh current status, README, engineering history, experiment registry, benchmark register, phase plan and Phase 0 report.
 - This documentation-only closeout records the verified PR #3 merge without changing any application or TMS behavior.
+
+
+### 2026-12-24 — Owner accepted ADRs; Phase 1 started
+
+- **Owner decision:** ADR-002 and ADR-004 approved in conversation on 2026-12-24.
+- **Risk disposition:** TMS experiments P0-TMS-A/B/C explicitly deferred for the initial build. Provider idempotency, changed-payload conflict, concurrency and reconciliation guarantees remain UNVERIFIED.
+- **Mandatory controls:** one TMS write in flight per shipment; durable STARTED attempt and one-shot permit before I/O; immutable action identity/payload; ambiguous writes fail closed into reconciliation/HUMAN_REVIEW; no blind retries or new idempotency keys.
+- **Phase 0:** accepted via offline-only exit; no live TMS write is authorized.
+- **Phase 1:** branch `phase/1-backend-foundation` created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
+- **Stack decision:** ADR-005 accepts Python 3.11, FastAPI, Pydantic v2, synchronous SQLAlchemy 2.1 + psycopg 3, Alembic and PostgreSQL RLS. Redis deferred until a later phase needs it.
+- **Scope:** backend foundation only; no live TMS, external messages, action dispatch, LLM, frontend or production deployment.
