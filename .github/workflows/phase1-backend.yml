@@ -1,0 +1,124 @@
+name: Phase 1 backend foundation
+
+on:
+  push:
+    branches:
+      - phase/1-backend-foundation
+    paths:
+      - "backend/**"
+      - "docs/execution/**"
+      - "docs/database-schema.md"
+      - "docker-compose.yml"
+      - "Makefile"
+      - ".env.example"
+      - ".github/workflows/phase1-backend.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "docs/execution/**"
+      - "docs/database-schema.md"
+      - "docker-compose.yml"
+      - "Makefile"
+      - ".env.example"
+      - ".github/workflows/phase1-backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend-postgres:
+    name: Backend foundation / PostgreSQL 16
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: relayx
+          POSTGRES_USER: relayx_admin
+          POSTGRES_PASSWORD: relayx_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relayx_admin -d relayx"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      APP_ENV: test
+      LOG_LEVEL: WARNING
+      AUTH_JWT_SECRET: test-only-signing-secret-not-for-production-0001
+      AUTH_JWT_ISSUER: relayx-test
+      AUTH_JWT_AUDIENCE: relayx-api-test
+      DATABASE_URL: postgresql+psycopg://relayx_app:relayx_app@127.0.0.1:5432/relayx
+      RELAYX_REQUIRE_POSTGRES_TESTS: "1"
+      ENABLE_EVAL_ENDPOINTS: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend and test dependencies
+        working-directory: backend
+        run: python -m pip install -e ".[dev]"
+
+      - name: Create least-privilege application role
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          connection_url = os.environ["MIGRATION_DATABASE_URL"].replace("+psycopg", "")
+          with psycopg.connect(connection_url) as connection:
+              connection.execute(
+                  "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
+              )
+              connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
+              connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
+          PY
+
+      - name: Compile backend
+        run: python -m compileall -q backend/app backend/tests
+
+      - name: Ruff lint
+        run: ruff check --config backend/pyproject.toml backend
+
+      - name: Ruff format
+        run: ruff format --check --config backend/pyproject.toml backend
+
+      - name: Migrate fresh PostgreSQL database
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: alembic -c backend/alembic.ini upgrade head
+
+      - name: Verify migration idempotence
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: alembic -c backend/alembic.ini upgrade head
+
+      - name: Verify migration head
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: alembic -c backend/alembic.ini current
+
+      - name: Run backend unit and PostgreSQL integration tests
+        run: python -m pytest -c backend/pyproject.toml backend/tests -v
+
+      - name: Fetch base branch for patch checks
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check origin/main...HEAD

@@ -1,0 +1,13 @@
+\getenv app_password RELAYX_APP_PASSWORD
+CREATE ROLE relayx_app
+    LOGIN
+    PASSWORD :'app_password'
+    NOSUPERUSER
+    NOCREATEDB
+    NOCREATEROLE
+    NOINHERIT
+    NOREPLICATION
+    NOBYPASSRLS;
+
+GRANT CONNECT ON DATABASE relayx TO relayx_app;
+GRANT USAGE ON SCHEMA public TO relayx_app;

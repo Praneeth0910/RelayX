@@ -1,6 +1,6 @@
 # RelayX — PostgreSQL Physical Schema (Draft v1)
 
-**Status:** Architecture review draft. This is the proposed physical model for implementation; it is not an applied migration.
+**Status:** Phase 1 physical schema implementation draft aligned with accepted ADR-002 and ADR-004. The frozen initial Alembic revision is under PostgreSQL CI verification; do not treat the migration as applied until that gate passes.
 **Decision ADR-001:** one conversation per NDR event. A shipment may have many NDR events and each NDR event may have historical conversations, but only one active conversation at a time.
 
 ## 1. Database conventions
@@ -50,7 +50,7 @@
 - `tms_status text NOT NULL`, `payment_mode text`, `cod_amount numeric(12,2)`, `currency char(3) NOT NULL DEFAULT 'INR'`
 - `next_attempt_date date`, `next_attempt_slot text`, `last_tms_sync_at timestamptz`
 - `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
-- Unique: `(tenant_id,id)`, `(tenant_id,awb_lookup_hmac)`
+- Unique: `(tenant_id,id)`, `(tenant_id,id,customer_reference_id)`, `(tenant_id,awb_lookup_hmac)`
 - Composite FK: `(tenant_id,brand_id) -> brands(tenant_id,id)`
 - Composite FK: `(tenant_id,customer_reference_id) -> customer_references(tenant_id,id)`
 - Index: `(tenant_id,tms_status)`
@@ -76,14 +76,14 @@
 - `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
 - Unique: `(tenant_id,id)`
 - Composite FK: `(tenant_id,shipment_id) -> shipments(tenant_id,id)`
-- Composite FK: `(tenant_id,ndr_event_id) -> ndr_events(tenant_id,id)`
-- Check: conversation shipment must match NDR shipment. Enforce with a composite FK by adding unique `(tenant_id,id,shipment_id)` on ndr_events and referencing `(tenant_id,ndr_event_id,shipment_id)`.
+- Composite FK: `(tenant_id,ndr_event_id,shipment_id) -> ndr_events(tenant_id,id,shipment_id)`; this database-enforces that the conversation and NDR belong to the same shipment.
+- Checks: `confidence IS NULL OR confidence BETWEEN 0 AND 1`; terminal statuses (`RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`) require `closed_at IS NOT NULL`; non-terminal statuses require `closed_at IS NULL`.
 - Partial unique active conversation: `(tenant_id,ndr_event_id) WHERE status IN ('NDR_RECEIVED','CONTACT_PENDING','ACTIVE','REMINDER_SENT','NEEDS_CLARIFICATION','AWAITING_CONFIRMATION','ACTION_PENDING','HUMAN_QUEUE','HUMAN_ACTIVE')`; terminal statuses are `RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`.
 - Index: `(tenant_id,status,started_at DESC)`
 
 **ADR-001:** Do not add a unique constraint on `(tenant_id,shipment_id)`. The unique active index is on `(tenant_id,ndr_event_id)`. Historical conversations remain queryable.
 
-**ADR-004 (proposed):** Conversation status values and active-index membership are canonicalized in [ADR-004](execution/adr-004-canonical-conversation-states.md). Action states such as `UNKNOWN_OUTCOME` belong to the separate Action lifecycle and must never be stored as `conversations.status`.
+**ADR-004 (accepted 2026-12-24):** Conversation status values and active-index membership use the canonical contract in [ADR-004](execution/adr-004-canonical-conversation-states.md). Action states such as `UNKNOWN_OUTCOME` belong to the separate Action lifecycle and must never be stored as `conversations.status`.
 
 ### messages
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `conversation_id uuid NOT NULL`
@@ -105,52 +105,69 @@
 
 ### actions
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `shipment_id uuid NOT NULL`, `conversation_id uuid NOT NULL`
-- `action_type text NOT NULL`, `idempotency_key text NOT NULL`, `payload_hash bytea NOT NULL`
-- `status text NOT NULL`, `last_error_class text`, `tms_response_redacted jsonb`
-- `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`, `confirmed_at timestamptz`
-- Unique: `(tenant_id,id)`, `(tenant_id,idempotency_key)`
-- Composite FKs to shipment and conversation.
-- Check via composite FK/trigger that action shipment matches conversation shipment.
-- Index: `(tenant_id,status,created_at)`, `(tenant_id,shipment_id,created_at DESC)`
-- `payload_hash` is immutable after creation. A retry reuses the same key and exact payload.
+- `action_type text NOT NULL CHECK (...)`, `idempotency_key text NOT NULL`, `payload_hash bytea NOT NULL`
+- Protected payload representation: `payload_ciphertext bytea NOT NULL`, `payload_key_ref text NOT NULL`
+- Persisted operational authorization: `authorization_evidence_redacted jsonb NOT NULL`, `authorized_by text NOT NULL`, `authorized_at timestamptz NOT NULL DEFAULT now()`, `policy_version text NOT NULL`
+- `status text NOT NULL`, `last_error_class text`, `tms_response_redacted jsonb`, `confirmed_at timestamptz`
+- Unique: `(tenant_id,id)`, `(tenant_id,id,shipment_id)`, `(tenant_id,id,payload_hash)`, `(tenant_id,idempotency_key)`
+- Composite FKs bind the action to its shipment and to a conversation on that same shipment.
+- Checks constrain action type to `REATTEMPT`, `ADDRESS_CORRECTION`, `PREPAID`, `RTO`, `OPT_OUT`; status to `PENDING`, `DISPATCHING`, `RETRY_SCHEDULED`, `UNKNOWN_OUTCOME`, `RECONCILING`, `ACCEPTED`, `REJECTED`, `HUMAN_REVIEW`, `CANCELLED`.
+- Indexes: `(tenant_id,status,created_at)`, `(tenant_id,shipment_id,created_at)`.
+- Immutable identity fields include tenant/shipment/conversation, action type, idempotency key, payload hash/ciphertext/key reference, authorization evidence/actor/time and policy version. Retries use the exact same canonical payload and key.
 
 ### action_attempts
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `action_id uuid NOT NULL`, `attempt_no integer NOT NULL`
-- `outcome text NOT NULL CHECK (outcome IN ('ACCEPTED','REJECTED','RETRYABLE','UNKNOWN'))`
-- `http_status integer`, `error_code text`, `response_hash bytea`, `started_at timestamptz NOT NULL`, `finished_at timestamptz`
-- Unique: `(tenant_id,action_id,attempt_no)`
-- Composite FK: `(tenant_id,action_id) -> actions(tenant_id,id)`
-- Index: `(tenant_id,action_id,attempt_no)`
-- Append-only attempt records; never overwrite a previous attempt.
+- `worker_id text NOT NULL`, `fencing_token bigint NOT NULL CHECK (fencing_token > 0)`, `payload_hash bytea NOT NULL`
+- `started_at timestamptz NOT NULL DEFAULT now()`
+- Unique: `(tenant_id,id)`, `(tenant_id,action_id,attempt_no)`, `(tenant_id,action_id,id)`
+- Composite FK: `(tenant_id,action_id,payload_hash) -> actions(tenant_id,id,payload_hash)`; an attempt cannot use a different payload hash from its parent action.
+- Each row represents a durable STARTED attempt. Outcome/transport/reconciliation details are appended to `action_attempt_events`, not written back over the attempt.
+
+### action_attempt_events
+- `id uuid PK`, `tenant_id uuid NOT NULL`, `attempt_id uuid NOT NULL`
+- `event_type text NOT NULL`, `http_status integer`, `error_class text`, `response_hash bytea`, `evidence_redacted jsonb NOT NULL DEFAULT '{}'`
+- Allowed event types: `RESPONSE_RECEIVED`, `TRANSPORT_ERROR`, `RECONCILIATION_STARTED`, `RECONCILIATION_RESULT`, `HUMAN_DISPOSITION`.
+- Composite FK: `(tenant_id,attempt_id) -> action_attempts(tenant_id,id)`.
+- Append-only; an event is a new fact, never an update to an earlier attempt.
+
+### action_dispatch_permits
+- `id uuid PK`, `tenant_id uuid NOT NULL`, `action_id uuid NOT NULL`, `attempt_id uuid NOT NULL`, `fencing_token bigint NOT NULL CHECK (fencing_token > 0)`
+- Unique: `(tenant_id,attempt_id)` (one permit per attempt), `(tenant_id,action_id,fencing_token)`.
+- Composite FK: `(tenant_id,action_id,attempt_id) -> action_attempts(tenant_id,action_id,id)`.
+- Append-only, one-shot authorization for a specific persisted attempt/fence. A committed permit with no result becomes UNKNOWN_OUTCOME; lease expiry alone never authorizes another permit.
 
 ### outbox_events
-- `id uuid PK`, `tenant_id uuid NOT NULL`, `action_id uuid`
+- `id uuid PK`, `tenant_id uuid NOT NULL`, `action_id uuid`, `message_id uuid`
 - `event_type text NOT NULL`, `dedupe_key text NOT NULL`, `payload_reference jsonb NOT NULL DEFAULT '{}'`
-- `status text NOT NULL`, `attempts integer NOT NULL DEFAULT 0`, `available_at timestamptz NOT NULL DEFAULT now()`, `published_at timestamptz`, `created_at timestamptz NOT NULL DEFAULT now()`
-- Unique: `(tenant_id,dedupe_key)`
-- Composite FK: `(tenant_id,action_id) -> actions(tenant_id,id)` (nullable for non-action events)
-- Index for worker claim: `(status,available_at,created_at)`
-- Claim with `FOR UPDATE SKIP LOCKED`; lease expiry permits safe state recovery, not blind redispatch. An unfinished committed dispatch permit becomes `UNKNOWN_OUTCOME` and requires reconciliation.
-- Outbox may dispatch both TMS actions and outbound messages; message delivery records should be linked through payload reference or a dedicated message-delivery relation.
+- `status text NOT NULL CHECK (status IN ('PENDING','LEASED','PUBLISHED','DEAD_LETTER','CANCELLED'))`
+- `attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0)`, `available_at timestamptz NOT NULL DEFAULT now()`, `published_at timestamptz`
+- Lease fields: `lease_owner text`, `lease_expires_at timestamptz`, `fencing_token bigint NOT NULL DEFAULT 0 CHECK (fencing_token >= 0)`.
+- Exactly one aggregate reference is set: either `action_id` or `message_id`, never both or neither.
+- Checks require owner + expiry when `status='LEASED'` and require both to be null for every other status.
+- Unique: `(tenant_id,dedupe_key)`; composite FKs bind the selected Action or Message to the same tenant.
+- Claim with `FOR UPDATE SKIP LOCKED`; use the monotonically increasing fencing token and lease owner/expiry. Expiry does not prove an external request was not applied and must not trigger blind redispatch.
+- Indexes: `(status,available_at,created_at)`, `(tenant_id,lease_expires_at)`.
 
 ### shipment_timeline_events
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `shipment_id uuid NOT NULL`
+- `ndr_event_id uuid`, `conversation_id uuid`, `action_id uuid`
 - `source text NOT NULL CHECK (source IN ('TMS','RELAYX'))`, `event_type text NOT NULL`
 - `external_event_hash bytea`, `detail_redacted jsonb NOT NULL DEFAULT '{}'`, `occurred_at timestamptz NOT NULL`, `created_at timestamptz NOT NULL DEFAULT now()`
-- Composite FK: `(tenant_id,shipment_id) -> shipments(tenant_id,id)`
-- Partial unique dedupe: `(tenant_id,shipment_id,external_event_hash) WHERE external_event_hash IS NOT NULL`
-- Index: `(tenant_id,shipment_id,occurred_at DESC)`
+- Composite FKs bind each optional NDR event, conversation and action to the **same shipment** as the timeline row; tenant IDs are included in every FK.
+- Partial unique dedupe: `(tenant_id,shipment_id,external_event_hash) WHERE external_event_hash IS NOT NULL`.
+- Append-only; indexes: `(tenant_id,shipment_id,occurred_at)`.
 
 ### consent_records
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `customer_reference_id uuid NOT NULL`
 - `scope text NOT NULL CHECK (scope IN ('CUSTOMER','SHIPMENT'))`, `shipment_id uuid`
 - `channel text NOT NULL`, `state text NOT NULL CHECK (state IN ('OPTED_IN','OPTED_OUT'))`
 - `source_message_id uuid`, `effective_at timestamptz NOT NULL DEFAULT now()`, `created_at timestamptz NOT NULL DEFAULT now()`
-- Composite FK to customer reference; composite FK to shipment when scope is SHIPMENT.
-- Check: CUSTOMER scope requires shipment_id IS NULL; SHIPMENT scope requires shipment_id IS NOT NULL.
+- Composite FK to customer reference; when shipment-scoped, a composite FK `(tenant_id,shipment_id,customer_reference_id)` guarantees the shipment belongs to the same customer within the tenant.
+- Composite FK: `(tenant_id,source_message_id) -> messages(tenant_id,id)`.
+- Check: CUSTOMER scope requires `shipment_id IS NULL`; SHIPMENT scope requires `shipment_id IS NOT NULL`.
 - Append-only history. Determine current state by latest effective record per tenant/customer/scope/channel; never overwrite historical consent.
-- Index: `(tenant_id,customer_reference_id,channel,effective_at DESC)`; shipment scope index `(tenant_id,shipment_id,channel,effective_at DESC)`.
-- A customer-level opt-out overrides shipment-level opt-in. A shipment-level opt-out blocks that shipment only. Apply the broadest applicable suppression immediately before sending.
+- Indexes: `(tenant_id,customer_reference_id,channel,effective_at)` and `(tenant_id,shipment_id,channel,effective_at)`.
+- A customer-level opt-out overrides shipment-level opt-in. Apply the broadest applicable suppression immediately before sending.
 
 ### human_interventions
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `conversation_id uuid NOT NULL`
@@ -220,4 +237,18 @@ Use the [ADR-002 action conflict matrix](execution/adr-002-durable-action-execut
 
 ## 7. Implementation gate
 
-Do not generate Alembic migrations until the open decisions above are reviewed and the action lifecycle and consent model are approved. The schema is a design baseline, not proof that constraints have been deployed.
+ADR-002 and ADR-004 have been accepted for the conservative Phase 1 foundation. The Phase 1 migration is under verification; the schema is not considered deployed or accepted until fresh PostgreSQL migration, RLS, unit/integration and CI checks pass on the reviewed branch head. Live TMS provider guarantees A/B/C remain deferred and unverified.
+
+
+## 8. Owner-approved Phase 1 mapping baseline — 2026-12-24
+
+The owner accepted ADR-002 and ADR-004 on 2026-12-24 and authorized the first versioned migration. The Phase 1 physical implementation keeps the original domain tables and adds the durable-execution structures required by ADR-002:
+
+- `action_attempts` is the durable attempt identity with a `STARTED` record written before network I/O; append-only `action_attempt_events` store responses, transport failures and reconciliation evidence.
+- `action_dispatch_permits` records the one-shot dispatch permit committed with an attempt and fence before network I/O.
+- `actions` store a protected/ciphertext canonical payload reference, immutable hash and operational authorization evidence; payload/identity fields are immutable after creation.
+- `outbox_events` explicitly references exactly one TMS action or outbound message and stores owner, lease expiry and fencing token. Expired leases do not by themselves authorize redispatch.
+- `shipment_timeline_events`, `consent_records`, `human_interventions` and `audit_events` are append-only where their business meaning requires history.
+- PostgreSQL RLS is enabled and forced on tenant-owned tables, including `tenants`; each request transaction sets tenant context with transaction-local `set_config` after verifying a signed JWT. Unscoped access returns no tenant-owned rows.
+
+The initial Alembic migration is a frozen baseline once merged. Future schema changes require new revisions; do not edit an applied migration. This Phase 1 foundation does not yet dispatch TMS actions, issue tenant credentials, encrypt payloads in application code, or implement an external identity provider. The runtime requires the deployment to provision a strong JWT signing secret and trusted tenant tokens. Live TMS experiments A/B/C remain deferred; no provider guarantee is inferred from this migration.

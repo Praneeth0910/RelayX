@@ -7,10 +7,10 @@
 - Repository: `Praneeth0910/RelayX`
 - Default branch: `main`
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase branch: `phase/0-security-hardening`
+- Phase branches: `phase/0-security-hardening` (merged) and `phase/1-backend-foundation` (current)
 - Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase 1: NOT STARTED
-- Current status: Phase 0 hardening follow-up IN PROGRESS; CI result pending.
+- Phase 1: IN PROGRESS on phase/1-backend-foundation
+- Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
 
 ## Engineering operating contract
 
@@ -53,17 +53,19 @@
 | ID | Decision | Status |
 |---|---|---|
 | ADR-001 | One active conversation per NDR event; shipment may have multiple NDR events and historical conversations | Existing accepted domain decision |
-| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Proposed; owner acceptance still required |
-| ADR-003 | Offline proxy evidence must reject/redact fragments and test all supported Python network egress entry points, including `sendmsg`; Python monkeypatch is not an OS sandbox | Proposed; CI pending |
+| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Accepted 2026-12-24; provider experiments A/B/C deferred/unverified |
+| ADR-003 | Offline proxy evidence must reject/redact fragments and test supported Python network egress entry points; Python monkeypatch is not an OS sandbox | Implemented and merged in PR #3 |
+| ADR-004 | Canonical conversation lifecycle states: nine active and three terminal; action state separate | Accepted 2026-12-24 |
+| ADR-005 | Python/FastAPI/Pydantic/SQLAlchemy/Alembic/PostgreSQL RLS backend foundation and role separation | Accepted for Phase 1 |
 
 ## Open items
 
-- Confirm final CI results for this branch on Ubuntu and Windows.
-- Obtain an independent review not performed by the PR author/implementation agent.
-- Resolve workflow/schema conversation-state vocabulary mismatch.
-- Owner review and acceptance of ADR-002 and any provider risks deferred without live A/B/C experiments.
-- Live TMS experiments A/B/C remain BLOCKED pending credentials and scoped authorization.
-- Phase 1 remains NOT STARTED.
+- Open the Phase 1 draft PR and obtain owner/independent review of the backend foundation.
+- Confirm review of the RLS, migrations, security boundary and test evidence; record findings/resolutions in the Phase 1 report.
+- Keep the Starlette TestClient/httpx deprecation warning as a tracked dependency compatibility item.
+- Phase 1 remains unmerged and unaccepted until owner approval.
+- Phase 2 remains NOT STARTED.
+- Live TMS experiments A/B/C remain deferred and unverified under the approved initial-build risk decision.
 
 
 ### 2026-12-24 — First cross-platform CI failure and correction
@@ -136,3 +138,136 @@
 
 - Created `docs/phase-0-merge-record` from the merged `main` commit to refresh current status, README, engineering history, experiment registry, benchmark register, phase plan and Phase 0 report.
 - This documentation-only closeout records the verified PR #3 merge without changing any application or TMS behavior.
+
+
+### 2026-12-24 — Owner accepted ADRs; Phase 1 started
+
+- **Owner decision:** ADR-002 and ADR-004 approved in conversation on 2026-12-24.
+- **Risk disposition:** TMS experiments P0-TMS-A/B/C explicitly deferred for the initial build. Provider idempotency, changed-payload conflict, concurrency and reconciliation guarantees remain UNVERIFIED.
+- **Mandatory controls:** one TMS write in flight per shipment; durable STARTED attempt and one-shot permit before I/O; immutable action identity/payload; ambiguous writes fail closed into reconciliation/HUMAN_REVIEW; no blind retries or new idempotency keys.
+- **Phase 0:** accepted via offline-only exit; no live TMS write is authorized.
+- **Phase 1:** branch `phase/1-backend-foundation` created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
+- **Stack decision:** ADR-005 accepts Python 3.11, FastAPI, Pydantic v2, synchronous SQLAlchemy 2.1 + psycopg 3, Alembic and PostgreSQL RLS. Redis deferred until a later phase needs it.
+- **Scope:** backend foundation only; no live TMS, external messages, action dispatch, LLM, frontend or production deployment.
+
+
+### 2026-12-24 — Phase 1 backend foundation implementation
+
+- **Branch:** phase/1-backend-foundation, created from main ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
+- **Implemented:** project metadata, FastAPI app factory, Pydantic settings, signed JWT tenant authentication, request IDs, JSON/redacted logs, health/readiness endpoints, tenant-scoped SQLAlchemy models, Alembic baseline, PostgreSQL RLS, append-only triggers, Action identity immutability, Docker Compose, Makefile and tests.
+- **Initial CI:** [51557046818](https://github.com/Praneeth0910/RelayX/actions/runs/51557046818) failed at Ruff import sorting after compile passed; migration/test steps were skipped. Import fixes were committed afterward.
+- **Security design correction:** the first role proposal would have run the API as the Postgres container's bootstrap superuser, which bypasses RLS. This was rejected before acceptance. Compose/CI now separate privileged relayx_admin migration/bootstrap from runtime relayx_app, which is NOSUPERUSER NOBYPASSRLS and does not own tables. CI explicitly asserts those role flags.
+- **Scope boundary:** no live TMS calls, synthetic shipments, TMS writes, customer messages, payment operations, LLM calls or evaluation endpoints.
+- **Current status:** implementation and verification in progress. No migration or RLS test pass is claimed until the latest CI head is green.
+
+
+### 2026-12-24 — Phase 1 audit, constraint hardening and migration immutability
+
+- Owner decision: ADR-002 and ADR-004 accepted; Phase 0 offline-only exit accepted; TMS experiments P0-TMS-A/B/C deferred and remain UNVERIFIED.
+- Branch: phase/1-backend-foundation, based on main ce3798fc761cce5a46e14a0ddb3012be12cd9f13. Existing branch was preserved; it already contained substantial Phase 1 work and was not overwritten.
+- Technology: ADR-005 accepted for Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1 + synchronous psycopg 3, Alembic and PostgreSQL RLS. Redis deferred.
+- Model constraints added: composite constraints bind timeline references to the same shipment; consent evidence must match its shipment/customer/message; ActionAttempt payload hash must match parent Action; conversation terminal timestamps and Outbox lease fields are constrained.
+- Migration safety: added backend/app/db/migrations/phase1_schema.py as a frozen initial-schema snapshot; revision 0001 now imports that snapshot rather than live ORM metadata. Added tests asserting snapshot independence and expected baseline tables.
+- Documentation: updated docs/database-schema.md to match the ORM model; ADR-002 and ADR-004 acceptance wording reconciled; Phase 1 report, status, experiment and benchmark records updated.
+- Key commits: 2e28be3 removed an unused SQLAlchemy import; f62da76 added composite integrity and lease/status constraints; 9693ccf introduced the frozen schema snapshot; c9758fa made Alembic 0001 use it; de6a73a added migration immutability tests; 8346db1 fixed the frozen snapshot module header/format; 3f5bdc2 added composite constraint tests; 9cb7e45 reconciled the physical schema document; 6fcbb73 sorted Alembic environment imports; 44d2398 adjusted the migration guard test import layout.
+
+### Phase 1 CI failure ledger — 2026-12-24
+
+All entries below are FAIL attempts retained for transparency. Later fixes do not convert earlier runs into passes.
+
+| Run | Tested SHA | Failed gate | Root cause / correction |
+|---|---|---|---|
+| [51559297713](https://github.com/Praneeth0910/RelayX/actions/runs/51559297713) | Early Phase 1 head | Ruff format | One model constraint needed formatter output; subsequent formatter fixes applied. |
+| [51559476728](https://github.com/Praneeth0910/RelayX/actions/runs/51559476728) | Early Phase 1 head | Alembic migration | OutboxEvent inherited both CreatedAt and UpdatedAt even though UpdatedAt already inherits CreatedAt; duplicate mixin caused MRO failure. Fixed by inheriting UpdatedAt only. |
+| [51559642944](https://github.com/Praneeth0910/RelayX/actions/runs/51559642944) and [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585) | Intermediate model/test heads | PostgreSQL tests | Role query used nonexistent pg_roles.superuser instead of rolsuper; append-only audit trigger also rejected tenant-fixture cascade cleanup. Query and fixture were corrected. |
+| [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089) | Intermediate test head | PostgreSQL tests | 25 tests passed but teardown still raised because fixture attempted to delete a tenant cascading into append-only audit rows. The disposable database fixture was changed to retain test rows. |
+| [51559915146](https://github.com/Praneeth0910/RelayX/actions/runs/51559915146) and [51559923902](https://github.com/Praneeth0910/RelayX/actions/runs/51559923902) | b1c1e0c / cd18e21 | Ruff lint | Unused sqlalchemy.delete import in PostgreSQL RLS test. Removed in 2e28be3. |
+| [51562546580](https://github.com/Praneeth0910/RelayX/actions/runs/51562546580) | 2e28be3 | Ruff lint | The prior tested commit still contained the unused import; corrected afterward. |
+| [51562684493](https://github.com/Praneeth0910/RelayX/actions/runs/51562684493) | f62da76 | Ruff format | Composite Action unique constraint formatting. Fixed in 8a46e7c. |
+| [51562956688](https://github.com/Praneeth0910/RelayX/actions/runs/51562956688), [51562963556](https://github.com/Praneeth0910/RelayX/actions/runs/51562963556), [51562970965](https://github.com/Praneeth0910/RelayX/actions/runs/51562970965), [51562979022](https://github.com/Praneeth0910/RelayX/actions/runs/51562979022) | Initial schema snapshot commits | Compile | Snapshot initially contained a second module docstring before from-future annotations; removed in 8346db1. |
+| [51563098225](https://github.com/Praneeth0910/RelayX/actions/runs/51563098225) | 8a46e7c | Compile | Same frozen-snapshot syntax error; fixed in later snapshot cleanup. |
+| [51563107555](https://github.com/Praneeth0910/RelayX/actions/runs/51563107555) and [51563115677](https://github.com/Praneeth0910/RelayX/actions/runs/51563115677) | 8346db1 / 3f5bdc2 | Ruff lint | Import ordering in Alembic env and migration immutability test. Fixed in 6fcbb73 and 44d2398. |
+
+- Run 51563408611 tested commit 6fcbb73 and was still running at last inspection; it predates the follow-up import test commit 44d2398. A fresh run on the latest branch head is required.
+- No green Phase 1 workflow is claimed. Migration, migration-head verification and the complete PostgreSQL/RLS suite remain pending a successful run on the latest exact head.
+- No live TMS, synthetic shipments, external TMS writes, customer messaging, LLM or production deployment occurred.
+
+
+### 2026-12-24 — Phase 1 lint/format remediation and latest CI queued
+
+- Run [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611), tested SHA 6fcbb73b72543794b8acbaac2b22c264d503c7d5: FAIL at Ruff lint. The sole I001 finding was the import block in backend/tests/unit/test_migration_immutability.py. The run predates commit 44d2398773ebc90ab4aad49c469fa2410bceced6, which moved the standard-library Path import into the helper.
+- Run [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127), tested SHA 44d2398773ebc90ab4aad49c469fa2410bceced6: compile and Ruff lint passed; Ruff format failed on two new test formatting changes only. The formatter's exact requested lines were applied in commits d7bd8f769229189ba86240127193abf6be081c9e and d90873889ce16c2ba4edf104c82e6e23724ba667.
+- Latest branch head: d90873889ce16c2ba4edf104c82e6e23724ba667.
+- New validation runs: [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561), both queued at the time of this entry. These must be checked for final outcomes; no migration/test pass is claimed yet.
+- Phase 1 remains IN PROGRESS / NOT READY FOR REVIEW. No live TMS calls, migrations against production, external writes or customer-data fixtures were used.
+
+
+### 2026-12-24 — PostgreSQL migration naming collision found and fixed
+
+- **Run:** [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591), tested head `59688ba1651be4c1559eac8493c1f4b3c0c7a64f`.
+- **Result:** FAIL at `Migrate fresh PostgreSQL database`. Earlier gates passed: compile, Ruff lint and Ruff format. Migration-head and test steps were skipped.
+- **PostgreSQL error:** duplicate constraint name `fk_action_attempts_tenant_id_actions` in `action_attempts`. The naming convention uses the first local column and referred table; both the two-column `(tenant_id, action_id)` FK and the three-column `(tenant_id, action_id, payload_hash)` FK generated the same name.
+- **Decision:** remove the redundant two-column FK from both live ORM metadata and the frozen revision-0001 snapshot. The three-column FK still enforces tenant/action identity and additionally enforces equality of the immutable payload hash.
+- **Commits:** `019e7680edc089e204160652f861522a48164f13` (live model), `12d2ccf6debfa24427bd0d8dccc2609af57272c7` (frozen snapshot).
+- **Regression guard:** `44b05b55489cac86f4784bba1f3b15a9a3a0c282` adds a unit test that all named constraints are unique per table in both live and frozen metadata.
+- **Next:** rerun the full PostgreSQL workflow on the latest branch head. This failure does not count as a migration or test pass.
+
+
+### 2026-12-24 — First fresh PostgreSQL migration and 32-test run passed; CI diff check fixed
+
+- **Run:** [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261), tested source SHA `12d2ccf6debfa24427bd0d8dccc2609af57272c7`.
+- **Passed steps:** application role setup; compile; Ruff lint; Ruff format; fresh PostgreSQL 16.16 migration; Alembic current; backend unit + PostgreSQL integration tests.
+- **Migration evidence:** Alembic logged `Running upgrade -> 0001_phase1`; subsequent `alembic current` returned `0001_phase1 (head)`.
+- **Tests:** 32 passed, 1 warning, 0 failures/errors, 0.65 seconds. The single warning is Starlette's deprecation notice that `httpx` with `starlette.testclient` is deprecated and recommends `httpx2`; not a test failure. CI logs showed expected PostgreSQL errors for the deliberately rejected cross-tenant write and append-only audit UPDATE; corresponding tests passed.
+- **Workflow conclusion:** FAIL only at `git diff --check origin/main...HEAD` because the checkout had no `origin/main` tracking ref. This is a CI setup failure after the migration and tests succeeded, not a source-code failure.
+- **Correction:** commit `ef50723e8b097fbabac1d5c8fe15e80e61292f0f` adds an explicit fetch of `refs/heads/main` into `refs/remotes/origin/main` before diff-check. It also makes docs/execution and docs/database-schema.md changes trigger Phase 1 CI.
+- **Important limitation:** this passing database run predates the extra duplicate-constraint-name unit guard added in `44b05b5`; a fresh run on the newest branch head must pass all gates before Phase 1 is ready for review.
+
+
+### 2026-12-24 — CI base-ref fix and final Ruff formatting of the integrity guard
+
+- The previous run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) demonstrated that fresh PostgreSQL migration, Alembic head verification and all 32 then-current tests passed. It concluded FAIL only because `origin/main` was not fetched before the final diff-check.
+- CI workflow commit `ef50723e8b097fbabac1d5c8fe15e80e61292f0f` adds an explicit fetch of `main` and expands Phase 1 workflow path filters to include execution docs and the physical schema doc.
+- The first runs with the fetch fix ([51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728), [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041)) were on intermediate heads and failed Ruff format because the new duplicate-constraint-name test used a multi-line list comprehension. That is corrected in `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`.
+- Latest code head: `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`. New run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) was queued at last inspection.
+- Acceptance remains pending until the exact latest-head run passes compile, Ruff, fresh migration, Alembic head, all PostgreSQL tests and fetched-base diff-check. The earlier 32-test pass is partial evidence because it predates the new duplicate-name guard test.
+
+
+### 2026-12-24 — PostgreSQL end-to-end path verified; final diff-check caught status whitespace
+
+- **Run:** [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059), tested SHA `0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a`.
+- **Passed:** compile; Ruff lint; Ruff format; restricted application role bootstrap; fresh PostgreSQL 16.16 migration; Alembic current (`0001_phase1 (head)`); backend unit + PostgreSQL integration suite.
+- **Tests:** 33 passed, 1 warning, 0 failures/errors, 0.68 seconds. New duplicate-constraint-name metadata guard was included.
+- **Warning:** Starlette TestClient reports a deprecation warning for using `httpx`; it recommends `httpx2`. Test behavior passed. Track this dependency compatibility item for a later controlled update.
+- **RLS/append-only negative paths:** PostgreSQL logs show the deliberate cross-tenant Brand INSERT and append-only AuditEvent UPDATE being rejected; their tests passed.
+- **Base ref:** explicit fetch succeeded and the merge base was resolved.
+- **Final check:** FAIL only because `docs/execution/current-status.md:3` had two trailing spaces. Removed in the post-run documentation update.
+- **Disposition:** this is the first run to pass every backend/migration/test step; it is not a green workflow until the rerun on the whitespace-clean current head passes diff-check.
+
+
+### 2026-12-24 — Phase 1 current head verified end-to-end
+
+- **Exact tested head:** `1347def5af6bea19e46ddd91143c9cf6f1a9d21c`.
+- **CI run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — SUCCESS.
+- **Environment:** GitHub Actions Ubuntu 26.04, Python 3.11.18, PostgreSQL 16.16.
+- **Static gates:** dependency install, app/test compile, Ruff lint, Ruff format all passed.
+- **Migration:** fresh PostgreSQL database upgraded to revision `0001_phase1`; the second `alembic upgrade head` step passed without creating another revision or error; `alembic current` reported `0001_phase1 (head)`.
+- **Tests:** 36 passed, 1 warning, 0 failures/errors in 0.70s. This includes migration immutability and duplicate constraint-name guards, tenant header/JWT precedence, liveness/readiness healthy and unavailable paths, tenant RLS read/write, transaction-local context reset, append-only audit protection, config and logging.
+- **Final gate:** fetched `origin/main` with full history and `git diff --check origin/main...HEAD` passed.
+- **Warning:** Starlette TestClient warns that the `httpx` integration is deprecated and recommends `httpx2`; no test failed. Track dependency upgrade/compatibility separately rather than changing the test stack mid-phase.
+- **Scope:** no live TMS calls, synthetic shipment creation, customer messages, external writes, LLM, frontend or production deployment.
+- **Status:** Phase 1 is ready for owner review as a backend-foundation increment. It is not merged or owner-accepted yet; Phase 2 remains blocked.
+
+
+### 2026-12-24 — Phase 1 evidence registry reconciled after full green CI
+
+The current experiment register now marks the liveness, fresh migration, migration idempotence, Alembic head, tenant JWT, RLS read/write, connection-context reset, log-canary, readiness, frozen migration and ORM integrity experiments as PASS-CI based on run 51566364537. The old NOT-RUN placeholders were stale after the 36-test workflow; they have been updated with the exact run ID. Provider experiments P0-TMS-A/B/C remain DEFERRED/UNVERIFIED.
+
+
+### 2026-12-24 — PR-head CI passed backend; markdown whitespace corrected
+
+- **Run:** [51567103271](https://github.com/Praneeth0910/RelayX/actions/runs/51567103271), tested head a9b317a251817d0db282472d75bee28d9cb0db6b.
+- **Functional gates:** dependency install, role bootstrap, compile, Ruff lint/format, fresh PostgreSQL migration, repeated alembic upgrade head, Alembic current, and 36 tests all PASS.
+- **Test outcome:** 36 passed, 1 warning, 0 failures/errors; 0.70s, on PostgreSQL 16.16 / Python 3.11.18.
+- **Final diff-check:** FAIL due only to three trailing spaces: benchmarks.md line 204 and current-status.md lines 3 and 53. These were Markdown hard-break spaces, not content errors; removed in commits b13df0c and cfcbd42.
+- **Disposition:** rerun current PR head; do not count run 51567103271 as a fully green workflow until the diff check passes.

@@ -1,0 +1,81 @@
+"""FastAPI application factory and request correlation middleware."""
+
+import logging
+import re
+import time
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+
+from app import __version__
+from app.api.routes.health import router as health_router
+from app.api.routes.tenants import router as tenants_router
+from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging, request_id_var
+from app.db.session import build_engine
+
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+logger = logging.getLogger("relayx.http")
+
+
+@asynccontextmanager
+async def app_lifespan(application: FastAPI):
+    """Dispose database connections when the ASGI application shuts down."""
+
+    try:
+        yield
+    finally:
+        application.state.engine.dispose()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create an isolated FastAPI application instance."""
+
+    runtime_settings = settings or get_settings()
+    configure_logging(runtime_settings.log_level)
+
+    application = FastAPI(
+        title=runtime_settings.app_name,
+        version=runtime_settings.app_version or __version__,
+        description="RelayX NDR recovery backend foundation",
+        lifespan=app_lifespan,
+    )
+    application.state.settings = runtime_settings
+    application.state.engine = build_engine(runtime_settings.database_url)
+
+    application.include_router(health_router)
+    application.include_router(tenants_router)
+
+    @application.middleware("http")
+    async def request_context(request: Request, call_next) -> Response:
+        supplied_id = request.headers.get("X-Request-ID", "")
+        request_id = supplied_id if _REQUEST_ID_PATTERN.fullmatch(supplied_id) else str(uuid4())
+        token = request_id_var.set(request_id)
+        started = time.perf_counter()
+        response: Response | None = None
+        try:
+            response = await call_next(request)
+            return response
+        finally:
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            route = request.scope.get("route")
+            route_template = getattr(route, "path", "/unmatched")
+            logger.info(
+                "request completed",
+                extra={
+                    "request_id": request_id,
+                    "route": route_template,
+                    "method": request.method,
+                    "status_code": response.status_code if response else 500,
+                    "duration_ms": duration_ms,
+                },
+            )
+            if response is not None:
+                response.headers["X-Request-ID"] = request_id
+            request_id_var.reset(token)
+
+    return application
+
+
+app = create_app()

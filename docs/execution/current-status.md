@@ -7,67 +7,78 @@
 
 | Workstream | Status | Evidence |
 |---|---|---|
-| Product discovery and architecture | Documented | Existing `docs/*.md` |
-| ADR-001 domain model | Accepted design decision | One active conversation per NDR event |
-| Phase-wise execution process | Merged | PR #1 |
-| Phase 0 baseline / ADR-002 proposal | Merged to main | PR #2; merge SHA `d9a4c38652d4b804f89a67f8e8c801ede96d362f` |
-| Phase 0 offline proxy/security hardening | Merged and CI verified | PR #3; merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd` |
-| ADR-002 durable action execution | Proposed; owner review required | `docs/execution/adr-002-durable-action-execution.md` |
-| ADR-004 conversation state vocabulary | Proposed; owner review required | `docs/execution/adr-004-canonical-conversation-states.md` |
-| Backend implementation | Not started | Backend source files remain scaffolds |
-| Database migrations | Not started | Physical schema remains a design draft |
-| Frontend implementation | Not started | Frontend source files remain scaffolds |
-| Evaluation harness / 300-case corpus | Not started | Dataset described in docs, not present as runnable repo data |
-| Live TMS validation A/B/C | Blocked / unverified | No live test authorization or credentials used in this workstream |
+| Phase 0 baseline and offline hardening | Accepted via offline-only exit | PR #3 and PR #4 merged to main |
+| ADR-002 — durable action execution | Accepted 2026-12-24 | Provider experiments A/B/C deferred and unverified; conservative controls mandatory |
+| ADR-004 — canonical conversation states | Accepted 2026-12-24 | Nine active and three terminal statuses; docs validator merged |
+| ADR-005 — backend technology and tenant boundary | Accepted for Phase 1 | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1, psycopg 3, Alembic, PostgreSQL RLS |
+| Phase 1 backend foundation | Implemented on branch; draft PR pending | Branch phase/1-backend-foundation |
+| Fresh PostgreSQL migration | PASS-CI | Fresh PostgreSQL 16.16 migration to 0001_phase1 |
+| Migration idempotence | PASS-CI | Second alembic upgrade head passed |
+| Alembic head | PASS-CI | alembic current reported 0001_phase1 (head) |
+| Backend unit / PostgreSQL integration tests | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
+| Frontend | Not started | Scaffold only |
+| TMS client, ingestion, dispatch/reconciliation workers | Not started | Explicitly outside Phase 1 |
+| Conversation / LLM engine | Not started | No customer conversation implementation |
+| 300-case evaluation harness | Not started | Dataset described in docs; no runnable evaluator claimed |
+| Live TMS validation A/B/C | Deferred / unverified | No live TMS calls or writes used in Phase 1 |
 
-## Current repository state
+## Repository and branch
 
-- **Main after PR #3:** `0abee682f8ee6fe763881a37920fd12dad16f0bd`.
-- **Merged PR:** [#3 — Phase 0 proxy hardening and canonical conversation state contract](https://github.com/Praneeth0910/RelayX/pull/3).
-- **PR #3 tested head:** `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`.
-- **Push CI:** [51547936155](https://github.com/Praneeth0910/RelayX/actions/runs/51547936155) — Ubuntu and Windows succeeded.
-- **PR CI:** [51547940083](https://github.com/Praneeth0910/RelayX/actions/runs/51547940083) — Ubuntu and Windows succeeded.
-- The Phase 0 security-hardening branch was merged with squash; its changes are now in `main`.
+- **Main base for Phase 1:** ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
+- **Working branch:** phase/1-backend-foundation.
+- **Latest tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c.
+- **Latest branch head:** 3b58b10db55234590c6267668d998f756d952838 (documentation-only changes after the tested code head).
+- **CI:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — success on the exact tested code head.
+- **PR:** a draft Phase 1 review PR is being opened; it is not merged.
+- **No Phase 1 database migration or application code has been merged into main.**
 
-## What is complete
+## Phase 1 implementation scope
 
-- Repository and experiment-harness baseline was documented.
-- ADR-002 conservative durable-action proposal was published; it is not yet accepted.
-- Proxy now rejects fragment-bearing request targets and redacts their contents in evidence.
-- Proxy redaction tests cover synthetic query/header/fragment credential canaries.
-- Python offline network audit checks DNS, bind, connect, connect_ex, sendto and sendmsg where available, including instrumented child Python processes.
-- Python guard limitations are explicitly documented; it is not an OS-level sandbox.
-- Canonical conversation statuses are aligned across the schema draft, workflow, diagrams and Ops Console.
-- ADR-004 defines nine non-terminal and three terminal conversation states; Action uncertainty remains a separate lifecycle.
-- A documentation contract validator and unit tests catch schema/workflow status drift.
-- Cross-platform CI is in place for compile, documentation tests, status validation, offline proxy tests and whitespace checks.
-- Engineering log, experiment registry, benchmark register, current status and Phase 0 report are maintained.
+The branch contains:
+- Python backend package, FastAPI app factory, typed Pydantic settings and startup validation.
+- JWT verification with fixed HS256 algorithm, required claims and configured issuer/audience.
+- No token-issuance endpoint and no public tenant-selection header.
+- Request ID propagation and structured logging with credential redaction.
+- PostgreSQL SQLAlchemy domain models and transaction-scoped tenant context using transaction-local set_config.
+- Liveness, database readiness and tenant self-inspection endpoints.
+- PostgreSQL RLS ENABLE + FORCE policies, restricted relayx_app runtime role and separate privileged migration role.
+- Frozen Alembic revision-0001 metadata snapshot, Action/Attempt/AttemptEvent/DispatchPermit/Outbox foundation, append-only triggers and immutable Action identity guard.
+- Docker Compose, role bootstrap SQL, environment example, Makefile and PostgreSQL CI.
+- Unit and PostgreSQL integration tests.
 
-## Final PR #3 verification snapshot
+This is backend foundation only. It does not implement TMS access, customer messaging, LLM, webhook/polling ingestion, dispatch workers, UI or competition evaluation endpoints.
 
-At tested head `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`, on both Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9:
+## Final Phase 1 verification
 
-- Compileall: PASS.
-- Documentation contract tests: 4/4 passed.
-- Direct conversation status validator: PASS (9 active / 3 terminal).
-- Offline proxy/network-audit tests: 20/20 passed.
-- Observed network hosts: `127.0.0.1`, `::1` only.
-- `sendmsg`: enabled and tested on Ubuntu; unavailable on Windows.
-- `git diff --check origin/main...HEAD`: PASS.
-- Proxy test runtime: 9.997s Ubuntu; 12.198s Windows.
+**Tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c
+**GitHub Actions:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)
 
-These are offline correctness tests. They are not application performance benchmarks, live TMS sandbox evidence, staging evidence, or production results.
+- Environment: Ubuntu 26.04, Python 3.11.18, PostgreSQL 16.16.
+- Dependencies installed; compileall, Ruff lint and Ruff format passed.
+- Restricted runtime role setup passed.
+- Fresh PostgreSQL migration passed and applied revision 0001_phase1.
+- Second alembic upgrade head passed, demonstrating idempotent no-op at current head.
+- alembic current reported 0001_phase1 (head).
+- Backend unit and PostgreSQL integration tests: 36 passed, 1 warning, 0 failures/errors, 0.70s.
+- Coverage includes signed-token validation, unsigned tenant-header rejection, config, log redaction, liveness/readiness healthy and unavailable paths, migration immutability and unique constraint names, RLS cross-tenant reads/writes, missing tenant context, transaction-local connection reset, runtime role flags, forced RLS and append-only audit protection.
+- Full-history fetch of main and git diff --check origin/main...HEAD passed.
 
-## Phase 0 acceptance gate — still open
+**Known warning:** Starlette TestClient reports that its httpx integration is deprecated and recommends httpx2. It is a warning only; all tests passed. Do not upgrade the test stack in this PR without a separate compatibility check.
 
-Phase 0 baseline and offline hardening work are merged, but Phase 0 as a whole is **not accepted** until the owner:
+## Security and deployment boundaries
 
-1. Reviews and accepts or revises ADR-002 (durable action execution).
-2. Reviews and accepts or revises ADR-004 (canonical conversation states).
-3. Decides whether TMS experiments A/B/C remain deferred with documented provider risks, or separately authorizes each required sandbox experiment and synthetic shipment provisioning. Experiment A's retry after an ambiguous result needs its own explicit authorization.
+- Database runtime role is not superuser and does not bypass RLS; migrations use a separate privileged role.
+- JWT tokens must be provisioned by a trusted external identity/operator process. No token minting endpoint exists.
+- Tenant provisioning/bootstrap is not implemented as a public API; it needs a trusted onboarding path before a real pilot.
+- P0-TMS-A/B/C remain deferred. Provider idempotency scope/TTL, changed-payload conflict, concurrent duplicate behavior and reconciliation correlation are unverified.
+- No live TMS, synthetic shipment, customer message, payment operation, production data or external write was used for this Phase 1 work.
 
-No live TMS call, synthetic shipment, customer message, payment operation, migration, or application implementation was performed in PR #3.
+## Phase 1 review status
 
-## Next phase
+**Implementation and CI: complete for the defined backend-foundation scope. Draft review: pending.**
 
-**Phase 1 — Backend foundation is NOT STARTED.** It must not begin until the Phase 0 architecture/ADR acceptance gate is recorded. The Phase 1 branch must be created from the latest accepted `main`, with a fresh phase report, test evidence, and PR.
+The Phase 1 branch has not been merged or owner-accepted. Independent reviewer sign-off and owner review are still pending. Do not start Phase 2 until the PR is reviewed and explicitly accepted.
+
+## Phase 2 remains NOT STARTED
+
+The next phase will add TMS integration and event ingestion only after Phase 1 acceptance. All external provider writes remain prohibited until separately authorized.

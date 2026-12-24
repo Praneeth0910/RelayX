@@ -1,6 +1,6 @@
 # ADR-002 — Durable Action Execution
 
-- **Status:** Proposed; owner review and acceptance required
+- **Status:** Accepted — owner approved 2026-12-24; provider-risk experiments A/B/C deferred
 - **Date:** 2026-12-24
 - **Related:** [Phase 0 baseline report](phase-0-baseline-report.md), [database schema draft](../database-schema.md), [TMS integration specification](../tms-integration-spec.md)
 
@@ -8,9 +8,9 @@
 
 RelayX must execute customer-approved TMS actions despite worker crashes, concurrent dispatch, timeouts, lost responses, rate limits, and incomplete provider guarantees. Current specifications agree on durable intent, idempotency keys, an outbox, and reconciliation, but conflict on write `5xx` handling and whether unchanged observed state makes a retry safe. The provider's idempotency scope, retention, payload-conflict behavior, concurrency semantics, and reconciliation coverage remain unverified.
 
-This proposal makes only conservative, provider-independent decisions. It does not claim exactly-once execution or certify automatic TMS retries. No live TMS behavior was tested for this ADR.
+This accepted decision makes only conservative, provider-independent commitments. It does not claim exactly-once execution or certify automatic TMS retries. No live TMS behavior was tested for this ADR.
 
-## Proposed decisions
+## Accepted decisions
 
 1. **Persist intent before side effects.** In one database transaction, persist the validated logical action, its immutable identity and canonical payload reference, and its outbox dispatch intent. Do not hold a database transaction open across a network request.
 2. **Make action identity immutable.** A logical action has one stable idempotency key and canonical payload hash. Store the exact canonical payload in a restricted/encrypted location sufficient to reproduce an identical request. A changed payload is a new action only after the previous action is terminal or explicitly reconciled.
@@ -96,20 +96,14 @@ Live validation requires separate, explicit owner authorization for each experim
 
 ## Acceptance gate
 
-This ADR is a proposal, not an accepted decision. The owner must accept or revise it, explicitly accept any residual provider risks, and approve the schema direction before Phase 1 proceeds. Phase 0 remains blocked until that review is recorded.
+This ADR was approved by the project owner on 2026-12-24. Experiments A/B/C are explicitly deferred for the initial build, and their provider-specific guarantees remain UNVERIFIED. This approval accepts the residual risk only for proceeding with a conservative implementation; it does not certify provider idempotency, same-key payload-conflict behavior, concurrent duplicate semantics, retryable status codes, or reconciliation correlation.
 
 
 ## Decision and implementation status — 2026-12-24
 
-- ADR-002 remains **Proposed**; it has not been accepted by the owner as a final architecture decision.
-- PR #2 merged the proposal and cross-document safety/reconciliation alignment into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
-- No database migration, Action/Outbox implementation, worker or application code has been created from this ADR.
-- Same-shipment TMS writes remain single-flight until provider concurrency semantics are verified. Provider idempotency scope/TTL, payload conflict behavior, correlated read evidence and payment completion remain unverified.
-- Live experiments A/B/C are deferred; the offline proxy does not establish provider behavior.
-- See [ADR-003](adr-003-offline-harness-network-boundaries.md) for the separate offline proxy trust boundary. ADR-003 does not change the TMS action semantics in this ADR.
-
-The canonical experiment, benchmark and engineering history is maintained in [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [engineering-log.md](engineering-log.md).
-
-### Conversation lifecycle dependency — 2026-12-24
-
-The previous schema/workflow status vocabulary mismatch is addressed at the design-document level by proposed [ADR-004 — Canonical Conversation Lifecycle States](adr-004-canonical-conversation-states.md). ADR-002 remains Proposed, and no migration or runtime enforcement is implemented until the owner accepts the relevant ADRs and schema direction.
+- ADR-002 is **Accepted** by the project owner for the conservative local backend foundation.
+- Experiments P0-TMS-A/B/C are deferred for the initial build; provider idempotency, changed-payload conflict, concurrency and reconciliation correlation remain **UNVERIFIED**.
+- The accepted implementation constraints are mandatory: one TMS write in flight per shipment; immutable action identity and exact protected payload; durable STARTED attempt plus one-shot permit before I/O; ambiguous outcomes enter UNKNOWN_OUTCOME and reconciliation/HUMAN_REVIEW; no blind retry and no new idempotency key for an ambiguous logical action.
+- Phase 1 may create the Action, ActionAttempt, ActionAttemptEvent, ActionDispatchPermit and Outbox schema. It must not execute TMS writes or claim the provider guarantees are validated.
+- See [ADR-004](adr-004-canonical-conversation-states.md) for the accepted conversation lifecycle contract and [ADR-005](adr-005-backend-foundation-technology.md) for Phase 1 technology/tenant boundaries.
+- No migration or runtime behavior is considered verified until PostgreSQL CI passes on the exact reviewed branch head.

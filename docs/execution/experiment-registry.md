@@ -80,3 +80,83 @@ This is a documentation consistency test only. It does not test application runt
 
 - PR #3 merged with squash commit `0abee682f8ee6fe763881a37920fd12dad16f0bd` after both platform workflows passed.
 - No live TMS experiments were run. Deferred experiment IDs P0-TMS-A/B/C remain BLOCKED/UNVERIFIED.
+
+
+## Phase 1 experiments
+
+| ID | Experiment | Purpose | Status |
+|---|---|---|---|
+| P1-BOOT-001 | Liveness without DB | Verify process liveness is independent from PostgreSQL | PASS-CI — run 51566364537 |
+| P1-DB-001 | Fresh PostgreSQL migration | Upgrade a clean PostgreSQL 16 database to Alembic head | PASS-CI — run 51566364537, revision 0001_phase1 |
+| P1-DB-002 | Alembic head idempotence | Run upgrade twice and inspect current revision | PASS-CI — second upgrade no-op; current 0001_phase1 (head), run 51566364537 |
+| P1-TEN-001 | Signed JWT tenant context | Verify valid/missing/malformed/expired/issuer/audience cases and reject unsigned tenant-header override | PASS-CI — run 51566364537 |
+| P1-RLS-001 | Cross-tenant read | Ensure tenant A cannot see tenant B rows even without query filter | PASS-CI — run 51566364537 |
+| P1-RLS-002 | Cross-tenant write | Ensure tenant A cannot create/update tenant B rows | PASS-CI — run 51566364537 |
+| P1-RLS-003 | Connection-pool context reset | Alternate two tenants through reused connections without context bleed | PASS-CI — run 51566364537 |
+| P1-LOG-001 | Sensitive-data log canaries | Ensure bearer/API key/password/phone-like canaries do not appear | PASS-CI — run 51566364537 |
+| P1-READY-001 | Database readiness | Ready when DB responds; 503 when unavailable | PASS-CI — run 51566364537 |
+
+### Provider-risk disposition
+
+On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build and accepted proceeding only with ADR-002's conservative controls. These experiments remain BLOCKED/DEFERRED and UNVERIFIED; no Phase 1 test may call the TMS sandbox or perform a TMS write.
+
+
+## Phase 1 CI experiments and failure evidence — 2026-12-24
+
+| ID | Run | Tested SHA | Environment | Result | Notes |
+|---|---|---|---|---|---|
+| P1-CI-001 | [51559297713](https://github.com/Praneeth0910/RelayX/actions/runs/51559297713) | Early Phase 1 head | GitHub Actions, PostgreSQL 16, Python 3.11.18 | FAIL — Ruff format | Initial formatting correction. |
+| P1-CI-002 | [51559476728](https://github.com/Praneeth0910/RelayX/actions/runs/51559476728) | Early Phase 1 head | Same | FAIL — migration | Duplicate CreatedAt/UpdatedAt mixin caused OutboxEvent MRO failure; corrected. |
+| P1-CI-003 | [51559642944](https://github.com/Praneeth0910/RelayX/actions/runs/51559642944), [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585) | Intermediate heads | Same | FAIL — PostgreSQL tests | Wrong pg_roles column and append-only cascade cleanup; corrected. |
+| P1-CI-004 | [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089) | Intermediate head | Same | FAIL — test teardown | 25 tests passed, but append-only audit cascade caused one teardown error; fixture corrected. |
+| P1-CI-005 | [51559915146](https://github.com/Praneeth0910/RelayX/actions/runs/51559915146), [51559923902](https://github.com/Praneeth0910/RelayX/actions/runs/51559923902) | b1c1e0c / cd18e21 | Same | FAIL — Ruff lint | Unused SQLAlchemy delete import; fixed in 2e28be3. |
+| P1-CI-006 | [51562684493](https://github.com/Praneeth0910/RelayX/actions/runs/51562684493) | f62da76 | Same | FAIL — Ruff format | Fixed unique constraint formatting in 8a46e7c. |
+| P1-CI-007 | [51562956688](https://github.com/Praneeth0910/RelayX/actions/runs/51562956688), [51562963556](https://github.com/Praneeth0910/RelayX/actions/runs/51562963556), [51562970965](https://github.com/Praneeth0910/RelayX/actions/runs/51562970965), [51562979022](https://github.com/Praneeth0910/RelayX/actions/runs/51562979022) | Initial schema snapshot heads | Same | FAIL — compile | Duplicate module docstring invalidated placement of future import; fixed in 8346db1. |
+| P1-CI-008 | [51563098225](https://github.com/Praneeth0910/RelayX/actions/runs/51563098225) | 8a46e7c | Same | FAIL — compile | Same frozen-snapshot syntax error; corrected afterward. |
+| P1-CI-009 | [51563107555](https://github.com/Praneeth0910/RelayX/actions/runs/51563107555), [51563115677](https://github.com/Praneeth0910/RelayX/actions/runs/51563115677) | 8346db1 / 3f5bdc2 | Same | FAIL — Ruff lint | Import ordering in Alembic env and migration immutability test; corrected in 6fcbb73 and 44d2398. |
+| P1-CI-010 | [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Same | FAIL — Ruff lint (I001) | The test import block had not yet been updated; corrected in 44d2398. |
+
+## Phase 1 experiments — current disposition
+
+| ID | Experiment | Status | Evidence required |
+|---|---|---|---|
+| P1-BOOT-001 | Liveness without DB | NOT-RUN | TestClient /health/live while PostgreSQL is unavailable |
+| P1-DB-001 | Fresh migration | NOT-PASSED | Empty PostgreSQL 16 database upgraded to Alembic head |
+| P1-DB-002 | Migration idempotent head check | NOT-RUN | Repeat Alembic upgrade; Alembic current remains at one head |
+| P1-TEN-001 | Signed JWT tenant context | NOT-PASSED | Valid, missing, malformed, expired, issuer and audience cases |
+| P1-RLS-001 | Cross-tenant read | NOT-PASSED | Tenant A cannot read tenant B without explicit query filters |
+| P1-RLS-002 | Cross-tenant write | NOT-PASSED | Tenant A cannot insert/update tenant B rows |
+| P1-RLS-003 | Connection context reset | NOT-PASSED | Reuse pooled connections while alternating two tenants without context bleed |
+| P1-LOG-001 | Sensitive-data log canaries | NOT-PASSED | Synthetic canary absent from captured logs |
+| P1-READY-001 | Database readiness | NOT-PASSED | Ready with PostgreSQL; 503 when unavailable |
+| P1-MIG-001 | Frozen initial migration metadata | PASS-CI — migration immutability tests and unique constraint-name guard passed, run 51566364537 | Revision 0001 imports only frozen snapshot; immutability guard tests pass |
+| P1-MOD-001 | Composite ORM integrity constraints | PASS-CI — metadata and PostgreSQL integration tests passed, run 51566364537 | Timeline same-shipment FKs, ActionAttempt payload-hash FK, Consent source/message/customer FKs, conversation close and Outbox lease constraints pass metadata and PostgreSQL tests |
+
+No Phase 1 experiment is counted as passed until the current exact branch head has a green workflow and its test logs are recorded. No live TMS experiment is included in Phase 1.
+
+
+| P1-CI-011 | [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127) | 44d2398773ebc90ab4aad49c469fa2410bceced6 | Same | FAIL — Ruff format | Compile and Ruff lint passed; formatter requested a one-line Path return and a compact generator assertion. Fixed in d7bd8f7 and d908738. Migration and tests were skipped. |
+| P1-CI-012 | [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) push and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) PR | d90873889ce16c2ba4edf104c82e6e23724ba667 | Same | QUEUED at last observation | Verify compile, lint, format, migration, migration head and PostgreSQL tests on this exact latest head. |
+
+
+| P1-CI-013 | [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) | 59688ba1651be4c1559eac8493c1f4b3c0c7a64f | PostgreSQL 16 / Python 3.11.18 | FAIL — fresh migration | Compile, Ruff lint and Ruff format passed. Alembic failed because two ActionAttempt FKs generated the same PostgreSQL constraint name. Removed redundant two-column FK; three-column FK remains. Added duplicate-constraint-name unit guard in 44b05b5. Migration-head and DB integration tests were not reached. |
+
+
+| P1-CI-014 | [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) | 12d2ccf6debfa24427bd0d8dccc2609af57272c7 | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — migration + tests PASS; workflow FAIL at final diff-check | Fresh migration succeeded to 0001_phase1; Alembic current reported head; 32 tests passed, 1 Starlette deprecation warning, 0 failures/errors in 0.65s. Final git diff check could not resolve origin/main because checkout did not fetch base branch. Workflow fixed in ef50723. This run predates duplicate-constraint-name unit guard 44b05b5; rerun latest head. |
+
+
+| P1-CI-015 | [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) | 12d2ccf6debfa24427bd0d8dccc2609af57272c7 | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — migration, Alembic head and 32 tests pass; final diff check fails | Run shows 0001_phase1 (head), 32 passed / 1 warning in 0.65s. `origin/main` missing from checkout; corrected by workflow commit ef50723. This run predates duplicate-name guard test. |
+| P1-CI-016 | [51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728), [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041) | 4834b6f / ef50723 | PostgreSQL 16.16 / Python 3.11.18 | FAIL — Ruff format | New metadata guard's list comprehension was not Ruff formatted. Fixed in 98f7bbe. |
+| P1-CI-017 | [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) | 98f7bbeeed5b37e3627acaa5d24a837c1b0c0973 | PostgreSQL 16.16 / Python 3.11.18 | FAIL — Ruff format | Superseded intermediate run; formatting corrected in later tests. |
+
+
+| P1-CI-018 | [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059) | 0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — all backend/migration/test stages pass; final diff-check fails | Fresh migration to 0001_phase1, Alembic current reports head; compile, Ruff lint/format pass; 33 tests passed, 1 warning, 0 failures/errors (0.68s). Base fetch and merge-base succeeded. Diff check found two trailing spaces in docs/execution/current-status.md line 3; fixed after run. |
+
+
+| P1-CI-019 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI | Compile, Ruff lint/format, restricted runtime role, fresh migration, second `alembic upgrade head` idempotence check, Alembic current (`0001_phase1 (head)`), 36 tests (1 deprecation warning), base fetch and whitespace diff-check all passed. 0 failures/errors. |
+
+
+| P1-CI-020 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | 1347def5af6bea19e46ddd91143c9cf6f1a9d21c | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI — full workflow | Compile, Ruff, fresh migration, repeat Alembic upgrade, Alembic head, 36 tests, base fetch and diff-check all passed. 1 Starlette deprecation warning; 0 failures/errors. |
+
+
+| P1-CI-021 | [51567103271](https://github.com/Praneeth0910/RelayX/actions/runs/51567103271) | a9b317a251817d0db282472d75bee28d9cb0db6b | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PARTIAL PASS — backend/migration/tests PASS; diff-check FAIL | Full workflow passed compile, Ruff lint/format, fresh migration, repeated Alembic upgrade, Alembic head and 36 tests (1 warning). Final diff-check found three trailing-space Markdown lines in benchmarks.md/current-status.md; removed in b13df0c and cfcbd42. This is a docs whitespace failure after functional gates passed. |

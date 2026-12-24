@@ -1,6 +1,6 @@
 # ADR-004 — Canonical Conversation Lifecycle States
 
-- **Status:** Proposed; owner review required
+- **Status:** Accepted — owner approved 2026-12-24
 - **Date:** 2026-12-24
 - **Related:** ADR-001, ADR-002, `docs/database-schema.md`, `docs/workflow-state-machine.md`, `docs/ops-console.md`
 
@@ -60,18 +60,23 @@ No transition out of `RESOLVED`, `CLOSED_REFUSED`, or `OPTED_OUT` is allowed. Re
 - `conversations.status` must be constrained to the canonical list above.
 - The partial unique active-conversation index is scoped to `(tenant_id, ndr_event_id)` and includes all nine non-terminal states; it excludes all three terminal states.
 - A terminal transition sets `closed_at`; non-terminal states must not be treated as closed.
-- The database schema remains a draft. Do not create migrations until the owner accepts this ADR and the broader schema direction.
+- The physical schema remains an implementation artifact, but this ADR is accepted and authorizes Phase 1 to add the corresponding PostgreSQL status constraint and active-conversation index. Future state changes require a new ADR/schema migration.
 
 ## Consequences
 
 - Conversation lifecycle state is unambiguous across persistence, workflow and operator UI.
 - Action uncertainty remains orthogonal to conversation state and cannot accidentally create multiple active conversations.
 - Human queue and active operator ownership are distinct and auditable.
-- The existing schema/workflow mismatch is resolved at the design-document level; runtime enforcement is still unimplemented.
+- The schema/workflow mismatch is resolved at the design level. Phase 1 implements the matching database constraint and index; runtime transition services remain out of scope for this phase.
 
 ## Verification / acceptance
 
 - All schema, workflow, diagram and operations-console references must use only the canonical conversation status vocabulary.
 - Static search for the removed conversation state names `NEW`, `WAITING_FOR_CUSTOMER`, and `ACTION_UNKNOWN` must return no conversation-state uses (the term `UNKNOWN_OUTCOME` remains valid for Actions).
-- No database migrations or application code are created by this ADR.
-- Owner acceptance is required before implementation or Phase 1.
+- This ADR defines the contract; database migrations and application enforcement are implemented in separate Phase 1 work items.
+- Owner approval was recorded on 2026-12-24. The vocabulary is the accepted design contract for Phase 1 persistence and API schemas.
+
+
+## Owner decision — 2026-12-24
+
+**Accepted.** The owner approved this canonical conversation lifecycle vocabulary and authorized its use in Phase 1 persistence, API dependencies and tests. This is a design approval; state-transition services and customer workflow behavior remain future implementation work.

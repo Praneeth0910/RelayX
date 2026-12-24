@@ -97,3 +97,135 @@ The two workflow runs were executed against the same commit and both completed s
 | compileall / diff-check | PASS / PASS | PASS / PASS |
 
 **Runs:** [51547683912 (push)](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) and [51547679675 (PR)](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675), both SUCCESS. These are offline test timings, not product performance measurements.
+
+
+## Phase 1 measurement baseline (pending)
+
+| Metric | Method | Acceptance record |
+|---|---|---|
+| Migration duration | Fresh PostgreSQL 16 database, timed `alembic upgrade head` | Exact CI run, revision, duration and exit code |
+| Startup time | Container/process ready observation | Median of 5 clean starts; record runtime/host |
+| Readiness query | Repeated `/health/ready` requests against local PostgreSQL | Sample count and p50/p95; not a production SLO |
+| Tenant isolation | Cross-tenant reads/writes through real PostgreSQL RLS | 0 unauthorized rows returned or mutations committed |
+| Connection context reset | Alternate tenant sessions on reused pool connections | 0 cross-tenant visibility across repeated cycles |
+| Log leakage | Scan captured test logs for synthetic canaries | 0 raw canary matches |
+
+No Phase 1 benchmark is measured yet. Results will be appended with source SHA, OS/runtime, exact command, sample count and CI link.
+
+
+## Phase 1 baseline validation — 2026-12-24
+
+No passing Phase 1 end-to-end CI run exists yet. The current values are validation outcomes, not product performance benchmarks.
+
+| Metric | Observed evidence | Confidence |
+|---|---|---|
+| Compile / Ruff / migration | Successive CI failures identified and fixed: Ruff formatting, OutboxEvent MRO, frozen snapshot future-import order, and import sorting. | FAIL attempts recorded; not a pass |
+| PostgreSQL integration suite | An intermediate run reported 25 passed but failed during append-only audit teardown; other runs exposed the pg_roles.superuser query error. | FAIL; no full suite pass |
+| Fresh PostgreSQL migration | One attempt failed at model import due to duplicate timestamp mixin. | FAIL; no verified fresh migration |
+| Composite model constraints | Added to live ORM, frozen snapshot and schema documentation; regression tests added. | PENDING current-head CI |
+| Migration immutability | Frozen Phase 1 snapshot and guard tests added. | PENDING current-head CI |
+
+### CI attempt timing / counts
+
+- Run [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089): 25 tests passed, 7 warnings, 1 teardown error; the failure was append-only audit rows being deleted via tenant fixture cascade. This is not a pass.
+- Run [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585): 24 tests passed, 1 failure, 1 error; invalid role catalog field and append-only fixture cleanup. These were subsequently corrected.
+- The current workflow has not yet reached a final green migration + test run. Record exact timings only after a clean successful run; failed runs remain in the experiment registry.
+
+## Phase 1 acceptance metrics (not yet measured)
+
+| Metric | Required method | Status |
+|---|---|---|
+| Fresh migration duration | Empty PostgreSQL 16 database; time alembic upgrade head | NOT-MEASURED |
+| Alembic idempotence | Repeat upgrade and inspect current revision | NOT-MEASURED |
+| Unit/integration test counts | Full CI test report on exact head | NOT-MEASURED |
+| Tenant RLS | Cross-tenant reads/writes under separate tenant contexts | NOT-MEASURED |
+| Pool context reset | Repeat tenant alternation on reused connections | NOT-MEASURED |
+| Health/readiness | DB up/down response status | NOT-MEASURED |
+| Startup/readiness latency | Repeat clean starts and readiness calls; record p50/p95 | NOT-MEASURED |
+
+No performance or production claim may be inferred from unit-test counts or static checks.
+
+
+### CI gate measurements after frozen baseline was added — 2026-12-24
+
+| Run | Tested SHA | Passed gates | Failed gate | Measured application / DB benchmark |
+|---|---|---|---|---|
+| [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Compile passed | Ruff lint (I001 import ordering) | None; migration/tests skipped |
+| [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127) | 44d2398 | Compile and Ruff lint passed | Ruff format in two tests | None; migration/tests skipped |
+| [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) | d908738 | Pending at record time | Pending | None |
+
+The lint/format failures are static quality-gate outcomes; they are not runtime performance data. The first clean PostgreSQL migration duration, Alembic idempotence, full test count, RLS results and health/readiness latency remain NOT-MEASURED.
+
+
+### PostgreSQL migration attempt — duplicate constraint name
+
+- Run [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591), tested head `59688ba1651be4c1559eac8493c1f4b3c0c7a64f`.
+- Static results: compile PASS, Ruff lint PASS, Ruff format PASS.
+- Fresh migration: FAIL, PostgreSQL 16 returned duplicate constraint name `fk_action_attempts_tenant_id_actions` for `action_attempts`.
+- Cause: redundant two-column and three-column foreign keys to `actions` shared a generated name. The extra two-column FK has been removed from live and frozen metadata; uniqueness is still enforced by the remaining composite FK.
+- Added pre-migration duplicate constraint name test. Migration duration, Alembic head verification, and PostgreSQL integration test counts remain NOT-MEASURED / NOT-PASSED until a clean run.
+
+
+### First passing PostgreSQL substeps — run 51564582261
+
+- Tested source SHA: `12d2ccf6debfa24427bd0d8dccc2609af57272c7`.
+- PostgreSQL image version: 16.16.
+- Fresh migration: PASS; applied `0001_phase1`.
+- Alembic current: `0001_phase1 (head)`.
+- Backend tests: 32 passed, 1 warning, 0 failed/errors; 0.65 seconds.
+- Expected denial cases in PostgreSQL logs: cross-tenant brand INSERT and audit-event UPDATE rejected by RLS/append-only trigger; tests observed these as expected failures.
+- Warning: Starlette TestClient emits a deprecation warning for use of `httpx`, recommending `httpx2`. Track for a future dependency compatibility change.
+- Full workflow: FAIL at final `git diff --check` because `origin/main` was unavailable. The CI now explicitly fetches main before diff-check. The test run predates the added duplicate-name metadata unit guard, so the current head still requires a full green rerun.
+
+
+### Base-branch diff-check correction and duplicate-name guard
+
+- Run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261): migration and Alembic head PASS; 32 tests PASS, 1 warning (0.65s); full workflow failed at diff-check because the repository checkout did not contain `origin/main`.
+- Workflow fix `ef50723`: fetches `main` into the remote-tracking ref before `git diff --check`.
+- Runs [51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728) and [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041) failed Ruff format on the new duplicate-constraint-name test. Exact formatter output applied in commit `98f7bbe`.
+- Latest current-head run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) is pending at this record point.
+
+
+### Full Phase 1 backend validation stages — run 51565420059
+
+- Tested SHA: `0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a`.
+- PostgreSQL: 16.16; Python: 3.11.18.
+- Compile, Ruff lint, Ruff format: PASS.
+- Fresh PostgreSQL migration: PASS; revision `0001_phase1` applied.
+- Alembic current: PASS; `0001_phase1 (head)`.
+- Backend unit + PostgreSQL integration tests: 33 passed, 1 warning, 0 failures/errors; 0.68s.
+- Base fetch and merge-base resolution: PASS.
+- Final diff-check: FAIL because current-status.md line 3 had two trailing spaces. Removed in the follow-up status edit.
+- This run is a partial pass; final workflow acceptance requires a green run on the whitespace-clean head.
+
+
+### Final Phase 1 backend foundation verification — 2026-12-24
+
+**Run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)
+**Commit:** `1347def5af6bea19e46ddd91143c9cf6f1a9d21c`
+
+| Measurement | Result |
+|---|---:|
+| Python compile | PASS |
+| Ruff lint | PASS |
+| Ruff format | PASS |
+| Fresh PostgreSQL 16.16 migration | PASS, revision `0001_phase1` |
+| Repeat `alembic upgrade head` | PASS, idempotent |
+| Alembic current | `0001_phase1 (head)` |
+| Backend tests | 36 passed, 1 warning, 0 failures/errors |
+| Test-suite duration | 0.70s |
+| Base branch fetch and merge-base | PASS |
+| `git diff --check origin/main...HEAD` | PASS |
+| Workflow conclusion | SUCCESS |
+
+Newly covered in this run: DB readiness success and outage behavior, signed JWT tenant claim precedence over caller-supplied `X-Tenant-ID`, and migration idempotence. The one warning is Starlette TestClient's `httpx` deprecation notice. These figures describe a CI test run, not production performance.
+
+
+### Phase 1 acceptance experiment mapping — run 51566364537
+
+The following acceptance items are now PASS-CI on tested head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c: liveness, database readiness success and 503, signed JWT validation and unsigned tenant-header rejection, PostgreSQL RLS read/write, missing tenant context, transaction-local context reset, runtime role NOSUPERUSER/NOBYPASSRLS, forced RLS, append-only audit mutation rejection, frozen migration immutability, unique constraint names, composite ORM integrity, fresh migration, repeated upgrade idempotence and Alembic head. The full suite measured 36 passed, 1 warning, 0 failures/errors in 0.70 seconds.
+
+
+### Documentation whitespace check — run 51567103271
+
+All backend functional steps and 36 tests passed. The workflow failed only at the final patch hygiene step due to three trailing Markdown spaces in the current status and benchmark files. Removed in commits b13df0c and cfcbd42. Full workflow rerun on the cleaned docs head is required.

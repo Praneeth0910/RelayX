@@ -8,7 +8,17 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-Pre-implementation design baseline. Phase 0 baseline and the verified offline proxy/security hardening are merged. ADR-002 and ADR-004 remain proposed for owner review; no application implementation or migrations have started.
+The Phase 0 baseline and offline proxy/security hardening are merged. ADR-002 and ADR-004 are owner-approved. The Phase 1 backend foundation is implemented and PostgreSQL CI-verified on the separate phase/1-backend-foundation branch; it is awaiting review and is not merged to main.
+
+## Phase 1 backend foundation
+
+Phase 0's offline-only exit is accepted. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified. Phase 1 backend foundation is CI-verified on phase/1-backend-foundation and is being submitted for owner review.
+
+- [Phase 1 implementation report](docs/execution/phase-1-report.md)
+- [Backend setup and security boundaries](backend/README.md)
+- [Accepted backend technology decision](docs/execution/adr-005-backend-foundation-technology.md)
+
+The API uses a restricted PostgreSQL role with RLS; migrations run through a separate privileged role. The latest tested head passed 36 backend/PostgreSQL tests, a fresh migration, repeated migration idempotence and Alembic-head verification. Phase 1 does not make live TMS calls or dispatch actions.
 
 ## Evidence baseline
 
