@@ -388,7 +388,7 @@ The algorithm allowlist defaults to `RS256` and permits only `RS256` and `ES256`
 
 The unverified JWT header is inspected only to reject unsupported algorithms, require a non-empty `kid` no longer than 256 characters, and reject token-controlled key discovery metadata (`jku`, `x5u`, embedded `jwk`, and unsupported `crit`). The verifier always retrieves keys from the configured JWKS URL. The selected key must match the token algorithm: RS256 requires an RSA public key of at least 2048 bits; ES256 requires P-256.
 
-The JWKS client uses a five-second network timeout and a five-minute JWKS-set cache. PyJWT retries the JWKS fetch once when a `kid` is absent from the cached set; if it remains unknown, the token is rejected. The cache is per API process and per configured URL, so a rotation should publish overlapping keys for at least the cache interval and allow all instances to refresh. The permission is always checked against signed claims, not browser input.
+The JWKS client uses a five-second network timeout, a five-minute JWKS-set cache and a custom urllib transport that rejects all redirects. A 3xx response becomes a JWKS connection failure; no same-host or cross-host redirect is followed. PyJWT retries the JWKS fetch once when a `kid` is absent from the cached set; if it remains unknown, the token is rejected. This behavior is covered by a mocked-opener test that asserts the configured URL is requested once and the redirect handler refuses the attacker URL. The cache is per API process and per configured URL, so a rotation should publish overlapping keys for at least the cache interval and allow all instances to refresh. The permission is always checked against signed claims, not browser input. **Residual deployment assumption:** DNS resolution and outbound network egress for the owner-configured JWKS hostname must be restricted/monitored by the deployment; URL validation, TLS and redirect rejection cannot independently prevent a compromised DNS resolver or egress path from reaching an unintended IP.
 
 The verifier requires numeric `iat` and `exp`, validates `nbf` when present, applies the existing bounded clock leeway, and rejects malformed claims, unknown/duplicate permissions, invalid signatures, issuer/audience mismatch, or a principal type other than `operator`. JWKS network unavailability returns a sanitized service-unavailable response; invalid tokens return a generic 401.
 
@@ -440,9 +440,10 @@ A later owner decision must select the identity provider/provisioning boundary a
 
 ### 13.6 Branch and verification status
 
-- Active branch: `agent/sentinel-30-platform-security-ci`.
+- Active branch: `agent/sentinel-30-operator-auth-core-v2`.
 - Base SHA: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
+- Branch synchronization: normal two-parent merge commit `2cf84b8244599a2742d674e4a755c55b5f097f63` (first parent v2's previous head; second parent the completed platform-security branch head). The resulting merge preserves both histories; no rebase, cherry-pick or force push was used.
 - Included files: provider-neutral operator verifier, fail-closed configuration, operator-scoped RLS session, dedicated platform security tests, Compose/environment wiring, frontend validation workflow, README and this workstream documentation.
 - Test path: `backend/tests/platform/test_operator_auth.py`, owned by SENTINEL under the updated coordination agreement.
-- Tests and CI: awaiting exact-head workflow verification; no repository test pass is claimed yet.
+- Repository tests and CI: redirect/refresh tests are now included; exact-head Phase 1/PostgreSQL and Phase 2 workflow results are still pending. No repository test pass is claimed until GitHub Actions completes.
 - Frontend CI does not run on this Sentinel PR because it intentionally triggers only for `frontend/**` changes. The manual lockfile-artifact mode can be started after this workflow is merged; PIXEL must review and commit the resulting lockfile in its own branch.
