@@ -1,6 +1,6 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24  
+**Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
@@ -11,7 +11,7 @@
 | ADR-001 domain model | Accepted design decision | One active conversation per NDR event |
 | Phase-wise execution process | Merged | PR #1 |
 | Phase 0 baseline / ADR-002 proposal | Merged to main | PR #2; merge SHA `d9a4c38652d4b804f89a67f8e8c801ede96d362f` |
-| Phase 0 offline proxy/security hardening | <badge color="success">Merged and CI verified</badge> | PR #3; merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd` |
+| Phase 0 offline proxy/security hardening | Merged and CI verified | PR #3; merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd` |
 | ADR-002 durable action execution | Proposed; owner review required | `docs/execution/adr-002-durable-action-execution.md` |
 | ADR-004 conversation state vocabulary | Proposed; owner review required | `docs/execution/adr-004-canonical-conversation-states.md` |
 | Backend implementation | Not started | Backend source files remain scaffolds |
