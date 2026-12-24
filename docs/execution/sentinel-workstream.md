@@ -64,10 +64,11 @@ Phase 3B is therefore **ACCEPTED / MERGED**. Its remaining provider-specific lim
 - SQLAlchemy models are defined in `backend/app/db/models.py`.
 - The Alembic environment is `backend/app/db/migrations/env.py`.
 - The frozen Phase 1 schema snapshot is `backend/app/db/migrations/phase1_schema.py`; it explicitly must not be edited after the initial migration was applied.
-- Accepted migration chain:
+- Accepted migration chain on current main:
   - `0001_phase1` — file `0001_phase1_foundation.py`, no parent.
   - `0002_phase2b_ingestion` — file `0002_phase2b_ingestion.py`, parent `0001_phase1`.
-- Main therefore has no accepted `0003_action_dispatch_runtime` revision.
+  - `0003_action_dispatch_runtime` — file `0003_action_dispatch_runtime.py`, parent `0002_phase2b_ingestion`, merged in accepted Phase 3B PR #37.
+- Revision `0003` adds Action versioning and binds one-shot dispatch permits to the corresponding tenant-scoped action outbox record. It does not create a second dispatcher schema; future dispatcher changes must extend the accepted chain through a separately approved migration.
 
 The model layer includes tenant, brand, customer reference, shipment, NDR event, conversation, message, outcome, action, attempt, dispatch permit, outbox, timeline, consent, human intervention and audit entities. Cross-tenant relationships use composite tenant-scoped foreign keys in the inspected model definitions.
 
@@ -80,6 +81,7 @@ The model layer includes tenant, brand, customer reference, shipment, NDR event,
 - Revision `0002` adds `ndr_ingestion_receipts` and `ndr_ingestion_outbox`, and enables/forces RLS with tenant policies on both.
 - Revision `0001` installs append-only mutation guards on evidence tables and an immutable action-identity guard.
 - Revision `0002` adds tenant-consistent references, constraints and indexes for ingestion records. It restricts the receipt role grants to SELECT/INSERT and prevents deletion of the ingestion outbox through grants.
+- Revision `0003` changes existing tenant-owned Action, OutboxEvent and ActionDispatchPermit columns/constraints only. It does not add a new table or replace the tenant RLS policy model; the Phase 3B exact-head PostgreSQL workflow verified the fresh migration and RLS integration suite.
 
 ### 3.3 Transaction-local tenant context
 
@@ -91,7 +93,7 @@ The model layer includes tenant, brand, customer reference, shipment, NDR event,
 SELECT set_config('relayx.tenant_id', :tenant_id, true)
 ```
 
-The third argument makes the setting transaction-local. The FastAPI tenant-scoped database dependency begins a transaction, sets context from the verified tenant principal, and yields the session within that transaction.
+The third argument makes the setting transaction-local. The existing FastAPI tenant-scoped dependency begins a transaction, sets context from the verified tenant principal, and yields the session within that transaction. This Sentinel branch also implements `get_operator_session`, which performs the same transaction-local setting using only the verified `OperatorPrincipal.tenant_id`; operator route integration remains blocked until this branch is reviewed and merged.
 
 **UNVERIFIED by Sentinel runtime execution:** pooled-connection reset and RLS behavior were inspected in tests but not executed locally during this pass.
 
@@ -114,7 +116,7 @@ The third argument makes the setting transaction-local. The FastAPI tenant-scope
 - No live catalog audit was run.
 - Table ownership and the full effective privilege matrix were not independently queried.
 - PostgreSQL migration and RLS tests were not run locally.
-- The Phase 3B exact-head PostgreSQL workflow stopped before reaching those checks.
+- The accepted Phase 3B PR-head PostgreSQL workflow [run 51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916) passed fresh/repeat migration, Alembic head, and RLS/backend checks (220 passed, 1 warning). This is historical CI evidence for that exact SHA, not a new run for the current Sentinel branch.
 
 The code and tests are useful evidence of the intended boundary, but a future authorized verification milestone must inspect the actual PostgreSQL catalog and grants on a disposable PostgreSQL 16 instance.
 
@@ -139,6 +141,8 @@ The code and tests are useful evidence of the intended boundary, but a future au
 - CORS/allowed-origin middleware or configuration in the current application entrypoint.
 
 The existing Bearer verifier is a backend authentication primitive. It is not an approved browser session contract and must not be described as one.
+
+**IMPLEMENTED on this Sentinel branch (not on main):** `backend/app/core/operator_auth.py` adds a provider-neutral OIDC/JWKS access-token verifier, a closed permission enum, immutable `OperatorPrincipal`, `get_current_operator` and `require_operator_permission`. It requires configured HTTPS JWKS URL, exact issuer/audience, `principal_type=operator`, strict signed tenant/permission claims and patched PyJWT 2.14.0+. It does not provide login, token issuance/refresh/revocation, IdP provisioning or browser sessions. The operator DB dependency is defined in `backend/app/db/session.py`; no FORGE route consumes it until review/merge/owner acceptance.
 
 ### 4.3 Logging and rate limiting
 
@@ -172,7 +176,7 @@ The main workflow directory contains:
 - `.github/workflows/phase1-backend.yml`
 - `.github/workflows/phase2-tms.yml`
 
-The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotence, Alembic head, backend integration and patch checks. The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the TMS contract and fault suite.
+The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotence, Alembic head, backend integration and patch checks. The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the TMS contract and fault suite. Both Phase 1 and Phase 2 push workflows now include `agent/**` while preserving their existing phase-branch filters, path filters, PR-to-main triggers and read-only `contents: read` permissions. Phase 1 runs the full backend test tree (including `backend/tests/platform/**`); Phase 2 includes the platform suite explicitly. Both workflows first pin PyJWT 2.14.0 and run the redirect/rotation regression cases.
 
 **IN PROGRESS on this Sentinel branch:** `.github/workflows/frontend-validation.yml` adds Node 22.16.0 / npm 10.9.2 validation for PIXEL's actual scripts: lint, typecheck, unit tests, production build, then Playwright Chromium desktop/tablet/mobile projects. It intentionally triggers only for frontend changes so a platform-only PR does not fail against the still-unlocked frontend package.
 
