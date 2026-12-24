@@ -140,3 +140,77 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     assert revision == "0004_operator_idempotency"
+
+def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
+    with engine.connect() as connection:
+        app_can_select, app_can_insert, app_can_delete, app_can_update_key, app_can_update_expiry = (
+            connection.execute(
+                text(
+                    """
+                    SELECT
+                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'SELECT'),
+                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'INSERT'),
+                        has_table_privilege('relayx_app', 'operator_request_idempotency', 'DELETE'),
+                        has_column_privilege(
+                            'relayx_app', 'operator_request_idempotency',
+                            'idempotency_key_digest', 'UPDATE'
+                        ),
+                        has_column_privilege(
+                            'relayx_app', 'operator_request_idempotency',
+                            'expires_at', 'UPDATE'
+                        )
+                    """
+                )
+            ).one()
+        )
+        maintenance_can_login, maintenance_is_superuser, maintenance_bypasses_rls = (
+            connection.execute(
+                text(
+                    """
+                    SELECT rolcanlogin, rolsuper, rolbypassrls
+                    FROM pg_roles
+                    WHERE rolname = 'relayx_maintenance'
+                    """
+                )
+            ).one()
+        )
+        maintenance_can_delete = connection.scalar(
+            text(
+                """
+                SELECT has_table_privilege(
+                    'relayx_maintenance', 'operator_request_idempotency', 'DELETE'
+                )
+                """
+            )
+        )
+        trigger_exists = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_trigger
+                    WHERE tgname = 'ck_operator_request_must_complete'
+                      AND NOT tgisinternal
+                )
+                """
+            )
+        )
+
+    assert app_can_select is True
+    assert app_can_insert is True
+    assert app_can_delete is False
+    assert app_can_update_key is False
+    assert app_can_update_expiry is True
+    assert maintenance_can_login is False
+    assert maintenance_is_superuser is False
+    assert maintenance_bypasses_rls is False
+    assert maintenance_can_delete is True
+    assert trigger_exists is True
+
+    foreign_keys = inspect(engine).get_foreign_keys("operator_request_idempotency")
+    assert any(
+        fk["constrained_columns"] == ["tenant_id", "conversation_id"]
+        and fk["referred_table"] == "conversations"
+        and fk["referred_columns"] == ["tenant_id", "id"]
+        for fk in foreign_keys
+    )
