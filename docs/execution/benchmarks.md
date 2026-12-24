@@ -111,3 +111,36 @@ The two workflow runs were executed against the same commit and both completed s
 | Log leakage | Scan captured test logs for synthetic canaries | 0 raw canary matches |
 
 No Phase 1 benchmark is measured yet. Results will be appended with source SHA, OS/runtime, exact command, sample count and CI link.
+
+
+## Phase 1 baseline validation — 2026-12-24
+
+No passing Phase 1 end-to-end CI run exists yet. The current values are validation outcomes, not product performance benchmarks.
+
+| Metric | Observed evidence | Confidence |
+|---|---|---|
+| Compile / Ruff / migration | Successive CI failures identified and fixed: Ruff formatting, OutboxEvent MRO, frozen snapshot future-import order, and import sorting. | FAIL attempts recorded; not a pass |
+| PostgreSQL integration suite | An intermediate run reported 25 passed but failed during append-only audit teardown; other runs exposed the pg_roles.superuser query error. | FAIL; no full suite pass |
+| Fresh PostgreSQL migration | One attempt failed at model import due to duplicate timestamp mixin. | FAIL; no verified fresh migration |
+| Composite model constraints | Added to live ORM, frozen snapshot and schema documentation; regression tests added. | PENDING current-head CI |
+| Migration immutability | Frozen Phase 1 snapshot and guard tests added. | PENDING current-head CI |
+
+### CI attempt timing / counts
+
+- Run [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089): 25 tests passed, 7 warnings, 1 teardown error; the failure was append-only audit rows being deleted via tenant fixture cascade. This is not a pass.
+- Run [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585): 24 tests passed, 1 failure, 1 error; invalid role catalog field and append-only fixture cleanup. These were subsequently corrected.
+- The current workflow has not yet reached a final green migration + test run. Record exact timings only after a clean successful run; failed runs remain in the experiment registry.
+
+## Phase 1 acceptance metrics (not yet measured)
+
+| Metric | Required method | Status |
+|---|---|---|
+| Fresh migration duration | Empty PostgreSQL 16 database; time alembic upgrade head | NOT-MEASURED |
+| Alembic idempotence | Repeat upgrade and inspect current revision | NOT-MEASURED |
+| Unit/integration test counts | Full CI test report on exact head | NOT-MEASURED |
+| Tenant RLS | Cross-tenant reads/writes under separate tenant contexts | NOT-MEASURED |
+| Pool context reset | Repeat tenant alternation on reused connections | NOT-MEASURED |
+| Health/readiness | DB up/down response status | NOT-MEASURED |
+| Startup/readiness latency | Repeat clean starts and readiness calls; record p50/p95 | NOT-MEASURED |
+
+No performance or production claim may be inferred from unit-test counts or static checks.
