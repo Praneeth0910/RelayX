@@ -15,7 +15,6 @@ from app.main import create_app
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-
 TEST_JWT_SECRET = "test-only-signing-secret-not-for-production-0001"
 
 
