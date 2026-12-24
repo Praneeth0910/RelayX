@@ -1,12 +1,12 @@
 """Versioned event identity unit tests."""
+
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from pydantic import SecretStr
-
 from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
 from app.services.ingestion.ndr import NdrIngestionCandidate
+from pydantic import SecretStr
 
 
 def test_fingerprint_versions_support_rotation() -> None:

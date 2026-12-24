@@ -1,11 +1,23 @@
 """PostgreSQL-only tenant isolation and append-only integration tests."""
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 from app.core.config import get_settings
-from app.db.models import AuditEvent, Brand, Tenant
+from app.db.models import (
+    AuditEvent,
+    Brand,
+    NdrEvent,
+    NdrIngestionOutbox,
+    NdrIngestionReceipt,
+    Shipment,
+    Tenant,
+)
 from app.db.session import build_engine
+from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
+from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
+from pydantic import SecretStr
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
@@ -172,14 +184,6 @@ def test_append_only_audit_events_reject_updates(
 def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
     postgres_engine: Engine, tenant_pair: tuple
 ) -> None:
-    from datetime import UTC, datetime
-
-    from pydantic import SecretStr
-
-    from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt, Shipment
-    from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
-    from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
-
     tenant_a, tenant_b, brand_a, _ = tenant_pair
     occurred_at = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
     attempted_at = datetime(2026, 12, 24, 9, 55, tzinfo=UTC)

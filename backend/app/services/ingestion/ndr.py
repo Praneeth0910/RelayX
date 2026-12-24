@@ -6,12 +6,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
 
 
 class VersionedNdrFingerprint(BaseModel):
