@@ -58,11 +58,50 @@ class InvalidOperatorToken(ValueError):
 _operator_bearer = HTTPBearer(auto_error=False)
 
 
-@lru_cache(maxsize=8)
-def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
-    """Reuse a JWKS client with a five-minute key-set cache and bounded HTTP timeout."""
+class _RejectRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject every JWKS HTTP redirect instead of following an untrusted target."""
 
-    return jwt.PyJWKClient(
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
+        return None
+
+
+class _PinnedPyJWKClient(jwt.PyJWKClient):
+    """PyJWT client that fetches only the configured JWKS URL and never follows redirects."""
+
+    def fetch_data(self) -> Any:
+        request = urllib.request.Request(url=self.uri, headers=self.headers)
+        opener = urllib.request.build_opener(
+            _RejectRedirectHandler(),
+            urllib.request.HTTPSHandler(context=self.ssl_context),
+        )
+        try:
+            with opener.open(request, timeout=self.timeout) as response:
+                jwk_set = json.load(response)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            raise jwt.PyJWKClientConnectionError(
+                "Failed to fetch the configured JWKS endpoint; redirects are disabled"
+            ) from exc
+
+        if self.jwk_set_cache is not None:
+            self.jwk_set_cache.put(jwk_set)
+        return jwk_set
+
+
+@lru_cache(maxsize=8)
+def _get_jwks_client(jwks_url: str) -> _PinnedPyJWKClient:
+    """Reuse a pinned JWKS client with a five-minute key-set cache and bounded HTTP timeout."""
+
+    return _PinnedPyJWKClient(
         jwks_url,
         timeout=5,
         cache_jwk_set=True,
