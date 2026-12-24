@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     operator_jwks_url: AnyHttpUrl | None = None
     operator_jwt_issuer: str | None = None
     operator_jwt_audience: str | None = None
-    operator_jwt_algorithms: list[str] = Field(default_factory=lambda: ["RS256"])
+    operator_jwt_algorithms: str = "RS256"
     enable_eval_endpoints: bool = False
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
@@ -57,13 +57,14 @@ class Settings(BaseSettings):
 
     @field_validator("operator_jwt_algorithms")
     @classmethod
-    def validate_operator_jwt_algorithms(cls, value: list[str]) -> list[str]:
+    def validate_operator_jwt_algorithms(cls, value: str) -> str:
+        algorithms = [item.strip() for item in value.split(",") if item.strip()]
         allowed = {"RS256", "ES256"}
-        if not value or len(value) != len(set(value)) or not set(value).issubset(allowed):
+        if not algorithms or len(algorithms) != len(set(algorithms)) or not set(algorithms).issubset(allowed):
             raise ValueError(
                 "OPERATOR_JWT_ALGORITHMS must contain unique RS256 and/or ES256 values"
             )
-        return value
+        return ",".join(algorithms)
 
     @model_validator(mode="after")
     def validate_operator_auth_configuration(self) -> "Settings":
