@@ -13,8 +13,6 @@ from typing import TypeVar
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, SecretStr, ValidationError
-
 from app.integrations.tms.errors import (
     TmsAuthenticationError,
     TmsNotFoundError,
@@ -33,6 +31,7 @@ from app.integrations.tms.schemas import (
     TmsPincodeResult,
     TmsShipmentSnapshot,
 )
+from pydantic import BaseModel, SecretStr, ValidationError
 
 
 _DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
