@@ -3,32 +3,55 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-relayx}
-      POSTGRES_USER: ${POSTGRES_USER:-relayx}
+      POSTGRES_USER: ${POSTGRES_USER:-relayx_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      RELAYX_APP_PASSWORD: ${RELAYX_APP_PASSWORD:?Set a separate RELAYX_APP_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
       - relayx-postgres:/var/lib/postgresql/data
+      - ./infra/postgres/01-create-app-role.sql:/docker-entrypoint-initdb.d/01-create-app-role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 3s
       retries: 20
 
-  api:
+  migrate:
     build:
       context: .
       dockerfile: backend/Dockerfile
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-relayx}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-relayx}
-    command: ["/bin/sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
-    ports:
-      - "8000:8000"
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-relayx_admin}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-relayx}
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
         condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://relayx_app:${RELAYX_APP_PASSWORD}@db:5432/${POSTGRES_DB:-relayx}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET}
+      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:-relayx}
+      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:-relayx-api}
+      AUTH_JWT_LEEWAY_SECONDS: ${AUTH_JWT_LEEWAY_SECONDS:-5}
+      ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+      TMS_BASE_URL: ${TMS_BASE_URL:-https://d2fx6o52qv8n2b.cloudfront.net}
+      TMS_RPM_LIMIT: ${TMS_RPM_LIMIT:-24}
+      TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         - CMD
