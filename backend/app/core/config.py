@@ -60,7 +60,11 @@ class Settings(BaseSettings):
     def validate_operator_jwt_algorithms(cls, value: str) -> str:
         algorithms = [item.strip() for item in value.split(",") if item.strip()]
         allowed = {"RS256", "ES256"}
-        if not algorithms or len(algorithms) != len(set(algorithms)) or not set(algorithms).issubset(allowed):
+        if (
+            not algorithms
+            or len(algorithms) != len(set(algorithms))
+            or not set(algorithms).issubset(allowed)
+        ):
             raise ValueError(
                 "OPERATOR_JWT_ALGORITHMS must contain unique RS256 and/or ES256 values"
             )
