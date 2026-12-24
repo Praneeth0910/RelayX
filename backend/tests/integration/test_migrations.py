@@ -188,6 +188,25 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
                 """
             )
         )
+        maintenance_can_update_id = connection.scalar(
+            text(
+                """
+                SELECT has_column_privilege(
+                    'relayx_maintenance', 'operator_request_idempotency', 'id', 'UPDATE'
+                )
+                """
+            )
+        )
+        cleanup_function = connection.execute(
+            text(
+                """
+                SELECT owner_role.rolname, procedure.prosecdef
+                FROM pg_proc AS procedure
+                JOIN pg_roles AS owner_role ON owner_role.oid = procedure.proowner
+                WHERE procedure.proname = 'relayx_purge_operator_request_idempotency'
+                """
+            )
+        ).one()
         trigger_exists = connection.scalar(
             text(
                 """
@@ -210,6 +229,8 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
     assert maintenance_is_superuser is False
     assert maintenance_bypasses_rls is False
     assert maintenance_can_delete is True
+    assert maintenance_can_update_id is True
+    assert cleanup_function == ("relayx_maintenance", True)
     assert trigger_exists is True
 
     foreign_keys = inspect(engine).get_foreign_keys("operator_request_idempotency")
