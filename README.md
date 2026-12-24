@@ -8,17 +8,16 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-The Phase 0 baseline and offline proxy/security hardening are merged. ADR-002 and ADR-004 are owner-approved. The Phase 1 backend foundation is implemented and PostgreSQL CI-verified on the separate phase/1-backend-foundation branch; it is awaiting review and is not merged to main.
+Phase 0 and Phase 1 are merged to main. Phase 1 established the FastAPI backend, PostgreSQL tenant isolation/RLS, durable action schema, migrations, health/readiness endpoints and its 36-test CI baseline.
 
-## Phase 1 backend foundation
+**Phase 2 — TMS integration and NDR event ingestion** is now in progress on `phase/2-tms-read-client`. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes.
 
-Phase 0's offline-only exit is accepted. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified. Phase 1 backend foundation is CI-verified on phase/1-backend-foundation and is being submitted for owner review.
-
-- [Phase 1 implementation report](docs/execution/phase-1-report.md)
+- [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
+- [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
+- [ADR-006 — read-only TMS boundary](docs/execution/adr-006-read-only-tms-client.md)
 - [Backend setup and security boundaries](backend/README.md)
-- [Accepted backend technology decision](docs/execution/adr-005-backend-foundation-technology.md)
 
-The API uses a restricted PostgreSQL role with RLS; migrations run through a separate privileged role. The latest tested head passed 36 backend/PostgreSQL tests, a fresh migration, repeated migration idempotence and Alembic-head verification. Phase 1 does not make live TMS calls or dispatch actions.
+Phase 1's restricted PostgreSQL runtime role and separate migration role remain the persistence boundary. TMS provider experiments A/B/C remain deferred and unverified under ADR-002. Webhook ingestion and persistent polling are not enabled until webhook trust, stable event identity, secret resolution and PII-safe normalization are designed and tested.
 
 ## Evidence baseline
 
