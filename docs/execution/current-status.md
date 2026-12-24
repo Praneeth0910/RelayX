@@ -15,8 +15,8 @@
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
-| Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; exact tested head passed 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows. |
-| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
+| Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
+| Phase 2B outbox lease/recovery | IN PROGRESS — MERGED / VALIDATION FOLLOW-UP | PR #11 merged before backend CI passed formatting; PR #12 open with Ruff corrections and fresh exact-head checks pending. Not technically accepted. |\n| Phase 2B outbox lease/recovery | IN PROGRESS — PR #11/#12 MERGED, PR #13 VALIDATION OPEN | PR #11 and #12 backend checks failed at Ruff format before the new tests ran; PR #13 carries the final one-line formatter correction. Exact-head checks pending. |\n| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
 | 300-case evaluation harness | NOT STARTED | Dataset is described; no runnable evaluator claimed |
@@ -24,7 +24,7 @@
 
 ## Repository and merge state
 
-- **Current main:** `f3ee0d4db03171a6b8e996939e0ae45e50a465e1` (PR #10 merge commit; PR #8/#9 and prior phases are in history).
+- **Current main:** `11ae270bb7af1fe2e546041cb2571289684b260e` (PR #11 merge commit; PR #10 and earlier phases are in history).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -119,3 +119,21 @@ Current candidate ingress is POLL-only. Webhook and polling source adapters, sec
 PR #10 was merged by the owner at 12:10:25 UTC. Current main is `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. The exact tested PR head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` passed PostgreSQL/backend 78 tests, Phase 2 69 tests, and Phase 0 Ubuntu/Windows workflows. PostgreSQL migration from fresh state, repeat-upgrade, Alembic head, RLS, compile, Ruff and patch checks all passed.
 
 The next slice is in progress on `phase/2b-outbox-lease-lifecycle`: internal NDR outbox claim/lease/fencing/completion/retry/dead-letter operations with PostgreSQL locking and recovery tests. No consumer or external side effect is enabled.
+
+
+## Phase 2B outbox lifecycle merge exception — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC with head `21709a663c31ea80c5f259eceb9875ae3adb3991`; main merge commit is `11ae270bb7af1fe2e546041cb2571289684b260e`. Its Phase 2 and Phase 1/PostgreSQL runs failed at Ruff format after compile/lint passed, so the lease-specific and database tests were skipped. Phase 0 run 51583634306 passed.
+
+PR #12 is open/draft with the exact formatting correction `47b330753e50b8ad49e2542bd2851a45a89a5877`. Fresh Phase 1/PostgreSQL run 51583965224 and Phase 2 run 51583965230 were queued on that head. The lease lifecycle is **not technically accepted**. It must pass new exact-head CI before owner merge.
+
+Main branch protection and required checks remain disabled; this explains why PR #11 could merge with a red backend workflow. No branch setting was modified.
+
+
+## Outbox lease/recovery merge and validation gate — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC with head `21709a663c31ea80c5f259eceb9875ae3adb3991`, merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`. Both backend workflows compiled and passed Ruff lint but failed Ruff format, so unit/contract tests and PostgreSQL migration/lease integration tests were skipped. Phase 0 run 51583634306 passed.
+
+PR #12 merged at 12:22:18 UTC with head `47b330753e50b8ad49e2542bd2851a45a89a5877`, merge commit `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`. Its backend workflows again failed Ruff format, now narrowed to one extra blank line before `_seed_outbox_item`; tests and migration steps were skipped.
+
+PR #13 is the current draft validation follow-up. Its head at PR creation was `79c4ea474cdd22ba424f067e14ad786a9bedcd5a`; it contains the final blank-line correction plus documentation reconciliation. The current docs commit will advance that head again, and fresh CI must be recorded against the final resulting head. Do not accept the lease lifecycle until PostgreSQL lease/recovery tests, Phase 2 and Phase 0 Ubuntu/Windows all pass.

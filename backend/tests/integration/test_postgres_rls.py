@@ -265,6 +265,7 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
                     .values(disposition="CONFLICT")
                 )
 
+
 def _seed_outbox_item(
     session: Session,
     tenant_id,

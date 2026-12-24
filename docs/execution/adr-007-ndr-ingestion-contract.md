@@ -174,3 +174,13 @@ Verified checks:
 ## Outbox lifecycle implementation direction
 
 The existing NDR outbox status, owner, expiry, attempts and fencing token fields support an internal lease lifecycle without another migration. The next increment uses database-clock lease comparisons, row-level `FOR UPDATE SKIP LOCKED`, monotonic fencing, owner/token/expiry-checked completion, capped exponential retry, and dead-letter handling. Each operation requires an active caller transaction and exact tenant RLS context; it never commits. This is internal queue state only, not a worker consumer or an authorization to send messages or perform TMS operations.
+
+
+## Outbox lease lifecycle — current validation state
+
+PR #11 added lease/fencing/retry/dead-letter helpers and PostgreSQL tests, but its merged head `21709a663c31ea80c5f259eceb9875ae3adb3991` did not pass Ruff format. Both backend workflows stopped before new tests or migrations; PR #11 is therefore not evidence that the lifecycle works correctly. PR #12 carries the exact formatter patch on head `47b330753e50b8ad49e2542bd2851a45a89a5877`; its fresh PostgreSQL and Phase 2 checks were queued. Keep this increment unaccepted until those checks pass.
+
+
+## Outbox lease lifecycle — validation exception and current gate
+
+The internal lease/recovery functions were merged in PR #11 (`11ae270bb7af1fe2e546041cb2571289684b260e`) and formatting corrections in PR #12 (`a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`). Their backend workflows failed Ruff format before database or unit tests ran. PR #13 carries the remaining single-blank-line correction and is the active validation gate. Do not treat the lease lifecycle as accepted until exact-head PostgreSQL, Phase 2 and Phase 0 workflows pass.

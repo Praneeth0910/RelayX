@@ -2,11 +2,12 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** Internal outbox claim, lease, fencing and recovery
-- **Status:** IMPLEMENTATION IN PROGRESS; exact-head CI pending
+- **Status:** CODE MERGED VIA PR #11/#12; BACKEND CI FAILED AT FORMAT; PR #13 VALIDATION FOLLOW-UP OPEN
 - **Base main:** `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`
 - **Branch:** `phase/2b-outbox-lease-lifecycle`
-- **Current code/docs head before this report:** `87ac08cd92b90e1497a4eb30647cf01449ade3aa`
-- **PR:** to be opened after final tests and diff review
+- **PR #11 merge:** `11ae270bb7af1fe2e546041cb2571289684b260e` (merged at 12:20:23 UTC; tested head `21709a663c31ea80c5f259eceb9875ae3adb3991`)
+- **PR #12 merge:** `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815` (merged at 12:22:18 UTC; tested head `47b330753e50b8ad49e2542bd2851a45a89a5877`)
+- **PR #13 validation follow-up:** open/draft; PR creation head `79c4ea474cdd22ba424f067e14ad786a9bedcd5a`
 
 ## 1. Goal and boundary
 
@@ -45,7 +46,7 @@ PostgreSQL integration tests cover:
 - non-retryable dead-lettering;
 - tenant-context mismatch rejection.
 
-These tests are authored but have not yet run in CI. Fresh PostgreSQL, Phase 2 and Phase 0 workflows on the final PR head remain mandatory.
+These tests are authored but did not run in either PR #11 or #12 CI because Ruff format failed before test steps. PR #11 runs 51583634260/51583634267 and PR #12 runs 51583965224/51583965230 are red at Ruff format; no new lease or migration test passed in those runs. PR #13 is the current validation gate. Its final head must pass PostgreSQL, Phase 2 and Phase 0 Ubuntu/Windows before this increment is accepted.
 
 ## 5. Explicitly not implemented
 
@@ -55,7 +56,23 @@ These tests are authored but have not yet run in CI. Fresh PostgreSQL, Phase 2 a
 
 ## 6. Next steps
 
-1. Run Ruff/compile and inspect final diff.
-2. Pass fresh PostgreSQL migration/RLS/outbox concurrency tests and Phase 2/Phase 0 regression CI.
-3. Open a reviewable stacked PR after PR #10, keeping its exact base dependency explicit.
+1. PR #11 and #12 merged while formatting checks were failing; their lease tests and migration suite were skipped.
+2. PR #13 is the current formatting/validation follow-up. Confirm all fresh exact-head workflows are green, including PostgreSQL concurrency/recovery tests.
+3. Keep PR #13 open for owner review; do not merge based only on prior PR state.
 4. After this slice is merged, design the downstream internal consumer separately; do not enable webhook/polling or customer messaging before ADR-007 gates are satisfied.
+
+
+## 7. Merge/validation exception record — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC with head `21709a663c31ea80c5f259eceb9875ae3adb3991`, merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`. Phase 2 and Phase 1/PostgreSQL workflows compiled and passed Ruff lint but failed Ruff format in two files; test, migration and RLS steps were skipped. Phase 0 Ubuntu passed; this does not establish lease correctness.
+
+PR #12 carries the exact formatting corrections at `47b330753e50b8ad49e2542bd2851a45a89a5877`. Phase 1/PostgreSQL run 51583965224 and Phase 2 run 51583965230 were queued. Replace this pending status only after exact-head job conclusions and test counts are fetched.
+
+
+## 8. PR #11/#12 validation exception and PR #13 gate — 2026-12-24
+
+PR #11 merged head `21709a663c31ea80c5f259eceb9875ae3adb3991` at 12:20:23 UTC (merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`). Its backend compile/lint passed, but Ruff format failed in two files; tests and migration steps were skipped. Phase 0 run 51583634306 passed.
+
+PR #12 merged head `47b330753e50b8ad49e2542bd2851a45a89a5877` at 12:22:18 UTC (merge commit `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`). Its backend workflows again passed compile/lint but failed Ruff format, now narrowed to one extra blank line before `_seed_outbox_item`; tests and migration steps were skipped.
+
+PR #13 is open with the final spacing correction and docs reconciliation. Exact PR creation head `79c4ea474cdd22ba424f067e14ad786a9bedcd5a`; the final head will be the documentation commit that records this exception. Fresh exact-head CI is still required. Do not merge until PostgreSQL lease/recovery tests, Phase 2 and Phase 0 Ubuntu/Windows pass.

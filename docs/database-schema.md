@@ -296,3 +296,13 @@ The existing `ndr_ingestion_outbox` lease columns now have an explicit service c
 - Retry clears lease metadata and either schedules a deterministic capped exponential delay or marks the item `DEAD_LETTER` when non-retryable/exhausted.
 
 All service operations require caller-owned transactions and transaction-local tenant context. The database clock is the default time source. No schema migration is needed for this increment, and no worker/consumer or external side effect is enabled.
+
+
+## 13. Outbox lease validation status — 2026-12-24
+
+The lease state-transition functions and PostgreSQL tests are present in the PR #11 merge. However, its backend checks stopped at Ruff formatting before migrations or tests ran. PR #12 contains formatting corrections; exact-head PostgreSQL and Phase 2 validation are pending. Do not mark lease/retry/dead-letter behavior accepted or rely on it for a consumer until tests pass.
+
+
+## 14. Outbox lease lifecycle validation gate — 2026-12-24
+
+The service and test code merged through PR #11/#12, but both exact backend CI attempts stopped at Ruff formatting before tests/migrations. PR #13 carries the last formatting correction. The lifecycle must not be treated as validated or relied on by a consumer until fresh exact-head PostgreSQL migration/RLS/lease tests, Phase 2 and Phase 0 Ubuntu/Windows checks all pass.
