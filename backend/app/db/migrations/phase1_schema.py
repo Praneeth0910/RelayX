@@ -402,11 +402,6 @@ class ActionAttempt(Base, UUIDPrimaryKey, CreatedAt):
         ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"],
-            ["actions.tenant_id", "actions.id"],
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
             ["tenant_id", "action_id", "payload_hash"],
             ["actions.tenant_id", "actions.id", "actions.payload_hash"],
             ondelete="RESTRICT",
