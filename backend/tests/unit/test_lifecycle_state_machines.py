@@ -1,6 +1,5 @@
 """Contract tests for canonical conversation and action lifecycle guards."""
 import pytest
-
 from app.db.models import ACTION_STATUSES, CONVERSATION_STATUSES
 from app.domain.enums import ActionStatus, ConversationStatus
 from app.services.actions.state_machine import (

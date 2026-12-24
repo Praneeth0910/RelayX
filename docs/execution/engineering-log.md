@@ -517,3 +517,10 @@ The current experiment register now marks the liveness, fresh migration, migrati
 **Not included in Phase 3A:** database dispatcher, one-shot permit transaction, outbox lease/fencing worker, same-shipment single-flight serialization, reconciliation worker, live TMS calls, LLM/conversation integration, and frontend.
 
 **Validation:** Offline HTTPX MockTransport tests were added for each action and the safety boundary. Exact-head CI evidence is pending.
+---
+
+## 2026-12-24 — PR #24 CI feedback and lint correction
+
+The first PR #24 CI attempt compiled the backend but stopped at Ruff lint before formatting or test steps. Ruff reported import ordering (`I001`) in the new write adapter/tests, import ordering in three existing NDR ingestion modules, and `UP035` in the recovery registry (`Callable`/`Mapping` should come from `collections.abc`).
+
+**Correction:** The follow-up commit only reorders imports and updates the standard-library import location. No behavior, state transition, request payload, or write-safety rule is changed. The full lint, formatting, unit, contract, PostgreSQL and Windows checks must rerun against the new exact PR head.
