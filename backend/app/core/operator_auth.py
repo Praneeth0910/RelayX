@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import lru_cache
-from collections.abc import Callable
 from uuid import UUID
 
 import jwt
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -56,9 +57,32 @@ class InvalidOperatorToken(ValueError):
 _operator_bearer = HTTPBearer(auto_error=False)
 @lru_cache(maxsize=8)
 def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
-    """Reuse a cached JWKS client per configured issuer endpoint."""
+    """Reuse a JWKS client with a five-minute key-set cache and bounded HTTP timeout."""
 
-    return jwt.PyJWKClient(jwks_url, timeout=5)
+    return jwt.PyJWKClient(
+        jwks_url,
+        timeout=5,
+        cache_jwk_set=True,
+        lifespan=300,
+    )
+
+
+def _validate_signing_key(key: object, algorithm: str) -> None:
+    """Require the asymmetric public-key type and strength for the selected algorithm."""
+
+    if algorithm == "RS256":
+        if not isinstance(key, rsa.RSAPublicKey) or key.key_size < 2048:
+            raise InvalidOperatorToken("RS256 requires an RSA public key of at least 2048 bits")
+        return
+
+    if algorithm == "ES256":
+        if not isinstance(key, ec.EllipticCurvePublicKey):
+            raise InvalidOperatorToken("ES256 requires an elliptic-curve public key")
+        if key.curve.name != "secp256r1":
+            raise InvalidOperatorToken("ES256 requires the P-256 curve")
+        return
+
+    raise InvalidOperatorToken("Operator token algorithm is not allowed")
 
 
 def verify_operator_token(
@@ -83,13 +107,20 @@ def verify_operator_token(
         raise InvalidOperatorToken("Operator token must contain a bounded key id")
     if header.get("alg") not in allowed_algorithms:
         raise InvalidOperatorToken("Operator token algorithm is not allowed")
+    if {"jku", "x5u", "jwk", "x5c", "crit"}.intersection(header):
+        raise InvalidOperatorToken("Token-provided key discovery metadata is not allowed")
 
     if jwks_client is None:
         assert settings.operator_jwks_url is not None
         jwks_client = _get_jwks_client(str(settings.operator_jwks_url))
 
     try:
-        signing_key = jwks_client.get_signing_key_from_jwt(token).key
+        resolved_key = jwks_client.get_signing_key_from_jwt(token)
+        signing_key = resolved_key.key
+        key_algorithm = getattr(resolved_key, "algorithm_name", None)
+        if key_algorithm is not None and key_algorithm != header["alg"]:
+            raise InvalidOperatorToken("JWKS key algorithm does not match token header")
+        _validate_signing_key(signing_key, header["alg"])
     except jwt.PyJWKClientConnectionError as exc:
         raise OperatorIdentityProviderUnavailable from exc
     except jwt.PyJWKClientError as exc:
