@@ -229,3 +229,29 @@ The following acceptance items are now PASS-CI on tested head 1347def5af6bea19e4
 ### Documentation whitespace check — run 51567103271
 
 All backend functional steps and 36 tests passed. The workflow failed only at the final patch hygiene step due to three trailing Markdown spaces in the current status and benchmark files. Removed in commits b13df0c and cfcbd42. Full workflow rerun on the cleaned docs head is required.
+
+
+## Phase 2A read-client validation — 2026-12-24
+
+**Run:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302)  
+**Tested head:** `5a7b0571079ac27492baf9caaa2a900a1a375bc5`
+
+| Measure | Result |
+|---|---:|
+| Python compileall | PASS |
+| Ruff lint | PASS |
+| Ruff format | PASS |
+| Unit + TMS contract tests | 59 passed, 1 warning, 0 failures/errors |
+| Test duration | 0.76s |
+| HTTPS/origin/redirect contracts | PASS |
+| GET retry / 429 Retry-After | PASS |
+| Pagination guards | PASS |
+| Per-key sliding-window limiter | PASS |
+| PII DTO omission / sanitized errors | PASS |
+| Response size cap | PASS |
+| HTTPX AWB/key log suppression | PASS |
+| Base branch fetch | PASS |
+| `git diff --check origin/main...HEAD` | PASS |
+| Full workflow | SUCCESS |
+
+The single warning is Starlette TestClient's existing HTTPX deprecation notice. This is a correctness/contract run, not a live TMS performance benchmark. No API latency, provider throughput, real-world rate compliance or multi-replica coordination has been measured.
