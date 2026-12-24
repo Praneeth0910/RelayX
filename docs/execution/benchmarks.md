@@ -97,3 +97,17 @@ The two workflow runs were executed against the same commit and both completed s
 | compileall / diff-check | PASS / PASS | PASS / PASS |
 
 **Runs:** [51547683912 (push)](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) and [51547679675 (PR)](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675), both SUCCESS. These are offline test timings, not product performance measurements.
+
+
+## Phase 1 measurement baseline (pending)
+
+| Metric | Method | Acceptance record |
+|---|---|---|
+| Migration duration | Fresh PostgreSQL 16 database, timed `alembic upgrade head` | Exact CI run, revision, duration and exit code |
+| Startup time | Container/process ready observation | Median of 5 clean starts; record runtime/host |
+| Readiness query | Repeated `/health/ready` requests against local PostgreSQL | Sample count and p50/p95; not a production SLO |
+| Tenant isolation | Cross-tenant reads/writes through real PostgreSQL RLS | 0 unauthorized rows returned or mutations committed |
+| Connection context reset | Alternate tenant sessions on reused pool connections | 0 cross-tenant visibility across repeated cycles |
+| Log leakage | Scan captured test logs for synthetic canaries | 0 raw canary matches |
+
+No Phase 1 benchmark is measured yet. Results will be appended with source SHA, OS/runtime, exact command, sample count and CI link.
