@@ -8,7 +8,6 @@ from app.domain.conversation import (
     AddressCorrectionFields,
     ConversationExtraction,
     CustomerIntent,
-    ExtractedFields,
     SupportedLanguage,
     TextScript,
 )
@@ -102,8 +101,8 @@ def test_stop_suppresses_communication_without_rewriting_operational_action() ->
     )
     assert decision.kind is DecisionKind.SUPPRESS_OUTBOUND
     assert decision.suppress_outbound
-    assert decision.proposed_action is ActionType.OPT_OUT
-    assert decision.proposed_action is not ActionType.REATTEMPT
+    assert decision.proposed_action is None
+    assert decision.action_ready is False
 
 
 def test_human_takeover_pauses_automation_even_when_extraction_is_confident() -> None:
