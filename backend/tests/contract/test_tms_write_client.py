@@ -17,6 +17,7 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
+from pydantic import SecretStr
 
 
 def controls_for(action: ActionType) -> WriteControlSnapshot:

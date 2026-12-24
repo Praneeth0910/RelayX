@@ -16,7 +16,6 @@ from typing import Literal
 from urllib.parse import quote
 
 import httpx
-
 from app.domain.enums import ActionType
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
 from app.integrations.tms.rate_limit import (
