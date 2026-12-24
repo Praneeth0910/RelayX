@@ -1,4 +1,5 @@
 """Tests for PII-safe pilot-pack auditing and evaluation."""
+
 from __future__ import annotations
 
 import json
@@ -28,16 +29,18 @@ def _address_case() -> dict:
 
 
 def _write_pack(path: Path, conversations: list[dict]) -> None:
-    ndr = [{
-        "ndr_id": "NDR-1",
-        "awb": "AWB-1",
-        "brand": "Demo",
-        "reason_code": "CUSTOMER_NOT_REACHABLE",
-        "attempt_no": 1,
-        "attempted_at": "2026-12-20T10:00:00Z",
-        "payment_mode": "COD",
-        "customer": {"preferred_language": "en", "phone": "DO-NOT-PRINT"},
-    }]
+    ndr = [
+        {
+            "ndr_id": "NDR-1",
+            "awb": "AWB-1",
+            "brand": "Demo",
+            "reason_code": "CUSTOMER_NOT_REACHABLE",
+            "attempt_no": 1,
+            "attempted_at": "2026-12-20T10:00:00Z",
+            "payment_mode": "COD",
+            "customer": {"preferred_language": "en", "phone": "DO-NOT-PRINT"},
+        }
+    ]
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("ndr_events.jsonl", "\n".join(json.dumps(row) for row in ndr))
         archive.writestr(

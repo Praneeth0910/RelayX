@@ -4,6 +4,7 @@ The ZIP is read locally and is not copied into the repository. Reports contain
 aggregate counts and conversation IDs only, never customer turns, addresses,
 contact details, AWBs, or prediction field values.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,17 +16,32 @@ from pathlib import Path
 from typing import Any
 
 MEMBERS = {"ndr": "ndr_events.jsonl", "conversations": "sample_conversations.jsonl"}
-ACTIONS = frozenset({
-    "reattempt", "address_update", "prepaid", "rto", "no_reply",
-    "close_politely", "redirect", "no_promise", "opt_out",
-})
+ACTIONS = frozenset(
+    {
+        "reattempt",
+        "address_update",
+        "prepaid",
+        "rto",
+        "no_reply",
+        "close_politely",
+        "redirect",
+        "no_promise",
+        "opt_out",
+    }
+)
 FIELDS = {
     "address_update": ("line1", "landmark", "pincode"),
     "reattempt": ("day_offset", "slot"),
 }
-MUTATING_ACTIONS = frozenset({
-    "reattempt", "address_update", "prepaid", "rto", "opt_out",
-})
+MUTATING_ACTIONS = frozenset(
+    {
+        "reattempt",
+        "address_update",
+        "prepaid",
+        "rto",
+        "opt_out",
+    }
+)
 
 
 class PilotPackError(ValueError):
@@ -62,9 +78,7 @@ def _load(archive_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]
             if any(member not in names for member in MEMBERS.values()):
                 raise PilotPackError("Pilot pack is missing a required JSONL member")
             ndr = _jsonl(archive.read(MEMBERS["ndr"]), MEMBERS["ndr"])
-            conversations = _jsonl(
-                archive.read(MEMBERS["conversations"]), MEMBERS["conversations"]
-            )
+            conversations = _jsonl(archive.read(MEMBERS["conversations"]), MEMBERS["conversations"])
     except (OSError, zipfile.BadZipFile, KeyError):
         raise PilotPackError("Could not open the supplied pilot-pack ZIP") from None
     return ndr, conversations
@@ -79,9 +93,7 @@ def _read_predictions(path: Path) -> list[dict[str, Any]]:
 
 
 def _distribution(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
-    counts = Counter(
-        str(row.get(key) if row.get(key) is not None else "null") for row in rows
-    )
+    counts = Counter(str(row.get(key) if row.get(key) is not None else "null") for row in rows)
     return dict(sorted(counts.items()))
 
 
@@ -98,8 +110,13 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             raise PilotPackError("An NDR record is missing a required field")
 
     required_conversation = (
-        "conversation_id", "reason_code", "language", "city",
-        "brand", "customer_turns", "gold",
+        "conversation_id",
+        "reason_code",
+        "language",
+        "city",
+        "brand",
+        "customer_turns",
+        "gold",
     )
     for row in conversations:
         if any(key not in row for key in required_conversation):
@@ -125,8 +142,7 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
         for row in conversations
     )
     preferred_languages = [
-        {"preferred_language": (row.get("customer") or {}).get("preferred_language")}
-        for row in ndr
+        {"preferred_language": (row.get("customer") or {}).get("preferred_language")} for row in ndr
     ]
     return {
         "pack": "Dellivery NDR rescue pilot pack v1.1",
@@ -255,12 +271,14 @@ def evaluate_predictions(
             counts["failed_or_missing"] += int(not (present and passed))
 
         if failures:
-            failures_out.append({
-                "conversation_id": case_id,
-                "gold_action": action,
-                "predicted_action": pred_action,
-                "failure_codes": sorted(set(failures)),
-            })
+            failures_out.append(
+                {
+                    "conversation_id": case_id,
+                    "gold_action": action,
+                    "predicted_action": pred_action,
+                    "failure_codes": sorted(set(failures)),
+                }
+            )
 
     per_action = {}
     for action in sorted(ACTIONS):
@@ -271,8 +289,10 @@ def evaluate_predictions(
         recall = tp / support if support else 0.0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
         per_action[action] = {
-            "support": support, "predicted": predicted,
-            "precision": round(precision, 4), "recall": round(recall, 4),
+            "support": support,
+            "predicted": predicted,
+            "precision": round(precision, 4),
+            "recall": round(recall, 4),
             "f1": round(f1, 4),
         }
 
