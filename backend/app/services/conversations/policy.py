@@ -128,10 +128,17 @@ _OPT_OUT_PHRASES = (
     "msg mat bhejo",
     "band karo",
     "mujhe message mat bhejo",
+    "ab message mat bhejo",
+    "ab msg mat bhejna",
+    "message bhejna band karo",
+    "mujhe msg mat karna",
     "நிறுத்து",
     "செய்தி அனுப்பாதே",
     "செய்தி அனுப்பாதீர்கள்",
     "இனி செய்தி அனுப்ப வேண்டாம்",
+    "எனக்கு செய்தி அனுப்ப வேண்டாம்",
+    "செய்தி அனுப்புவதை நிறுத்துங்கள்",
+    "இனி மெசேஜ் அனுப்பாதீர்கள்",
 )
 
 
