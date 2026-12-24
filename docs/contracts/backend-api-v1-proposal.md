@@ -201,7 +201,7 @@ Proposed `processing_state` values are `ACCEPTED_FOR_PROCESSING`, `PROVIDER_ACCE
 }
 ```
 
-`202` means RelayX durably accepted the inbound message for processing; it does not mean an agent reply was generated or delivered. The backend must check grant scope, conversation terminal state, opt-out semantics, message size/rate limits and duplicate identity before acceptance. A duplicate replay with the same key/payload returns the original accepted result. A key reuse with a different payload is `409 IDEMPOTENCY_KEY_REUSED`.
+`202` means RelayX durably accepted the inbound message for processing; it does not mean an agent reply was generated or delivered. The backend must check grant scope, conversation terminal state, opt-out semantics, message size/rate limits and duplicate identity before acceptance. **Implementation gate:** the current Message schema does not persist a client idempotency key or canonical request hash. Same-key replay and changed-payload conflict behavior are therefore **NOT IMPLEMENTED** and this endpoint must remain blocked until SENTINEL publishes an accepted persistence/service contract (and any owner-approved migration). The proposed semantics, once implemented, are: same key + same payload returns the original accepted result; same key + changed payload returns `409 IDEMPOTENCY_KEY_REUSED`.
 
 A conversation already in `OPTED_OUT`, `RESOLVED` or `CLOSED_REFUSED` must not silently resume. Reopening policy is not part of this endpoint.
 
@@ -384,10 +384,11 @@ The sample event is synthetic. The service may join the provider timeline with M
 `POST /api/v1/ops/conversations/{conversation_id}/messages`
 
 - Permission: `message:send`.
-- Requires `Idempotency-Key`.
+- Requires `Idempotency-Key` in the future implementation.
+- **BLOCKED:** strict client-key replay/conflict storage, provider delivery-state tracking and effective-consent suppression are not implemented. Do not expose this endpoint until SENTINEL/owner accepts those persistence/worker contracts.
 - Proposed preconditions: conversation is `HUMAN_ACTIVE`; the verified operator is the current human owner; communication consent is effective; message channel is configured. The operator ID is taken from the verified principal, never the request body.
 - Body: `{"text":"..."}`. The current implementation contract must not include `expected_updated_at`; the `updated_at` timestamp is not a version token.
-- Response `202` means durably accepted for channel processing, not delivered. Provider acceptance/delivery is a later state.
+- Response `202` would mean durably accepted for channel processing, not delivered. **This endpoint is blocked until strict idempotency, consent suppression and provider delivery-state behavior are implemented.** Provider acceptance/delivery must never be inferred from Outbox `PUBLISHED`.
 - If another operator owns the case, return `409 CONVERSATION_OWNED_BY_OTHER`. If consent is opted out or revoked before enqueue, return `409 OUTBOUND_SUPPRESSED`; do not create an outbound message job.
 
 Proposed `202` response:
@@ -409,7 +410,7 @@ Proposed `202` response:
 - Body: `{"reason":"CUSTOMER_REQUEST"}`. No client version token is currently supported.
 - Proposed allowed reason codes: `CUSTOMER_REQUEST`, `NO_REPLY`, `LOW_CONFIDENCE`, `REPEATED_TMS_FAILURE`, `COMPLAINT_OR_ABUSE`, `COMPLEX_CASE`, `OTHER`.
 - Preconditions: non-terminal conversation; current status is eligible for `HUMAN_QUEUE` → `HUMAN_ACTIVE` (or already in `HUMAN_QUEUE`); no different operator currently owns the case.
-- Transaction: lock the tenant-scoped conversation; validate the current state and that no other operator owns the case; set `human_owner_id` from the verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically. This row lock serializes concurrent claims; stale-client version detection is not promised.
+- Required transaction when implemented: lock the tenant-scoped conversation; validate the current state and that no other operator owns the case; set `human_owner_id` from the verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically. The row lock serializes concurrent claims; stale-client version detection is not promised. **The current repository has no accepted claim/release service; this endpoint remains blocked until SENTINEL supplies and tests that service contract and the operator principal is accepted.**
 - Response `200` returns the authoritative conversation status, owner reference and informational `updated_at`. A same-key replay returns that result.
 - Another active owner, stale state, or terminal conversation returns `409` with a safe conflict code. The client must refresh after a conflict; no stale-version token is implied.
 
@@ -432,7 +433,7 @@ Proposed `200` response:
 - Requires `Idempotency-Key`.
 - Body: `{"reason":"OPERATOR_RELEASED"}`. No client version token is currently supported.
 - Preconditions: conversation is `HUMAN_ACTIVE` and owned by the current operator; no unresolved or conflicting in-flight Action requires human review; the conversation is not terminal/opted out.
-- Transaction: lock the conversation, verify it is still `HUMAN_ACTIVE` and owned by the authenticated operator, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition.
+- Required transaction when implemented: lock the conversation, verify it is still `HUMAN_ACTIVE` and owned by the authenticated operator, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition. **This endpoint remains blocked until the human claim/release service and operator principal are implemented, tested and accepted.**
 - If an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, do not resume automation; return `409 ACTION_REQUIRES_HUMAN_REVIEW`.
 - Response `200` returns the authoritative new status and informational `updated_at`. A release is never inferred from session expiry or a UI navigation event.
 
@@ -571,7 +572,9 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 | Provider message accepted/delivered/failed/suppressed states | **NOT IMPLEMENTED**; Outbox `PUBLISHED` is not provider acceptance |
 | Effective consent resolver and pending-message suppression worker | **NOT IMPLEMENTED**; do not infer opt-in when no record exists |
 | Human takeover/release service and stale-version CAS | **NOT IMPLEMENTED**; row-lock service contract remains to be implemented/accepted |
-| Timeline and metric projection | **NOT IMPLEMENTED**; requires joins across distinct TMS, message, Action, intervention and audit facts |
+| Timeline and metric projection | **NOT IMPLEMENTED**; source tie order is proposed in §5.4; metric values remain unavailable until authoritative provider receipts, resolution events and owner-approved cohort/rescue definitions exist |
+| Conversation/brand optimistic concurrency token | **NOT IMPLEMENTED**; `updated_at` is informational only; no accepted version/CAS field exists |
+| Operator message submission / takeover / release | **BLOCKED** on accepted principal, idempotency, consent/delivery and tested human ownership services |
 | Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
 | Customer/operations API implementation | **NOT IMPLEMENTED** on main |
 | FORGE Phase 4 conversation engine | **IN PROGRESS** on `agent/forge-27-conversation-engine`; not yet merged |
