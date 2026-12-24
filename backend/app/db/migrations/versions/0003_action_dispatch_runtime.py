@@ -1,7 +1,7 @@
 """Durable action dispatch versioning and one-shot permit/outbox binding."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0003_action_dispatch_runtime"
 down_revision = "0002_phase2b_ingestion"
@@ -20,7 +20,7 @@ def upgrade() -> None:
         ),
     )
     op.create_check_constraint(
-        "ck_actions_version_positive",
+        op.f("ck_actions_version_positive"),
         "actions",
         "version > 0",
     )
@@ -51,7 +51,7 @@ def upgrade() -> None:
         ),
     )
     op.create_check_constraint(
-        "ck_action_dispatch_permits_action_version_positive",
+        op.f("ck_action_dispatch_permits_action_version_positive"),
         "action_dispatch_permits",
         "action_version > 0",
     )

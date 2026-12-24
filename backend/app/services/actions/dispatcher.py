@@ -8,8 +8,8 @@ provides endpoint-specific evidence.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -263,8 +263,8 @@ def enqueue_action_intent(
         or not action.idempotency_key
         or action.idempotency_key != action.idempotency_key.strip()
         or len(action.idempotency_key) > 200
-        or "\\r" in action.idempotency_key
-        or "\\n" in action.idempotency_key
+        or "\r" in action.idempotency_key
+        or "\n" in action.idempotency_key
     ):
         raise ActionIntentError("idempotency_key must be a non-empty, single-line value")
     if (
@@ -281,6 +281,19 @@ def enqueue_action_intent(
 
     action_type = ActionType(action.action_type)
     current_time = _resolve_now(session, now)
+
+    # Serialize concurrent creation for the same tenant-scoped idempotency key,
+    # including the case where no Action row exists yet. Hash collisions only
+    # cause extra serialization; the database unique constraint remains the
+    # authoritative integrity backstop.
+    idempotency_lock_key = f"{action.tenant_id}:{action.idempotency_key}"
+    session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtextextended(idempotency_lock_key, 0)
+            )
+        )
+    )
 
     existing_by_key = session.scalar(
         select(Action)
@@ -610,6 +623,21 @@ def claim_next_action(
         )
         outbox.status = "PUBLISHED"
         outbox.published_at = current_time
+        session.add(
+            AuditEvent(
+                tenant_id=tenant_id,
+                actor_type="SYSTEM",
+                actor_id=worker,
+                entity_type="ACTION",
+                entity_id=action.id,
+                event_type="ACTION_ROUTED_TO_RECONCILIATION",
+                before_redacted={"status": ActionStatus.PENDING.value},
+                after_redacted={
+                    "status": ActionStatus.UNKNOWN_OUTCOME.value,
+                    "reason_code": "PENDING_ACTION_HAS_PRIOR_ATTEMPT",
+                },
+            )
+        )
         return ActionDispatchClaim(
             DispatchClaimStatus.NEEDS_RECONCILIATION,
             reason="a prior STARTED attempt exists without an authorized retry state",
@@ -623,6 +651,21 @@ def claim_next_action(
             action.status = ActionStatus.HUMAN_REVIEW.value
             outbox.status = "PUBLISHED"
             outbox.published_at = current_time
+            session.add(
+                AuditEvent(
+                    tenant_id=tenant_id,
+                    actor_type="SYSTEM",
+                    actor_id=worker,
+                    entity_type="ACTION",
+                    entity_id=action.id,
+                    event_type="ACTION_RETRY_BLOCKED",
+                    before_redacted={"status": ActionStatus.RETRY_SCHEDULED.value},
+                    after_redacted={
+                        "status": ActionStatus.HUMAN_REVIEW.value,
+                        "reason_code": "RETRY_PROOF_MISSING",
+                    },
+                )
+            )
             return ActionDispatchClaim(
                 DispatchClaimStatus.NEEDS_RECONCILIATION,
                 reason="retry lacks persisted endpoint-specific and human authorization evidence",
@@ -761,19 +804,27 @@ def record_action_outcome(
         if result.status is ActionStatus.UNKNOWN_OUTCOME
         else "RECONCILIATION_RESULT"
     )
-    session.add(
-        ActionAttemptEvent(
-            tenant_id=tenant_id,
-            attempt_id=lease.attempt_id,
-            event_type=event_type,
-            http_status=result.http_status,
-            error_class=(result.error_class or "")[:80] or None,
-            response_hash=result.response_hash,
-            evidence_redacted=evidence,
-        )
-    )
-    session.flush()
 
+    # Keep lock order identical to the lease reaper: outbox -> action -> attempt.
+    # This prevents a reaper/result-recorder deadlock at lease expiry.
+    outbox = session.scalar(
+        select(OutboxEvent)
+        .where(
+            OutboxEvent.tenant_id == tenant_id,
+            OutboxEvent.id == lease.outbox_id,
+            OutboxEvent.action_id == lease.action_id,
+        )
+        .with_for_update()
+    )
+    action = session.scalar(
+        select(Action)
+        .where(
+            Action.tenant_id == tenant_id,
+            Action.id == lease.action_id,
+            Action.shipment_id == lease.shipment_id,
+        )
+        .with_for_update()
+    )
     attempt = session.scalar(
         select(ActionAttempt)
         .where(
@@ -797,27 +848,22 @@ def record_action_outcome(
             ActionDispatchPermit.fencing_token == lease.fencing_token,
         )
     )
-    outbox = session.scalar(
-        select(OutboxEvent)
-        .where(
-            OutboxEvent.tenant_id == tenant_id,
-            OutboxEvent.id == lease.outbox_id,
-            OutboxEvent.action_id == lease.action_id,
-        )
-        .with_for_update()
-    )
-    action = session.scalar(
-        select(Action)
-        .where(
-            Action.tenant_id == tenant_id,
-            Action.id == lease.action_id,
-            Action.shipment_id == lease.shipment_id,
-        )
-        .with_for_update()
-    )
 
     if attempt is None or permit is None or outbox is None or action is None:
         raise ActionLeaseError("dispatch attempt, permit, outbox or action identity mismatch")
+
+    session.add(
+        ActionAttemptEvent(
+            tenant_id=tenant_id,
+            attempt_id=lease.attempt_id,
+            event_type=event_type,
+            http_status=result.http_status,
+            error_class=(result.error_class or "")[:80] or None,
+            response_hash=result.response_hash,
+            evidence_redacted=evidence,
+        )
+    )
+    session.flush()
 
     is_current = (
         outbox.status == "LEASED"
@@ -889,8 +935,12 @@ def recover_expired_action_leases(
     but could not update projections, the current reconciler may consume that
     attempt-correlated evidence. Otherwise the action remains UNKNOWN_OUTCOME.
     """
-    if isinstance(batch_size, bool) or not 1 <= batch_size <= 100:
-        raise ValueError("batch_size must be between 1 and 100")
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or not 1 <= batch_size <= 100
+    ):
+        raise ValueError("batch_size must be an integer between 1 and 100")
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
     rows = list(
@@ -949,6 +999,7 @@ def recover_expired_action_leases(
         )
 
         if attempt is None or permit is None:
+            prior_status = ActionStatus(action.status)
             if action.status == ActionStatus.DISPATCHING.value:
                 transition_action(action.status, ActionStatus.HUMAN_REVIEW)
                 action.status = ActionStatus.HUMAN_REVIEW.value
@@ -961,6 +1012,22 @@ def recover_expired_action_leases(
             outbox.published_at = current_time
             outbox.lease_owner = None
             outbox.lease_expires_at = None
+            session.add(
+                AuditEvent(
+                    tenant_id=tenant_id,
+                    actor_type="SYSTEM",
+                    actor_id="action-lease-recovery",
+                    entity_type="ACTION",
+                    entity_id=action.id,
+                    event_type="ACTION_DISPATCH_EVIDENCE_MISSING",
+                    before_redacted={"status": prior_status.value},
+                    after_redacted={
+                        "status": action.status,
+                        "outbox_status": "PUBLISHED",
+                        "reason_code": "MISSING_ATTEMPT_OR_PERMIT",
+                    },
+                )
+            )
             recovered += 1
             continue
 
@@ -978,7 +1045,8 @@ def recover_expired_action_leases(
             (
                 event
                 for event in reversed(events)
-                if event.event_type in {"RESPONSE_RECEIVED", "TRANSPORT_ERROR"}
+                if event.event_type
+                in {"RESPONSE_RECEIVED", "TRANSPORT_ERROR", "RECONCILIATION_RESULT"}
             ),
             None,
         )

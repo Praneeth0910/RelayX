@@ -201,3 +201,8 @@ Safety and transport:
 
 This is an HTTP adapter only. It does not claim database-backed dispatch, one-shot permit enforcement, worker fencing, same-shipment serialization or live provider behavior. Those belong to the next durable-dispatch slice.
 **Merge and CI note:** PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The initial exact-head CI run passed both offline proxy jobs (Ubuntu and Windows) but the backend/PostgreSQL and TMS contract workflows stopped at Ruff import lint before running tests. PR #25 carries import-only cleanup; full test validation remains pending.
+## Phase 3B dispatch integration — 2026-12-24
+
+The Phase 3B branch adds the database-backed Action dispatcher and worker around the existing separate `TmsWriteClient`. The worker claims one action, commits its permit/attempt/lease, invokes the executor once, then records the result in a separate transaction. It never loops or automatically retries an external write. Runtime, tenant and action allowlist controls remain required; default writes remain disabled.
+
+Provider-specific reconciliation remains conservative. The local shipment projection does not provide established fresh correlation for every write operation, so ambiguous outcomes are not cleared by a simple GET comparison. They remain `UNKNOWN_OUTCOME` and move to human review until sufficient evidence exists.

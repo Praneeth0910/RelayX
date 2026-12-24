@@ -99,3 +99,48 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
     actual = {name: (enabled, forced) for name, enabled, forced in rows}
     assert set(actual) == set(expected)
     assert all(enabled and forced for enabled, forced in actual.values())
+
+
+
+def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) -> None:
+    inspector = inspect(engine)
+    action_columns = {column["name"] for column in inspector.get_columns("actions")}
+    permit_columns = {
+        column["name"] for column in inspector.get_columns("action_dispatch_permits")
+    }
+    assert "version" in action_columns
+    assert {"outbox_id", "action_version"}.issubset(permit_columns)
+
+    outbox_uniques = inspector.get_unique_constraints("outbox_events")
+    assert any(
+        constraint["name"] == "uq_outbox_events_tenant_id"
+        and constraint["column_names"] == ["tenant_id", "id"]
+        for constraint in outbox_uniques
+    )
+    assert any(
+        constraint["name"] == "uq_outbox_events_tenant_id_action"
+        and constraint["column_names"] == ["tenant_id", "id", "action_id"]
+        for constraint in outbox_uniques
+    )
+    action_checks = inspector.get_check_constraints("actions")
+    assert any(
+        constraint["name"] == "ck_actions_version_positive"
+        for constraint in action_checks
+    )
+    permit_foreign_keys = inspector.get_foreign_keys("action_dispatch_permits")
+    assert any(
+        constraint["constrained_columns"] == ["tenant_id", "outbox_id", "action_id"]
+        and constraint["referred_table"] == "outbox_events"
+        and constraint["referred_columns"] == ["tenant_id", "id", "action_id"]
+        for constraint in permit_foreign_keys
+    )
+    permit_uniques = inspector.get_unique_constraints("action_dispatch_permits")
+    assert any(
+        constraint["name"] == "uq_dispatch_permits_outbox"
+        and constraint["column_names"] == ["tenant_id", "outbox_id"]
+        for constraint in permit_uniques
+    )
+
+    with engine.connect() as connection:
+        revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert revision == "0003_action_dispatch_runtime"

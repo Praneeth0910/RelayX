@@ -129,3 +129,25 @@ Current code response: canonical transition guards, conservative recovery classi
 - Backend/PostgreSQL and TMS contract workflows still stopped at Ruff `I001`, now isolated to two import blocks: `write_client.py` and `test_tms_write_client.py`.
 - PR #26 moves `pydantic` to the third-party import group in both files; no runtime logic changes.
 - The full backend/contract test suites remain unverified until a CI run passes lint and reaches the tests.
+## 13. Phase 3B durable dispatch evidence — 2026-12-24
+
+**Implementation branch:** `phase/3b-durable-action-dispatcher`, based on `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+
+**Code prepared:** migration 0003 action version and permit/outbox/action binding; action intent/outbox transaction; tenant-checked action claim; shipment-level lock and conflict check; STARTED attempt and one-shot permit; post-commit executor; append-only result evidence; optimistic/fencing result check; expired permit recovery; manual same-key retry gate; one-shot worker; injected TMS executor.
+
+**Evidence boundaries:**
+- The dispatcher is designed to make at most one outbound attempt per committed permit. It does not guarantee exactly-once effects at the external TMS.
+- Lease expiry never authorizes a new permit for the same outbox or logical action.
+- A stale worker result cannot update the current Action/Outbox projection; its evidence is retained for reconciliation.
+- Unknown outcomes remain unresolved without positive correlated provider evidence. The current local read adapter does not establish that evidence for every write type, so no automated safe retry is inferred.
+- A manual retry is permitted only after a human disposition records proof of provider non-application, endpoint-specific retry safety, same key/payload, fresh/exact evidence and operator approval.
+- No live TMS calls are performed by this phase; write controls default off/dry-run.
+
+**Validation state:** tests are authored but exact-branch CI has not run. No pass claim is made until the consolidated phase PR's checks complete.
+### Phase 3B additional evidence to verify in CI
+
+- Transaction-scoped advisory lock for concurrent tenant/idempotency-key intent creation.
+- Same-shipment unresolved-action gate and opt-out logical-action deduplication.
+- Consistent row-lock ordering for outcome recording and expired-lease reaping.
+- Audit events for recovery paths that change an Action state.
+- Executor payload-hash validation before provider call and protected prepaid-link persistence behavior.

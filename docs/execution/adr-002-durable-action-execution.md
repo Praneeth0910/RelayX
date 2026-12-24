@@ -107,3 +107,25 @@ This ADR was approved by the project owner on 2026-12-24. Experiments A/B/C are 
 - Phase 1 may create the Action, ActionAttempt, ActionAttemptEvent, ActionDispatchPermit and Outbox schema. It must not execute TMS writes or claim the provider guarantees are validated.
 - See [ADR-004](adr-004-canonical-conversation-states.md) for the accepted conversation lifecycle contract and [ADR-005](adr-005-backend-foundation-technology.md) for Phase 1 technology/tenant boundaries.
 - No migration or runtime behavior is considered verified until PostgreSQL CI passes on the exact reviewed branch head.
+
+## Phase 3B implementation record — 2026-12-24
+
+Implementation is being accumulated on `phase/3b-durable-action-dispatcher` from main `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+
+**Accepted implementation details:**
+- `Action.version` is the optimistic concurrency token for the Action projection.
+- Each dispatch permit references one outbox row and the exact Action version; the database enforces same-tenant, same-action linkage and one permit per outbox row.
+- Claiming uses a Shipment row lock to serialize same-shipment decisions, stable Action row ordering, and `FOR UPDATE SKIP LOCKED` for independent outbox workers.
+- Claim, STARTED attempt, fence and permit are persisted in one short transaction; commit precedes network I/O.
+- Result events are append-only. A stale worker can append evidence but cannot update the current action/outbox projection.
+- Expired permits never become dispatchable again. If no positive result evidence exists, the Action becomes `UNKNOWN_OUTCOME` and is routed to human review when correlated provider reads are unavailable.
+- Same-key retry requires a latest human disposition with fresh, exact endpoint-specific no-effect and retry-safety evidence. The action key and canonical payload remain unchanged.
+- The separate write adapter remains disabled by default and no live provider write is part of validation.
+
+**Implementation status:** code and tests are authored on the Phase 3B branch; exact-head test/CI verification remains pending. This record does not claim provider-side exactly-once behavior or complete automated reconciliation.
+### Phase 3B implementation refinements
+
+- Same-tenant idempotency-key creation is serialized with a transaction-scoped PostgreSQL advisory lock, including the no-existing-row case. The unique database constraint remains authoritative.
+- The dispatcher and lease reaper share the lock order OutboxEvent → Action → ActionAttempt. Result evidence is appended only after action/attempt/permit/outbox identities have been checked under those locks.
+- A pending Action with an unexpected prior STARTED attempt becomes UNKNOWN_OUTCOME; a retry lacking persisted fresh endpoint proof and human approval becomes HUMAN_REVIEW; both paths are audited.
+- Missing attempt/permit evidence on an expired lease is audited and routed to human review rather than creating another permit.

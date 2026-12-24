@@ -1,0 +1,654 @@
+"""PostgreSQL integration tests for durable action dispatch (ADR-002)."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.models import (
+    Action,
+    ActionAttempt,
+    ActionAttemptEvent,
+    ActionDispatchPermit,
+    Brand,
+    Conversation,
+    NdrEvent,
+    OutboxEvent,
+    Shipment,
+    Tenant,
+)
+from app.db.session import build_engine, set_tenant_context
+from app.domain.enums import ActionStatus, ActionType
+from app.services.actions.dispatcher import (
+    ActionExecutionResult,
+    ActionIntentError,
+    DispatchClaimStatus,
+    DispatchRecordStatus,
+    ReconciliationProof,
+    authorize_same_key_retry,
+    claim_next_action,
+    enqueue_action_intent,
+    record_action_outcome,
+    recover_expired_action_leases,
+)
+from app.services.actions.write_controls import WriteControlSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class ActionScenario:
+    tenant_id: UUID
+    shipment_id: UUID
+    conversation_id: UUID
+    action_id: UUID
+    outbox_id: UUID
+    idempotency_key: str
+    payload_hash: bytes
+
+
+@pytest.fixture(scope="module")
+def postgres_engine() -> Engine:
+    engine = build_engine(get_settings().database_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        engine.dispose()
+        if (
+            get_settings().app_env == "test"
+            and __import__("os").environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1"
+        ):
+            pytest.fail(f"PostgreSQL integration tests are required but DB is unavailable: {exc}")
+        pytest.skip(f"PostgreSQL integration database unavailable: {exc}")
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def scenario(postgres_engine: Engine) -> ActionScenario:
+    tenant_id, brand_id, shipment_id, ndr_id, conversation_id = (
+        uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    )
+    action_id = uuid4()
+    now = datetime.now(UTC)
+    idempotency_key = f"test-action-{uuid4()}"
+    payload_hash = hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}').hexdigest().encode("ascii")
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, tenant_id)
+            session.add(
+                Tenant(
+                    id=tenant_id,
+                    name=f"dispatcher-test-{tenant_id}",
+                    tms_secret_ref="secret://test-only-placeholder",
+                )
+            )
+            session.flush()
+            session.add(
+                Brand(
+                    id=brand_id,
+                    tenant_id=tenant_id,
+                    name=f"dispatcher-brand-{brand_id}",
+                    allowed_actions=[ActionType.REATTEMPT.value],
+                    supported_languages=["en"],
+                    config={},
+                )
+            )
+            session.flush()
+            session.add(
+                Shipment(
+                    id=shipment_id,
+                    tenant_id=tenant_id,
+                    brand_id=brand_id,
+                    customer_reference_id=None,
+                    awb_ciphertext=b"encrypted-awb-fixture",
+                    awb_lookup_hmac=b"h" * 64,
+                    tms_status="NDR",
+                    currency="INR",
+                )
+            )
+            session.flush()
+            session.add(
+                NdrEvent(
+                    id=ndr_id,
+                    tenant_id=tenant_id,
+                    shipment_id=shipment_id,
+                    external_ndr_id=None,
+                    dedupe_fingerprint=b"d" * 64,
+                    fingerprint_key_version=1,
+                    reason_code="CUSTOMER_UNAVAILABLE",
+                    courier_remark_redacted=None,
+                    attempt_no=1,
+                    attempted_at=now,
+                    occurred_at=now,
+                    source="POLL",
+                    payload_hash=b"n" * 64,
+                )
+            )
+            session.flush()
+            session.add(
+                Conversation(
+                    id=conversation_id,
+                    tenant_id=tenant_id,
+                    shipment_id=shipment_id,
+                    ndr_event_id=ndr_id,
+                    status="NDR_RECEIVED",
+                    reminder_count=0,
+                )
+            )
+            session.flush()
+
+            action = Action(
+                id=action_id,
+                tenant_id=tenant_id,
+                shipment_id=shipment_id,
+                conversation_id=conversation_id,
+                action_type=ActionType.REATTEMPT.value,
+                idempotency_key=idempotency_key,
+                payload_hash=payload_hash,
+                payload_ciphertext=b"encrypted-canonical-action-fixture",
+                payload_key_ref="kms://test-key-ref",
+                authorization_evidence_redacted={
+                    "policy_passed": True,
+                    "confirmation_ref": "synthetic-confirmation-1",
+                },
+                authorized_by="synthetic-operator",
+                policy_version="test-policy-v1",
+                status=ActionStatus.PENDING.value,
+            )
+            result = enqueue_action_intent(session, action)
+            assert result.deduplicated is False
+            outbox_id = result.outbox_id
+            assert outbox_id is not None
+
+    return ActionScenario(
+        tenant_id=tenant_id,
+        shipment_id=shipment_id,
+        conversation_id=conversation_id,
+        action_id=action_id,
+        outbox_id=outbox_id,
+        idempotency_key=idempotency_key,
+        payload_hash=payload_hash,
+    )
+
+
+@pytest.fixture
+def live_controls() -> WriteControlSnapshot:
+    return WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
+    )
+
+
+def _session_factory(engine: Engine):
+    return lambda: Session(engine, expire_on_commit=False)
+
+
+def _count(session: Session, model, tenant_id: UUID) -> int:
+    return session.scalar(
+        select(func.count()).select_from(model).where(model.tenant_id == tenant_id)
+    ) or 0
+
+
+def test_action_and_outbox_are_enqueued_atomically(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None and action.status == ActionStatus.PENDING.value
+        assert outbox is not None and outbox.status == "PENDING"
+        assert outbox.action_id == action.id
+        assert outbox.message_id is None
+        assert outbox.event_type == "TMS_ACTION_DISPATCH"
+
+
+def test_live_dispatch_commits_attempt_and_permit_before_executor(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    def executor(lease):
+        # This independent session can only see the claim if the claim transaction
+        # committed before the executor (network boundary) was invoked.
+        with Session(postgres_engine) as observer, observer.begin():
+            set_tenant_context(observer, lease.tenant_id)
+            action = observer.get(Action, lease.action_id)
+            attempts = list(
+                observer.scalars(
+                    select(ActionAttempt).where(
+                        ActionAttempt.tenant_id == lease.tenant_id,
+                        ActionAttempt.action_id == lease.action_id,
+                    )
+                ).all()
+            )
+            permits = list(
+                observer.scalars(
+                    select(ActionDispatchPermit).where(
+                        ActionDispatchPermit.tenant_id == lease.tenant_id,
+                        ActionDispatchPermit.action_id == lease.action_id,
+                    )
+                ).all()
+            )
+            assert action is not None and action.status == ActionStatus.DISPATCHING.value
+            assert len(attempts) == 1
+            assert attempts[0].fencing_token == lease.fencing_token
+            assert len(permits) == 1
+            assert permits[0].outbox_id == lease.outbox_id
+            assert permits[0].action_version == lease.action_version
+
+        return ActionExecutionResult(
+            status=ActionStatus.ACCEPTED,
+            provider_acknowledged=True,
+            response_hash=b"a" * 64,
+            evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
+        )
+
+    # Import in the test body to keep the worker surface explicit.
+    from app.workers.process_outbox import dispatch_next_action
+
+    result = dispatch_next_action(
+        _session_factory(postgres_engine),
+        scenario.tenant_id,
+        worker_id="integration-worker-1",
+        controls=live_controls,
+        executor=executor,
+        global_writes_enabled=True,
+        dry_run=False,
+    )
+
+    assert result.status == DispatchRecordStatus.RECORDED.value
+    assert result.action_id == scenario.action_id
+    assert result.action_status is ActionStatus.ACCEPTED
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None and action.status == ActionStatus.ACCEPTED.value
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert _count(session, ActionAttempt, scenario.tenant_id) == 1
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
+        assert _count(session, ActionAttemptEvent, scenario.tenant_id) == 1
+
+
+def test_global_dry_run_does_not_claim_or_create_permit(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    from app.workers.process_outbox import dispatch_next_action
+
+    called = False
+
+    def executor(lease):
+        nonlocal called
+        called = True
+        raise AssertionError("dry-run must never invoke the executor")
+
+    result = dispatch_next_action(
+        _session_factory(postgres_engine),
+        scenario.tenant_id,
+        worker_id="dry-run-worker",
+        controls=WriteControlSnapshot(
+            global_enabled=True,
+            dry_run=False,
+            tenant_enabled=True,
+            allowed_action_types=frozenset({ActionType.REATTEMPT}),
+        ),
+        executor=executor,
+        global_writes_enabled=True,
+        dry_run=True,
+    )
+    assert result.status == DispatchClaimStatus.WRITES_DISABLED.value
+    assert called is False
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None and action.status == ActionStatus.PENDING.value
+        assert outbox is not None and outbox.status == "PENDING"
+        assert _count(session, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 0
+
+
+def test_expired_permit_becomes_unknown_and_is_never_redispatched(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="crashed-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        assert claim.lease is not None
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        count = recover_expired_action_leases(
+            session,
+            scenario.tenant_id,
+            now=now + timedelta(seconds=2),
+        )
+        assert count == 1
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None and action.status == ActionStatus.UNKNOWN_OUTCOME.value
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert _count(session, ActionAttempt, scenario.tenant_id) == 1
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
+
+        claim_again = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="recovery-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            now=now + timedelta(seconds=3),
+        )
+        assert claim_again.lease is None
+        assert claim_again.status is DispatchClaimStatus.EMPTY
+
+
+def test_stale_worker_result_is_appended_but_does_not_change_projection(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="slow-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        lease = claim.lease
+        assert lease is not None
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        recover_expired_action_leases(
+            session,
+            scenario.tenant_id,
+            now=now + timedelta(seconds=2),
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        recorded = record_action_outcome(
+            session,
+            scenario.tenant_id,
+            lease,
+            ActionExecutionResult(
+                status=ActionStatus.ACCEPTED,
+                provider_acknowledged=True,
+                response_hash=b"b" * 64,
+                evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
+            ),
+            now=now + timedelta(seconds=3),
+        )
+        assert recorded is DispatchRecordStatus.STALE_RESULT
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        assert action is not None and action.status == ActionStatus.UNKNOWN_OUTCOME.value
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
+        events = list(
+            session.scalars(
+                select(ActionAttemptEvent).where(
+                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                )
+            ).all()
+        )
+        assert any(event.event_type == "RESPONSE_RECEIVED" for event in events)
+        assert any(event.event_type == "RECONCILIATION_STARTED" for event in events)
+
+
+def test_same_key_retry_requires_human_approved_endpoint_proof(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="lost-response-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        assert claim.lease is not None
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        recover_expired_action_leases(
+            session,
+            scenario.tenant_id,
+            now=now + timedelta(seconds=2),
+        )
+
+    from app.workers.reconcile_actions import route_old_unknown_actions_to_human_review
+
+    route_old_unknown_actions_to_human_review(
+        _session_factory(postgres_engine),
+        scenario.tenant_id,
+        minimum_age=timedelta(0),
+    )
+
+    proof = ReconciliationProof(
+        provider_no_effect=True,
+        endpoint_retry_safe=True,
+        same_idempotency_key=True,
+        same_payload=True,
+        event_fresh=True,
+        exact_match=True,
+        evidence_source="synthetic-authoritative-provider-proof",
+        human_approved=True,
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        outbox_id = authorize_same_key_retry(
+            session,
+            scenario.tenant_id,
+            scenario.action_id,
+            operator_id="integration-operator",
+            proof=proof,
+        )
+        action = session.get(Action, scenario.action_id)
+        assert action is not None
+        assert action.status == ActionStatus.RETRY_SCHEDULED.value
+        assert action.idempotency_key == scenario.idempotency_key
+        assert action.payload_hash == scenario.payload_hash
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        retry_claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="manual-retry-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+        )
+        assert retry_claim.lease is not None
+        assert retry_claim.lease.outbox_id == outbox_id
+        assert retry_claim.lease.idempotency_key == scenario.idempotency_key
+        assert retry_claim.lease.payload_hash == scenario.payload_hash
+        assert retry_claim.lease.attempt_no == 2
+        assert retry_claim.lease.fencing_token > 1
+
+
+def test_same_idempotency_key_deduplicates_exact_intent_and_rejects_payload_change(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        repeated = Action(
+            id=uuid4(),
+            tenant_id=scenario.tenant_id,
+            shipment_id=scenario.shipment_id,
+            conversation_id=scenario.conversation_id,
+            action_type=ActionType.REATTEMPT.value,
+            idempotency_key=scenario.idempotency_key,
+            payload_hash=scenario.payload_hash,
+            payload_ciphertext=b"same-logical-payload-encrypted-again",
+            payload_key_ref="kms://test-key-ref",
+            authorization_evidence_redacted={"policy_passed": True},
+            authorized_by="synthetic-operator",
+            policy_version="test-policy-v1",
+            status=ActionStatus.PENDING.value,
+        )
+        result = enqueue_action_intent(session, repeated)
+        assert result.deduplicated is True
+        assert result.action_id == scenario.action_id
+        assert result.outbox_id == scenario.outbox_id
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        changed_payload = Action(
+            id=uuid4(),
+            tenant_id=scenario.tenant_id,
+            shipment_id=scenario.shipment_id,
+            conversation_id=scenario.conversation_id,
+            action_type=ActionType.REATTEMPT.value,
+            idempotency_key=scenario.idempotency_key,
+            payload_hash=hashlib.sha256(b"different-payload").hexdigest().encode("ascii"),
+            payload_ciphertext=b"different-payload",
+            payload_key_ref="kms://test-key-ref",
+            authorization_evidence_redacted={"policy_passed": True},
+            authorized_by="synthetic-operator",
+            policy_version="test-policy-v1",
+            status=ActionStatus.PENDING.value,
+        )
+        with pytest.raises(ActionIntentError, match="different logical action"):
+            enqueue_action_intent(session, changed_payload)
+
+
+
+def test_existing_unresolved_shipment_action_blocks_a_second_dispatch(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    now = datetime.now(UTC)
+    other_action = Action(
+        id=uuid4(),
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type=ActionType.RTO.value,
+        idempotency_key=f"blocking-action-{uuid4()}",
+        payload_hash=hashlib.sha256(b'{"reason":"customer-refused"}').hexdigest().encode("ascii"),
+        payload_ciphertext=b"encrypted-rto-fixture",
+        payload_key_ref="kms://test-key-ref",
+        authorization_evidence_redacted={"policy_passed": True},
+        authorized_by="synthetic-operator",
+        policy_version="test-policy-v1",
+        status=ActionStatus.UNKNOWN_OUTCOME.value,
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add(other_action)
+        session.flush()
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="blocked-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            now=now,
+        )
+        assert claim.status is DispatchClaimStatus.BLOCKED_BY_CONFLICT
+        assert claim.lease is None
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert outbox is not None
+        assert outbox.status == "PENDING"
+        assert outbox.available_at >= now + timedelta(seconds=14)
+        assert _count(session, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 0
+
+
+def test_opt_out_intents_deduplicate_per_shipment_even_with_new_keys(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    first = Action(
+        id=uuid4(),
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type=ActionType.OPT_OUT.value,
+        idempotency_key=f"optout-first-{uuid4()}",
+        payload_hash=hashlib.sha256(b"{}").hexdigest().encode("ascii"),
+        payload_ciphertext=b"encrypted-optout-fixture",
+        payload_key_ref="kms://test-key-ref",
+        authorization_evidence_redacted={"scope": "SHIPMENT", "explicit_stop": True},
+        authorized_by="synthetic-operator",
+        policy_version="test-policy-v1",
+        status=ActionStatus.PENDING.value,
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        first_result = enqueue_action_intent(session, first)
+        assert first_result.deduplicated is False
+
+    second = Action(
+        id=uuid4(),
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type=ActionType.OPT_OUT.value,
+        idempotency_key=f"optout-second-{uuid4()}",
+        payload_hash=hashlib.sha256(b"{}").hexdigest().encode("ascii"),
+        payload_ciphertext=b"another-encrypted-optout-fixture",
+        payload_key_ref="kms://test-key-ref",
+        authorization_evidence_redacted={"scope": "SHIPMENT", "explicit_stop": True},
+        authorized_by="synthetic-operator",
+        policy_version="test-policy-v1",
+        status=ActionStatus.PENDING.value,
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        second_result = enqueue_action_intent(session, second)
+        assert second_result.deduplicated is True
+        assert second_result.action_id == first_result.action_id
+        assert second_result.outbox_id == first_result.outbox_id

@@ -1,4 +1,5 @@
 """Contract tests for canonical conversation and action lifecycle guards."""
+
 import pytest
 from app.db.models import ACTION_STATUSES, CONVERSATION_STATUSES
 from app.domain.enums import ActionStatus, ConversationStatus
@@ -185,3 +186,21 @@ def test_manual_retry_requires_human_approval_and_safe_evidence() -> None:
             human_approved=True,
         ),
     ) is ActionStatus.RETRY_SCHEDULED
+
+
+
+def test_pending_action_can_be_marked_unknown_after_prior_permitted_attempt() -> None:
+    assert (
+        transition_action(ActionStatus.PENDING, ActionStatus.UNKNOWN_OUTCOME)
+        is ActionStatus.UNKNOWN_OUTCOME
+    )
+
+
+def test_scheduled_retry_can_return_to_unknown_if_result_is_ambiguous() -> None:
+    assert (
+        transition_action(
+            ActionStatus.RETRY_SCHEDULED,
+            ActionStatus.UNKNOWN_OUTCOME,
+        )
+        is ActionStatus.UNKNOWN_OUTCOME
+    )

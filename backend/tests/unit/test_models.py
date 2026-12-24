@@ -152,3 +152,37 @@ def test_phase2b_ingestion_models_have_explicit_constraints() -> None:
     ]
     assert any("LEASED" in str(c) and "lease_owner" in str(c) for c in outbox_checks)
     assert any("COMPLETED" in str(c) and "completed_at" in str(c) for c in outbox_checks)
+
+
+
+def test_action_dispatch_runtime_links_permit_to_outbox_and_versions_action() -> None:
+    from app.db.models import Action, ActionDispatchPermit, OutboxEvent
+
+    assert Action.__table__.c.version is not None
+    assert Action.__mapper__.version_id_col is Action.__table__.c.version
+    assert ActionDispatchPermit.__table__.c.outbox_id is not None
+    assert ActionDispatchPermit.__table__.c.action_version is not None
+    permit_unique = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in ActionDispatchPermit.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("tenant_id", "outbox_id") in permit_unique
+
+    permit_pairs = _foreign_key_pairs(ActionDispatchPermit.__table__)
+    assert (
+        ("tenant_id", "outbox_id", "action_id"),
+        (
+            "outbox_events.tenant_id",
+            "outbox_events.id",
+            "outbox_events.action_id",
+        ),
+    ) in permit_pairs
+
+    outbox_uniques = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in OutboxEvent.__table__.constraints
+        if hasattr(constraint, "columns") and constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("tenant_id", "id") in outbox_uniques
+    assert ("tenant_id", "id", "action_id") in outbox_uniques
