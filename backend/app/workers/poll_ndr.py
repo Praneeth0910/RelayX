@@ -24,9 +24,7 @@ PollRecordDisposition = Literal["ACCEPTED", "DUPLICATE", "CONFLICT", "UNMATCHED"
 class TmsNdrPageReader(Protocol):
     """Minimum read-only client contract needed by the poll runner."""
 
-    def get_ndr_page(
-        self, *, status: str, page: int, per_page: int
-    ) -> TmsNdrPage: ...
+    def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage: ...
 
 
 NdrIngestCallback = Callable[[TmsNdrRecord], PollRecordDisposition]
@@ -52,9 +50,7 @@ def _has_poll_identity(record: TmsNdrRecord) -> bool:
         return False
     timestamp = record.attempted_at
     return (
-        timestamp is not None
-        and timestamp.tzinfo is not None
-        and timestamp.utcoffset() is not None
+        timestamp is not None and timestamp.tzinfo is not None and timestamp.utcoffset() is not None
     )
 
 

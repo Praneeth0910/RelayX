@@ -50,10 +50,12 @@ def _page(
 
 
 def test_poll_sweeps_pages_and_counts_callback_dispositions() -> None:
-    client = FakeTmsClient({
-        1: _page(1, [_record("NDR-1"), _record("NDR-2")], 2),
-        2: _page(2, [_record("NDR-3")], None),
-    })
+    client = FakeTmsClient(
+        {
+            1: _page(1, [_record("NDR-1"), _record("NDR-2")], 2),
+            2: _page(2, [_record("NDR-3")], None),
+        }
+    )
     returned = iter(["ACCEPTED", "DUPLICATE", "UNMATCHED"])
     seen: list[str] = []
 
@@ -76,6 +78,7 @@ def test_poll_sweeps_pages_and_counts_callback_dispositions() -> None:
 
 def test_each_poll_restarts_at_page_one_for_webhook_gap_recovery() -> None:
     client = FakeTmsClient({1: _page(1, [_record("NDR-1")], None)})
+
     def callback(record: TmsNdrRecord) -> str:
         return "DUPLICATE"
 
@@ -87,17 +90,19 @@ def test_each_poll_restarts_at_page_one_for_webhook_gap_recovery() -> None:
 
 
 def test_records_without_stable_id_or_aware_timestamp_are_not_ingested() -> None:
-    client = FakeTmsClient({
-        1: _page(
-            1,
-            [
-                _record(None),
-                _record("NDR-2", attempted_at=None),
-                _record("NDR-3", attempted_at=datetime(2026, 12, 24, 10, 0)),
-            ],
-            None,
-        )
-    })
+    client = FakeTmsClient(
+        {
+            1: _page(
+                1,
+                [
+                    _record(None),
+                    _record("NDR-2", attempted_at=None),
+                    _record("NDR-3", attempted_at=datetime(2026, 12, 24, 10, 0)),
+                ],
+                None,
+            )
+        }
+    )
     callback_calls = 0
 
     def ingest(record: TmsNdrRecord) -> str:
