@@ -721,6 +721,7 @@ def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
         rows = session.scalars(select(OperatorRequestIdempotency.id)).all()
         assert rows == []
 
+
 def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
     postgres_engine: Engine,
 ) -> None:
