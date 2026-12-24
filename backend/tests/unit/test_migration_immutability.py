@@ -7,14 +7,7 @@ def _revision_path():
     from pathlib import Path
 
     backend_root = Path(__file__).resolve().parents[2]
-    return (
-        backend_root
-        / "app"
-        / "db"
-        / "migrations"
-        / "versions"
-        / "0001_phase1_foundation.py"
-    )
+    return backend_root / "app" / "db" / "migrations" / "versions" / "0001_phase1_foundation.py"
 
 
 def test_initial_revision_imports_frozen_schema_only() -> None:
