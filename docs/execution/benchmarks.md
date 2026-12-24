@@ -1,0 +1,56 @@
+# RelayX — Benchmarks and Measurement Register
+
+> This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
+
+## Current measured evidence
+
+| Metric | Recorded result | Source / revision | Confidence |
+|---|---:|---|---|
+| Prior remediation unit/integration test methods | 44 passed | Agent report; tested remediation source `aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea` | PASS-REPORTED |
+| Prior remediation subtests | 64 passed | Same report/source | PASS-REPORTED |
+| Python files linted | 26; 0 errors | Same report/source | PASS-REPORTED |
+| PowerShell files linted | 8; 0 errors | Same report/source | PASS-REPORTED |
+| Targeted secret scan | 135 files; 8 pattern classes; 0 non-placeholder matches | Same report/source | PASS-REPORTED; not full secret-scanner coverage |
+| New fragment regression | Pending | `phase/0-security-hardening` | NOT YET MEASURED |
+| New `sendmsg` guard | Pending / platform-dependent | `phase/0-security-hardening` | NOT YET MEASURED |
+| Cross-platform CI | In progress; run 51545888619 | GitHub Actions | IN-PROGRESS |
+
+The 43-test result in the original baseline is pre-remediation. The 44-test result is the earlier post-remediation full-suite candidate. Do not add these counts together. The current branch adds one proxy regression and extends the network guard; its results must be read from the new CI run.
+
+## Performance benchmarks
+
+No valid application performance benchmarks exist yet because the backend, frontend, persistence layer and evaluation runner are still empty scaffolds. The following are **not measured**:
+
+- HTTP throughput or concurrency under load.
+- API p50/p95/p99 latency.
+- TMS write latency or reconciliation completion time.
+- Worker throughput, queue age or recovery time.
+- Memory/CPU footprint.
+- LLM tokens, model latency or cost per conversation.
+- Cost per rescued shipment or RTO savings.
+- Real pilot contact, resolution, reattempt success or rescue rates.
+
+Do not infer business performance from the 300 labelled examples or the offline proxy suite.
+
+## Benchmark protocol by phase
+
+| Phase | Benchmark | Method | Required record |
+|---|---|---|---|
+| 0 | Proxy correctness and isolation | Cross-platform offline unit tests; synthetic canaries; parent/child network probes | Runtime/platform, exact SHA, command, pass/fail, counts, duration, skipped platform probes |
+| 1 | Startup and persistence baseline | Fresh PostgreSQL migration, health/readiness, CRUD and tenant-isolation tests | Migration duration, startup time, query timings, resource use |
+| 2 | TMS client resilience | Contract fixtures and authorized sandbox reads; rate-limit and pagination simulation | Requests/min, retry count, backoff, pagination completeness, error classification |
+| 3 | Action execution reliability | Fault injection, worker crash, stale lease, concurrency simulation; authorized sandbox only for provider-specific guarantees | Duplicate effects, unknown-outcome count, reconciliation coverage, recovery time |
+| 4 | Conversation quality | Curated labelled corpus, deterministic schema/policy assertions, human-rated language quality | Intent/action accuracy, unsafe-action rate, confirmation compliance, escalation rate by language/reason |
+| 5 | End-to-end | Synthetic shipment E2E after explicit sandbox authorization | Event-to-resolution latency, correct TMS outcomes, message/action duplicate rate |
+| 6 | Operator efficiency | Task-based usability tests and realistic queue fixtures | Time-to-triage, takeover latency, actions per case, operator error rate |
+| 7 | Evaluation and hardening | 300 labelled conversations plus adversarial/edge cases, load and security tests | Reproducible scorecard, p50/p95, safety failures, privacy scan, cost metrics |
+| 8 | Deployment | Clean-room deploy and recovery drill | Deployment success, RTO/RPO, alert latency, restore duration |
+
+## Measurement rules
+
+1. Record source SHA, branch, environment and command for every number.
+2. Include both numerator and denominator for percentages.
+3. Separate offline, sandbox and pilot/production measurements.
+4. Capture warm-up, sample count, run repetitions and hardware/runtime.
+5. Include failed and skipped runs; never report only the best run.
+6. Do not set numerical acceptance thresholds after seeing the results. Define them before the relevant benchmark phase.
