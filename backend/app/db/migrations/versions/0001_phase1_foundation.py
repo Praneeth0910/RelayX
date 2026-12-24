@@ -8,8 +8,7 @@ This is the initial immutable baseline for the Phase 1 branch.
 """
 
 from alembic import op
-from app.db import models as _models  # noqa: F401
-from app.db.base import Base
+from app.db.migrations.phase1_schema import Base as Phase1Base
 
 revision = "0001_phase1"
 down_revision = None
@@ -47,7 +46,7 @@ APPEND_ONLY_TABLES = (
 
 def upgrade() -> None:
     bind = op.get_bind()
-    Base.metadata.create_all(bind=bind)
+    Phase1Base.metadata.create_all(bind=bind)
 
     op.execute("ALTER TABLE tenants ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE tenants FORCE ROW LEVEL SECURITY")
@@ -159,4 +158,4 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS relayx_action_identity_guard ON actions")
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_action_identity()")
     op.execute("DROP FUNCTION IF EXISTS relayx_reject_append_only_mutation()")
-    Base.metadata.drop_all(bind=bind)
+    Phase1Base.metadata.drop_all(bind=bind)
