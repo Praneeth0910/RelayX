@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2 is authorized and in progress on `phase/2-tms-read-client`, created from that merge commit. The first increment is read-only TMS transport and pagination only.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A read-only TMS transport and pagination were reviewed and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`. Phase 2B is now a contract/schema gate on `phase/2b-ingestion-contract-gate`; no receiver, poller or persistent ingestion worker is enabled.
 
 ## 1. Execution model
 
@@ -510,3 +510,10 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 - No live TMS requests, webhooks, persistent polling ingestion, customer messages, TMS writes or synthetic shipments.
 
 **Disposition:** Phase 2A is READY FOR OWNER REVIEW. Phase 2B remains blocked until webhook authentication/event identity, secret resolution, stable event deduplication, PII-safe persistence and distributed rate limiting are resolved. Phase 3 remains the first write-capable phase under ADR-002.
+
+
+### Phase 2A owner acceptance and Phase 2B gate — 2026-12-24
+
+Phase 2A was owner-reviewed and merged in PR #6 at 4910d726f3f2b7335f4f082a02c73d4001462c48. Its reviewed head 67ad00db59b7b3a6971281017f6be0bd2504f1d9 passed Phase2 push/PR, Phase1 PostgreSQL and Phase0 Ubuntu/Windows regression workflows (51574000688, 51574002529, 51574002511, 51574002517).
+
+Phase 2B begins as a design gate only. Proposed ADR-007 separates NDR feed records from shipment Scan Push. Persistent NDR ingestion remains blocked on stable ndr_id/timestamp semantics, secure AWB HMAC resolution, atomic NDR outbox ownership, stable pagination/checkpoint behavior and trusted secret resolution. Scan Push is optional shipment-timeline enrichment only; no callback creates an NDR or customer conversation. Public webhook documentation does not specify cryptographic signatures, stable event IDs or replay semantics, so no receiver is enabled yet.
