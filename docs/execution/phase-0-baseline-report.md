@@ -203,7 +203,7 @@ This follow-up is being developed on `phase/0-security-hardening`, based on the 
 
 - Confirm green CI on Ubuntu and Windows at the exact PR head.
 - Obtain an independent review of fragment handling and sendmsg guard.
-- Resolve the conversation-state vocabulary mismatch between the partial unique active-conversation index and workflow state machine.
+- Review proposed ADR-004 and its canonical state vocabulary; the schema, workflow and Ops Console docs now use the same names, but owner acceptance and migration/runtime implementation remain pending.
 - Owner accepts/revises ADR-002 and explicitly accepts deferred provider risks if A/B/C stay unrun.
 
 Phase 0 remains **IN PROGRESS / BLOCKED FOR ACCEPTANCE**. Phase 1 has not started. See [current-status.md](current-status.md), [engineering-log.md](engineering-log.md), [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [ADR-003](adr-003-offline-harness-network-boundaries.md).
@@ -219,3 +219,15 @@ GitHub Actions run [51546327232](https://github.com/Praneeth0910/RelayX/actions/
 - Latest network audit now prints whether `sendmsg` is enabled or unavailable on a platform; see commit `22ec065964367c6147436675a1b26d8b45e0d017`.
 
 A final run on the corrected current head is still required; the previous test-step pass does not make the workflow green because the whitespace check failed.
+
+### Conversation state vocabulary alignment — 2026-12-24
+
+The prior mismatch between the database partial unique index and workflow diagram has been addressed in the design documents:
+
+- Added [ADR-004 — Canonical Conversation Lifecycle States](adr-004-canonical-conversation-states.md), marked Proposed for owner review.
+- Updated the schema to constrain conversation status to nine non-terminal states and three terminal states; the active unique index includes only the nine non-terminal values.
+- Updated the workflow and architecture diagram galleries with `HUMAN_QUEUE -> HUMAN_ACTIVE` operator claiming and explicit release back to `ACTIVE`.
+- Kept `UNKNOWN_OUTCOME` and `RECONCILING` in the separate Action lifecycle, not in `conversations.status`.
+- Updated Ops Console ownership language and ADR-002's schema dependency.
+
+This resolves the design-document vocabulary mismatch, not runtime behavior. No migration or application code has been generated. Owner acceptance of ADR-004 remains pending.
