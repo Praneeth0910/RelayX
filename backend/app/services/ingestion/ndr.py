@@ -97,9 +97,7 @@ def _disposition(event: NdrEvent, item: NdrIngestionCandidate) -> Literal["DUPLI
         and item.external_ndr_id != event.external_ndr_id
     )
     identity = (
-        (fingerprint or external)
-        and event.shipment_id == item.shipment_id
-        and ids_compatible
+        (fingerprint or external) and event.shipment_id == item.shipment_id and ids_compatible
     )
     return (
         "DUPLICATE"
@@ -128,9 +126,7 @@ def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngest
         disposition = _disposition(event, item)
     else:
         primary = next(
-            x
-            for x in item.fingerprints
-            if x.key_version == item.primary_fingerprint_key_version
+            x for x in item.fingerprints if x.key_version == item.primary_fingerprint_key_version
         )
         event = NdrEvent(
             tenant_id=item.tenant_id,
