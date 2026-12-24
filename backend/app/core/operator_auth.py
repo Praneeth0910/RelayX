@@ -69,6 +69,7 @@ def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
         cooldown_duration=30,
     )
 
+
 def _validate_signing_key(key: object, algorithm: str) -> None:
     """Require the asymmetric public-key type and strength for the selected algorithm."""
 
