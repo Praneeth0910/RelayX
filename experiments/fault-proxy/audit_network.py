@@ -50,6 +50,17 @@ def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> None:
             ),
         ),
     ]
+    sendmsg_method = getattr(socket.socket, "sendmsg", None)
+    if callable(sendmsg_method):
+        def parent_sendmsg_probe() -> None:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.sendmsg([b"audit"], [], 0, ("203.0.113.1", 9))
+            finally:
+                sock.close()
+
+        probes.append(("sendmsg", parent_sendmsg_probe))
+
     for label, probe in probes:
         assert_blocked(label, probe)
 
@@ -83,7 +94,15 @@ assert_blocked(
         b"audit", ("203.0.113.1", 9)
     ),
 )
-print("all network calls blocked")
+if callable(getattr(socket.socket, "sendmsg", None)):
+    def child_sendmsg_probe():
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.sendmsg([b"audit"], [], 0, ("203.0.113.1", 9))
+        finally:
+            sock.close()
+    assert_blocked("sendmsg", child_sendmsg_probe)
+print("all supported Python network calls blocked")
 """,
         ],
         capture_output=True,
@@ -156,8 +175,10 @@ def main() -> int:
         _verify_guard_blocks_non_loopback(child_env)
 
         print(
-            "Network audit active (DNS APIs, bind, connect, connect_ex, and sendto restricted "
-            f"to loopback; child Python processes included); tests: {', '.join(str(path) for path in test_dirs)}"
+            "Python-level offline network guard active (DNS APIs, bind, connect, connect_ex, "
+            "sendto, and sendmsg where supported; child Python processes included). "
+            "This is not an OS-level sandbox and does not constrain native extensions or "
+            f"un-instrumented interpreters; tests: {', '.join(str(path) for path in test_dirs)}"
         )
         result = unittest.TextTestRunner(verbosity=2).run(suite)
 
