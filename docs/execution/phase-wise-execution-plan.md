@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2 is authorized and in progress on `phase/2-tms-read-client`, created from that merge commit. The first increment is read-only TMS transport and pagination only.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. Phase 2B design preflight is now in progress on `phase/2b-ingestion-contracts`. Runtime ingestion remains blocked pending the contract and security gates in ADR-007.
 
 ## 1. Execution model
 
@@ -144,7 +144,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 
 Phase 2 is staged so the provider transport contract is verified offline before durable ingestion or webhooks are enabled.
 
-### Phase 2A — Read-only TMS transport and pagination (current increment)
+### Phase 2A — Read-only TMS transport and pagination (accepted / merged)
 
 **Scope**
 - Implement the sole TMS HTTP boundary in `backend/app/integrations/tms`.
@@ -196,7 +196,7 @@ Do not begin this stage until the owner/engineering review resolves:
 - Ingestion and outbox intent are atomic; restart/checkpoint recovery is tested.
 - No customer messaging or TMS writes occur in Phase 2.
 
-**Gate:** Owner accepts Phase 2. Phase 3 remains the first write-capable phase and must implement ADR-002 before any TMS mutation is enabled.
+**Gate:** Phase 2A accepted by owner merge of PR #6 on 2026-12-24. Phase 2B has a separate design/contract gate; Phase 3 remains the first write-capable phase and must implement ADR-002 before any TMS mutation is enabled.
 
 ## Phase 3 — Durable TMS action execution
 
@@ -510,3 +510,13 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 - No live TMS requests, webhooks, persistent polling ingestion, customer messages, TMS writes or synthetic shipments.
 
 **Disposition:** Phase 2A is READY FOR OWNER REVIEW. Phase 2B remains blocked until webhook authentication/event identity, secret resolution, stable event deduplication, PII-safe persistence and distributed rate limiting are resolved. Phase 3 remains the first write-capable phase under ADR-002.
+
+
+### Phase 2B design preflight — 2026-12-24
+
+- Branch: `phase/2b-ingestion-contracts`, created from the Phase 2A merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48`.
+- Added proposed [ADR-007](adr-007-ndr-ingestion-contract.md) and [Phase 2B preflight report](phase-2b-preflight-report.md).
+- The design proposes one canonical webhook/poll ingestion boundary, trusted tenant binding before RLS context, separate inbound webhook and outbound TMS secrets, provider-confirmed event identity with versioned HMAC fallback, PII-minimized event storage, a dedicated NDR ingestion outbox, provider-backed polling completeness, and shared per-key rate limiting.
+- Critical finding: the existing `outbox_events` table requires exactly one action or message reference and is not an ingestion queue. Reuse would violate its invariant.
+- Critical finding: page-number pagination with `next_page` is not proof of a stable snapshot/cursor. A mutable feed can skip events during a scan.
+- **Disposition:** design only. Webhook and polling workers remain empty/disabled. No model, migration, route, provider request, credential, shipment, or customer data change was made. Phase 2B runtime implementation remains BLOCKED until provider/owner gates in ADR-007 are resolved.
