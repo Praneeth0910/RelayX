@@ -55,7 +55,7 @@ def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
     with engine.connect() as connection:
         is_superuser, bypass_rls = connection.execute(
             text(
-                "SELECT rol.superuser, rol.rolbypassrls "
+                "SELECT rol.rolsuper, rol.rolbypassrls "
                 "FROM pg_roles AS rol WHERE rol.rolname = current_user"
             )
         ).one()
