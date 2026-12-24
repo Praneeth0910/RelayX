@@ -110,7 +110,7 @@ print("all supported Python network calls blocked")
         env=child_env,
         check=False,
     )
-    if child.returncode != 0 or "all network calls blocked" not in child.stdout:
+    if child.returncode != 0 or "all supported Python network calls blocked" not in child.stdout:
         raise RuntimeError(
             "Network audit guards were not active in a child Python process: "
             f"exit={child.returncode}; stdout={child.stdout!r}; stderr={child.stderr!r}"
