@@ -270,4 +270,20 @@ Additional tests cover the ADR-002 database conflict gate (an unresolved shipmen
 
 Live dispatch now requires agreement from every policy layer: process/global writes enabled, dry-run disabled, the tenant JSONB flag `tms_writes_enabled` literally set to true, the shipment brand's `allowed_actions` list containing the ActionType, and the trusted caller snapshot allowing that same type. The brand allowlist is checked at intent creation and re-read during dispatch/preflight. Empty/default tenant configuration fails closed.
 
-Tests cover tenant and brand database controls overriding an otherwise permissive caller snapshot. Validation on the final branch head is still pending.
+Tests cover tenant and brand database controls overriding an otherwise permissive caller snapshot. The pre-closeout validation state above is superseded by the strict validation checkpoint below.
+
+## Phase 3B strict CI validation checkpoint — 2026-12-24
+
+**Disposition:** Implementation and strict backend validation passed on the Phase 3B candidate. The phase is **READY FOR EXACT PR-HEAD VALIDATION / OWNER REVIEW**, not ACCEPTED or merged.
+
+- Branch: `phase/3b-durable-action-dispatcher`.
+- Base: `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+- Current branch head at this documentation update: `861b0674b5959299470f52c68412022eab8da5d6`.
+- Strict Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473) on `50d064124369050895543ac986ac1f36aee259f6`: **PASS**. Compile, Ruff lint, strict Ruff format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and patch whitespace all passed; **220 backend/PostgreSQL tests passed, one Starlette deprecation warning**.
+- Strict Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918) on `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**. Compile, Ruff lint, strict Ruff format, TMS/unit contract suite and patch whitespace all passed; **182 tests passed, one Starlette deprecation warning**.
+- Ruff formatter correction was committed by the hosted runner as `b19cb92418df88836dea43c96ec6c7973a07ceaa`. The temporary diagnostic/auto-format workflow changes were subsequently removed. Final Phase 1 and Phase 2 workflows use read-only contents permissions and strict `ruff format --check`; no workflow is allowed to mutate source during validation.
+- Two test failures discovered when the original format gate was temporarily made diagnostic were corrected without weakening safety: the address acknowledgement fixture now returns the exact requested line1 while retaining the assertion that acknowledgement objects do not retain returned PII; the explicit human-retry event now reaches the canonical transition guard, which rejects missing human approval instead of treating it as a same-state HUMAN_REVIEW no-op.
+- Generated `backend/relayx_backend.egg-info/**` files created by editable installation on the formatter runner were removed from the branch. They are build artifacts, not source.
+- No live TMS request, customer message, real shipment action, webhook registration or provider credential was used. Runtime write defaults remain disabled and dry-run remains enabled.
+
+**Remaining gate:** Open one consolidated draft PR and require Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS workflows to pass on the exact PR head after all documentation and cleanup commits. Owner review and merge are still required; do not label Phase 3B ACCEPTED until then.
