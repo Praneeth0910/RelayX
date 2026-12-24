@@ -1,6 +1,6 @@
 """PostgreSQL-only tenant isolation and append-only integration tests."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -17,6 +17,12 @@ from app.db.models import (
 from app.db.session import build_engine
 from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
 from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
+from app.services.ingestion.outbox import (
+    NdrOutboxLeaseError,
+    claim_ndr_outbox_items,
+    complete_ndr_outbox_item,
+    retry_ndr_outbox_item,
+)
 from pydantic import SecretStr
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.engine import Engine
@@ -258,3 +264,262 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
                     .where(NdrIngestionReceipt.id == receipt_id)
                     .values(disposition="CONFLICT")
                 )
+
+
+
+def _seed_outbox_item(
+    session: Session,
+    tenant_id,
+    brand_id,
+    *,
+    available_at: datetime,
+):
+    shipment = Shipment(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        awb_ciphertext=b"encrypted-awb-outbox-fixture",
+        awb_lookup_hmac=uuid4().bytes * 2,
+        tms_status="NDR",
+    )
+    session.add(shipment)
+    session.flush()
+    event = NdrEvent(
+        tenant_id=tenant_id,
+        shipment_id=shipment.id,
+        external_ndr_id=None,
+        dedupe_fingerprint=uuid4().bytes * 2,
+        reason_code="CUSTOMER_UNAVAILABLE",
+        attempt_no=1,
+        attempted_at=available_at,
+        occurred_at=available_at,
+        source="POLL",
+        payload_hash=b"p" * 64,
+    )
+    session.add(event)
+    session.flush()
+    item = NdrIngestionOutbox(
+        tenant_id=tenant_id,
+        ndr_event_id=event.id,
+        event_type="NDR_INGESTED",
+        status="PENDING",
+        available_at=available_at,
+    )
+    session.add(item)
+    session.flush()
+    return item.id
+
+
+def test_ndr_outbox_claim_uses_skip_locked_and_increments_fence(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    tenant_a, _, brand_a, _ = tenant_pair
+    current = datetime(2026, 12, 24, 13, 0, tzinfo=UTC)
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            item_id = _seed_outbox_item(
+                seed, tenant_a, brand_a, available_at=current
+            )
+
+    with Session(postgres_engine) as first, Session(postgres_engine) as second:
+        with first.begin():
+            _set_tenant(first, tenant_a)
+            first_lease = claim_ndr_outbox_items(
+                first, tenant_a, worker_id="worker-a", now=current
+            )
+            assert len(first_lease) == 1
+            assert first_lease[0].item_id == item_id
+            assert first_lease[0].attempt == 1
+            assert first_lease[0].fencing_token == 1
+
+            with second.begin():
+                _set_tenant(second, tenant_a)
+                second_lease = claim_ndr_outbox_items(
+                    second, tenant_a, worker_id="worker-b", now=current
+                )
+                assert second_lease == ()
+
+        with second.begin():
+            _set_tenant(second, tenant_a)
+            not_expired = claim_ndr_outbox_items(
+                second,
+                tenant_a,
+                worker_id="worker-b",
+                now=current + timedelta(seconds=5),
+            )
+            assert not_expired == ()
+
+
+def test_expired_ndr_outbox_lease_is_reclaimed_and_old_fence_rejected(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    tenant_a, _, brand_a, _ = tenant_pair
+    current = datetime(2026, 12, 24, 13, 10, tzinfo=UTC)
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            _seed_outbox_item(seed, tenant_a, brand_a, available_at=current)
+
+    with Session(postgres_engine) as session:
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            old_lease = claim_ndr_outbox_items(
+                session,
+                tenant_a,
+                worker_id="worker-old",
+                lease_ttl=timedelta(seconds=10),
+                now=current,
+            )[0]
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            new_lease = claim_ndr_outbox_items(
+                session,
+                tenant_a,
+                worker_id="worker-new",
+                lease_ttl=timedelta(seconds=10),
+                now=current + timedelta(seconds=11),
+            )[0]
+            assert new_lease.fencing_token == old_lease.fencing_token + 1
+            assert new_lease.attempt == old_lease.attempt + 1
+            with pytest.raises(NdrOutboxLeaseError):
+                complete_ndr_outbox_item(
+                    session, old_lease, now=current + timedelta(seconds=12)
+                )
+            complete_ndr_outbox_item(
+                session, new_lease, now=current + timedelta(seconds=12)
+            )
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            row = session.scalar(
+                select(NdrIngestionOutbox).where(
+                    NdrIngestionOutbox.id == new_lease.item_id
+                )
+            )
+            assert row is not None
+            assert row.status == "COMPLETED"
+            assert row.completed_at == current + timedelta(seconds=12)
+            assert row.lease_owner is None
+            assert row.lease_expires_at is None
+
+
+def test_ndr_outbox_retry_uses_bounded_exponential_backoff_then_dead_letters(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    tenant_a, _, brand_a, _ = tenant_pair
+    current = datetime(2026, 12, 24, 13, 20, tzinfo=UTC)
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            _seed_outbox_item(seed, tenant_a, brand_a, available_at=current)
+
+    with Session(postgres_engine) as session:
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            first = claim_ndr_outbox_items(
+                session, tenant_a, worker_id="retry-worker", now=current
+            )[0]
+            retry_one = retry_ndr_outbox_item(
+                session,
+                first,
+                retryable=True,
+                max_attempts=3,
+                base_delay_seconds=5,
+                max_delay_seconds=20,
+                now=current + timedelta(seconds=1),
+            )
+            assert retry_one.status == "PENDING"
+            assert retry_one.available_at == current + timedelta(seconds=6)
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            assert claim_ndr_outbox_items(
+                session,
+                tenant_a,
+                worker_id="retry-worker",
+                now=current + timedelta(seconds=5),
+            ) == ()
+            second = claim_ndr_outbox_items(
+                session,
+                tenant_a,
+                worker_id="retry-worker",
+                now=current + timedelta(seconds=6),
+            )[0]
+            retry_two = retry_ndr_outbox_item(
+                session,
+                second,
+                retryable=True,
+                max_attempts=3,
+                base_delay_seconds=5,
+                max_delay_seconds=20,
+                now=current + timedelta(seconds=7),
+            )
+            assert retry_two.status == "PENDING"
+            assert retry_two.available_at == current + timedelta(seconds=17)
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            third = claim_ndr_outbox_items(
+                session,
+                tenant_a,
+                worker_id="retry-worker",
+                now=current + timedelta(seconds=17),
+            )[0]
+            dead = retry_ndr_outbox_item(
+                session,
+                third,
+                retryable=True,
+                max_attempts=3,
+                base_delay_seconds=5,
+                max_delay_seconds=20,
+                now=current + timedelta(seconds=18),
+            )
+            assert dead.status == "DEAD_LETTER"
+            assert dead.available_at is None
+            assert dead.attempts == 3
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            row = session.scalar(
+                select(NdrIngestionOutbox).where(
+                    NdrIngestionOutbox.id == third.item_id
+                )
+            )
+            assert row is not None
+            assert row.status == "DEAD_LETTER"
+            assert row.lease_owner is None
+            assert row.lease_expires_at is None
+
+
+def test_ndr_outbox_tenant_context_is_required_and_nonretryable_is_dead_lettered(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    tenant_a, tenant_b, brand_a, _ = tenant_pair
+    current = datetime(2026, 12, 24, 13, 30, tzinfo=UTC)
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            _seed_outbox_item(seed, tenant_a, brand_a, available_at=current)
+
+    with Session(postgres_engine) as session:
+        with session.begin():
+            _set_tenant(session, tenant_b)
+            with pytest.raises(PermissionError):
+                claim_ndr_outbox_items(
+                    session, tenant_a, worker_id="wrong-tenant", now=current
+                )
+
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            lease = claim_ndr_outbox_items(
+                session, tenant_a, worker_id="nonretryable-worker", now=current
+            )[0]
+            result = retry_ndr_outbox_item(
+                session,
+                lease,
+                retryable=False,
+                now=current + timedelta(seconds=1),
+            )
+            assert result.status == "DEAD_LETTER"
+            assert result.available_at is None
