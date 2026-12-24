@@ -10,9 +10,9 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). Operator/customer auth and persistence elements remain conditional; route proposals are not implemented.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Current implementation/documentation head before this report refresh: `00cc91423dd30a9bc8d25b8c8523fe5c8949ed67`.
-- Compare at this checkpoint: 61 commits ahead / 0 behind; exact merge base is the recorded main SHA.
-- The report refresh itself will be one additional documentation-only commit.
+- Reconciled source head for this checkpoint: `3dcba3fe9505e487d3ee5f4f4b55f1b578ca0bce`.
+- Compare at that source head: 62 commits ahead / 0 behind; exact merge base is the recorded main SHA.
+- This report-only update is based on the source head above. The resulting documentation commit SHA is published in FORGE issue #27 because a commit cannot contain its own resulting SHA. No application source changed in this reconciliation.
 
 ## Implemented in the FORGE branch
 
@@ -89,11 +89,15 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
   - `backend/tests/unit/test_conversation_turn_processor.py`
 - Authored safety coverage in `backend/tests/safety/test_conversation_safety.py`.
 - Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries (including UTC-to-IST date rollover), refusal clarification, COD/prepaid confirmation, exact-pincode matching and mismatch rejection, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, localized template coverage, human takeover, duplicate action suppression and skipping the LLM when an action is already pending.
-- **Repository test commands:** NOT RUN in this environment. The tests are authored but no passing result is claimed.
-- **Ruff / format / compileall / pytest / PostgreSQL integration:** NOT RUN on the current branch.
-- Exact implementation-head GitHub Actions query returned no push workflow runs and combined commit status returned no statuses. This is **NO CI EVIDENCE**, not a pass.
+- **Source revision for this verification checkpoint:** `3dcba3fe9505e487d3ee5f4f4b55f1b578ca0bce` (62 ahead / 0 behind the accepted main base).
+- **Local runner preflight:** Python 3.13.5, pytest 9.0.2 and Pydantic 2.13.5 are present, but this execution environment has no RelayX checkout. `git ls-remote https://github.com/Praneeth0910/RelayX.git refs/heads/agent/forge-27-conversation-engine` failed with `Could not resolve host: github.com`; repository sources therefore could not be staged for local execution.
+- **Exact unit + safety suite:** NOT RUN — no test count or pass is claimed. Pytest being installed is not test evidence.
+- **Ruff check/format:** NOT RUN — Ruff is not installed in the runner and package retrieval is unavailable while DNS is failing.
+- **compileall:** NOT RUN — no local checkout/source tree is available to compile.
+- **PostgreSQL/integration:** NOT RUN — outside this pure-core checkpoint and no local repository/DB runner is available.
+- **GitHub Actions:** the exact source SHA has no push workflow runs and no combined commit statuses. This is **NO CI EVIDENCE**, not a pass.
+- **Engineering decision:** do not add a temporary FORGE-owned CI workflow or change shared CI/platform files to bypass the missing runner; keep the verification gate explicit and wait for an owner-accepted runner path.
 - No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
-- Current exact-head CI status after source review: no push workflow runs and no combined statuses are available for the current agent branch. This is **NOT RUN / NO CI EVIDENCE**, not a pass.
 
 ## Next steps
 
