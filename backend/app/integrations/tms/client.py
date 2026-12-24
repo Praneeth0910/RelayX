@@ -6,6 +6,7 @@ implements GET operations only; no TMS write can be issued through this client.
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import time
@@ -72,6 +73,7 @@ class TmsClient:
         base_url: str,
         api_key: SecretStr | str,
         timeout_seconds: float = 5.0,
+        max_response_bytes: int = 2 * 1024 * 1024,
         retry_policy: RetryPolicy | None = None,
         rate_limiter: SlidingWindowRateLimiter | None = None,
         transport: httpx.BaseTransport | None = None,
@@ -91,6 +93,8 @@ class TmsClient:
             raise ValueError("TMS base_url must be an HTTPS origin without credentials or path")
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if max_response_bytes < 1:
+            raise ValueError("max_response_bytes must be positive")
 
         raw_key = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
         if not raw_key or not raw_key.strip():
@@ -98,6 +102,7 @@ class TmsClient:
 
         self._api_key = SecretStr(raw_key)
         _suppress_httpx_request_target_logs()
+        self._max_response_bytes = max_response_bytes
         self._retry_policy = retry_policy or RetryPolicy()
         self._rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
         self._sleep = sleeper
@@ -187,7 +192,59 @@ class TmsClient:
         for attempt_index in range(policy.max_attempts):
             self._rate_limiter.acquire(self._api_key.get_secret_value())
             try:
-                response = self._http.get(path, params=params)
+                with self._http.stream("GET", path, params=params) as response:
+                    status_code = response.status_code
+                    if status_code == 429:
+                        retry_after = parse_retry_after(response.headers.get("Retry-After"))
+                        if attempt_index + 1 < policy.max_attempts:
+                            if retry_after is not None:
+                                if retry_after > policy.max_retry_after_seconds:
+                                    raise TmsRateLimitError(retry_after)
+                                self._sleep(retry_after)
+                            else:
+                                self._sleep(
+                                    full_jitter_delay(
+                                        attempt_index,
+                                        policy,
+                                        random_uniform=self._random_uniform,
+                                    )
+                                )
+                            continue
+                        raise TmsRateLimitError(retry_after)
+
+                    if 500 <= status_code <= 599:
+                        if attempt_index + 1 < policy.max_attempts:
+                            self._sleep(
+                                full_jitter_delay(
+                                    attempt_index,
+                                    policy,
+                                    random_uniform=self._random_uniform,
+                                )
+                            )
+                            continue
+                        raise TmsServerError(status_code)
+
+                    if status_code in {401, 403}:
+                        raise TmsAuthenticationError(status_code)
+                    if status_code == 404:
+                        raise TmsNotFoundError()
+                    if not 200 <= status_code < 300:
+                        raise TmsRequestError(status_code)
+
+                    content_length = response.headers.get("Content-Length")
+                    if content_length is not None:
+                        try:
+                            declared_length = int(content_length)
+                        except ValueError:
+                            declared_length = None
+                        if declared_length is not None and declared_length > self._max_response_bytes:
+                            raise TmsProtocolError("TMS response exceeded the configured size limit")
+
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(body) + len(chunk) > self._max_response_bytes:
+                            raise TmsProtocolError("TMS response exceeded the configured size limit")
+                        body.extend(chunk)
             except httpx.RequestError as exc:
                 if attempt_index + 1 >= policy.max_attempts:
                     raise TmsTransportError(type(exc).__name__) from None
@@ -200,46 +257,8 @@ class TmsClient:
                 )
                 continue
 
-            status_code = response.status_code
-            if status_code == 429:
-                retry_after = parse_retry_after(response.headers.get("Retry-After"))
-                if attempt_index + 1 < policy.max_attempts:
-                    if retry_after is not None:
-                        if retry_after > policy.max_retry_after_seconds:
-                            raise TmsRateLimitError(retry_after)
-                        self._sleep(retry_after)
-                    else:
-                        self._sleep(
-                            full_jitter_delay(
-                                attempt_index,
-                                policy,
-                                random_uniform=self._random_uniform,
-                            )
-                        )
-                    continue
-                raise TmsRateLimitError(retry_after)
-
-            if 500 <= status_code <= 599:
-                if attempt_index + 1 < policy.max_attempts:
-                    self._sleep(
-                        full_jitter_delay(
-                            attempt_index,
-                            policy,
-                            random_uniform=self._random_uniform,
-                        )
-                    )
-                    continue
-                raise TmsServerError(status_code)
-
-            if status_code in {401, 403}:
-                raise TmsAuthenticationError(status_code)
-            if status_code == 404:
-                raise TmsNotFoundError()
-            if not 200 <= status_code < 300:
-                raise TmsRequestError(status_code)
-
             try:
-                return response.json()
+                return json.loads(body)
             except ValueError:
                 raise TmsProtocolError("TMS returned invalid JSON") from None
 
