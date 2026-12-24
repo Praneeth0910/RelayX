@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import jwt
 import pytest
-
 from app.core.config import Settings
 from app.core.security import get_current_tenant
 from fastapi import HTTPException, Request
