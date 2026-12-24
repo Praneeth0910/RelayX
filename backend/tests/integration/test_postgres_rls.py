@@ -586,3 +586,91 @@ def test_tenant_poll_callback_resolves_awb_and_records_repeat_observations(
         FakeResolver(),
     )
     assert wrong_tenant_callback(record) == "UNMATCHED"
+
+
+def test_tenant_poll_runner_composes_read_client_with_durable_ingestion(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
+    from app.services.ingestion.adapter import (
+        TenantNdrKeyMaterial,
+        build_awb_lookup_hmac,
+    )
+    from app.workers.poll_ndr import poll_tenant_ndr_feed
+
+    tenant_a, _, brand_a, _ = tenant_pair
+    material = TenantNdrKeyMaterial(
+        awb_lookup_key=SecretStr("integration-awb-lookup-key-material-32"),
+        fingerprint_keys={
+            1: SecretStr("integration-fingerprint-key-material-v1-32"),
+            2: SecretStr("integration-fingerprint-key-material-v2-32"),
+        },
+        primary_fingerprint_key_version=2,
+    )
+    awb = "TEST-AWB-POLL-RUNNER-002"
+    lookup_token = build_awb_lookup_hmac(tenant_a, awb, key=material.awb_lookup_key)
+
+    with Session(postgres_engine) as seed:
+        with seed.begin():
+            _set_tenant(seed, tenant_a)
+            seed.add(
+                Shipment(
+                    tenant_id=tenant_a,
+                    brand_id=brand_a,
+                    awb_ciphertext=b"ciphertext-fixture-only",
+                    awb_lookup_hmac=lookup_token,
+                    tms_status="NDR",
+                )
+            )
+
+    record = TmsNdrRecord(
+        ndr_id="NDR-POLL-COMPOSITION-001",
+        awb=awb,
+        brand="Demo",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        attempt_no=1,
+        attempted_at=datetime(2026, 12, 24, 10, 0, tzinfo=UTC),
+    )
+
+    class FakePageReader:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, int, int]] = []
+
+        def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage:
+            self.calls.append((status, page, per_page))
+            return TmsNdrPage(
+                data=[record, record],
+                page=1,
+                per_page=per_page,
+                next_page=None,
+                total=2,
+            )
+
+    class FakeResolver:
+        def resolve(self, tenant_id):
+            assert tenant_id == tenant_a
+            return material
+
+    client = FakePageReader()
+    summary = poll_tenant_ndr_feed(
+        client,
+        tenant_id=tenant_a,
+        session_factory=lambda: Session(postgres_engine),
+        key_resolver=FakeResolver(),
+    )
+
+    assert client.calls == [("open", 1, 50)]
+    assert summary.pages_scanned == 1
+    assert summary.records_seen == 2
+    assert summary.accepted == 1
+    assert summary.duplicates == 1
+    assert summary.conflicts == 0
+    assert summary.unmatched_shipments == 0
+    assert summary.unidentified == 0
+
+    with Session(postgres_engine) as verify:
+        with verify.begin():
+            _set_tenant(verify, tenant_a)
+            assert verify.scalar(select(func.count()).select_from(NdrEvent)) == 1
+            assert verify.scalar(select(func.count()).select_from(NdrIngestionReceipt)) == 2
+            assert verify.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1

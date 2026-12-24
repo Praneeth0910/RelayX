@@ -188,3 +188,17 @@ PR #19 adds the local bridge from the page-number poll runner into the accepted 
 The poll runner now admits records when fallback identity fields (attempt number + timezone-aware attempted_at) are present. It does not require ndr_id, because ADR-007's HMAC fallback is the current identity path while cross-source ndr_id stability remains unverified.
 
 This does not implement secret-manager/KMS integration, shipment provisioning/reindexing, a scheduler, shared per-key rate limiting, durable poll cursor, or production activation. The full-sweep page-number strategy remains a bounded reconciliation approach, not a lossless completeness guarantee. No live TMS calls, customer messages or writes are performed.
+
+
+## Per-tenant poll composition — implementation increment — 24 Dec 2026
+
+PR #21 adds poll_tenant_ndr_feed, a one-invocation composition entry point that accepts a pre-authenticated read-only TMS page reader, a trusted tenant UUID, a session factory and the injected tenant NDR key resolver. It constructs the transaction-owning ingestion callback and passes it into the existing full-sweep poll runner.
+
+This closes the code-wiring gap between read pagination and durable per-record ingestion for tenants whose Shipment rows are already provisioned with the matching AWB HMAC. It deliberately does not:
+- resolve Tenant.tms_secret_ref or instantiate a client from credentials;
+- provision shipments or encrypt/store raw AWBs;
+- schedule repeated polls, provide a shared rate limiter or single-poller lease;
+- claim lossless pagination while the source pages are mutating;
+- start an outbox consumer, conversation, customer message or TMS write.
+
+The new PostgreSQL integration case injects a fake page reader and fake key resolver, then proves that two repeated page observations produce one NDR event, two source receipts and one ingestion outbox item. This is an integration test of the database pipeline, not a live Delhivery call.

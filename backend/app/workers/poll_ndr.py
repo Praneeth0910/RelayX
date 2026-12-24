@@ -14,9 +14,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
+from uuid import UUID
 
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
+from app.services.ingestion.adapter import (
+    TenantNdrKeyResolver,
+    build_tenant_poll_ingest_callback,
+)
+from sqlalchemy.orm import Session
 
 PollRecordDisposition = Literal["ACCEPTED", "DUPLICATE", "CONFLICT", "UNMATCHED"]
 
@@ -120,4 +126,39 @@ def poll_ndr_feed(
         conflicts=conflicts,
         unmatched_shipments=unmatched,
         unidentified=unidentified,
+    )
+
+
+def poll_tenant_ndr_feed(
+    client: TmsNdrPageReader,
+    *,
+    tenant_id: UUID,
+    session_factory: Callable[[], Session],
+    key_resolver: TenantNdrKeyResolver,
+    status: Literal["open", "closed"] = "open",
+    per_page: int = 50,
+    max_pages: int = 1000,
+) -> NdrPollSummary:
+    """Compose a pre-authenticated read-only TMS client with tenant ingestion.
+
+    The caller must construct ``client`` using the tenant's outbound TMS
+    credential resolved by the separate TMS-secret boundary. ``tenant_id`` must
+    come from a trusted scheduler/control-plane binding, never from a provider
+    record or customer request. The NDR key resolver is independent of the TMS
+    API credential resolver.
+
+    This function performs one poll invocation only; it does not schedule,
+    retry an entire failed sweep, provision shipments, or enable live polling.
+    """
+    ingest_record = build_tenant_poll_ingest_callback(
+        session_factory,
+        tenant_id,
+        key_resolver,
+    )
+    return poll_ndr_feed(
+        client,
+        ingest_record=ingest_record,
+        status=status,
+        per_page=per_page,
+        max_pages=max_pages,
     )
