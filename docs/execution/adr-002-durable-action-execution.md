@@ -70,7 +70,7 @@ The current [physical schema draft](../database-schema.md) is not ready to imple
 - Store an immutable canonical payload reference in a restricted/encrypted store; the hash alone cannot reproduce a retry.
 - Define action/outbox/message cardinality, state vocabularies, and database-enforced conflict keys from the action matrix.
 - Persist operational authorization separately from communication consent, including the confirmation evidence and policy decision that authorized the action.
-- Align active conversation status values with the canonical workflow state machine.
+- Use the canonical conversation status vocabulary and active-index membership proposed in [ADR-004](adr-004-canonical-conversation-states.md); Action states such as `UNKNOWN_OUTCOME` remain separate.
 - Define message-only STOP suppression, human-takeover behavior, the independent TMS opt-out action, and what cannot be canceled after external dispatch.
 
 Do not create migrations until these schema decisions are accepted and the related status vocabularies and constraints have been reconciled.
@@ -97,3 +97,19 @@ Live validation requires separate, explicit owner authorization for each experim
 ## Acceptance gate
 
 This ADR is a proposal, not an accepted decision. The owner must accept or revise it, explicitly accept any residual provider risks, and approve the schema direction before Phase 1 proceeds. Phase 0 remains blocked until that review is recorded.
+
+
+## Decision and implementation status — 2026-12-24
+
+- ADR-002 remains **Proposed**; it has not been accepted by the owner as a final architecture decision.
+- PR #2 merged the proposal and cross-document safety/reconciliation alignment into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+- No database migration, Action/Outbox implementation, worker or application code has been created from this ADR.
+- Same-shipment TMS writes remain single-flight until provider concurrency semantics are verified. Provider idempotency scope/TTL, payload conflict behavior, correlated read evidence and payment completion remain unverified.
+- Live experiments A/B/C are deferred; the offline proxy does not establish provider behavior.
+- See [ADR-003](adr-003-offline-harness-network-boundaries.md) for the separate offline proxy trust boundary. ADR-003 does not change the TMS action semantics in this ADR.
+
+The canonical experiment, benchmark and engineering history is maintained in [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [engineering-log.md](engineering-log.md).
+
+### Conversation lifecycle dependency — 2026-12-24
+
+The previous schema/workflow status vocabulary mismatch is addressed at the design-document level by proposed [ADR-004 — Canonical Conversation Lifecycle States](adr-004-canonical-conversation-states.md). ADR-002 remains Proposed, and no migration or runtime enforcement is implemented until the owner accepts the relevant ADRs and schema direction.

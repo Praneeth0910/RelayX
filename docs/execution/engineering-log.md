@@ -1,0 +1,121 @@
+# RelayX — Engineering Log and Decision Ledger
+
+> Append an entry for each meaningful implementation, experiment, review, merge, schema change or accepted decision. Keep this log factual: identify what was changed, what was actually run, and what remains unverified.
+
+## Repository snapshot
+
+- Repository: `Praneeth0910/RelayX`
+- Default branch: `main`
+- Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
+- Phase branch: `phase/0-security-hardening`
+- Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
+- Phase 1: NOT STARTED
+- Current status: Phase 0 hardening follow-up IN PROGRESS; CI result pending.
+
+## Engineering operating contract
+
+1. One active phase at a time. Implementation sub-branches may be used for isolated changes, but integration occurs through a phase branch and PR.
+2. Every meaningful code change updates the relevant ADR/spec, phase report, engineering log, experiment registry and benchmark register in the same workstream.
+3. Every test/experiment record includes exact commit SHA, environment, command, exit code, counts, duration when available, artifacts, failures and limitations.
+4. A reported test is not an independently verified test. A local test is not CI. An offline mock is not sandbox evidence. Sandbox evidence is not production evidence.
+5. Do not claim a feature is implemented because its specification exists.
+6. Merge only after the phase gate is satisfied and the user has authorized merge as part of the staged execution approach. Never force-push or push directly to `main`.
+7. External side effects (synthetic shipment provisioning, TMS writes, customer messaging, payment changes, RTO or opt-out) require scoped authorization and valid sandbox credentials held outside chat/repo.
+
+## Entries
+
+### 2026-12-24 — Phase 0 baseline and ADR-002 merged
+
+- **Change:** Phase 0 baseline report and proposed ADR-002 published with experiment branch reconciliation, action conflict matrix, endpoint-specific reconciliation evidence, consent/action separation and dispatch fencing.
+- **GitHub:** PR #2 merged; merge commit `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+- **Evidence recorded in PR:** Previous offline candidate reported 44 tests and 64 subtests passed; 26 Python and 8 PowerShell files linted; 135-file targeted scan found zero non-placeholder matches.
+- **Important limitation:** These results were reported by the prior execution agent. They were not rerun by this session. No application tests, database migrations, live TMS calls or synthetic shipments were run.
+- **Decision state:** ADR-002 remains proposed, not accepted. Conversation status vocabulary and provider guarantees remain open. Phase 1 was not started.
+
+### 2026-12-24 — Phase 0 security-hardening branch started
+
+- **Branch:** `phase/0-security-hardening`, fast-forwarded to the current `main` merge commit before changes.
+- **Reason:** Keep follow-up security fixes isolated from `main` and preserve the merged Phase 0 baseline.
+- **Changes committed:**
+  - `e54f716` — redact request-target fragments in proxy evidence.
+  - `39f6955` — reject fragment-bearing HTTP request targets before upstream forwarding.
+  - `8c42eb4` — guard `socket.sendmsg` explicit destinations where supported.
+  - `5b64aff` — add parent/child `sendmsg` probes and clarify Python-level guard limits.
+  - `0e4fc64` — add synthetic fragment-credential regression test.
+  - `e473a91` — document the network guard's trust boundary in code.
+  - `c0a7e3c` — add cross-platform GitHub Actions workflow.
+- **Tests:** CI run `51545888619` was triggered by push and was IN PROGRESS when this log was prepared. No pass is claimed yet.
+- **Local execution limitation:** A direct public GitHub clone attempt from the execution container failed because DNS resolution for github.com was unavailable. Therefore no local pytest/unittest result is claimed by this session; GitHub Actions is the executable verification path.
+- **External operations:** No TMS requests, synthetic shipments, customer messages, payment actions, production endpoints or migrations were used.
+
+## Current decisions (summary)
+
+| ID | Decision | Status |
+|---|---|---|
+| ADR-001 | One active conversation per NDR event; shipment may have multiple NDR events and historical conversations | Existing accepted domain decision |
+| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Proposed; owner acceptance still required |
+| ADR-003 | Offline proxy evidence must reject/redact fragments and test all supported Python network egress entry points, including `sendmsg`; Python monkeypatch is not an OS sandbox | Proposed; CI pending |
+
+## Open items
+
+- Confirm final CI results for this branch on Ubuntu and Windows.
+- Obtain an independent review not performed by the PR author/implementation agent.
+- Resolve workflow/schema conversation-state vocabulary mismatch.
+- Owner review and acceptance of ADR-002 and any provider risks deferred without live A/B/C experiments.
+- Live TMS experiments A/B/C remain BLOCKED pending credentials and scoped authorization.
+- Phase 1 remains NOT STARTED.
+
+
+### 2026-12-24 — First cross-platform CI failure and correction
+
+- **Run:** [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), tested commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`.
+- **Observed:** Ubuntu and Windows jobs both compiled the proxy successfully, then failed in the child-process guard assertion before the unittest suite ran.
+- **Root cause:** The child process printed `all supported Python network calls blocked`, while the parent still searched for the older text `all network calls blocked`. The network guard's synthetic non-loopback probes had returned as blocked; the verification sentinel itself was inconsistent.
+- **Correction:** Commit `62c010627f4328ad4e03417277d486ed1877ed16` aligns the parent assertion with the child success text.
+- **Status:** A fresh CI run is required. The failed run is recorded as FAIL; it is not counted as a passed test run.
+
+
+### 2026-12-24 — Cross-platform test suite passed; whitespace gate caught one documentation issue
+
+- **Run:** [51546327232](https://github.com/Praneeth0910/RelayX/actions/runs/51546327232), source commit `62c010627f4328ad4e03417277d486ed1877ed16`.
+- **Ubuntu / Python 3.11.18:** compileall passed; loopback-guarded suite ran 20 tests, 0 failures/errors, 9.497 seconds; observed only `127.0.0.1` and `::1`.
+- **Windows / Python 3.11.9:** compileall passed; loopback-guarded suite ran 20 tests, 0 failures/errors, 11.686 seconds; observed only `127.0.0.1` and `::1`.
+- **Regression:** `test_rejects_and_redacts_fragment_credentials_in_request_target` passed on both platforms. Child/parent guard probes passed; on platforms exposing `sendmsg`, its explicit non-loopback destination probe is included.
+- **Overall workflow:** FAILED only at `git diff --check origin/main...HEAD` because `docs/execution/current-status.md` line 3 had trailing Markdown hard-break spaces. These were unnecessary and have been removed in commit `56f5764827a936b26bcc6c32c6e298eea5fc41c8`.
+- **Harness clarification:** noisy mock-server BrokenPipe/connection-aborted messages occurred in deliberate timeout tests; the unittest runner still concluded OK. These are expected test diagnostics, not unhandled suite failures.
+- **Next:** workflow rerun on the final code+workflow commit is pending. Do not accept the phase until the full workflow, including diff check, is green.
+
+
+### 2026-12-24 — Canonical conversation state design and contract checks
+
+- **Decision:** Added proposed ADR-004 defining nine active and three terminal conversation statuses. `UNKNOWN_OUTCOME`/`RECONCILING` remain Action lifecycle states; `HUMAN_QUEUE` and `HUMAN_ACTIVE` are distinct operator states.
+- **Changed docs:** `docs/database-schema.md`, `docs/workflow-state-machine.md`, `docs/diagrams.md`, `docs/ops-console.md`, ADR-002, Phase 0 report, phase plan, README.
+- **Automated guard:** added `scripts/validate_docs.py` and four unit tests in `scripts/tests/test_validate_docs.py`. It compares the schema status CHECK, active partial index, workflow diagram, diagram gallery, operator ownership transitions and action-state separation.
+- **CI:** Phase 0 workflow now runs compileall, documentation validator unit tests, documentation contract check, offline fault-proxy suite and `git diff --check` on Ubuntu and Windows when docs/scripts/harness paths change.
+- **Status:** ADR-004 is proposed; no migration or runtime implementation. CI verification for the new docs validator is pending. Phase 1 remains not started.
+
+
+### 2026-12-24 — Phase 0 hardening and canonical status CI green
+
+- **PR:** [#3](https://github.com/Praneeth0910/RelayX/pull/3), draft, base `main`, phase branch `phase/0-security-hardening`.
+- **Head tested:** `b67803ac197035554d553a40bc3abdf4e8df44e0`.
+- **Push CI:** [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957) — success, Ubuntu and Windows.
+- **PR CI:** [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228) — success, Ubuntu and Windows.
+- **Per platform:** compileall succeeded; 4/4 documentation contract unit tests passed; direct validator printed PASS (9 active, 3 terminal); 20/20 proxy/network-audit tests passed; `git diff --check origin/main...HEAD` passed.
+- **Measured runtime:** offline proxy suite 9.518s on Ubuntu Python 3.11.18 and 11.757s on Windows Python 3.11.9.
+- **Network guard:** observed only `127.0.0.1` and `::1`; Linux exercised `sendmsg`; Windows reported API unavailable. It remains a Python-level test guard, not OS-level isolation.
+- **Docs/ADR:** proposed ADR-004 added; schema, workflow, diagrams and Ops Console aligned; a validator now protects the contract against drift.
+- **Scope:** no production or live TMS calls, no synthetic shipment provisioning, no external writes, no migrations and no application code implementation.
+- **Acceptance still pending:** PR #3 is draft. ADR-002 and ADR-004 are proposed and require owner review. Deferred TMS provider semantics A/B/C remain unverified and need a separate explicit decision/authorization. Phase 1 remains not started.
+
+
+### 2026-12-24 — Final PR-head validation green
+
+- **Exact tested head:** `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c`.
+- **Push workflow:** [51547683912](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) — SUCCESS on Ubuntu and Windows.
+- **PR workflow:** [51547679675](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675) — SUCCESS on Ubuntu and Windows.
+- **Per OS checks:** compileall PASS; documentation tests 4/4 PASS; direct canonical status validator PASS; offline proxy/audit tests 20/20 PASS; `git diff --check origin/main...HEAD` PASS.
+- **Measured proxy test duration:** Ubuntu Python 3.11.18: 9.997s; Windows Python 3.11.9: 12.198s. Documentation unit tests: 4 tests on each OS (0.001s Ubuntu, 0.005s Windows).
+- **Network observations:** only `127.0.0.1` and `::1`. `sendmsg` enabled/exercised on Ubuntu; API unavailable on Windows and explicitly reported.
+- **PR:** [#3](https://github.com/Praneeth0910/RelayX/pull/3), currently draft/ready for owner review. The PR is not merged by this entry.
+- **Remaining:** ADR-002 and ADR-004 are Proposed, not accepted. Live TMS A/B/C and provider guarantees remain unverified. Phase 1 remains not started.

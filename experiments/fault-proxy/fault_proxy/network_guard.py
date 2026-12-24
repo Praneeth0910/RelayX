@@ -1,3 +1,12 @@
+"""Best-effort Python-level network guard for offline test runs.
+
+This monkeypatches selected standard-library socket APIs. It is useful for
+catching accidental network calls in the test suite, including instrumented
+Python child processes, but it is NOT an OS-level security boundary. Native
+extensions, saved references, alternate runtimes, or un-instrumented processes
+may bypass it. Never use this module as the sole control for live credentials.
+"""
+
 from __future__ import annotations
 
 import ipaddress
@@ -40,6 +49,7 @@ def install_network_guard() -> None:
     original_connect = socket.socket.connect
     original_connect_ex = socket.socket.connect_ex
     original_sendto = socket.socket.sendto
+    original_sendmsg = getattr(socket.socket, "sendmsg", None)
 
     def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
         if host is None:
@@ -102,4 +112,19 @@ def install_network_guard() -> None:
     socket.socket.connect = guarded_connect
     socket.socket.connect_ex = guarded_connect_ex
     socket.socket.sendto = guarded_sendto
+
+    if callable(original_sendmsg):
+        def guarded_sendmsg(
+            sock: socket.socket,
+            buffers: Any,
+            ancdata: Any = (),
+            flags: int = 0,
+            address: Any = None,
+        ) -> Any:
+            if sock.family != getattr(socket, "AF_UNIX", None) and address is not None:
+                _require_loopback(_host_value(address), "sendmsg")
+            return original_sendmsg(sock, buffers, ancdata, flags, address)
+
+        socket.socket.sendmsg = guarded_sendmsg
+
     _INSTALLED = True

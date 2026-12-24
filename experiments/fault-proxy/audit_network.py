@@ -24,7 +24,7 @@ def _joined_python_path(entries: list[Path], existing: str | None) -> str:
     return os.pathsep.join(paths)
 
 
-def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> None:
+def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> bool:
     def assert_blocked(label: str, operation: Callable[[], object]) -> None:
         try:
             operation()
@@ -50,6 +50,17 @@ def _verify_guard_blocks_non_loopback(child_env: dict[str, str]) -> None:
             ),
         ),
     ]
+    sendmsg_method = getattr(socket.socket, "sendmsg", None)
+    if callable(sendmsg_method):
+        def parent_sendmsg_probe() -> None:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.sendmsg([b"audit"], [], 0, ("203.0.113.1", 9))
+            finally:
+                sock.close()
+
+        probes.append(("sendmsg", parent_sendmsg_probe))
+
     for label, probe in probes:
         assert_blocked(label, probe)
 
@@ -83,7 +94,15 @@ assert_blocked(
         b"audit", ("203.0.113.1", 9)
     ),
 )
-print("all network calls blocked")
+if callable(getattr(socket.socket, "sendmsg", None)):
+    def child_sendmsg_probe():
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.sendmsg([b"audit"], [], 0, ("203.0.113.1", 9))
+        finally:
+            sock.close()
+    assert_blocked("sendmsg", child_sendmsg_probe)
+print("all supported Python network calls blocked")
 """,
         ],
         capture_output=True,
@@ -91,11 +110,13 @@ print("all network calls blocked")
         env=child_env,
         check=False,
     )
-    if child.returncode != 0 or "all network calls blocked" not in child.stdout:
+    if child.returncode != 0 or "all supported Python network calls blocked" not in child.stdout:
         raise RuntimeError(
             "Network audit guards were not active in a child Python process: "
             f"exit={child.returncode}; stdout={child.stdout!r}; stderr={child.stderr!r}"
         )
+
+    return callable(getattr(socket.socket, "sendmsg", None))
 
 
 def main() -> int:
@@ -153,11 +174,14 @@ def main() -> int:
             child_env.get("PYTHONPATH"),
         )
         os.environ["PYTHONPATH"] = child_env["PYTHONPATH"]
-        _verify_guard_blocks_non_loopback(child_env)
+        sendmsg_supported = _verify_guard_blocks_non_loopback(child_env)
 
+        sendmsg_status = "enabled" if sendmsg_supported else "not available on this platform"
         print(
-            "Network audit active (DNS APIs, bind, connect, connect_ex, and sendto restricted "
-            f"to loopback; child Python processes included); tests: {', '.join(str(path) for path in test_dirs)}"
+            "Python-level offline network guard active (DNS APIs, bind, connect, connect_ex, "
+            f"sendto; sendmsg={sendmsg_status}; child Python processes included). "
+            "This is not an OS-level sandbox and does not constrain native extensions or "
+            f"un-instrumented interpreters; tests: {', '.join(str(path) for path in test_dirs)}"
         )
         result = unittest.TextTestRunner(verbosity=2).run(suite)
 

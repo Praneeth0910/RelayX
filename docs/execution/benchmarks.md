@@ -1,0 +1,99 @@
+# RelayX — Benchmarks and Measurement Register
+
+> This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
+
+## Current measured evidence
+
+| Metric | Recorded result | Source / revision | Confidence |
+|---|---:|---|---|
+| Prior remediation unit/integration test methods | 44 passed | Agent report; tested remediation source `aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea` | PASS-REPORTED |
+| Prior remediation subtests | 64 passed | Same report/source | PASS-REPORTED |
+| Python files linted | 26; 0 errors | Same report/source | PASS-REPORTED |
+| PowerShell files linted | 8; 0 errors | Same report/source | PASS-REPORTED |
+| Targeted secret scan | 135 files; 8 pattern classes; 0 non-placeholder matches | Same report/source | PASS-REPORTED; not full secret-scanner coverage |
+| New fragment regression | Pending | `phase/0-security-hardening` | NOT YET MEASURED |
+| New `sendmsg` guard | Pending / platform-dependent | `phase/0-security-hardening` | NOT YET MEASURED |
+| First cross-platform CI attempt | Both Ubuntu and Windows jobs failed at the child-process success-string assertion; compile step passed and unittest suite did not run | [Run 51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619) | FAIL; runner assertion fixed in commit `62c0106`; retry pending |
+
+The 43-test result in the original baseline is pre-remediation. The 44-test result is the earlier post-remediation full-suite candidate. Do not add these counts together. The current branch adds one proxy regression and extends the network guard; its results must be read from the new CI run.
+
+## Performance benchmarks
+
+No valid application performance benchmarks exist yet because the backend, frontend, persistence layer and evaluation runner are still empty scaffolds. The following are **not measured**:
+
+- HTTP throughput or concurrency under load.
+- API p50/p95/p99 latency.
+- TMS write latency or reconciliation completion time.
+- Worker throughput, queue age or recovery time.
+- Memory/CPU footprint.
+- LLM tokens, model latency or cost per conversation.
+- Cost per rescued shipment or RTO savings.
+- Real pilot contact, resolution, reattempt success or rescue rates.
+
+Do not infer business performance from the 300 labelled examples or the offline proxy suite.
+
+## Benchmark protocol by phase
+
+| Phase | Benchmark | Method | Required record |
+|---|---|---|---|
+| 0 | Proxy correctness and isolation | Cross-platform offline unit tests; synthetic canaries; parent/child network probes | Runtime/platform, exact SHA, command, pass/fail, counts, duration, skipped platform probes |
+| 1 | Startup and persistence baseline | Fresh PostgreSQL migration, health/readiness, CRUD and tenant-isolation tests | Migration duration, startup time, query timings, resource use |
+| 2 | TMS client resilience | Contract fixtures and authorized sandbox reads; rate-limit and pagination simulation | Requests/min, retry count, backoff, pagination completeness, error classification |
+| 3 | Action execution reliability | Fault injection, worker crash, stale lease, concurrency simulation; authorized sandbox only for provider-specific guarantees | Duplicate effects, unknown-outcome count, reconciliation coverage, recovery time |
+| 4 | Conversation quality | Curated labelled corpus, deterministic schema/policy assertions, human-rated language quality | Intent/action accuracy, unsafe-action rate, confirmation compliance, escalation rate by language/reason |
+| 5 | End-to-end | Synthetic shipment E2E after explicit sandbox authorization | Event-to-resolution latency, correct TMS outcomes, message/action duplicate rate |
+| 6 | Operator efficiency | Task-based usability tests and realistic queue fixtures | Time-to-triage, takeover latency, actions per case, operator error rate |
+| 7 | Evaluation and hardening | 300 labelled conversations plus adversarial/edge cases, load and security tests | Reproducible scorecard, p50/p95, safety failures, privacy scan, cost metrics |
+| 8 | Deployment | Clean-room deploy and recovery drill | Deployment success, RTO/RPO, alert latency, restore duration |
+
+## Measurement rules
+
+1. Record source SHA, branch, environment and command for every number.
+2. Include both numerator and denominator for percentages.
+3. Separate offline, sandbox and pilot/production measurements.
+4. Capture warm-up, sample count, run repetitions and hardware/runtime.
+5. Include failed and skipped runs; never report only the best run.
+6. Do not set numerical acceptance thresholds after seeing the results. Define them before the relevant benchmark phase.
+
+
+## Documentation consistency benchmark
+
+- **Checks added:** 4 stdlib unit tests plus a direct validator invocation.
+- **Contract dimensions:** 12 canonical conversation statuses; 9 non-terminal/active states; 3 terminal states; 2 explicit human ownership transitions; separation of Action `UNKNOWN_OUTCOME`/`RECONCILING` from conversation state.
+- **Measured result:** pending GitHub Actions run on current branch after ADR-004 alignment. No pass is claimed until CI reports the validator tests and full workflow green.
+- **Performance relevance:** this is a correctness/consistency guard, not an application performance benchmark.
+
+
+## Final Phase 0 hardening + documentation CI — 2026-12-24
+
+**Tested commit:** `b67803ac197035554d553a40bc3abdf4e8df44e0` (current PR #3 head at the time of the run).
+
+| Check | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Compile `experiments/fault-proxy` and `scripts` | PASS | PASS |
+| Documentation contract unit tests | 4 passed, 0 failures/errors | 4 passed, 0 failures/errors |
+| Direct canonical conversation status validator | PASS; 9 active / 3 terminal | PASS; 9 active / 3 terminal |
+| Offline fault-proxy / network-audit tests | 20 passed, 0 failures/errors; 9.518s | 20 passed, 0 failures/errors; 11.757s |
+| Observed network targets | `127.0.0.1`, `::1` only | `127.0.0.1`, `::1` only |
+| `sendmsg` coverage | Enabled and exercised | API unavailable on this platform; other supported checks passed |
+| `git diff --check origin/main...HEAD` | PASS | PASS |
+| Workflow conclusion | PASS | PASS |
+
+- Push-triggered run: [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957).
+- PR-triggered run: [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228).
+
+The two workflow runs were executed against the same commit and both completed successfully. These are engineering correctness checks for the offline harness and documentation consistency—not RelayX app performance, TMS sandbox behavior, or production metrics.
+
+
+### Latest PR-head verification — `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c`
+
+| Measurement | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Documentation unit tests | 4 passed; 0 failures; 0.001s | 4 passed; 0 failures; 0.005s |
+| Documentation contract validator | PASS | PASS |
+| Proxy/audit tests | 20 passed; 0 failures/errors; 9.997s | 20 passed; 0 failures/errors; 12.198s |
+| Observed hosts | 127.0.0.1, ::1 | 127.0.0.1, ::1 |
+| sendmsg | Enabled and tested | Not available; capability reported |
+| compileall / diff-check | PASS / PASS | PASS / PASS |
+
+**Runs:** [51547683912 (push)](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) and [51547679675 (PR)](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675), both SUCCESS. These are offline test timings, not product performance measurements.

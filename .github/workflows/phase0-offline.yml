@@ -1,0 +1,64 @@
+name: Phase 0 offline validation
+
+on:
+  push:
+    branches:
+      - phase/0-security-hardening
+    paths:
+      - "experiments/fault-proxy/**"
+      - "docs/**"
+      - "scripts/**"
+      - "README.md"
+      - ".github/workflows/phase0-offline.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "experiments/fault-proxy/**"
+      - "docs/**"
+      - "scripts/**"
+      - "README.md"
+      - ".github/workflows/phase0-offline.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase0-offline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  offline-proxy:
+    name: Offline proxy tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile offline tools and documentation validator
+        run: python -m compileall -q experiments/fault-proxy scripts
+
+      - name: Test documentation contract validator
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Validate canonical conversation status documentation
+        run: python scripts/validate_docs.py
+
+      - name: Run loopback-guarded offline proxy suite
+        run: python experiments/fault-proxy/audit_network.py
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check origin/main...HEAD

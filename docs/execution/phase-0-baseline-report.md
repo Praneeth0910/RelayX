@@ -176,3 +176,88 @@ No GitHub CI workflows or check runs were present for this phase at the time of 
 - [ ] Resolve the conversation-state vocabulary mismatch and approve the schema direction before migrations.
 
 **Recommendation: BLOCKED.** The remediation is submitted for owner review, but Phase 0 is not accepted. The owner must review ADR-002, decide whether the residual provider evidence/concurrency risks are acceptable without live A/B/C evidence, resolve the remaining state-vocabulary gap, and authorize any follow-on phase explicitly. Do not start Phase 1 or perform live TMS experiments from this report.
+
+
+## 8. Security-hardening follow-up — 2026-12-24
+
+This follow-up is being developed on `phase/0-security-hardening`, based on the merged Phase 0 baseline commit `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+
+### Changes made
+
+- `experiments/fault-proxy/fault_proxy/redaction.py`: fragment contents are replaced with `#***REDACTED***` in both normal and fallback URL parsing paths.
+- `experiments/fault-proxy/fault_proxy/proxy.py`: origin-form request targets containing `#` are rejected with HTTP 400 before upstream forwarding.
+- `experiments/fault-proxy/fault_proxy/network_guard.py`: `socket.sendmsg` explicit destinations are checked for loopback where that API exists.
+- `experiments/fault-proxy/audit_network.py`: parent and child Python probes include `sendmsg` where available; output clarifies that this is a Python-level guard, not an OS sandbox.
+- `experiments/fault-proxy/tests/test_proxy.py`: synthetic fragment-credential regression asserts redaction, rejection, no upstream forwarding, no proof creation and no canary in logs.
+- `.github/workflows/phase0-offline.yml`: cross-platform Ubuntu/Windows Python 3.11 CI runs compileall, the loopback-guarded offline suite and diff whitespace checks.
+
+### Validation state
+
+- First workflow run: [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), tested commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`. Both Ubuntu and Windows jobs failed at the child-process output sentinel after compile succeeded; unittest discovery was not reached. The child probes themselves returned the success phrase, but the parent asserted the old phrase.
+- Fix: `62c010627f4328ad4e03417277d486ed1877ed16` updates the parent assertion to match the new child phrase. A fresh CI run must pass on the corrected code before the changes are accepted.
+- This report does not claim the new regression or sendmsg probes passed until CI completes on the final PR head.
+- A direct local clone attempt from this execution environment failed at DNS resolution for github.com; no local test result is claimed from that attempt.
+- No live TMS calls, synthetic shipments, external writes, credentials, migrations or application implementation were used.
+
+### Remaining Phase 0 gate
+
+- Confirm green CI on Ubuntu and Windows at the exact PR head.
+- Obtain an independent review of fragment handling and sendmsg guard.
+- Review proposed ADR-004 and its canonical state vocabulary; the schema, workflow and Ops Console docs now use the same names, but owner acceptance and migration/runtime implementation remain pending.
+- Owner accepts/revises ADR-002 and explicitly accepts deferred provider risks if A/B/C stay unrun.
+
+Phase 0 remains **IN PROGRESS / BLOCKED FOR ACCEPTANCE**. Phase 1 has not started. See [current-status.md](current-status.md), [engineering-log.md](engineering-log.md), [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [ADR-003](adr-003-offline-harness-network-boundaries.md).
+
+### Cross-platform run evidence — 2026-12-24
+
+GitHub Actions run [51546327232](https://github.com/Praneeth0910/RelayX/actions/runs/51546327232), source SHA `62c010627f4328ad4e03417277d486ed1877ed16`:
+
+- Ubuntu / Python 3.11.18: compileall passed; 20 tests, 0 failures/errors, 9.497s; observed `127.0.0.1` and `::1` only.
+- Windows / Python 3.11.9: compileall passed; 20 tests, 0 failures/errors, 11.686s; observed `127.0.0.1` and `::1` only.
+- The fragment credential regression passed on both platforms. Parent/child network probes completed successfully. Deliberate timeout tests emitted mock-server BrokenPipe diagnostics; suite conclusion was OK.
+- The overall workflow then failed at `git diff --check` due to two trailing spaces on line 3 of this report's status register file (`docs/execution/current-status.md`). The formatting was removed in commit `56f5764827a936b26bcc6c32c6e298eea5fc41c8`.
+- Latest network audit now prints whether `sendmsg` is enabled or unavailable on a platform; see commit `22ec065964367c6147436675a1b26d8b45e0d017`.
+
+A final run on the corrected current head is still required; the previous test-step pass does not make the workflow green because the whitespace check failed.
+
+### Conversation state vocabulary alignment — 2026-12-24
+
+The prior mismatch between the database partial unique index and workflow diagram has been addressed in the design documents:
+
+- Added [ADR-004 — Canonical Conversation Lifecycle States](adr-004-canonical-conversation-states.md), marked Proposed for owner review.
+- Updated the schema to constrain conversation status to nine non-terminal states and three terminal states; the active unique index includes only the nine non-terminal values.
+- Updated the workflow and architecture diagram galleries with `HUMAN_QUEUE -> HUMAN_ACTIVE` operator claiming and explicit release back to `ACTIVE`.
+- Kept `UNKNOWN_OUTCOME` and `RECONCILING` in the separate Action lifecycle, not in `conversations.status`.
+- Updated Ops Console ownership language and ADR-002's schema dependency.
+
+This resolves the design-document vocabulary mismatch, not runtime behavior. No migration or application code has been generated. Owner acceptance of ADR-004 remains pending.
+
+
+### Final hardening and state-contract verification — 2026-12-24
+
+The final PR #3 head used for verification was `b67803ac197035554d553a40bc3abdf4e8df44e0`. Both the push-triggered run [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957) and PR-triggered run [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228) completed successfully.
+
+| Check | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Compile offline proxy + scripts | PASS | PASS |
+| Documentation contract tests | 4/4 passed | 4/4 passed |
+| Direct conversation status validator | PASS | PASS |
+| Loopback-guarded proxy suite | 20/20 passed; 9.518s | 20/20 passed; 11.757s |
+| Observed network hosts | `127.0.0.1`, `::1` | `127.0.0.1`, `::1` |
+| `sendmsg` | Enabled and exercised | Not available; other guards exercised |
+| `git diff --check` | PASS | PASS |
+| Workflow conclusion | SUCCESS | SUCCESS |
+
+The canonical status validator confirmed the schema CHECK, nine-state active index, workflow state machine and diagram gallery agree; three terminal states are excluded from the active index. The action lifecycle's `UNKNOWN_OUTCOME` and `RECONCILING` remain separate. ADR-004 remains Proposed pending owner acceptance. This verification is offline only and does not establish TMS provider behavior or real-world application readiness.
+
+
+### Latest verification at PR head — 2026-12-24
+
+The final branch head at the time of the run was `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c`. Both workflows completed successfully:
+
+- [Push run 51547683912](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912)
+- [PR run 51547679675](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675)
+
+Each run passed on Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9. Each platform: compileall PASS; documentation contract tests 4/4; direct validator PASS (9 active / 3 terminal conversation statuses); offline proxy/audit tests 20/20; loopback-only hosts observed; diff-check PASS. Ubuntu exercised `sendmsg`; Windows reported the API unavailable. Proxy suite durations were 9.997s Ubuntu and 12.198s Windows. Documentation unit tests completed in 0.001s and 0.005s respectively.
+
+This is offline design/harness validation, not app runtime, TMS sandbox, staging or production evidence. ADR-002 and ADR-004 remain Proposed for owner review; Phase 0 is not accepted and Phase 1 is not started.

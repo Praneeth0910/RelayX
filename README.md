@@ -8,7 +8,7 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-Pre-implementation design baseline. This repository contains complete architecture specifications, Mermaid diagrams, and the scaffolded project structure; application code has not started yet.
+Pre-implementation design baseline. Phase 0 baseline and ADR-002 proposal are merged; the Phase 0 proxy hardening follow-up is in progress on `phase/0-security-hardening`. The repository still contains scaffolded application directories; product application code has not started.
 
 ## Evidence baseline
 
@@ -66,6 +66,8 @@ Every document below includes the relevant Mermaid diagrams and full design deta
 | [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) | Verified facts vs. assumptions vs. unproven items | Evidence confidence tiers |
 | [docs/repository-structure.md](docs/repository-structure.md) | Repo layout, module ownership & hygiene | Module dependency boundaries |
 | [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
+| [docs/execution/current-status.md](docs/execution/current-status.md) | Current phase, branches, blockers & acceptance gates | Status snapshot |
+| [docs/execution/adr-004-canonical-conversation-states.md](docs/execution/adr-004-canonical-conversation-states.md) | Canonical conversation lifecycle states and active-index invariant | State vocabulary & transitions |
 
 ## Security notice
 

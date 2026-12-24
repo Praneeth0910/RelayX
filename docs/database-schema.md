@@ -70,7 +70,7 @@
 
 ### conversations
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `shipment_id uuid NOT NULL`, `ndr_event_id uuid NOT NULL`
-- `status text NOT NULL`, `language text`, `script text`, `current_intent text`, `confidence numeric(5,4)`
+- `status text NOT NULL CHECK (status IN ('NDR_RECEIVED','CONTACT_PENDING','ACTIVE','REMINDER_SENT','NEEDS_CLARIFICATION','AWAITING_CONFIRMATION','ACTION_PENDING','HUMAN_QUEUE','HUMAN_ACTIVE','RESOLVED','CLOSED_REFUSED','OPTED_OUT'))`, `language text`, `script text`, `current_intent text`, `confidence numeric(5,4)`
 - `reminder_count smallint NOT NULL DEFAULT 0 CHECK (reminder_count BETWEEN 0 AND 1)`
 - `human_owner_id text`, `started_at timestamptz NOT NULL DEFAULT now()`, `last_message_at timestamptz`, `closed_at timestamptz`
 - `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
@@ -78,10 +78,12 @@
 - Composite FK: `(tenant_id,shipment_id) -> shipments(tenant_id,id)`
 - Composite FK: `(tenant_id,ndr_event_id) -> ndr_events(tenant_id,id)`
 - Check: conversation shipment must match NDR shipment. Enforce with a composite FK by adding unique `(tenant_id,id,shipment_id)` on ndr_events and referencing `(tenant_id,ndr_event_id,shipment_id)`.
-- Partial unique active conversation: `(tenant_id,ndr_event_id) WHERE status IN ('NEW','CONTACT_PENDING','ACTIVE','WAITING_FOR_CUSTOMER','NEEDS_CLARIFICATION','AWAITING_CONFIRMATION','ACTION_PENDING','ACTION_UNKNOWN','HUMAN_QUEUE','HUMAN_ACTIVE')`
+- Partial unique active conversation: `(tenant_id,ndr_event_id) WHERE status IN ('NDR_RECEIVED','CONTACT_PENDING','ACTIVE','REMINDER_SENT','NEEDS_CLARIFICATION','AWAITING_CONFIRMATION','ACTION_PENDING','HUMAN_QUEUE','HUMAN_ACTIVE')`; terminal statuses are `RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`.
 - Index: `(tenant_id,status,started_at DESC)`
 
 **ADR-001:** Do not add a unique constraint on `(tenant_id,shipment_id)`. The unique active index is on `(tenant_id,ndr_event_id)`. Historical conversations remain queryable.
+
+**ADR-004 (proposed):** Conversation status values and active-index membership are canonicalized in [ADR-004](execution/adr-004-canonical-conversation-states.md). Action states such as `UNKNOWN_OUTCOME` belong to the separate Action lifecycle and must never be stored as `conversations.status`.
 
 ### messages
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `conversation_id uuid NOT NULL`
