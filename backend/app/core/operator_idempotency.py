@@ -22,7 +22,7 @@ from sqlalchemy import func, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.core.operator_auth import OperatorPrincipal
+from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.models import OperatorRequestIdempotency
 
 DEFAULT_IDEMPOTENCY_TTL = timedelta(hours=24)
