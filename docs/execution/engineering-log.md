@@ -243,3 +243,17 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - **Base ref:** explicit fetch succeeded and the merge base was resolved.
 - **Final check:** FAIL only because `docs/execution/current-status.md:3` had two trailing spaces. Removed in the post-run documentation update.
 - **Disposition:** this is the first run to pass every backend/migration/test step; it is not a green workflow until the rerun on the whitespace-clean current head passes diff-check.
+
+
+### 2026-12-24 — Phase 1 current head verified end-to-end
+
+- **Exact tested head:** `1347def5af6bea19e46ddd91143c9cf6f1a9d21c`.
+- **CI run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — SUCCESS.
+- **Environment:** GitHub Actions Ubuntu 26.04, Python 3.11.18, PostgreSQL 16.16.
+- **Static gates:** dependency install, app/test compile, Ruff lint, Ruff format all passed.
+- **Migration:** fresh PostgreSQL database upgraded to revision `0001_phase1`; the second `alembic upgrade head` step passed without creating another revision or error; `alembic current` reported `0001_phase1 (head)`.
+- **Tests:** 36 passed, 1 warning, 0 failures/errors in 0.70s. This includes migration immutability and duplicate constraint-name guards, tenant header/JWT precedence, liveness/readiness healthy and unavailable paths, tenant RLS read/write, transaction-local context reset, append-only audit protection, config and logging.
+- **Final gate:** fetched `origin/main` with full history and `git diff --check origin/main...HEAD` passed.
+- **Warning:** Starlette TestClient warns that the `httpx` integration is deprecated and recommends `httpx2`; no test failed. Track dependency upgrade/compatibility separately rather than changing the test stack mid-phase.
+- **Scope:** no live TMS calls, synthetic shipment creation, customer messages, external writes, LLM, frontend or production deployment.
+- **Status:** Phase 1 is ready for owner review as a backend-foundation increment. It is not merged or owner-accepted yet; Phase 2 remains blocked.
