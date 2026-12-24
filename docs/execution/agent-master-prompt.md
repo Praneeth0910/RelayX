@@ -57,6 +57,8 @@ For the authorized phase:
 - Review the previous phase report and owner feedback.
 - Identify existing work to reuse. Do not duplicate files or overwrite user work.
 - If branches have diverged, inspect the full diff and merge base. Never blindly merge, rebase, force-push, or cherry-pick.
+- For Phase 0 experiment-branch work, inspect the complete diff and merge base against current `main`; rerun relevant tests against a current-main-based candidate, scan files and evidence for secrets, obtain an independent harness review, and record each file as reused, modified, or discarded. Prior test reports are historical evidence, not proof that tests pass against current `main`.
+- If live TMS experiments are not authorized, do not perform them. An offline-only Phase 0 may be recommended for acceptance only if the report assesses each deferred provider risk and shows that architecture/schema decisions are safe without that evidence. The owner must explicitly accept those risks and authorize Phase 1; otherwise report Phase 0 as BLOCKED.
 
 ### B. Plan
 - Create a concise task breakdown with dependencies and acceptance criteria.
@@ -84,21 +86,24 @@ Run all relevant checks and record exact commands, exit codes, test counts, and 
 - security/dependency scans when applicable;
 - targeted fault-injection tests;
 - end-to-end tests only where the phase permits them.
+- Identify the exact commit SHA tested; link applicable CI runs and test artifacts. Do not treat a green local run or an open PR alone as sufficient evidence for READY FOR REVIEW.
+- For Phase 0 experiment-branch reuse, include the current-main-based test results and secret-scan evidence in the report.
 
 Never fabricate test output. If a check could not run, state why and mark it NOT RUN. Fix failures within scope; otherwise mark BLOCKED and explain.
 
 ### E. Independent review
 Use a reviewer agent to inspect correctness, maintainability, security, privacy, and adherence to scope. Use a challenger agent to attempt to falsify the implementation and acceptance claims. Require findings to be classified Critical/High/Medium/Low. Resolve Critical and High findings before requesting review, or clearly disclose them and recommend BLOCKED. Do not use the same agent's self-review as independent review.
+- Before reusing Phase 0 fault-injection harness work, have the independent reviewer specifically assess the harness and record the disposition of every experiment-branch file.
 
 ### F. Report and publish
 Create `docs/execution/phase-<N>-report.md` with:
-1. Phase, branch, commit SHA, PR URL, authorization.
+1. Phase, branch, exact tested commit SHA (state whether it matches the PR head), PR URL, authorization.
 2. Summary and status.
 3. Completed / incomplete / deferred scope.
 4. Decisions and rationale.
 5. Changed files.
-6. Exact commands and results.
-7. Evidence and test artifacts.
+6. Exact commands and results, including exit codes and checks not run with reasons.
+7. Links to applicable CI runs, test artifacts, and other evidence.
 8. Security/privacy review.
 9. Known issues and risks.
 10. Migration/deployment/rollback notes.
@@ -165,6 +170,11 @@ If permission is missing, use mocks, deterministic fixtures, or offline proxy te
   - `POST /api/eval/conversations`, body `{"awb","tms_api_key"}`, response `{"conversation_id","messages":[{"text"}]}`.
   - `POST /api/eval/conversations/{id}/messages`, body `{"text"}`, response `{"messages":[{"text"}]}` after agent and write-back completion.
 - Keep evaluation hooks disabled unless an explicit environment flag enables them; do not expose them as unauthenticated production endpoints.
+- Treat the evaluation `tms_api_key` as an ephemeral test credential: use it only server-side for the TMS adapter. Never persist, log, trace, echo, or forward it to an LLM; redact it from errors and telemetry, and test these controls.
+- Phase 4 may use only the accepted Phase 3 durable action interface. Phase 5 orchestration and evaluation routes must never bypass that service to call TMS write endpoints directly.
+- Enforce human takeover, pause/release, and outbound-work suppression in backend authorization/state transitions; frontend controls alone are not sufficient.
+- Phase 7 must curate/normalize the existing 300 labelled pilot-pack v1.1 conversations, preserve provenance and follow source-data access/privacy rules, and add adversarial/edge cases as needed. Keep deterministic scoring separate from human-reviewed language-quality assessment.
+- Offline evaluation demonstrates product quality against the test set; it does not demonstrate actual rescue rates or production savings. Substantiate those business claims with measured pilot evidence.
 
 ## 6. Evidence vocabulary
 

@@ -23,7 +23,7 @@
 - **NOT STARTED** — no work has been authorized.
 - **IN PROGRESS** — work is authorized and underway.
 - **BLOCKED** — a dependency, missing decision, or permission prevents safe progress.
-- **READY FOR REVIEW** — implementation and evidence are complete; PR is open.
+- **READY FOR REVIEW** — implementation and required verification evidence are complete; the tested commit is identified, applicable CI results and test artifacts are linked, independent review is recorded, and the PR is open. An open PR or green local run alone is insufficient.
 - **ACCEPTED** — owner has reviewed and accepted the phase.
 - **DEFERRED** — explicitly postponed.
 - **REJECTED** — review found material issues; return to the same phase.
@@ -44,11 +44,11 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 
 ### Open architecture/validation items
 
-- Complete the TMS failure-mode experiments (lost response after commit, same idempotency key with changed payload, concurrent duplicate dispatch) only after the required explicit authorization.
+- Complete the TMS failure-mode experiments (lost response after commit, same idempotency key with changed payload, concurrent duplicate dispatch) only after the required explicit authorization. If authorization is withheld, document the experiments as deferred and assess whether each unresolved behavior is safe to leave unverified before Phase 1.
 - Experiment A's retry-after-ambiguous-result requires its own explicit authorization.
 - Finalize ADR-002 for durable action execution, attempts, outbox, idempotency, reconciliation, and worker recovery.
 - Close schema gaps: durable STARTED attempt state, lease ownership/expiry/fencing, immutable action payload reference, append-only attempt history, and transaction boundaries.
-- Reconcile the experiment branch with current `main` after reviewing its complete diff and tests.
+- Reconcile the experiment branch with current `main`: establish the merge base, inspect the complete diff, rerun relevant tests against the current-main-based candidate, scan candidate files and evidence for secrets, obtain independent harness review, and record which files are reused, modified, or discarded.
 
 ## 3. Phase overview
 
@@ -61,7 +61,7 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 | 4 | Conversation engine | Multilingual, reason-specific NDR conversation and structured outcomes | Conversation evaluation and safety tests |
 | 5 | End-to-end orchestration | NDR-to-conversation-to-validated-action lifecycle | Full sandbox E2E with evidence |
 | 6 | Operations console | Live queue, conversation timeline, filters, takeover, metrics | Operator workflow acceptance |
-| 7 | Evaluation, security & hardening | 300-case eval, privacy, abuse/opt-out, load and failure testing | Agreed quality and security thresholds |
+| 7 | Evaluation, security & hardening | Curated pilot-pack 300-case evaluation plus adversarial cases, privacy, abuse/opt-out, load and failure testing | Agreed quality and security thresholds |
 | 8 | Deployment & competition readiness | Reproducible deploy, observability, exact eval hooks, demo | Clean deployment and final demo checklist |
 
 Phases may have parallel research tasks, but implementation dependencies and acceptance gates remain sequential. Do not skip a gate because a later component is convenient to build.
@@ -77,8 +77,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 **Scope**
 - Inspect latest `main`, all existing `docs/*.md`, current branches, and experiment harness.
 - Produce a baseline report distinguishing implemented code, design documents, test harnesses, and unverified claims.
-- Review experiment branch files and complete diff; identify reusable work and conflicts with current `main`.
-- Audit TMS proxy/harness for correctness, determinism, redaction, safety, and reproducibility.
+- Review the experiment branch merge base and complete diff against current `main`; rerun relevant tests against a current-main-based candidate, scan files and evidence for secrets, and have an independent reviewer assess the harness before reuse. Record each file as reused, modified, or discarded, with rationale.
+- Audit TMS proxy/harness for correctness, determinism, redaction, safety, and reproducibility; do not treat previously reported test results as current-main verification.
 - Complete TMS experiments A/B/C only with the required owner authorization and sandbox credentials held locally.
 - Finalize ADR-002 and update the physical schema draft only after decisions are reviewed.
 - Record exact TMS behavior, request/response examples with secrets and customer data redacted, timestamps, correlation IDs, and limitations.
@@ -93,18 +93,20 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 **Deliverables**
 - `docs/execution/phase-0-baseline-report.md`
 - Accepted ADR-002 (or a clearly documented blocked decision list).
-- Reviewed TMS experiment evidence, or a BLOCKED report explaining missing authorization/credentials.
+- Reviewed TMS experiment evidence, or an offline-only report that identifies experiments blocked by missing authorization/credentials and assesses their remaining risks.
 - Updated schema design decisions with unresolved items listed.
-- Branch reconciliation recommendation.
+- Branch reconciliation recommendation and file-by-file reuse/modify/discard record, including the independent harness review and current-main-based test results.
 
 **Acceptance criteria**
 - Every baseline claim is labelled IMPLEMENTED, DOCUMENTED, TESTED-OFFLINE, TESTED-SANDBOX, or UNVERIFIED.
-- A/B/C evidence includes request identity, sanitized response, expected vs observed behavior, and repeatability.
+- For each authorized A/B/C experiment, evidence includes request identity, sanitized response, expected vs observed behavior, and repeatability. Unauthorized or unavailable experiments are explicitly marked BLOCKED/DEFERRED; do not imply that offline tests establish provider behavior.
 - Ambiguous outcomes are never blindly retried with a new idempotency key.
 - Action/outbox/attempt state transitions and transaction boundaries are unambiguous.
+- The experiment branch's complete diff, merge base, current-main-based test results, secret scan, per-file disposition, and independent harness review are documented before any work is reused.
 - Independent reviewer and challenger report findings; all critical/high findings are resolved or explicitly accepted by the owner.
+- **Offline-only exit:** Phase 0 may be accepted without live A/B/C evidence only when the report documents each deferred experiment and its risk, the offline harness has been reviewed and its relevant tests rerun against the current-main-based candidate, and ADR-002/schema decisions are safe to proceed without the missing provider evidence. The owner must explicitly accept the residual risk and authorize Phase 1; otherwise Phase 0 remains BLOCKED.
 
-**Gate:** Owner accepts the architecture and authorizes Phase 1.
+**Gate:** The owner accepts the architecture and explicitly authorizes Phase 1. For an offline-only exit, that acceptance must also identify the deferred provider risks; without it, Phase 1 does not start.
 
 ## Phase 1 — Backend foundation
 
@@ -200,6 +202,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 
 **Objective:** Turn a failed-delivery reason into a clear, customer-friendly, policy-safe resolution.
 
+**Dependency:** Phase 3 must be accepted, including its durable action interface, before Phase 4 implements or invokes actions. Conversation code may propose validated outcomes but must not dispatch TMS writes directly.
+
 **Scope**
 - Implement reason-specific flows (customer unavailable, address issue, refused/other codes as supported by actual TMS data).
 - Support English, Hindi, Hinglish, and Tamil; match customer language/script where possible.
@@ -230,6 +234,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 
 **Objective:** Connect ingestion, conversation, action execution, and timeline into one observable workflow.
 
+**Dependency:** Use the accepted Phase 3 durable action-execution service as the only path for TMS writes; Phase 5 must not call the TMS adapter or provider write endpoints directly from orchestration, conversation, or evaluation routes.
+
 **Scope**
 - Implement lifecycle orchestration and durable state transitions.
 - Enforce one active conversation per NDR event.
@@ -243,6 +249,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - `POST /api/eval/conversations` body: `{"awb","tms_api_key"}`; response: `{"conversation_id","messages":[{"text"}]}`.
 - `POST /api/eval/conversations/{id}/messages` body: `{"text"}`; response: `{"messages":[{"text"}]}` after the agent and write-back workflow completes.
 - Keep hooks behind an explicit environment flag and never expose them as unauthenticated production endpoints.
+- Treat `tms_api_key` as an ephemeral test credential: use it only server-side for the TMS adapter; never persist, log, trace, echo, or forward it to an LLM. Redact it from errors and telemetry, and test these controls.
 
 **Deliverables**
 - End-to-end service flow.
@@ -255,6 +262,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - Duplicate event/message delivery does not duplicate actions.
 - Unknown action outcomes are reconciled.
 - Evaluation hook contract tests match exact shape and timing expectations.
+- Evaluation credentials are not persisted, logged, traced, returned, or sent to an LLM; evaluation routes remain disabled unless explicitly enabled and are isolated from unauthenticated production access.
+- Orchestration and evaluation routes invoke TMS writes only through the accepted Phase 3 durable action service.
 - Human handoff is possible at each supported stage.
 
 **Gate:** Owner accepts Phase 5.
@@ -267,6 +276,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - Live queue with filters for status, brand, reason, age, language, and assigned operator.
 - Shipment/NDR details and conversation timeline.
 - Human takeover, pause/resume, and safe handback to automation.
+- Enforce takeover, pause, release, and outbound-work suppression in backend authorization/state transitions; frontend controls are not the enforcement boundary.
 - Action status and reconciliation visibility.
 - Metrics: contacted, resolved, rescued, rescue rate, time-to-resolution, handoff rate, opt-out rate, and action failure rate.
 - Role-based access and tenant/brand scoping.
@@ -279,7 +289,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 
 **Acceptance criteria**
 - Operators can find a shipment and understand its full event/conversation/action history.
-- Human takeover prevents automation from racing the operator.
+- Backend-enforced human takeover prevents automated replies, reminders, and actions from racing the operator, regardless of UI state.
 - Metrics definitions are explicit and reproducible.
 - Unauthorized users cannot access another tenant/brand.
 - UI never presents pending/ambiguous writes as successful.
@@ -291,8 +301,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 **Objective:** Establish measurable product quality and operational safety.
 
 **Scope**
-- Build at least 300 deterministic conversation evaluation cases across languages, reasons, edge cases, and adversarial inputs.
-- Evaluate intent extraction, policy compliance, action correctness, language quality, resolution rate, and human escalation.
+- Curate and normalize the existing 300 labelled pilot-pack v1.1 conversations for evaluation, preserving dataset provenance and handling source data under its access/privacy rules; do not recreate the labelled set from scratch. Add separately identified adversarial and edge-case cases as needed.
+- Evaluate intent extraction, policy compliance, action correctness, and human escalation with deterministic assertions; assess language quality separately with a documented human-reviewed sample/rubric.
 - Run privacy review: PII minimization, masking, retention/deletion, access audit, secret management.
 - Run abuse/opt-out tests, prompt-injection tests, tenant-isolation tests, dependency/security scans.
 - Load, latency, rate-limit, retry-storm, worker-crash, and database-recovery tests.
@@ -301,6 +311,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 **Deliverables**
 - Evaluation harness, dataset provenance, scorecard, security checklist.
 - Performance report and remediation log.
+- Separate offline product-quality results from pilot business-performance evidence; offline results are not rescue-rate or production-savings evidence.
 - `docs/execution/phase-7-report.md`.
 
 **Acceptance criteria**
@@ -308,7 +319,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - All critical/high security findings are resolved or explicitly accepted with mitigations.
 - No PII/secret leakage in prompts, logs, reports, or fixtures.
 - Evaluation results are reproducible from documented commands.
-- Metrics clearly distinguish simulation, sandbox, and production evidence.
+- The existing 300 labelled cases are curated/normalized with provenance; added adversarial cases are identified separately, and deterministic scores are distinct from human-reviewed language-quality results.
+- Metrics clearly distinguish offline/simulation, sandbox, and pilot/production evidence. Offline evaluation alone must not be presented as evidence of actual rescue rate or production cost savings; those claims require measured pilot evidence.
 
 **Gate:** Owner accepts Phase 7.
 
@@ -336,7 +348,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - Health/readiness, logs, metrics, and failure alerts work.
 - Evaluation hooks match exact contracts.
 - End-to-end demo uses synthetic/test data and shows successful and failure/recovery paths.
-- Known limitations are disclosed; no unsupported claims about real-world performance.
+- Known limitations are disclosed; no unsupported claims about real-world performance, rescue rates, or production savings are made without measured pilot evidence.
 
 **Gate:** Owner signs off final release.
 
@@ -349,6 +361,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - Branch from latest accepted `main`.
 - One phase = one PR unless the owner explicitly approves a split.
 - PR must include scope, design decisions, files changed, tests run, evidence, risks, and rollback notes.
+- Phase reports and PR evidence identify the exact tested commit SHA, link applicable CI runs and test artifacts, and include independent review findings. If CI is unavailable or a check is not applicable, say so explicitly with its reason and evidence instead of treating a local run or open PR as sufficient.
 - Do not push directly to `main`, merge PRs, force-push, or rewrite shared history without explicit owner approval.
 - Never merge the old experiment branch blindly; compare it to current `main` and cherry-pick/reimplement only reviewed changes.
 
@@ -387,19 +400,19 @@ Any action that creates synthetic shipments, sends TMS writes, triggers customer
 
 Every phase PR must add `docs/execution/phase-<N>-report.md` containing:
 
-1. Phase number, title, branch, commit SHA, PR URL, owner authorization reference.
+1. Phase number, title, branch, exact tested commit SHA (and whether it matches the PR head), PR URL, owner authorization reference.
 2. Executive summary and final status.
 3. Scope completed / not completed / deferred.
 4. Architecture and implementation decisions.
 5. Files/modules changed.
-6. Commands run and exact test results (include exit codes).
+6. Commands run and exact test results (include exit codes), with links to applicable CI runs and test artifacts; identify checks not run and why.
 7. Test coverage and scenarios not tested.
 8. Evidence links/artifacts, with secrets and PII redacted.
 9. Security/privacy review.
 10. Known defects, risks, and limitations.
 11. Migration/deployment/rollback notes, if applicable.
 12. Acceptance-criteria checklist with evidence for every item.
-13. Independent reviewer findings and resolutions.
+13. Independent reviewer findings and resolutions, including the reviewer identity/role and review evidence.
 14. Explicit recommendation: ACCEPT, REJECT, or BLOCKED.
 15. Exact next-phase prerequisites; do not begin the next phase.
 
@@ -417,6 +430,7 @@ RelayX is ready only when the complete system can:
 - Honor opt-out and human takeover.
 - Provide an operations console and meaningful metrics.
 - Pass the agreed multilingual 300-case evaluation and security/reliability gates.
+- Keep offline product-quality evaluation separate from measured pilot business outcomes; demonstrate any rescue-rate or production-savings claim with pilot evidence.
 - Run in a reproducible deployment and satisfy the exact competition evaluation contract.
 
 **Operating principle:** reliability first, conversation intelligence second, operator experience third. Move forward only on evidence and explicit phase acceptance.
