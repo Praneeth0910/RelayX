@@ -443,7 +443,7 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
-class OutboxEvent(Base, UUIDPrimaryKey, CreatedAt, UpdatedAt):
+class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "outbox_events"
     __table_args__ = (
         UniqueConstraint("tenant_id", "dedupe_key", name="uq_outbox_tenant_dedupe"),
