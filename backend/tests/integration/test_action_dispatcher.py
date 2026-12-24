@@ -1066,6 +1066,17 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
             action for action in actions if action.status == ActionStatus.PENDING.value
         )
         assert pending_action.id != winning_claim.lease.action_id
+        pending_outbox = observer.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == pending_action.id,
+            )
+        )
+        assert pending_outbox is not None
+        assert pending_outbox.status == "PENDING"
+        assert pending_outbox.lease_owner is None
+        assert pending_outbox.lease_expires_at is None
+        assert pending_outbox.available_at >= now + timedelta(seconds=15)
 
     # Complete the winning attempt with a synthetic positive acknowledgement.
     # This models the existing completion boundary without invoking TMS.
