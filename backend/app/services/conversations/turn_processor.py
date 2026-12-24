@@ -1,0 +1,148 @@
+"""Pure application composition for one customer conversation turn.
+
+This processor is deliberately side-effect free apart from an explicitly
+injected structured-completion provider. It never persists messages, sends
+outbound communication, accesses the TMS, or dispatches an Action.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Iterable
+
+from app.domain.conversation import (
+    ConversationExtraction,
+    NdrReasonCode,
+    SupportedLanguage,
+)
+from app.domain.enums import ConversationStatus
+from app.integrations.llm.client import (
+    ConversationInterpreter,
+    InvalidLLMOutput,
+    LLMNotConfigured,
+)
+from app.integrations.llm.redaction import redact_customer_text
+from app.services.conversations.engine import (
+    ConversationContext,
+    ConversationDecision,
+    DecisionKind,
+    ReplyTemplate,
+    evaluate_conversation,
+)
+from app.services.conversations.policy import (
+    detect_opt_out,
+    detect_script,
+    normalize_language,
+)
+from app.services.conversations.templates import render_reply
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationTurnResult:
+    """Safe result for the caller to persist/translate into a response."""
+
+    extraction: ConversationExtraction | None
+    decision: ConversationDecision
+    reply_text: str
+    redaction_replacements: int
+    interpreter_used: bool
+
+
+def _reply_language(
+    customer_text: str,
+    language_hint: str | None,
+    extraction: ConversationExtraction | None,
+) -> SupportedLanguage:
+    if extraction is not None:
+        return extraction.language
+    normalized = normalize_language(language_hint)
+    if normalized is not None:
+        return SupportedLanguage(normalized)
+    script = detect_script(customer_text)
+    if script == "TAMIL":
+        return SupportedLanguage.TAMIL
+    if script == "DEVANAGARI":
+        return SupportedLanguage.HINDI
+    # Latin script alone cannot distinguish English from Hinglish. English is
+    # only a safe fallback until a trusted preference or interpreter result exists.
+    return SupportedLanguage.ENGLISH
+
+
+def process_customer_turn(
+    context: ConversationContext,
+    customer_text: str,
+    *,
+    interpreter: ConversationInterpreter,
+    language_hint: str | None,
+    sensitive_values: Iterable[str] = (),
+    now: datetime,
+) -> ConversationTurnResult:
+    """Redact, interpret, evaluate and render one turn without external side effects.
+
+    Exact sensitive values must come from trusted server-side records. A
+    production external LLM provider must not be enabled until the deployed
+    redaction/DLP layer has been independently accepted.
+    """
+
+    if not isinstance(customer_text, str):
+        raise TypeError("customer_text must be a string")
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+
+    turn_context = replace(context, customer_message=customer_text)
+    skip_interpreter = (
+        context.customer_opted_out
+        or context.shipment_opted_out
+        or detect_opt_out(customer_text)
+        or not context.customer_has_replied
+        or context.status
+        in {
+            ConversationStatus.HUMAN_QUEUE,
+            ConversationStatus.HUMAN_ACTIVE,
+            ConversationStatus.RESOLVED,
+            ConversationStatus.CLOSED_REFUSED,
+            ConversationStatus.OPTED_OUT,
+        }
+    )
+
+    extraction: ConversationExtraction | None = None
+    replacements = 0
+    interpreter_used = False
+
+    if not skip_interpreter:
+        try:
+            safe_text = redact_customer_text(
+                customer_text,
+                sensitive_values=sensitive_values,
+            )
+            replacements = safe_text.replacements
+            extraction = interpreter.interpret(
+                customer_text=safe_text,
+                reason_code=NdrReasonCode(context.reason_code),
+                language_hint=(
+                    SupportedLanguage(normalize_language(language_hint))
+                    if normalize_language(language_hint) is not None
+                    else None
+                ),
+            )
+            interpreter_used = True
+        except (LLMNotConfigured, InvalidLLMOutput, ValueError, TypeError):
+            # Missing/unavailable model output is not a reason to guess. The
+            # deterministic engine converts the absent extraction to escalation.
+            extraction = None
+        except Exception:
+            # Provider failures are deliberately sanitized and fail closed.
+            extraction = None
+
+    decision = evaluate_conversation(turn_context, extraction, now=now)
+    language = _reply_language(customer_text, language_hint, extraction)
+    reply = render_reply(decision.reply_template, language)
+
+    return ConversationTurnResult(
+        extraction=extraction,
+        decision=decision,
+        reply_text=reply,
+        redaction_replacements=replacements,
+        interpreter_used=interpreter_used,
+    )
