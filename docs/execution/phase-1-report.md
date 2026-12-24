@@ -89,3 +89,15 @@ Initial branch created from the latest `main` on 2026-12-24. Implementation and 
 ### Security boundary
 
 Postgres bootstrap/migration credentials are separated from the app runtime connection. The API process receives relayx_app, which must have neither superuser nor BYPASSRLS privileges. CI asserts those flags and exercises RLS against PostgreSQL 16. SQLite is not accepted as RLS evidence.
+
+
+### 2026-12-24 — Frozen migration snapshot and validation gate updates
+
+- Alembic revision 0001 now imports backend/app/db/migrations/phase1_schema.py, a frozen copy of the Phase 1 SQLAlchemy metadata. It no longer imports the live application models. Future schema changes must be represented by new Alembic revisions.
+- Added migration immutability tests for revision import isolation, baseline table set and separate metadata registry.
+- Added model metadata tests for same-shipment timeline FKs, parent Action payload-hash linkage, ConsentRecord source message/customer linkage, conversation closed_at and Outbox lease-state consistency.
+- Updated docs/database-schema.md so the physical schema description matches these constraints.
+- Run 51563408611 on SHA 6fcbb73 failed only at Ruff import ordering; the run did not reach Ruff format, migration or tests. Fix is in 44d2398.
+- Run 51563415127 on SHA 44d2398 passed compile and Ruff lint but failed Ruff format on two new test files. Fixes are in d7bd8f7 and d908738.
+- Runs 51564011286 and 51564005561 were queued for latest head d90873889ce16c2ba4edf104c82e6e23724ba667. Do not claim success until both the latest relevant run and all required DB/test steps complete.
+- P1-DB-001/002, tenant authentication, RLS, pool reset, log canary and readiness experiments are not yet PASSED. No live TMS or customer operations occurred.
