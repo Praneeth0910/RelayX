@@ -9,8 +9,9 @@ from enum import StrEnum
 from functools import lru_cache
 from uuid import UUID
 
-import jwt
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
