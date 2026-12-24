@@ -37,7 +37,10 @@ class ActionTransitionEvidence:
 
 _ALLOWED_TRANSITIONS = MappingProxyType({
     ActionStatus.PENDING: frozenset({
-        ActionStatus.DISPATCHING, ActionStatus.CANCELLED,
+        ActionStatus.DISPATCHING,
+        ActionStatus.UNKNOWN_OUTCOME,
+        ActionStatus.HUMAN_REVIEW,
+        ActionStatus.CANCELLED,
     }),
     ActionStatus.DISPATCHING: frozenset({
         ActionStatus.ACCEPTED,
@@ -48,6 +51,7 @@ _ALLOWED_TRANSITIONS = MappingProxyType({
     }),
     ActionStatus.RETRY_SCHEDULED: frozenset({
         ActionStatus.DISPATCHING,
+        ActionStatus.UNKNOWN_OUTCOME,
         ActionStatus.HUMAN_REVIEW,
         ActionStatus.CANCELLED,
     }),
