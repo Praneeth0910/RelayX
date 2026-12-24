@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     auth_jwt_issuer: str = "relayx"
     auth_jwt_audience: str = "relayx-api"
     auth_jwt_leeway_seconds: int = Field(default=5, ge=0, le=60)
+    operator_jwks_url: AnyHttpUrl | None = None
+    operator_jwt_issuer: str | None = None
+    operator_jwt_audience: str | None = None
+    operator_jwt_algorithms: str = "RS256"
     enable_eval_endpoints: bool = False
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
@@ -41,6 +45,62 @@ class Settings(BaseSettings):
         if len(value.get_secret_value()) < 32:
             raise ValueError("AUTH_JWT_SECRET must contain at least 32 characters")
         return value
+
+    @field_validator(
+        "operator_jwks_url", "operator_jwt_issuer", "operator_jwt_audience", mode="before"
+    )
+    @classmethod
+    def normalize_optional_operator_settings(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("operator_jwt_algorithms")
+    @classmethod
+    def validate_operator_jwt_algorithms(cls, value: str) -> str:
+        algorithms = [item.strip() for item in value.split(",") if item.strip()]
+        allowed = {"RS256", "ES256"}
+        if (
+            not algorithms
+            or len(algorithms) != len(set(algorithms))
+            or not set(algorithms).issubset(allowed)
+        ):
+            raise ValueError(
+                "OPERATOR_JWT_ALGORITHMS must contain unique RS256 and/or ES256 values"
+            )
+        return ",".join(algorithms)
+
+    @model_validator(mode="after")
+    def validate_operator_auth_configuration(self) -> "Settings":
+        configured = (
+            self.operator_jwks_url is not None,
+            self.operator_jwt_issuer is not None,
+            self.operator_jwt_audience is not None,
+        )
+        if any(configured) and not all(configured):
+            raise ValueError(
+                "OPERATOR_JWKS_URL, OPERATOR_JWT_ISSUER and OPERATOR_JWT_AUDIENCE "
+                "must be configured together"
+            )
+        if self.operator_jwks_url is not None and self.operator_jwks_url.scheme != "https":
+            raise ValueError("OPERATOR_JWKS_URL must use HTTPS")
+        if self.operator_jwt_issuer is not None and not self.operator_jwt_issuer.strip():
+            raise ValueError("OPERATOR_JWT_ISSUER cannot be empty")
+        if self.operator_jwt_audience is not None and not self.operator_jwt_audience.strip():
+            raise ValueError("OPERATOR_JWT_AUDIENCE cannot be empty")
+        return self
+
+    @property
+    def operator_auth_enabled(self) -> bool:
+        """Operator verification stays disabled until every trusted issuer setting exists."""
+
+        return all(
+            (
+                self.operator_jwks_url is not None,
+                self.operator_jwt_issuer is not None,
+                self.operator_jwt_audience is not None,
+            )
+        )
 
     @field_validator("timezone")
     @classmethod
