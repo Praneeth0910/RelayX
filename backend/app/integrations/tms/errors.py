@@ -59,9 +59,5 @@ class TmsRateLimitError(TmsError):
 
     def __init__(self, retry_after_seconds: float | None) -> None:
         self.retry_after_seconds = retry_after_seconds
-        suffix = (
-            f"; retry after {retry_after_seconds:g}s"
-            if retry_after_seconds is not None
-            else ""
-        )
+        suffix = f"; retry after {retry_after_seconds:g}s" if retry_after_seconds is not None else ""
         super().__init__(f"TMS rate limit exceeded{suffix}")
