@@ -345,10 +345,10 @@ The orchestrator owns Phase 3B closeout. SENTINEL will re-inspect the accepted m
 
 The project owner has separately authorized the bounded provider-neutral operator-token verification increment in Section 13. The unresolved decisions above still block selection/integration of a concrete identity provider, operator login/provisioning, browser session/BFF runtime, customer grant issuer, CORS middleware integration, secret manager or KMS.
 
-## 12. Initial engineering update
+## 12. Historical reconnaissance update (before implementation authorization)
 
 - **Status:** IN PROGRESS — documentation-only platform contract proposal.
-- **Authorized scope:** Read-only reconnaissance and proposed auth/session/runtime work under Issues #31 and #29; no runtime implementation.
+- **Authorized scope:** Read-only reconnaissance and proposed auth/session/runtime work under Issues #30 and #29; no runtime implementation had yet been authorized at that point.
 - **Base commit:** `d6d32874bd066d7a66e74749446e62c72959e6c2`.
 - **Branch:** `agent/sentinel-31-platform-contract`.
 - **Files changed:** this Sentinel-owned document only.
