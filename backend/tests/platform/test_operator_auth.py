@@ -5,12 +5,14 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-import jwt
-import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+import jwt
 from pydantic import SecretStr, ValidationError
+import pytest
 
+from app.core import operator_auth
 from app.core.config import Settings
 from app.core.operator_auth import (
     InvalidOperatorToken,
@@ -22,9 +24,8 @@ from app.core.operator_auth import (
     require_operator_permission,
     verify_operator_token,
 )
-from app.core.security import TenantPrincipal
+from app.core.security import TenantPrincipal, get_current_tenant
 from app.db import session as db_session
-from app.core import operator_auth
 
 
 ISSUER = "https://identity.example.test/"
@@ -109,7 +110,11 @@ def make_token(
 
 
 def test_operator_auth_is_disabled_without_complete_issuer_configuration() -> None:
-    settings = base_settings(operator_jwks_url="", operator_jwt_issuer="", operator_jwt_audience="")
+    settings = base_settings(
+        operator_jwks_url="",
+        operator_jwt_issuer="",
+        operator_jwt_audience="",
+    )
     assert settings.operator_auth_enabled is False
     with pytest.raises(OperatorAuthNotConfigured):
         verify_operator_token("not-a-token", settings)
@@ -336,7 +341,9 @@ def test_permission_dependency_returns_principal_or_403(
 
 
 def test_current_operator_returns_503_when_disabled_and_401_without_credentials() -> None:
-    disabled_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=base_settings())))
+    disabled_request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(settings=base_settings()))
+    )
     with pytest.raises(HTTPException) as disabled:
         get_current_operator(disabled_request, None)
     assert disabled.value.status_code == 503
