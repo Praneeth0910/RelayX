@@ -59,14 +59,14 @@ def context(
     confirmation: bool = False,
     **kwargs,
 ) -> ConversationContext:
-    return ConversationContext(
-        reason_code=reason,
-        status=ConversationStatus.ACTIVE,
-        minimum_confidence=0.7,
-        allowed_actions=allowed,
-        explicit_confirmation_recorded=confirmation,
-        **kwargs,
-    )
+    values = {
+        "status": ConversationStatus.ACTIVE,
+        "minimum_confidence": 0.7,
+        "allowed_actions": allowed,
+        "explicit_confirmation_recorded": confirmation,
+    }
+    values.update(kwargs)
+    return ConversationContext(reason_code=reason, **values)
 
 
 @pytest.mark.parametrize(
