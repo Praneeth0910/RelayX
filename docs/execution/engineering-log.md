@@ -320,3 +320,13 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - The workflow warnings are known non-blocking toolchain deprecations; no tests failed.
 - CI verifies only existing code/docs compatibility, not any live webhook or TMS provider guarantees. No ingestion route, poller, migration, provider credential or customer payload was used.
 - PR #7 is ready for design review. Phase 2B runtime implementation remains blocked pending the ADR-007 provider/owner gates.
+
+
+### 2026-12-24 — Final PR #7 design-preflight CI revalidation
+
+- **Exact tested head:** `06c06aaf9851427b13c952b99fcfc458d02e88b7`.
+- **Phase 2 TMS contract workflow:** [51575112253](https://github.com/Praneeth0910/RelayX/actions/runs/51575112253) — SUCCESS; 59 tests, 1 warning, 0 failures/errors; compile, Ruff and diff-check passed.
+- **Phase 1 PostgreSQL workflow:** [51575112248](https://github.com/Praneeth0910/RelayX/actions/runs/51575112248) — SUCCESS; fresh migration, idempotence, Alembic head, 67 tests, 1 warning, 0 failures/errors (0.90s); compile, Ruff and diff-check passed.
+- **Phase 0 offline regression:** [51575112289](https://github.com/Praneeth0910/RelayX/actions/runs/51575112289) — SUCCESS on Ubuntu and Windows; each passed 4 doc tests, canonical-state validation, 20 proxy tests and whitespace check.
+- This is documentation/design validation only. No webhook/polling runtime, schema migration, live TMS call, key, customer payload or write was used.
+- PR #7 remains draft for owner/engineering review. The runtime gate remains blocked under ADR-007.
