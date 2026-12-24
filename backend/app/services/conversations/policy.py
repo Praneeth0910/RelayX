@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from app.domain.conversation import ExtractedFields, ReattemptSlot
+from app.domain.conversation import AddressCorrectionFields, ReattemptSlot
 
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 REATTEMPT_HORIZON_DAYS = 3
@@ -70,9 +70,15 @@ def validate_reattempt(
     return PolicyValidation(True, ValidationCode.VALID)
 
 
-def validate_address_fields(fields: ExtractedFields) -> PolicyValidation:
+def validate_address_fields(fields: AddressCorrectionFields | None) -> PolicyValidation:
     """Require the full address tuple before a pincode lookup or address proposal."""
 
+    if fields is None:
+        return PolicyValidation(
+            False,
+            ValidationCode.MISSING_ADDRESS_LINE1,
+            ("address_line1", "landmark", "city", "pincode"),
+        )
     missing: list[str] = []
     for name in ("address_line1", "landmark", "city", "pincode"):
         value = getattr(fields, name)
