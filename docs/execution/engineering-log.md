@@ -147,3 +147,13 @@
 - **Phase 1:** branch `phase/1-backend-foundation` created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
 - **Stack decision:** ADR-005 accepts Python 3.11, FastAPI, Pydantic v2, synchronous SQLAlchemy 2.1 + psycopg 3, Alembic and PostgreSQL RLS. Redis deferred until a later phase needs it.
 - **Scope:** backend foundation only; no live TMS, external messages, action dispatch, LLM, frontend or production deployment.
+
+
+### 2026-12-24 — Phase 1 backend foundation implementation
+
+- **Branch:** phase/1-backend-foundation, created from main ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
+- **Implemented:** project metadata, FastAPI app factory, Pydantic settings, signed JWT tenant authentication, request IDs, JSON/redacted logs, health/readiness endpoints, tenant-scoped SQLAlchemy models, Alembic baseline, PostgreSQL RLS, append-only triggers, Action identity immutability, Docker Compose, Makefile and tests.
+- **Initial CI:** [51557046818](https://github.com/Praneeth0910/RelayX/actions/runs/51557046818) failed at Ruff import sorting after compile passed; migration/test steps were skipped. Import fixes were committed afterward.
+- **Security design correction:** the first role proposal would have run the API as the Postgres container's bootstrap superuser, which bypasses RLS. This was rejected before acceptance. Compose/CI now separate privileged relayx_admin migration/bootstrap from runtime relayx_app, which is NOSUPERUSER NOBYPASSRLS and does not own tables. CI explicitly asserts those role flags.
+- **Scope boundary:** no live TMS calls, synthetic shipments, TMS writes, customer messages, payment operations, LLM calls or evaluation endpoints.
+- **Current status:** implementation and verification in progress. No migration or RLS test pass is claimed until the latest CI head is green.
