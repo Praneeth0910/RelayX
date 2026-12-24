@@ -7,9 +7,9 @@ outbound communication, accesses the TMS, or dispatches an Action.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Iterable
 
 from app.domain.conversation import (
     ConversationExtraction,
@@ -26,7 +26,6 @@ from app.integrations.llm.redaction import redact_customer_text
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
-    DecisionKind,
     ReplyTemplate,
     evaluate_conversation,
 )
@@ -64,8 +63,11 @@ def _reply_language(
         return SupportedLanguage.TAMIL
     if script == "DEVANAGARI":
         return SupportedLanguage.HINDI
-    # Latin script alone cannot distinguish English from Hinglish. English is
-    # only a safe fallback until a trusted preference or interpreter result exists.
+    # Latin script alone cannot distinguish English from Hinglish. Recognize
+    # only narrow, explicit Roman-Hindi opt-out phrases as Hinglish.
+    normalized_text = customer_text.casefold()
+    if any(phrase in normalized_text for phrase in ("mat karo", "mat bhejo", "band karo")):
+        return SupportedLanguage.HINGLISH
     return SupportedLanguage.ENGLISH
 
 
@@ -117,6 +119,7 @@ def process_customer_turn(
                 sensitive_values=sensitive_values,
             )
             replacements = safe_text.replacements
+            interpreter_used = True
             extraction = interpreter.interpret(
                 customer_text=safe_text,
                 reason_code=NdrReasonCode(context.reason_code),
@@ -126,7 +129,6 @@ def process_customer_turn(
                     else None
                 ),
             )
-            interpreter_used = True
         except (LLMNotConfigured, InvalidLLMOutput, ValueError, TypeError):
             # Missing/unavailable model output is not a reason to guess. The
             # deterministic engine converts the absent extraction to escalation.
