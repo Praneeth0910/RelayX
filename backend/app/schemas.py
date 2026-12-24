@@ -23,3 +23,25 @@ class TenantSelfResponse(BaseModel):
     id: UUID
     name: str
     created_at: datetime
+
+class OperatorBrandRead(BaseModel):
+    """Allowlisted operator-facing brand fields; never expose arbitrary config."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    tone: str | None
+    supported_languages: list[str]
+    allowed_actions: list[str]
+    updated_at: datetime
+
+
+class OperatorBrandListResponse(BaseModel):
+    brands: list[OperatorBrandRead]
+    request_id: str
+
+
+class OperatorBrandResponse(BaseModel):
+    brand: OperatorBrandRead
+    request_id: str
