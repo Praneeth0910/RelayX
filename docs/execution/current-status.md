@@ -1,84 +1,85 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-24  
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
 
 | Workstream | Status | Evidence |
 |---|---|---|
-| Phase 0 baseline and offline hardening | Accepted via offline-only exit | PR #3 and PR #4 merged to main |
-| ADR-002 — durable action execution | Accepted 2026-12-24 | Provider experiments A/B/C deferred and unverified; conservative controls mandatory |
-| ADR-004 — canonical conversation states | Accepted 2026-12-24 | Nine active and three terminal statuses; docs validator merged |
-| ADR-005 — backend technology and tenant boundary | Accepted for Phase 1 | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1, psycopg 3, Alembic, PostgreSQL RLS |
-| Phase 1 backend foundation | Implemented on branch; draft PR pending | Branch phase/1-backend-foundation |
-| Fresh PostgreSQL migration | PASS-CI | Fresh PostgreSQL 16.16 migration to 0001_phase1 |
-| Migration idempotence | PASS-CI | Second alembic upgrade head passed |
-| Alembic head | PASS-CI | alembic current reported 0001_phase1 (head) |
-| Backend unit / PostgreSQL integration tests | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
-| Frontend | Not started | Scaffold only |
-| TMS client, ingestion, dispatch/reconciliation workers | Not started | Explicitly outside Phase 1 |
-| Conversation / LLM engine | Not started | No customer conversation implementation |
-| 300-case evaluation harness | Not started | Dataset described in docs; no runnable evaluator claimed |
-| Live TMS validation A/B/C | Deferred / unverified | No live TMS calls or writes used in Phase 1 |
+| Phase 0 baseline and offline hardening | ACCEPTED / MERGED | PRs #2, #3 and #4 on main |
+| ADR-002 — durable action execution | ACCEPTED | Owner approved; TMS provider experiments A/B/C remain deferred/unverified |
+| ADR-004 — canonical conversation states | ACCEPTED | Nine active and three terminal statuses; documentation validator in CI |
+| ADR-005 — backend technology and tenant boundary | ACCEPTED | Implemented in Phase 1 |
+| Phase 1 backend foundation | ACCEPTED / MERGED | PR #5 merged at fccdc98d0d8a370cee8e87b2483ae19d807e5da1 |
+| Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
+| Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
+| Phase 2A read-only TMS client | IN PROGRESS | Branch phase/2-tms-read-client |
+| Phase 2B webhook + persistent polling ingestion | NOT STARTED / BLOCKED ON CONTRACTS | Webhook auth/event ID unresolved; stable NDR identity and PII normalization need design |
+| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
+| Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
+| Frontend / Operations console | NOT STARTED | Scaffolds only |
+| 300-case evaluation harness | NOT STARTED | Dataset is described; no runnable evaluator claimed |
+| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation authorized or used in Phase 2A |
 
-## Repository and branch
+## Repository and merge state
 
-- **Main base for Phase 1:** ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
-- **Working branch:** phase/1-backend-foundation.
-- **Latest tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c.
-- **Latest branch head:** 3b58b10db55234590c6267668d998f756d952838 (documentation-only changes after the tested code head).
-- **CI:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — success on the exact tested code head.
-- **PR:** a draft Phase 1 review PR is being opened; it is not merged.
-- **No Phase 1 database migration or application code has been merged into main.**
+- **Current main:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
+- **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
+- **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
+- **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
+- **Phase 1 verification:** [Phase 1 push CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), [PR CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), [Phase 0 regression CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) — all succeeded.
+- **Current work branch:** phase/2-tms-read-client, created directly from the merged main commit.
+- No open pull requests existed when Phase 2 work began.
 
-## Phase 1 implementation scope
+## Phase 1 delivered
 
-The branch contains:
-- Python backend package, FastAPI app factory, typed Pydantic settings and startup validation.
-- JWT verification with fixed HS256 algorithm, required claims and configured issuer/audience.
-- No token-issuance endpoint and no public tenant-selection header.
-- Request ID propagation and structured logging with credential redaction.
-- PostgreSQL SQLAlchemy domain models and transaction-scoped tenant context using transaction-local set_config.
-- Liveness, database readiness and tenant self-inspection endpoints.
-- PostgreSQL RLS ENABLE + FORCE policies, restricted relayx_app runtime role and separate privileged migration role.
-- Frozen Alembic revision-0001 metadata snapshot, Action/Attempt/AttemptEvent/DispatchPermit/Outbox foundation, append-only triggers and immutable Action identity guard.
-- Docker Compose, role bootstrap SQL, environment example, Makefile and PostgreSQL CI.
-- Unit and PostgreSQL integration tests.
+- Python 3.11 / FastAPI / Pydantic backend foundation and validated configuration.
+- Fixed-algorithm HS256 JWT verification; no token-issuance endpoint or caller-selected tenant header.
+- Request ID middleware and structured, redaction-aware logging.
+- PostgreSQL SQLAlchemy domain schema, transaction-scoped tenant context and RLS ENABLE + FORCE.
+- Restricted runtime role and separate privileged migration role.
+- Frozen initial Alembic schema snapshot, durable Action/Attempt/AttemptEvent/DispatchPermit/Outbox tables, append-only history and immutable Action identity.
+- Liveness/readiness and tenant self-inspection endpoints.
+- Docker Compose, environment template, Makefile and Phase 1 CI.
+- 36 unit/PostgreSQL integration tests, including migration immutability, RLS, tenant-context reset, readiness, JWT tenant precedence and log redaction.
 
-This is backend foundation only. It does not implement TMS access, customer messaging, LLM, webhook/polling ingestion, dispatch workers, UI or competition evaluation endpoints.
+Phase 1 did **not** implement TMS HTTP integration, webhook or polling ingestion, TMS writes, conversation orchestration, LLM, UI, evaluation hooks or production deployment.
 
-## Final Phase 1 verification
+## Phase 2A — read-only TMS foundation
 
-**Tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c
-**GitHub Actions:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)
+**Branch:** phase/2-tms-read-client  
+**Base:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
 
-- Environment: Ubuntu 26.04, Python 3.11.18, PostgreSQL 16.16.
-- Dependencies installed; compileall, Ruff lint and Ruff format passed.
-- Restricted runtime role setup passed.
-- Fresh PostgreSQL migration passed and applied revision 0001_phase1.
-- Second alembic upgrade head passed, demonstrating idempotent no-op at current head.
-- alembic current reported 0001_phase1 (head).
-- Backend unit and PostgreSQL integration tests: 36 passed, 1 warning, 0 failures/errors, 0.70s.
-- Coverage includes signed-token validation, unsigned tenant-header rejection, config, log redaction, liveness/readiness healthy and unavailable paths, migration immutability and unique constraint names, RLS cross-tenant reads/writes, missing tenant context, transaction-local connection reset, runtime role flags, forced RLS and append-only audit protection.
-- Full-history fetch of main and git diff --check origin/main...HEAD passed.
+Implemented on the branch:
+- TMS HTTPX client with HTTPS-only origin, redirects disabled and explicit tenant API credential.
+- GET-only methods for NDR page, shipment summary and pincode lookup.
+- Minimal allow-listed response DTOs; customer/address/courier remark/item/free-form timeline fields are dropped.
+- Typed, sanitized transport/protocol/auth/rate-limit/server errors.
+- Bounded GET retries with full jitter; 429 honors Retry-After and surfaces delays beyond the local wait budget.
+- 24 requests per rolling 60 seconds per API-key fingerprint. Current limiter is process-local; it is not cross-process/distributed.
+- next_page traversal with cycle, backward cursor and max-page guards.
+- MockTransport contract/fault tests using synthetic data.
 
-**Known warning:** Starlette TestClient reports that its httpx integration is deprecated and recommends httpx2. It is a warning only; all tests passed. Do not upgrade the test stack in this PR without a separate compatibility check.
+No live TMS request, key, synthetic shipment, webhook registration, database ingestion or write is used.
 
-## Security and deployment boundaries
+## Known blockers before Phase 2B ingestion
 
-- Database runtime role is not superuser and does not bypass RLS; migrations use a separate privileged role.
-- JWT tokens must be provisioned by a trusted external identity/operator process. No token minting endpoint exists.
-- Tenant provisioning/bootstrap is not implemented as a public API; it needs a trusted onboarding path before a real pilot.
-- P0-TMS-A/B/C remain deferred. Provider idempotency scope/TTL, changed-payload conflict, concurrent duplicate behavior and reconciliation correlation are unverified.
-- No live TMS, synthetic shipment, customer message, payment operation, production data or external write was used for this Phase 1 work.
+1. Webhook authentication/signature mechanism, tenant binding, event ID and replay semantics are not established.
+2. Tenant.tms_secret_ref exists, but a trusted secret resolver/KMS interface is not implemented.
+3. NdrEvent.external_ndr_id is nullable; the stable/fallback fingerprint needs verified provider identity and timestamp semantics before it is used for durable deduplication.
+4. Raw TMS NDR fields include customer/address/courier remark data. Redaction and field-level retention/encryption must be designed before persistence.
+5. The current rate limiter is process-local. A shared coordinator is required before multiple processes/replicas poll with the same TMS key.
+6. No live sandbox credentials or authorization for synthetic shipment provisioning or write experiments are part of this phase.
 
-## Phase 1 review status
+## Current Phase 2A verification
 
-**Implementation and CI: complete for the defined backend-foundation scope. Draft review: pending.**
+The Phase 2 workflow is defined in .github/workflows/phase2-tms.yml. It runs compile, Ruff, unit/contract tests and diff hygiene on the phase branch and PR. Exact head/run/test evidence will be added to the experiment registry, benchmark register and Phase 2 report after CI completes.
 
-The Phase 1 branch has not been merged or owner-accepted. Independent reviewer sign-off and owner review are still pending. Do not start Phase 2 until the PR is reviewed and explicitly accepted.
+**Phase 2A remains IN PROGRESS until the exact reviewed head passes CI and the PR is reviewed.** Phase 2B remains blocked on the contract/security decisions above.
 
-## Phase 2 remains NOT STARTED
+## Phase 3+ dependencies
 
-The next phase will add TMS integration and event ingestion only after Phase 1 acceptance. All external provider writes remain prohibited until separately authorized.
+- Do not implement TMS write dispatch in Phase 2A. Phase 3 is the first write-capable phase and must implement ADR-002's durable attempt, one-shot permit, fencing, fail-closed ambiguous outcome and reconciliation semantics.
+- Do not start conversation/LLM behavior before Phase 3 is accepted.
+- Do not start Phase 4 or production/pilot deployment from the current partial adapter.
