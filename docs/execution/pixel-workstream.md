@@ -10,7 +10,8 @@
 - **PR #40 synchronization commit:** `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; main `02029fce...` was first parent, previous PIXEL head `c7d9fb4...` second parent.
 - **PR #41 synchronization commit:** `73ba4857cfb302286b90bd88a767baee154e612f`; main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` is first parent, previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` second parent.
 - **PR #42 synchronization commit:** `84c241110a4264036ac47287a03ee593c9362084`; main `57dec4261e16d93d4922babd9704501c7f160de1` is first parent, previous PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` second parent.
-- **Current branch head before this toolchain metadata update:** `36add9edbd2becec0f468cf53cfaa9e8e82dc64d` (22 commits ahead / 0 behind main; exact merge base).
+- **PR #43 synchronization commit:** `36add9edbd2becec0f468cf53cfaa9e8e82dc64d`; main `6ee2562066352b187c0961e67444d9bc4499b250` was first parent and previous PIXEL head `8f75faafbc0fc4381eaac95532e03605004b0e6d` was second parent.
+- **Current branch head before this documentation cleanup:** `23d82d54ece81bbdf11d87d19e5b4916c3b5f3de` (23 commits ahead / 0 behind main; exact merge base).
 
 This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
 
@@ -127,7 +128,7 @@ SENTINEL PR #43 moved both workflow jobs to npm 11.21.3 while retaining Node 22.
 
 ### SENTINEL — issue #30
 
-- SENTINEL PR #40, `[SENTINEL] Operator auth core, security tests, and frontend CI`, was merged by the owner at `02029fcead47221b5d50f7afd474b23d3f25ae79`. SENTINEL PR #43, `ci(frontend): use npm 11.21.3 for lockfile generation`, was merged at `6ee2562066352b187c0961e67444d9bc4499b250`; it changes only the frontend workflow's npm pins.
+- SENTINEL PR #40, `[SENTINEL] Operator auth core, security tests, and frontend CI`, was merged by the owner at `02029fcead47221b5d50f7afd474b23d3f25ae79`. SENTINEL PR #43, `ci(frontend): use npm 11.21.3 for lockfile generation`, was merged at `6ee2562066352b187c0961e67444d9bc4499b250`; it changes only the frontend workflow's npm pins. PIXEL synchronized PR #43 via merge commit `36add9edbd2becec0f468cf53cfaa9e8e82dc64d`, main first parent.
 - Final PR head: `5b8eaf7624f93b70974a1ab1a21cb62d5cc69bd3`. Exact PR-head checks passed:
   - Phase 1/PostgreSQL [run #51638013973](https://github.com/Praneeth0910/RelayX/actions/runs/51638013973): **275 passed, 1 warning**; migrations, idempotence, Alembic head, backend/PostgreSQL/RLS tests, Ruff, compile and patch checks green.
   - Phase 2/TMS [run #51638013949](https://github.com/Praneeth0910/RelayX/actions/runs/51638013949): **237 passed, 1 warning**; TMS/unit/platform tests and patch checks green.
@@ -146,7 +147,7 @@ SENTINEL PR #43 moved both workflow jobs to npm 11.21.3 while retaining Node 22.
 
 ### PIXEL — issue #28
 
-- Active branch: `agent/pixel-28-frontend-foundation`, current head before this toolchain metadata update `36add9edbd2becec0f468cf53cfaa9e8e82dc64d`, **22 commits ahead / 0 behind** main `6ee2562066352b187c0961e67444d9bc4499b250`.
+- Active branch: `agent/pixel-28-frontend-foundation`, current head before this documentation cleanup `23d82d54ece81bbdf11d87d19e5b4916c3b5f3de`, **23 commits ahead / 0 behind** main `6ee2562066352b187c0961e67444d9bc4499b250`.
 - Backend Phase 1 [run #51639616403](https://github.com/Praneeth0910/RelayX/actions/runs/51639616403) and Phase 2 [run #51639616371](https://github.com/Praneeth0910/RelayX/actions/runs/51639616371) completed successfully on this exact PIXEL SHA. These were backend workflows triggered by changes under docs/execution; they are not frontend acceptance checks.
 - Six Playwright cases and nine unit/component cases are authored, including customer/operations navigation isolation and document-level overflow checks. They remain NOT RUN.
 - The README contains the workflow-dispatch inputs and artifact review sequence. No package-lock, hosted candidate artifact, frontend validation run or PIXEL PR exists.
@@ -204,6 +205,7 @@ The frontend validation workflow is on default main after SENTINEL PR #40 merged
 | API v1 shape proposal | OWNER-APPROVED / MERGED; implementation not implied |
 | SENTINEL operator principal and frontend workflow | MERGED through PR #40; integration remains gated |
 | Hosted lockfile candidate | First attempt FAILED (npm 10.9.2 Arborist crash); retry pending with npm 11.21.3 |
-| npm toolchain metadata | UPDATED to npm@11.21.3; engines.npm >=11.21.3 <12 |\n| package-lock.json | MISSING |
+| npm toolchain metadata | UPDATED to npm@11.21.3; engines.npm >=11.21.3 <12 |
+| package-lock.json | MISSING |
 | npm ci and frontend checks | NOT RUN |
 | Consolidated PIXEL M1 PR | NOT OPENED |
