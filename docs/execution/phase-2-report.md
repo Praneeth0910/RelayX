@@ -1,0 +1,54 @@
+# RelayX — Phase 2A Read-only TMS Foundation Report
+
+- **Phase:** 2 — TMS integration and NDR event ingestion
+- **Increment:** 2A — read-only TMS transport and pagination
+- **Status:** IN PROGRESS; implementation under CI verification
+- **Branch:** phase/2-tms-read-client
+- **Base main SHA:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
+- **Authorized:** 2026-12-24 after owner confirmed Phase 1 was merged and approved the next plan
+- **Live TMS:** Not used; no credentials required for MockTransport tests
+
+## 1. Phase 1 merge and repository audit
+
+- PR #5 merged on 2026-12-24 at fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
+- The merge commit has the exact PR-reviewed head 620bb51ae7fe32b3c31776e51931cda842404f42 as its first parent; compare confirms no PR changes were omitted.
+- Phase 1 CI had passed on the reviewed PR head: 36 backend/PostgreSQL tests, fresh migration, repeat Alembic upgrade, head verification, Ruff and diff check. PR-triggered and push workflows were green; Phase 0 proxy/docs regression was green on Ubuntu and Windows.
+- The merged TMS client, pagination, retry, reconciliation, schema, webhook and polling-worker paths existed as zero-byte placeholders, not working code.
+- Existing Tenant.tms_secret_ref has no secret resolver yet. Webhook authentication/event identity are documented as open provider questions. NDR event persistence requires a stable external ID or an approved fingerprint, tenant-scoped shipment mapping, and PII-safe normalization.
+
+## 2. Phase 2A scope
+
+Build the read-only HTTP adapter and offline contract tests. Do not implement persistent ingestion or webhooks in this increment.
+
+### Implemented on this branch
+
+- HTTPS-only TMS origin validation; redirects disabled; default TLS verification retained.
+- Tenant API credential is passed explicitly as SecretStr; no environment/global tenant key and no secret resolver are invented.
+- GET-only methods for NDR page, shipment summary and pincode lookup.
+- Typed allow-listed response models drop unknown fields including customer objects, addresses, courier remarks, items and free-form timeline details.
+- Sanitized error taxonomy; provider response bodies and Pydantic error inputs are not included in exception messages.
+- Bounded GET retries for transport failures and 5xx; 429 uses Retry-After (delta or HTTP date) and never retries earlier than instructed.
+- Strict 24-per-60-second sliding-window per-key limiter using a SHA-256 fingerprint. The limiter is process-local and shared by default clients in one process; not a distributed limiter.
+- NDR pagination follows next_page with cycle/backward-cursor and max-page guards.
+- MockTransport contract/fault tests cover reads, pagination, retries, rate-limit behavior, errors, URL safety and PII omission.
+
+## 3. Explicit exclusions
+
+- No POST/PUT/PATCH/DELETE TMS calls.
+- No live TMS request, sandbox credential, tenant provisioning or synthetic shipment.
+- No webhook receiver/signature validation/registration.
+- No polling worker/checkpoint, database ingestion, shipment projection upsert or NDR deduplication persistence.
+- No PII retention, raw provider payload persistence or courier-remark normalization.
+- No distributed rate-limit coordination, worker orchestration or automatic TMS writes.
+- P0-TMS-A/B/C remain deferred and unverified under ADR-002.
+
+## 4. Acceptance gate for this increment
+
+1. Compile, Ruff lint and Ruff format pass.
+2. Offline contract tests pass on Python 3.11.
+3. Test coverage includes pagination completion/cycle/max-pages; safe GET retries; Retry-After; per-key rolling rate budget; sanitized failures; and omitted PII fields.
+4. Current branch diff passes git diff --check against main.
+5. Engineering log, experiment registry, benchmark register and ADR-006 capture exact tested SHA, environment, command, result and limitations.
+6. PR review records independent review and owner disposition.
+
+Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ingestion) remains blocked on webhook trust and stable event identity/redaction decisions.
