@@ -309,3 +309,14 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Design documents:** proposed ADR-007 and Phase 2B preflight report.
 - **Findings:** webhook signature/tenant/replay/ack contract is unverified; tenant secret resolver absent; event ID/fallback HMAC semantics need provider confirmation; raw PII must not persist; current Action/Message outbox cannot hold NDR ingestion because of its XOR constraint; page-number polling lacks a verified snapshot/cursor/watermark; process-local rate limiter cannot coordinate replicas.
 - **Disposition:** design-only preflight. No webhook route, poller, model, migration, live provider request, credential or customer data was added. Phase 2B runtime implementation remains BLOCKED until the ADR-007 gates are resolved or accepted by the owner.
+
+
+### 2026-12-24 — Phase 2B design preflight CI matrix passed
+
+- **Tested branch head:** `0278b36ba3e7296ae14b2cff4364b8734c0ebe4e`.
+- **Phase 2 workflow:** [51574864858](https://github.com/Praneeth0910/RelayX/actions/runs/51574864858) SUCCESS — compile, Ruff lint/format, 59 tests (1 warning; 0 failures/errors), base fetch and diff-check.
+- **Phase 1/PostgreSQL workflow:** [51574864816](https://github.com/Praneeth0910/RelayX/actions/runs/51574864816) SUCCESS — fresh PostgreSQL 16 migration, migration idempotence, Alembic head, 67 tests (1 warning; 0 failures/errors), compile, Ruff, base fetch and diff-check.
+- **Phase 0 regression:** [51574864730](https://github.com/Praneeth0910/RelayX/actions/runs/51574864730) SUCCESS on Ubuntu and Windows; each platform passed 4 documentation tests, the canonical-state validator, 20 loopback-guarded proxy tests and patch hygiene.
+- The workflow warnings are known non-blocking toolchain deprecations; no tests failed.
+- CI verifies only existing code/docs compatibility, not any live webhook or TMS provider guarantees. No ingestion route, poller, migration, provider credential or customer payload was used.
+- PR #7 is ready for design review. Phase 2B runtime implementation remains blocked pending the ADR-007 provider/owner gates.
