@@ -652,10 +652,13 @@ def test_existing_tenant_hs256_verifier_is_preserved_and_separate(
 
     operator_token = make_token(rsa_key)
     with pytest.raises(HTTPException) as rejected:
-        get_current_tenant(request, HTTPAuthorizationCredentials(
-            scheme="Bearer",
-            credentials=operator_token,
-        ))
+        get_current_tenant(
+            request,
+            HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=operator_token,
+            ),
+        )
     assert rejected.value.status_code == 401
 
 
