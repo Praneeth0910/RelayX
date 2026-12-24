@@ -11,7 +11,7 @@ flowchart TD
     C --> A
     B -->|"Yes (no reply / low conf / TMS fail / abuse)"| D["Set HUMAN_QUEUE; pause bot & reminders"]
     D --> E["Show reason, transcript, masked customer details & timeline"]
-    E --> F["Agent reviews and takes ownership"]
+    E --> F["Agent claims case (HUMAN_ACTIVE)"]
     F --> G{"Agent outcome"}
     G -->|"Resolve"| H["Validate & execute permitted TMS action (via policy + adapter)"]
     G -->|"Need customer detail"| I["Agent sends message"]
@@ -68,3 +68,8 @@ Exact formulas are displayed clearly in the UI so operations and leadership shar
 - [workflow-state-machine.md](workflow-state-machine.md) — `HUMAN_QUEUE` transitions
 - [domain-model.md](domain-model.md) — `HUMAN_INTERVENTION` and `SHIPMENT_TIMELINE_EVENT`
 - [safety-and-policy.md](safety-and-policy.md) — PII masking and takeover invariants
+
+
+### Canonical ownership states
+
+The work queue corresponds to `HUMAN_QUEUE`. When an operator claims a case, its conversation status becomes `HUMAN_ACTIVE`; automated replies and reminders remain paused. An explicit release returns it to `ACTIVE` only when the operator has no unresolved in-flight action. The canonical vocabulary is specified in [ADR-004](execution/adr-004-canonical-conversation-states.md).
