@@ -105,6 +105,12 @@ class Shipment(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "shipments"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_shipments_tenant_id_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "id",
+            "customer_reference_id",
+            name="uq_shipments_tenant_id_customer_reference",
+        ),
         UniqueConstraint("tenant_id", "awb_lookup_hmac", name="uq_shipments_tenant_awb"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
@@ -212,6 +218,15 @@ class Conversation(Base, UUIDPrimaryKey, UpdatedAt):
             name="status_valid",
         ),
         CheckConstraint("reminder_count BETWEEN 0 AND 1", name="reminder_count_valid"),
+        CheckConstraint(
+            "confidence IS NULL OR confidence BETWEEN 0 AND 1",
+            name="confidence_valid",
+        ),
+        CheckConstraint(
+            "(status IN ('RESOLVED','CLOSED_REFUSED','OPTED_OUT') AND closed_at IS NOT NULL) OR "
+            "(status NOT IN ('RESOLVED','CLOSED_REFUSED','OPTED_OUT') AND closed_at IS NULL)",
+            name="closed_at_matches_terminal_status",
+        ),
         Index(
             "uq_conversations_one_active_per_ndr",
             "tenant_id",
@@ -306,6 +321,12 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "actions"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_actions_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "id", "shipment_id", name="uq_actions_tenant_id_shipment"
+        ),
+        UniqueConstraint(
+            "tenant_id", "id", "payload_hash", name="uq_actions_tenant_id_payload_hash"
+        ),
         UniqueConstraint("tenant_id", "idempotency_key", name="uq_actions_tenant_idempotency"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
@@ -371,6 +392,11 @@ class ActionAttempt(Base, UUIDPrimaryKey, CreatedAt):
         ForeignKeyConstraint(
             ["tenant_id", "action_id"],
             ["actions.tenant_id", "actions.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "action_id", "payload_hash"],
+            ["actions.tenant_id", "actions.id", "actions.payload_hash"],
             ondelete="RESTRICT",
         ),
         CheckConstraint("attempt_no > 0", name="attempt_no_positive"),
@@ -469,6 +495,11 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
             name="status_valid",
         ),
         CheckConstraint("attempts >= 0 AND fencing_token >= 0", name="counters_nonnegative"),
+        CheckConstraint(
+            "(status = 'LEASED' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL) OR "
+            "(status <> 'LEASED' AND lease_owner IS NULL AND lease_expires_at IS NULL)",
+            name="lease_fields_match_status",
+        ),
         Index("ix_outbox_claim", "status", "available_at", "created_at"),
         Index("ix_outbox_tenant_lease", "tenant_id", "lease_expires_at"),
     )
@@ -502,18 +533,18 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "ndr_event_id"],
-            ["ndr_events.tenant_id", "ndr_events.id"],
+            ["tenant_id", "ndr_event_id", "shipment_id"],
+            ["ndr_events.tenant_id", "ndr_events.id", "ndr_events.shipment_id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "conversation_id"],
-            ["conversations.tenant_id", "conversations.id"],
+            ["tenant_id", "conversation_id", "shipment_id"],
+            ["conversations.tenant_id", "conversations.id", "conversations.shipment_id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"],
-            ["actions.tenant_id", "actions.id"],
+            ["tenant_id", "action_id", "shipment_id"],
+            ["actions.tenant_id", "actions.id", "actions.shipment_id"],
             ondelete="RESTRICT",
         ),
         CheckConstraint("source IN ('TMS','RELAYX')", name="source_valid"),
@@ -552,9 +583,18 @@ class ConsentRecord(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"],
-            ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id", "customer_reference_id"],
+            [
+                "shipments.tenant_id",
+                "shipments.id",
+                "shipments.customer_reference_id",
+            ],
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
         ),
         CheckConstraint("scope IN ('CUSTOMER','SHIPMENT')", name="scope_valid"),
         CheckConstraint("state IN ('OPTED_IN','OPTED_OUT')", name="state_valid"),
