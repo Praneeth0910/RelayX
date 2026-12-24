@@ -58,7 +58,8 @@
 ### ndr_events
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `shipment_id uuid NOT NULL`
 - `external_ndr_id text` (TMS ndr_id when present)
-- `dedupe_fingerprint bytea NOT NULL` (stable keyed/hash fingerprint for fallback)
+- `dedupe_fingerprint bytea NOT NULL` (tenant-domain-separated HMAC fingerprint)
+- `fingerprint_key_version integer NOT NULL DEFAULT 1 CHECK (fingerprint_key_version > 0)` (key version used for the stored fingerprint; compare active versions during rotation)
 - `reason_code text NOT NULL`, `courier_remark_redacted text`, `attempt_no integer`
 - `attempted_at timestamptz`, `occurred_at timestamptz NOT NULL`
 - `source text NOT NULL CHECK (source IN ('WEBHOOK','POLL'))`
@@ -67,6 +68,23 @@
 - Partial unique: `(tenant_id,external_ndr_id) WHERE external_ndr_id IS NOT NULL`
 - Composite FK: `(tenant_id,shipment_id) -> shipments(tenant_id,id)`
 - Index: `(tenant_id,occurred_at DESC)`
+
+### ndr_ingestion_receipts (Phase 2B)
+- `id uuid PK`, `tenant_id uuid NOT NULL`, `ndr_event_id uuid NOT NULL`
+- `source text NOT NULL CHECK (source IN ('WEBHOOK','POLL'))`
+- `disposition text NOT NULL CHECK (disposition IN ('ACCEPTED','DUPLICATE','CONFLICT'))`
+- `normalized_payload_hash bytea NOT NULL CHECK (octet_length(normalized_payload_hash) = 32)`, `created_at timestamptz NOT NULL DEFAULT now()`
+- Composite FK `(tenant_id,ndr_event_id) -> ndr_events(tenant_id,id)`; tenant RLS ENABLE + FORCE.
+- Append-only trigger reuses the Phase 1 mutation guard. The app role receives SELECT/INSERT only; UPDATE/DELETE are revoked. No source body, AWB, customer data or secret is stored.
+
+### ndr_ingestion_outbox (Phase 2B)
+- `id uuid PK`, `tenant_id uuid NOT NULL`, `ndr_event_id uuid NOT NULL`
+- `event_type text NOT NULL DEFAULT 'NDR_INGESTED'`, `status text NOT NULL DEFAULT 'PENDING'`
+- `attempts integer NOT NULL DEFAULT 0`, `available_at timestamptz NOT NULL DEFAULT now()`, `completed_at timestamptz`
+- Lease fields: `lease_owner text`, `lease_expires_at timestamptz`, `fencing_token integer NOT NULL DEFAULT 0`.
+- Unique `(tenant_id,ndr_event_id,event_type)`; composite event FK and tenant RLS ENABLE + FORCE.
+- Checks require owner/expiry only while LEASED and completed_at only when COMPLETED. The app role can SELECT/INSERT/UPDATE, not DELETE.
+- Separate from `outbox_events`, whose aggregate XOR is restricted to an Action or Message.
 
 ### conversations
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `shipment_id uuid NOT NULL`, `ndr_event_id uuid NOT NULL`
@@ -189,7 +207,7 @@
 1. **One conversation per NDR event:** each conversation has exactly one `ndr_event_id`; active uniqueness is enforced by a partial unique index on `(tenant_id,ndr_event_id)`. A shipment can have multiple NDR events and multiple historical conversations.
 2. **Shipment/NDR consistency:** a conversation's `shipment_id` must equal its NDR event's shipment. Enforce with composite unique/FK constraints, not only application logic.
 3. **Tenant isolation:** every FK between tenant-owned tables includes `tenant_id`; use PostgreSQL row-level security as defence in depth, with tenant context set transaction-locally.
-4. **Ingestion atomicity:** persist NDR event and its conversation-start outbox event in one transaction.
+4. **Ingestion atomicity:** persist NDR event, append-only source receipt and NDR ingestion outbox work item in one tenant transaction. A downstream consumer may later create conversation-start intent; that is not part of this persistence write.
 5. **Action atomicity:** persist Action and its TMS outbox event in one transaction.
 6. **Message atomicity:** persist outbound Message and delivery outbox event in one transaction.
 7. **Idempotent actions:** same logical action => same idempotency key and identical payload hash. A changed payload is a new action only after the previous action is terminal/reconciled.
@@ -237,7 +255,7 @@ Use the [ADR-002 action conflict matrix](execution/adr-002-durable-action-execut
 
 ## 7. Implementation gate
 
-ADR-002 and ADR-004 have been accepted for the conservative Phase 1 foundation. The Phase 1 migration is under verification; the schema is not considered deployed or accepted until fresh PostgreSQL migration, RLS, unit/integration and CI checks pass on the reviewed branch head. Live TMS provider guarantees A/B/C remain deferred and unverified.
+ADR-002 and ADR-004 are accepted and the Phase 1 migration is merged. ADR-007 is owner-approved for the Phase 2B internal persistence core. The Phase 2B forward migration and models are submitted in PR #8; they are not considered accepted until fresh PostgreSQL migration, repeat-upgrade, RLS, idempotency, receipt immutability and CI checks pass on the reviewed branch head. Live TMS provider guarantees A/B/C remain deferred and unverified.
 
 
 ## 8. Owner-approved Phase 1 mapping baseline — 2026-12-24
@@ -252,3 +270,10 @@ The owner accepted ADR-002 and ADR-004 on 2026-12-24 and authorized the first ve
 - PostgreSQL RLS is enabled and forced on tenant-owned tables, including `tenants`; each request transaction sets tenant context with transaction-local `set_config` after verifying a signed JWT. Unscoped access returns no tenant-owned rows.
 
 The initial Alembic migration is a frozen baseline once merged. Future schema changes require new revisions; do not edit an applied migration. This Phase 1 foundation does not yet dispatch TMS actions, issue tenant credentials, encrypt payloads in application code, or implement an external identity provider. The runtime requires the deployment to provision a strong JWT signing secret and trusted tenant tokens. Live TMS experiments A/B/C remain deferred; no provider guarantee is inferred from this migration.
+
+
+## 9. Phase 2B physical schema implementation status — 2026-12-24
+
+The Phase 2B forward migration is authored in PR #8 as 0002_phase2b_ingestion, after frozen baseline 0001_phase1. It adds the NDR fingerprint key version, receipt ledger and dedicated NDR ingestion outbox. It applies forced tenant RLS, reuses the existing append-only database trigger for receipts, and tightens table grants for the restricted application role.
+
+The migration is not considered accepted/applied until the PR's fresh PostgreSQL migration, repeat-upgrade, Alembic-head, RLS, idempotency and receipt immutability CI checks pass on the exact reviewed commit. Provider-facing ingress remains disabled.

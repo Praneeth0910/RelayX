@@ -166,3 +166,98 @@ def test_append_only_audit_events_reject_updates(
             connection.execute(
                 update(AuditEvent).where(AuditEvent.id == event_id).values(event_type="TAMPERED")
             )
+
+
+
+def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
+    postgres_engine: Engine, tenant_pair: tuple
+) -> None:
+    from datetime import UTC, datetime
+
+    from pydantic import SecretStr
+
+    from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt, Shipment
+    from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
+    from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
+
+    tenant_a, tenant_b, brand_a, _ = tenant_pair
+    occurred_at = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
+    attempted_at = datetime(2026, 12, 24, 9, 55, tzinfo=UTC)
+    fingerprints = build_ndr_fingerprints(
+        tenant_a,
+        b"stable-provider-identity-fixture",
+        keys={1: SecretStr("integration-only-fingerprint-key-v1")},
+        primary_key_version=1,
+    )
+
+    with Session(postgres_engine) as session:
+        with session.begin():
+            _set_tenant(session, tenant_a)
+            shipment = Shipment(
+                tenant_id=tenant_a,
+                brand_id=brand_a,
+                awb_ciphertext=b"encrypted-awb-test-fixture",
+                awb_lookup_hmac=b"z" * 32,
+                tms_status="NDR",
+            )
+            session.add(shipment)
+            session.flush()
+
+            def build_candidate(source: str, reason: str) -> NdrIngestionCandidate:
+                payload_hash = normalized_payload_hash(
+                    reason_code=reason,
+                    attempt_no=1,
+                    attempted_at=attempted_at,
+                    occurred_at=occurred_at,
+                )
+                return NdrIngestionCandidate(
+                    tenant_id=tenant_a,
+                    shipment_id=shipment.id,
+                    source=source,
+                    reason_code=reason,
+                    attempt_no=1,
+                    attempted_at=attempted_at,
+                    occurred_at=occurred_at,
+                    fingerprints=[
+                        {"key_version": item.key_version, "digest": item.digest}
+                        for item in fingerprints.fingerprints
+                    ],
+                    primary_fingerprint_key_version=1,
+                    normalized_payload_hash=payload_hash,
+                )
+
+            accepted = record_ndr_event(
+                session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE")
+            )
+            duplicate = record_ndr_event(
+                session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE")
+            )
+            conflict = record_ndr_event(
+                session, build_candidate("POLL", "ADDRESS_ISSUE")
+            )
+
+            assert accepted.disposition == "ACCEPTED"
+            assert accepted.outbox_id is not None
+            assert duplicate.disposition == "DUPLICATE"
+            assert duplicate.outbox_id is None
+            assert conflict.disposition == "CONFLICT"
+            assert conflict.outbox_id is None
+            assert session.scalar(select(func.count()).select_from(NdrEvent)) == 1
+            assert session.scalar(select(func.count()).select_from(NdrIngestionReceipt)) == 3
+            assert session.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1
+            receipt_id = accepted.receipt_id
+
+        session.expunge_all()
+        with session.begin():
+            _set_tenant(session, tenant_b)
+            assert session.get(NdrIngestionReceipt, receipt_id) is None
+            assert session.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 0
+
+        with pytest.raises(DBAPIError):
+            with session.begin():
+                _set_tenant(session, tenant_a)
+                session.execute(
+                    update(NdrIngestionReceipt)
+                    .where(NdrIngestionReceipt.id == receipt_id)
+                    .values(disposition="CONFLICT")
+                )

@@ -51,7 +51,7 @@ Build the read-only HTTP adapter and offline contract tests. Do not implement pe
 5. Engineering log, experiment registry, benchmark register and ADR-006 capture exact tested SHA, environment, command, result and limitations.
 6. PR review records independent review and owner disposition.
 
-Phase 2A was accepted by owner merge of PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`. Phase 2B runtime ingestion remains blocked on webhook trust, stable event identity, secret resolution, PII persistence, polling completeness and distributed rate-limit decisions.
+Phase 2A was accepted by owner merge of PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`. Phase 2B internal persistence core is owner-authorized and under implementation; provider-facing webhook/poll ingress remains blocked on authentication, tenant binding, event identity, secret resolution, PII retention, polling completeness and distributed rate-limit decisions.
 
 
 ## 5. Final Phase 2A verification snapshot
@@ -64,7 +64,7 @@ Phase 2A was accepted by owner merge of PR #6 at `4910d726f3f2b7335f4f082a02c73d
 - **One warning:** Starlette TestClient's HTTPX deprecation recommendation to use httpx2; no tests failed. This is tracked as a separate compatibility follow-up.
 - **Additional security checks:** HTTPS-only origin validation; redirect refusal; header-only tenant credential; PII-dropping DTOs; safe errors; 2 MiB bounded streaming; HTTPX AWB/key request log suppression; 24/minute process-local per-key rate limiter.
 - **No live provider evidence:** all HTTP tests used synthetic HTTPX MockTransport fixtures. Provider schema completeness, 30 RPM compliance under real conditions, webhook authentication, event identity, tenant secret resolution and cross-process rate limiting remain unverified.
-- **Disposition:** Phase 2A read-only foundation was accepted and merged by the owner in PR #6. No live TMS request or write was performed. Phase 2B design is tracked separately in [ADR-007](adr-007-ndr-ingestion-contract.md).
+- **Disposition:** Phase 2A read-only foundation was accepted and merged by the owner in PR #6. No live TMS request or write was performed. Phase 2B is tracked in [ADR-007](adr-007-ndr-ingestion-contract.md); its approved internal persistence core is detailed in [the Phase 2B core report](phase-2b-core-report.md).
 
 
 ## 6. Current-main synchronization and final revalidation
@@ -79,3 +79,12 @@ Latest pre-merge sync CI [51573522410](https://github.com/Praneeth0910/RelayX/ac
 PR #6 is merged. The exact main merge commit is `4910d726f3f2b7335f4f082a02c73d4001462c48`; its second parent is PR head `67ad00db59b7b3a6971281017f6be0bd2504f1d9`. Merge-triggered Phase 2, Phase 1 and Phase 0 workflows passed (runs 51574000688, 51574002529, 51574002511 and 51574002517). Phase 2 test suite: 59 passed, one non-blocking deprecation warning, zero failures.
 
 Phase 2B design preflight has begun on `phase/2b-ingestion-contracts`. See [ADR-007](adr-007-ndr-ingestion-contract.md) and [the preflight report](phase-2b-preflight-report.md). Runtime implementation is still blocked; no webhook or polling worker has been enabled.
+
+
+## 8. Phase 2B approval and implementation handoff — 2026-12-24
+
+PR #7 merged into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. The owner reviewed ADR-007 and explicitly approved the Phase 2B contract. Implementation is isolated on phase/2b-durable-ingestion-core and submitted in PR #8.
+
+The first core adds a versioned tenant-scoped event fingerprint, an append-only PII-minimal source receipt, a dedicated NDR ingestion outbox, forced tenant RLS, least-privilege table grants, and a transaction-owned persistence service. It preserves accepted/duplicate/conflict dispositions and creates exactly one outbox item only for a newly accepted NDR event. The existing Action/Message outbox is unchanged.
+
+Provider authentication, trusted endpoint-to-tenant resolution, stable external event identity/fallback field composition, secret-manager integration, raw PII/quarantine retention, stable polling cursor/completeness, distributed rate limiting and poller leases remain unverified and are not enabled. No live provider request, customer message, or TMS write was performed.

@@ -1,8 +1,8 @@
-# RelayX — Phase 2B Ingestion Contract Preflight
+# RelayX — Phase 2B Ingestion Contract Preflight (historical design-stage report)
 
 - **Phase:** 2 — TMS integration & NDR event ingestion
 - **Increment:** 2B design preflight — webhook trust and durable ingestion
-- **Status:** IN PROGRESS — design proposal only; runtime implementation blocked
+- **Status:** COMPLETED — preflight merged; ADR-007 subsequently approved for internal core
 - **Branch:** `phase/2b-ingestion-contracts`
 - **Base:** Phase 2A merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48`
 - **Related PR:** [#6](https://github.com/Praneeth0910/RelayX/pull/6), merged 2026-12-24
@@ -56,9 +56,9 @@ The design explicitly avoids assuming a webhook signature format, delivery ID, r
 - No customer messages, TMS writes, synthetic shipments, payment changes, RTO or opt-out actions.
 - P0-TMS-A/B/C remain deferred and unverified under ADR-002.
 
-## 6. Next gate
+## 6. Original next gate — superseded by owner approval
 
-Obtain owner/engineering review of ADR-007 and resolve provider-dependent questions with authoritative contract evidence. After that, implement the smallest Phase 2B slice with offline fixtures and PostgreSQL tests. Keep webhook and poll workers disabled until the acceptance matrix in ADR-007 is met.
+The owner review of ADR-007 has now been completed and the Phase 2B internal persistence core authorized. The provider-dependent questions remain separate enablement gates. The current implementation and its CI evidence are tracked in the Phase 2B core report and PR #8.
 
 
 ## 7. Final design-branch validation — 2026-12-24
@@ -72,3 +72,17 @@ Tested branch head: `06c06aaf9851427b13c952b99fcfc458d02e88b7`.
 - These checks validate repository compatibility and existing foundations only. They do not establish webhook trust, provider event identity, polling completeness, secret-manager behavior, live TMS rate compliance or PII handling against real provider payloads.
 
 **Disposition:** PR #7 is ready for design review. Phase 2B runtime implementation remains blocked pending provider/owner decisions listed in ADR-007.
+
+
+## 8. Owner approval and implementation handoff — 2026-12-24
+
+PR #7 merged into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. The owner reviewed ADR-007 and explicitly approved the Phase 2B contract in this conversation. This closes the design-preflight review gate and authorizes the internal durable-ingestion core.
+
+Implementation is proceeding on phase/2b-durable-ingestion-core in PR #8:
+- Versioned tenant-domain-separated HMAC fingerprint helpers with active-key rotation overlap.
+- Forward Alembic migration 0002 adding fingerprint_key_version, append-only ndr_ingestion_receipts and dedicated ndr_ingestion_outbox.
+- Forced RLS, tenant policies, append-only receipt trigger and table-specific grants/revokes.
+- Tenant-context-checked transaction-owned persistence service with accepted/duplicate/conflict receipt outcomes and one outbox item for a newly accepted NDR event.
+- Model, migration, identity and PostgreSQL integration test additions.
+
+The earlier design-preflight tests are not evidence for these new runtime primitives; PR #8 CI is the validation gate. Provider-facing webhook authentication/tenant binding/replay and polling completeness remain independently gated. No webhook route, poller, live TMS request, credential, raw customer payload, customer message or TMS write is enabled.
