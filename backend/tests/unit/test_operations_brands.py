@@ -12,7 +12,6 @@ from app.core.operator_auth import (
 from app.db.models import Brand
 from app.db.session import get_operator_session
 from app.main import create_app
-
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
