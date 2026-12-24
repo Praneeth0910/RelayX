@@ -22,7 +22,7 @@ class NdrIngestionCandidate(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     tenant_id: UUID
     shipment_id: UUID
-    source: Literal["WEBHOOK", "POLL"]
+    source: Literal["POLL"]
     reason_code: str = Field(min_length=1, max_length=80)
     attempt_no: int | None = Field(default=None, ge=0)
     attempted_at: datetime | None = None
@@ -39,6 +39,13 @@ class NdrIngestionCandidate(BaseModel):
         if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise ValueError("timestamps must be timezone-aware")
         return value
+
+    @field_validator("reason_code")
+    @classmethod
+    def require_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("reason_code must not be blank")
+        return value.strip()
 
     @model_validator(mode="after")
     def validate_identity(self):
