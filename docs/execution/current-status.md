@@ -52,7 +52,7 @@ These are branch contents. The migration, PostgreSQL RLS behavior and test suite
 Recent CI has repeatedly exposed real issues. Failed runs remain recorded in the engineering log and experiment registry; they are not hidden or counted as passes.
 
 - Completed CI failures include Ruff import/format errors and an initial frozen migration snapshot future-import error. Those exact issues have corrective commits.
-- The last observed failures were Ruff lint on 6fcbb73 and Ruff format on 44d2398. Both were corrected in later commits.
+- The latest PostgreSQL run passed compile, Ruff lint and Ruff format, then failed on duplicate ActionAttempt FK naming. The redundant FK was removed from live and frozen metadata and a uniqueness test was added.
 - Runs 51564011286 and 51564005561 were queued for latest head d908738; their final outcomes must be verified.
 - PostgreSQL migration, migration-head idempotence, the expanded unit suite and RLS tests are still pending a green run on the latest head.
 
@@ -83,3 +83,7 @@ Phase 1 is not ready for review until all of the following pass on one identifie
 8. Independent review is recorded and a PR is opened for owner review.
 
 Phase 2 must not start until you review and accept Phase 1. No migrations or code from this branch have been merged into main.
+
+
+- **Latest migration failure:** [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) — duplicate PostgreSQL constraint name on ActionAttempt; correction is on current branch head.
+- **Current CI:** a new run on head 44b05b5 is required; do not claim migration/test success yet.
