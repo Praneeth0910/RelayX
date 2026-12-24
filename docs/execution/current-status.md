@@ -52,3 +52,8 @@ Phase 0 is **not yet accepted**. Do not start Phase 1 until:
 4. The owner accepts or revises ADR-002 and explicitly accepts any deferred provider risks.
 
 No live TMS experiment, migration, backend application feature or Phase 1 task is claimed as complete.
+
+
+## Canonical conversation status contract
+
+Proposed ADR-004 defines nine active states (`NDR_RECEIVED`, `CONTACT_PENDING`, `ACTIVE`, `REMINDER_SENT`, `NEEDS_CLARIFICATION`, `AWAITING_CONFIRMATION`, `ACTION_PENDING`, `HUMAN_QUEUE`, `HUMAN_ACTIVE`) and three terminal states (`RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`). Action uncertainty (`UNKNOWN_OUTCOME`, `RECONCILING`) remains separate. Automated consistency checks are in `scripts/validate_docs.py` and `scripts/tests/test_validate_docs.py`; the new CI run is pending.
