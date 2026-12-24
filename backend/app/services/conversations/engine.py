@@ -88,6 +88,7 @@ class ConversationContext:
     allowed_actions: frozenset[ActionType] = field(default_factory=frozenset)
     pincode_valid: bool | None = None
     pincode_serviceable: bool | None = None
+    validated_pincode: str | None = None
     address_fields: AddressCorrectionFields | None = None
 
 
@@ -238,11 +239,17 @@ def evaluate_conversation(
     if context.minimum_confidence is not None and not 0.0 <= context.minimum_confidence <= 1.0:
         raise ValueError("minimum_confidence must be between zero and one")
 
-    stop_detected = detect_opt_out(context.customer_message) or (
-        extraction is not None and extraction.intent is CustomerIntent.OPT_OUT
-    )
-    if context.customer_opted_out or context.shipment_opted_out or stop_detected:
-        action_allowed = ActionType.OPT_OUT in context.allowed_actions
+    direct_stop = detect_opt_out(context.customer_message)
+    model_stop = extraction is not None and extraction.intent is CustomerIntent.OPT_OUT
+    consent_already_opted_out = context.customer_opted_out or context.shipment_opted_out
+    if consent_already_opted_out or direct_stop or model_stop:
+        # Only a literal customer STOP phrase can request the separate TMS
+        # opt-out write. A model classification is sufficient to suppress
+        # communication, but never sufficient to authorize an external write.
+        request_tms_opt_out = direct_stop and not consent_already_opted_out
+        action_allowed = (
+            request_tms_opt_out and ActionType.OPT_OUT in context.allowed_actions
+        )
         opt_out_status = (
             context.status
             if context.status
@@ -257,12 +264,13 @@ def evaluate_conversation(
             DecisionKind.SUPPRESS_OUTBOUND,
             reply=ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING,
             status=opt_out_status,
-            action=ActionType.OPT_OUT,
+            action=ActionType.OPT_OUT if request_tms_opt_out else None,
             action_ready=action_allowed,
             suppress=True,
             reason=(
-                "communication suppression takes effect immediately; TMS opt-out intent "
-                + ("is allow-listed for dispatcher submission" if action_allowed else "is not allow-listed")
+                "communication suppression takes effect immediately; "
+                "only an explicit customer phrase plus trusted allowlist can create "
+                "a separate TMS opt-out intent"
             ),
         )
 
@@ -404,6 +412,8 @@ def evaluate_conversation(
                 reason="address correction is missing one or more required fields",
             )
         pincode = validate_pincode_result(
+            requested_pincode=context.address_fields.pincode,
+            validated_pincode=context.validated_pincode,
             valid=context.pincode_valid,
             serviceable=context.pincode_serviceable,
         )
