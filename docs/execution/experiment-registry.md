@@ -140,3 +140,6 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 
 | P1-CI-013 | [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) | 59688ba1651be4c1559eac8493c1f4b3c0c7a64f | PostgreSQL 16 / Python 3.11.18 | FAIL — fresh migration | Compile, Ruff lint and Ruff format passed. Alembic failed because two ActionAttempt FKs generated the same PostgreSQL constraint name. Removed redundant two-column FK; three-column FK remains. Added duplicate-constraint-name unit guard in 44b05b5. Migration-head and DB integration tests were not reached. |
+
+
+| P1-CI-014 | [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) | 12d2ccf6debfa24427bd0d8dccc2609af57272c7 | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — migration + tests PASS; workflow FAIL at final diff-check | Fresh migration succeeded to 0001_phase1; Alembic current reported head; 32 tests passed, 1 Starlette deprecation warning, 0 failures/errors in 0.65s. Final git diff check could not resolve origin/main because checkout did not fetch base branch. Workflow fixed in ef50723. This run predates duplicate-constraint-name unit guard 44b05b5; rerun latest head. |
