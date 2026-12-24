@@ -1,6 +1,6 @@
 # Phase 4 — Conversation Engine
 
-**Status:** PURE-CORE SLICE VERIFIED — exact-head Phase 1 and Phase 2 CI passed on source commit `ed573af5bb957a480d4799b83c7a149c1ba94a4c` (358 and 315 tests respectively). Phase 4 remains **IN PROGRESS / NOT READY FOR REVIEW** for route, persistence, effective-consent and real-provider integration because those dependencies remain blocked by explicit owner/platform decisions.
+**Status:** **PARTIALLY ACCEPTED / IN PROGRESS.** The pure conversation core (PR #44), read-only operator brand APIs (PR #48) and row-locked human-ownership services/Action guards (PR #49) are accepted and merged. This report's pure-core tests remain tied to source `ed573af5bb957a480d4799b83c7a149c1ba94a4c` (Phase 1: 358 passed; Phase 2: 315 passed). Phase 4 as a whole is **NOT COMPLETE**: takeover/release HTTP handlers await SENTINEL's operator-request idempotency store; customer routes, message delivery/consent, provider integration, unified timeline and metrics remain gated.
 
 ## Authorization and base
 
@@ -10,7 +10,7 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). SENTINEL's operator-token verifier and immutable principal are now accepted on `main` via [PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Customer grant/session transport and persistence behaviors remain conditional; no customer or operator routes are implemented in this pure-core milestone.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Latest accepted `main` at this checkpoint: `6ee2562066352b187c0961e67444d9bc4499b250`.
+- Latest accepted `main` at this documentation reconciliation: `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`.
 - FORGE was synchronized to that exact main head by normal two-parent merge commit `12f5819a938d810aebd10dfbe48922edcdc33836`, preserving the tested FORGE head `ed573af5bb957a480d4799b83c7a149c1ba94a4c` as first parent and current main as second parent. No rebase, cherry-pick or force push was used.
 - After synchronization, comparison is **74 commits ahead / 0 behind**, merge base exactly `6ee2562066352b187c0961e67444d9bc4499b250`. The FORGE diff remains exactly the 15 paths listed in this report; the latest mainline change was only `.github/workflows/frontend-validation.yml` and did not overlap FORGE-owned files.
 - The source tests below ran on `ed573af5bb957a480d4799b83c7a149c1ba94a4c`. The merge added only the disjoint accepted mainline workflow change; this report-only update is being followed by another exact-head CI pass so the final branch tip has its own evidence.
@@ -71,11 +71,11 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
 ## Dependencies and explicit exclusions
 
 - **Customer routes:** blocked. No customer grant model/issuer, grant lifecycle, browser session transport or revocation contract exists. Do not expose customer conversation lookup or enumeration routes.
-- **Operator routes:** no route implementation is included in this pure-core milestone. The operator verifier, `OperatorPrincipal`, closed permission vocabulary and tenant-scoped session primitive are now merged on `main` via PR #40. Route wiring remains deferred to a separately authorized application increment; operator login/IdP/BFF session delivery is not provided by PR #40.
+- **Operator routes:** PR #48 implements the two read-only, tenant-scoped, `brand:read`-protected operator brand GET routes. PR #49 adds the accepted row-locked takeover/release service primitives and Action/dispatcher human-ownership guards, but does not add HTTP handlers. Those POST handlers remain blocked until SENTINEL's separately authorized operator-request idempotency store is merged with exact-head PostgreSQL/RLS/concurrency evidence. Operator IdP/login/token issuance and browser BFF/session delivery remain unprovided.
 - **Message persistence/idempotency:** SENTINEL confirms Message + message-linked Outbox can be atomically inserted, but strict client idempotency/payload-conflict semantics are not implemented. Do not invent a new idempotency or delivery model from FORGE paths.
 - **Provider delivery state:** not implemented. Outbox `PUBLISHED` is not proof of provider acceptance or delivery.
 - **Consent resolver/suppression worker:** not implemented. Do not claim atomic pending-message suppression or effective consent semantics that do not exist.
-- **Human ownership:** FORGE has an in-branch row-lock service plus action-dispatch guards on `agent/forge-27-human-ownership-service` (not yet merged at this checkpoint). This is row-lock serialization, not optimistic CAS; `updated_at` remains informational. HTTP takeover/release routes remain blocked until persisted idempotency-key/payload-hash replay/conflict semantics are approved and implemented.
+- **Human ownership:** accepted and merged via PR #49 at `c82b36dbdf98a58f1397789f03dd75751f8e813f` (source `171d4cbb5854b46306c7cf2a09dcb45a221cf4a9`). Its Phase 0/1/2 PR-event checks passed; Phase 1 PostgreSQL: 387 passed, 1 warning; Phase 2: 331 passed, 1 warning. It provides transaction-local tenant/RLS-bound takeover/release services, Conversation-first row locks, intervention/audit atomicity and Action creation/claim guards. This is row-lock serialization, not optimistic CAS; `updated_at` remains informational. HTTP routes await SENTINEL's operator-request idempotency store.
 - **Timeline and metrics:** require joins across separate TMS, message, Action/attempt, HumanIntervention and AuditEvent sources; source precedence/timestamps need SENTINEL and owner agreement.
 - FORGE has not modified SENTINEL models, migrations, RLS, session/core/platform files, shared fixtures or PIXEL frontend files. No migrations were created.
 - No real model/provider, TMS, customer messaging, shipment creation, pincode network request, webhook registration or external side effect was performed.
@@ -96,8 +96,8 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
 - **Warnings:** both pytest runs reported the same upstream `StarletteDeprecationWarning` from `fastapi.testclient` about using `httpx` with `starlette.testclient`; tests passed. The GitHub Actions cleanup also emitted a Node `punycode` deprecation warning, separate from pytest.
 - **No failing tests** on the verified source SHA. These counts are from the accepted CI environment (Python 3.11 / PostgreSQL 16 for Phase 1), not local execution.
 - **Final-main synchronization:** merge commit `12f5819a938d810aebd10dfbe48922edcdc33836` contains the exact tested source as first parent plus latest accepted main `6ee2562066352b187c0961e67444d9bc4499b250` as second parent. Because the main delta was workflow-only, application/test source in the checked tree is unchanged. This final report revision triggers Phase 1 and Phase 2 workflows again; their exact-tip run IDs and conclusions will be recorded in FORGE #27 after completion. The earlier 358/315 counts remain tied to `ed573af5bb957a480d4799b83c7a149c1ba94a4c`, not this report revision.
-- **Scope limit:** no customer/operator routes, schema migrations, durable message/idempotency service, effective-consent resolver, provider delivery receipts, human claim/release service or live provider/TMS integration were added. No customer message or shipment write was performed.
-- No Phase 4 PR has been opened. One consolidated PR remains gated on final exact-head CI and owner/platform acceptance of the deferred dependencies.
+- **Pure-core PR #44 scope limit:** it added no customer/operator routes, schema migrations, durable message/idempotency service, effective-consent resolver, provider delivery receipts or live provider/TMS integration. The separate follow-on PR #49 has since added and merged the human claim/release service; it still does not pause customer-message/reminder workers or implement HTTP handlers. No customer message or shipment write was performed.
+- **Accepted Phase 4 increments:** PR #44 (pure core), PR #48 (read-only operator brand APIs) and PR #49 (row-locked human-ownership services) are merged. The Phase 4 program remains IN PROGRESS because the remaining route/persistence/consent/provider and product integration gates are not complete.
 
 ## Next steps
 
