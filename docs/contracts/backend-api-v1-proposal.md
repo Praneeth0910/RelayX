@@ -572,10 +572,10 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 
 | Claim | Status |
 |---|---|
-| Route families, request/response shapes and common API semantics | **OWNER-APPROVED CONTRACT BASELINE** (approval in FORGE #27 comment #8040975618); still not implemented |
+| Route families, request/response shapes and common API semantics | **OWNER-APPROVED CONTRACT BASELINE** (approval in FORGE #27 comment #8040975618); runtime implementation is per-route and summarized below, not implied by this contract alone |
 | Customer conversation grant, issuer, lifetime and revocation | **BLOCKED / SEPARATE OWNER DECISION REQUIRED**; no customer grant model exists |
 | Customer browser transport/session/BFF | **BLOCKED / NOT SELECTED** |
-| Operator principal and permission vocabulary | **ACCEPTED ON MAIN via PR #40**; FORGE route integration remains unimplemented and is deferred from this pure-core milestone |
+| Operator principal and permission vocabulary | **ACCEPTED ON MAIN via PR #40**; read-only brand GET routes are accepted via PR #48 and row-locked human-ownership service primitives via PR #49; other route integration remains gated as shown below |
 | Message + processing Outbox atomic insert | **SUPPORTED BY CURRENT SCHEMA**; strict client idempotency, canonical request hash and changed-payload conflict behavior are **NOT IMPLEMENTED** |
 | Provider message accepted/delivered/failed/suppressed states | **NOT IMPLEMENTED**; Outbox `PUBLISHED` is not provider acceptance |
 | Effective consent resolver and pending-message suppression worker | **NOT IMPLEMENTED**; do not infer opt-in when no record exists |
@@ -587,7 +587,7 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 | Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
 | Customer API implementation | **NOT IMPLEMENTED** on main; customer grant/BFF/session lifecycle remains an owner decision. |
 | Operations API implementation | Two read-only operator brand GET routes are **IMPLEMENTED / MERGED** via PR #48; takeover/release POST handlers and other operator APIs remain unimplemented or blocked as described above. |
-| FORGE Phase 4 conversation engine | **IN PROGRESS** on `agent/forge-27-conversation-engine`; not yet merged |
+| FORGE Phase 4 pure conversation core | **ACCEPTED / MERGED via PR #44**; exact tested head `85d5bb07a3613d37302a5bddd2fa86d83c7b0314`; Phase 0/1/2 passed (Phase 1: 358 tests; Phase 2: 315 tests) |
 | Live TMS writes/customer messaging from this proposal | **NOT PERFORMED / NOT AUTHORIZED** |
 
 Persistence statuses above reflect SENTINEL's repository-backed assessment in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). FORGE will not invent the missing idempotency, delivery, consent, CAS or customer-grant behavior.
@@ -595,7 +595,7 @@ Persistence statuses above reflect SENTINEL's repository-backed assessment in [#
 ## 10. Review and handoff status
 
 1. **Owner/orchestrator:** route families and common semantics are approved as the v1 baseline. Further owner decisions are still required for the customer grant/session lifecycle and any schema changes for message idempotency/delivery events. Runtime endpoints must not be labelled implemented until code and exact-head tests exist.
-2. **SENTINEL #30:** the current schema/persistence assessment is recorded in comment #8041273773. The operator verifier/principal and permission vocabulary are accepted on main via PR #40. SENTINEL's human ownership lock-order recommendation is recorded in #27 comment #8041652232; FORGE still needs to implement/test the claim/release service in a separately authorized increment. Consent and delivery services remain unimplemented.
+2. **SENTINEL #30:** the current schema/persistence assessment is recorded in comment #8041273773. The operator verifier/principal and permission vocabulary are accepted on main via PR #40. SENTINEL's human ownership lock-order recommendation is recorded in #27 comment #8041652232; FORGE's takeover/release service primitives and Action guards are accepted via PR #49. The remaining HTTP handlers await SENTINEL's owner-authorized operator-request idempotency store. Consent and delivery services remain unimplemented.
 3. **PIXEL #28:** review request/response fields, message semantics, timeline source labels/order, masked fields, queue filters/pagination and metric denominator/window. Keep all surfaces disconnected until the corresponding runtime endpoints and authentication contracts are implemented.
 
 The approved API shape is the baseline for Phase 4 implementation; conditional security and persistence behavior remains explicitly blocked.
