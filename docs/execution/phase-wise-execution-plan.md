@@ -628,7 +628,7 @@ This addendum supersedes earlier sequential process steps wherever they create d
 - Dry-run defaults on and must never issue network requests.
 - Tenant write enablement defaults off.
 - Action types must be explicitly allowlisted.
-- Existing read-only \`TmsClient\` remains read-only; write operations use a separate adapter.
+- Existing read-only `TmsClient` remains read-only; write operations use a separate adapter.
 - Unknown outcomes enter reconciliation; never blindly retry.
 - A retry requires endpoint-specific proof of non-application and safety, and reuses the same logical action, idempotency key and exact payload.
 - No live TMS operation is enabled by this slice.

@@ -215,11 +215,11 @@ Production poll activation remains gated on selected secret-manager/KMS integrat
 
 ## 2026-12-24 implementation update — code-first lifecycle slice
 
-- Baseline before implementation: \`main\` at \`d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c\`; PR #22 merged, no open PRs observed.
+- Baseline before implementation: `main` at `d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c`; PR #22 merged, no open PRs observed.
 - Added canonical Python lifecycle enums and pure conversation/action transition guards.
-- Added recovery classification with explicit provider-evidence requirements. Unknown results enter \`UNKNOWN_OUTCOME\`; transport failures, malformed 2xx responses, 5xx, redirects and non-proven 4xx/429 outcomes are treated conservatively.
+- Added recovery classification with explicit provider-evidence requirements. Unknown results enter `UNKNOWN_OUTCOME`; transport failures, malformed 2xx responses, 5xx, redirects and non-proven 4xx/429 outcomes are treated conservatively.
 - Added fail-closed write controls: dry-run, global enablement, tenant enablement and action-type allowlist.
-- Runtime defaults: \`TMS_WRITES_ENABLED=false\`, \`TMS_DRY_RUN=true\`.
-- The existing read-only \`TmsClient\` remains unchanged; no outbound write network call is enabled by this slice.
+- Runtime defaults: `TMS_WRITES_ENABLED=false`, `TMS_DRY_RUN=true`.
+- The existing read-only `TmsClient` remains unchanged; no outbound write network call is enabled by this slice.
 - This is a pure domain/policy slice, not yet a database-backed dispatcher. Action persistence, one-shot permits, leases/fencing, endpoint write adapters, reconciliation worker wiring and full PII integration remain subsequent work.
 - Tests were added for status vocabulary alignment, state transitions, safe retry evidence, response classification, reconciliation and write-control defaults. Exact CI results will be attached to the PR after workflows complete.

@@ -483,7 +483,7 @@ The current experiment register now marks the liveness, fresh migration, migrati
 
 **Execution change:** The architecture review showed that the accepted state and recovery decisions were ready to implement. We removed standalone governance/documentation phases and began with executable domain logic.
 
-**Baseline:** \`d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c\` on \`main\`; PR #22 merged; no open PRs observed.
+**Baseline:** `d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c` on `main`; PR #22 merged; no open PRs observed.
 
 **Implemented in this slice:**
 - Python enums aligned with canonical database states.
