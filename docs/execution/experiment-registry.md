@@ -68,3 +68,6 @@ For every run, append an entry with:
 | P0-DOC-001 | Canonical conversation state consistency | `scripts/validate_docs.py`; stdlib unittest in `scripts/tests/test_validate_docs.py`; CI on Ubuntu + Windows | Schema CHECK equals all 12 statuses; active partial index equals 9 non-terminal states; workflow and diagram gallery include all states and human transitions; obsolete conversation-state values absent from active index | PENDING CI on current branch head |
 
 This is a documentation consistency test only. It does not test application runtime transitions or an applied SQL migration.
+
+
+| P0-OFF-010 | Final hardened proxy + network guard cross-platform suite | PR head `b67803ac197035554d553a40bc3abdf4e8df44e0`; GitHub Actions Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9 | PASS-CI: 20/20 proxy tests on each OS; compileall and `git diff --check` passed. Only loopback hosts observed. Ubuntu `sendmsg=enabled`; Windows `sendmsg=not available`. | [Push run 51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957), [PR run 51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228). Not a live TMS or OS-level network sandbox test. |
