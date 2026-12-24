@@ -222,3 +222,12 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - **Workflow conclusion:** FAIL only at `git diff --check origin/main...HEAD` because the checkout had no `origin/main` tracking ref. This is a CI setup failure after the migration and tests succeeded, not a source-code failure.
 - **Correction:** commit `ef50723e8b097fbabac1d5c8fe15e80e61292f0f` adds an explicit fetch of `refs/heads/main` into `refs/remotes/origin/main` before diff-check. It also makes docs/execution and docs/database-schema.md changes trigger Phase 1 CI.
 - **Important limitation:** this passing database run predates the extra duplicate-constraint-name unit guard added in `44b05b5`; a fresh run on the newest branch head must pass all gates before Phase 1 is ready for review.
+
+
+### 2026-12-24 — CI base-ref fix and final Ruff formatting of the integrity guard
+
+- The previous run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) demonstrated that fresh PostgreSQL migration, Alembic head verification and all 32 then-current tests passed. It concluded FAIL only because `origin/main` was not fetched before the final diff-check.
+- CI workflow commit `ef50723e8b097fbabac1d5c8fe15e80e61292f0f` adds an explicit fetch of `main` and expands Phase 1 workflow path filters to include execution docs and the physical schema doc.
+- The first runs with the fetch fix ([51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728), [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041)) were on intermediate heads and failed Ruff format because the new duplicate-constraint-name test used a multi-line list comprehension. That is corrected in `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`.
+- Latest code head: `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`. New run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) was queued at last inspection.
+- Acceptance remains pending until the exact latest-head run passes compile, Ruff, fresh migration, Alembic head, all PostgreSQL tests and fetched-base diff-check. The earlier 32-test pass is partial evidence because it predates the new duplicate-name guard test.
