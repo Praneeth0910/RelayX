@@ -7,12 +7,12 @@
 - Owner approval: 2026-12-24 in the FORGE conversation; kickoff communicated in [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27) and [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32).
 - Orchestrator authorization: [Phase 4 scope and constraints](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040737036), refined by review findings [#8041104934](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041104934) and [#8041191658](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041191658).
 - Accepted Phase 3B dispatcher: [PR #37](https://github.com/Praneeth0910/RelayX/pull/37).
-- Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). Operator/customer auth and persistence elements remain conditional; route proposals are not implemented.
+- Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). SENTINEL's operator-token verifier and immutable principal are now accepted on `main` via [PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Customer grant/session transport and persistence behaviors remain conditional; no customer or operator routes are implemented in this pure-core milestone.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Reconciled source head for this checkpoint: `3dcba3fe9505e487d3ee5f4f4b55f1b578ca0bce`.
-- Compare at that source head: 62 commits ahead / 0 behind; exact merge base is the recorded main SHA.
-- This report-only update is based on the source head above. The resulting documentation commit SHA is published in FORGE issue #27 because a commit cannot contain its own resulting SHA. No application source changed in this reconciliation.
+- FORGE source head before this documentation reconciliation: `50227f83496b0686d30f2e776b5eb91120870c10`.
+- At that head, comparison against current `main` (`02029fcead47221b5d50f7afd474b23d3f25ae79`) was 63 commits ahead / 64 behind, with merge base `9a83b8d870e9811de9384ff94cb523c7c235d6d3`. The divergence is due to SENTINEL PR #40 landing on `main`; the 15 FORGE-changed paths do not overlap the 12 paths changed by PR #40.
+- The branch has not yet been synchronized with the new main head. No rebase/merge was attempted because this execution environment lacks a repository checkout and the GitHub Git Trees API needed to construct a safe merge tree. The resulting documentation commit SHA is published in FORGE issue #27; no application source changed in this reconciliation.
 
 ## Implemented in the FORGE branch
 
@@ -70,7 +70,7 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
 ## Dependencies and explicit exclusions
 
 - **Customer routes:** blocked. No customer grant model/issuer, grant lifecycle, browser session transport or revocation contract exists. Do not expose customer conversation lookup or enumeration routes.
-- **Operator routes:** blocked. SENTINEL's operator principal implementation/test contract is on an unmerged branch and is not accepted for route use.
+- **Operator routes:** no route implementation is included in this pure-core milestone. The operator verifier, `OperatorPrincipal`, closed permission vocabulary and tenant-scoped session primitive are now merged on `main` via PR #40. Route wiring remains deferred to a separately authorized application increment; operator login/IdP/BFF session delivery is not provided by PR #40.
 - **Message persistence/idempotency:** SENTINEL confirms Message + message-linked Outbox can be atomically inserted, but strict client idempotency/payload-conflict semantics are not implemented. Do not invent a new idempotency or delivery model from FORGE paths.
 - **Provider delivery state:** not implemented. Outbox `PUBLISHED` is not proof of provider acceptance or delivery.
 - **Consent resolver/suppression worker:** not implemented. Do not claim atomic pending-message suppression or effective consent semantics that do not exist.
@@ -89,20 +89,20 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
   - `backend/tests/unit/test_conversation_turn_processor.py`
 - Authored safety coverage in `backend/tests/safety/test_conversation_safety.py`.
 - Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries (including UTC-to-IST date rollover), refusal clarification, COD/prepaid confirmation, exact-pincode matching and mismatch rejection, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, localized template coverage, human takeover, duplicate action suppression and skipping the LLM when an action is already pending.
-- **Source revision for this verification checkpoint:** `3dcba3fe9505e487d3ee5f4f4b55f1b578ca0bce` (62 ahead / 0 behind the accepted main base).
+- **Source revision for this verification checkpoint:** `50227f83496b0686d30f2e776b5eb91120870c10`; at this source head, comparison with current main `02029fcead47221b5d50f7afd474b23d3f25ae79` was 63 ahead / 64 behind (merge base `9a83b8d870e9811de9384ff94cb523c7c235d6d3`).
 - **Local runner preflight:** Python 3.13.5, pytest 9.0.2 and Pydantic 2.13.5 are present, but this execution environment has no RelayX checkout. `git ls-remote https://github.com/Praneeth0910/RelayX.git refs/heads/agent/forge-27-conversation-engine` failed with `Could not resolve host: github.com`; repository sources therefore could not be staged for local execution.
 - **Exact unit + safety suite:** NOT RUN — no test count or pass is claimed. Pytest being installed is not test evidence.
 - **Ruff check/format:** NOT RUN — Ruff is not installed in the runner and package retrieval is unavailable while DNS is failing.
 - **compileall:** NOT RUN — no local checkout/source tree is available to compile.
 - **PostgreSQL/integration:** NOT RUN — outside this pure-core checkpoint and no local repository/DB runner is available.
-- **GitHub Actions:** the exact source SHA has no push workflow runs and no combined commit statuses. This is **NO CI EVIDENCE**, not a pass.
-- **Engineering decision:** do not add a temporary FORGE-owned CI workflow or change shared CI/platform files to bypass the missing runner; keep the verification gate explicit and wait for an owner-accepted runner path.
+- **GitHub Actions:** the exact source SHA has no push workflow runs and no combined commit statuses. PR #40 has now added the `agent/**` triggers to Phase 1/2 workflows on `main`, but those workflow updates are not yet present on the diverged FORGE branch. This is **NO CI EVIDENCE**, not a pass.
+- **Engineering decision:** do not add a temporary FORGE-owned CI workflow or change shared CI/platform files to bypass the missing runner. Synchronize with accepted `main` before using the owner-approved agent CI, then rerun the exact-head checks.
 - No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
 
 ## Next steps
 
 1. Complete local/static review and reconcile any test/format feedback.
-2. Receive PIXEL's API response-shape review and SENTINEL's accepted operator/persistence service contracts.
-3. Keep customer and operator routes blocked until their separate auth gates are accepted.
+2. Keep the branch synchronization with PR #40's accepted mainline changes explicit; the current API/LLM pure-core source has not yet been tested on the new mainline.
+3. Keep customer routes blocked on the missing grant/session/revocation contract. Keep operator routes out of this pure-core milestone even though the verifier/principal primitive is now accepted on main.
 4. Implement only persistence behavior supported by the actual SENTINEL service contracts; request owner approval before any schema/idempotency/delivery-state migration.
 5. Complete full Phase 4 unit/safety/contract/evaluation verification, then open one consolidated PR for owner review.
