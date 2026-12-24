@@ -5,7 +5,8 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+from uuid import UUID
 from typing import TypeAlias
 from pydantic import SecretStr
 
@@ -25,12 +26,15 @@ class NdrFingerprintSet:
 
 
 def build_ndr_fingerprints(
+    tenant_id: UUID,
     canonical_identity: bytes,
     *,
     keys: Mapping[int, KeyMaterial],
     primary_key_version: int,
 ) -> NdrFingerprintSet:
     """Only provider-confirmed stable fields may enter canonical_identity."""
+    if not isinstance(tenant_id, UUID):
+        raise ValueError("tenant_id must be a UUID")
     if not isinstance(canonical_identity, bytes) or not canonical_identity:
         raise ValueError("canonical_identity must be non-empty bytes")
     if len(canonical_identity) > 2048:
@@ -51,7 +55,12 @@ def build_ndr_fingerprints(
             raise TypeError("key material must be bytes, str, or SecretStr")
         if not key:
             raise ValueError("fingerprint keys must not be empty")
-        domain = b"relayx:ndr-event-fingerprint:v1\x00" + version.to_bytes(4, "big") + b"\x00"
+        domain = (
+            b"relayx:ndr-event-fingerprint:v1\x00"
+            + tenant_id.bytes
+            + version.to_bytes(4, "big")
+            + b"\x00"
+        )
         results.append(VersionedFingerprint(version, hmac.new(key, domain + canonical_identity, hashlib.sha256).digest()))
     return NdrFingerprintSet(primary_key_version, tuple(results))
 
@@ -67,8 +76,8 @@ def normalized_payload_hash(
     fields = {
         "reason_code": reason_code,
         "attempt_no": attempt_no,
-        "attempted_at": attempted_at.isoformat() if attempted_at else None,
-        "occurred_at": occurred_at.isoformat(),
+        "attempted_at": attempted_at.astimezone(timezone.utc).isoformat() if attempted_at else None,
+        "occurred_at": occurred_at.astimezone(timezone.utc).isoformat(),
         "external_ndr_id": external_ndr_id,
     }
     raw = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
