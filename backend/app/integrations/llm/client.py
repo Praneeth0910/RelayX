@@ -50,7 +50,9 @@ class ConversationInterpreter:
         if self._provider is None:
             raise LLMNotConfigured("no approved LLM provider is configured")
         if not is_redacted_text(customer_text):
-            raise TypeError("customer_text must be created by the trusted PII redaction boundary function")
+            raise TypeError(
+                "customer_text must be created by the trusted PII redaction boundary function"
+            )
 
         prompt_payload = {
             "prompt_version": PROMPT_VERSION,
