@@ -181,7 +181,7 @@ The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotenc
 
 The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the read-only TMS contract and fault suite.
 
-A current-main Actions query returned no recent workflow runs for the inspected main ref in this reconnaissance. Historical successful run IDs are recorded in project status documents, but no new green run for the post-PR-33 main SHA was established here.
+During the initial reconnaissance, the Actions query for main at the pre-PR-33 baseline returned no recent workflow runs. I did not independently query Actions for the post-PR-33 SHA in this pass. Historical successful run IDs are recorded in project status documents; no green run is claimed for the new documentation branch until its PR checks complete.
 
 **NOT IMPLEMENTED / DEPENDENT:** frontend build/lint/type/test CI is not configured. `frontend/package.json` is empty on the inspected source baseline. PIXEL's approved direction is now Next.js App Router, React, strict TypeScript, Tailwind and the agreed test stack; exact commands must be coordinated with PIXEL before CI is changed.
 
