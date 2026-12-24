@@ -13,7 +13,7 @@
 | Targeted secret scan | 135 files; 8 pattern classes; 0 non-placeholder matches | Same report/source | PASS-REPORTED; not full secret-scanner coverage |
 | New fragment regression | Pending | `phase/0-security-hardening` | NOT YET MEASURED |
 | New `sendmsg` guard | Pending / platform-dependent | `phase/0-security-hardening` | NOT YET MEASURED |
-| Cross-platform CI | In progress; run 51545888619 | GitHub Actions | IN-PROGRESS |
+| First cross-platform CI attempt | Both Ubuntu and Windows jobs failed at the child-process success-string assertion; compile step passed and unittest suite did not run | [Run 51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619) | FAIL; runner assertion fixed in commit `62c0106`; retry pending |
 
 The 43-test result in the original baseline is pre-remediation. The 44-test result is the earlier post-remediation full-suite candidate. Do not add these counts together. The current branch adds one proxy regression and extends the network guard; its results must be read from the new CI run.
 
