@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     app_name: str = "RelayX"
     app_version: str = "0.1.0"
     log_level: str = "INFO"
-    database_url: str = "postgresql+psycopg://relayx:relayx@localhost:5432/relayx"
+    database_url: str = "postgresql+psycopg://relayx_app:relayx_app@localhost:5432/relayx"
+    migration_database_url: SecretStr | None = None
     auth_jwt_secret: SecretStr
     auth_jwt_issuer: str = "relayx"
     auth_jwt_audience: str = "relayx-api"
