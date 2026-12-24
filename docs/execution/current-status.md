@@ -29,7 +29,8 @@
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
 - **Phase 1 verification:** [Phase 1 push CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), [PR CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), [Phase 0 regression CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) — all succeeded.
-- **Current work branch:** phase/2-tms-read-client, created directly from the Phase 1 merge commit. It is being synchronized with current main before PR creation.
+- **Current work branch:** phase/2-tms-read-client; synchronized with current main by merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc` (main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1` is the second parent). Compare: 55 ahead, 0 behind.
+- **Latest sync-head CI:** [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) — success; 59 tests passed.
 - No open pull requests existed when Phase 2 work began.
 
 ## Phase 1 delivered
