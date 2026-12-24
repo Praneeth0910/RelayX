@@ -590,3 +590,25 @@ The Phase 3B branch `phase/3b-durable-action-dispatcher` was brought through its
 - Phase 2 TMS [run 51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested commit `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: strict Ruff lint/format, compile, TMS contract/unit tests and patch check passed; **182 tests passed, one non-blocking Starlette deprecation warning**.
 
 The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. They do not replace the final PR-head matrix. The consolidated PR must rerun Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS on one exact head before the phase is considered ready for owner review. No live TMS operations or customer messages were performed.
+
+---
+
+## 2026-12-24 — Phase 3B durable action dispatcher accepted and merged
+
+- **Owner acceptance:** PR [#37](https://github.com/Praneeth0910/RelayX/pull/37) was merged by the project owner at 2026-12-24 17:11:45 UTC.
+- **Merge commit / new main:** `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- **Exact tested PR head:** `d83f8280ef546b4c452b348c9f3103291d6c16ed`.
+- **Phase 0 offline CI:** [run 51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020) passed on Ubuntu and Windows. Each OS ran 20 loopback-guarded proxy tests with 0 failures/errors; documentation validator passed.
+- **Phase 1/PostgreSQL CI:** [run 51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916) passed strict compile, Ruff lint/format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head, backend/PostgreSQL tests (**220 passed, 1 deprecation warning**) and patch whitespace.
+- **Phase 2/TMS CI:** [run 51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017) passed strict compile, Ruff lint/format, TMS unit/contract suite (**182 passed, 1 deprecation warning**) and patch whitespace.
+- **Implementation:** migration `0003_action_dispatch_runtime`; atomic Action/Outbox intent; stable idempotency and payload hash; shipment-level conflict/single-flight gates; `SKIP LOCKED` claim; STARTED attempt and one-shot permit; lease/fencing; commit-before-network worker; immediate persisted-control/lease preflight; fenced result recording; expired-permit recovery; explicit human-authorized same-key retry; protected prepaid link sink.
+- **Safety and limitations:** process/global, tenant and brand/action gates remain fail-closed; writes disabled by default and dry-run enabled. The provider does not accept RelayX fence tokens, so no exactly-once guarantee is made. Ambiguous outcomes without fresh endpoint-correlated evidence remain UNKNOWN_OUTCOME/HUMAN_REVIEW. No live TMS requests, shipment writes, webhook registrations or customer messages were used.
+- **Gate disposition:** Phase 3B is ACCEPTED / MERGED. Phase 4 may now build on the accepted dispatcher. Do not rewrite migration 0003; follow-up schema changes require a new reviewed migration.
+
+## 2026-12-24 — Multi-agent workstream handoff after Phase 3B
+
+- FORGE was authorized for Phase 4 conversation-engine and backend API contract work from main `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- PIXEL remains on M1 frontend foundation; lockfile and exact-head frontend checks remain outstanding.
+- SENTINEL's bounded provider-neutral OIDC/JWKS operator-token verification was explicitly approved by the owner on 2026-12-24. It remains separate from IdP selection, login/token issuance, browser BFF/cookies and customer grants.
+- SENTINEL platform authentication tests are assigned to `backend/tests/platform/**` to avoid conflict with FORGE's unit/contract/safety tests.
+- All agent dependencies and scope changes are recorded in GitHub Issues #27–#32 and the shared `AGENTS.md` / coordination agreement.

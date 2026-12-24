@@ -3,28 +3,33 @@
 **Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
-## At a glance
+## At a glance — current snapshot 2026-12-24
 
 | Workstream | Status | Evidence |
 |---|---|---|
-| Phase 0 baseline and offline hardening | ACCEPTED / MERGED | PRs #2, #3 and #4 on main |
-| ADR-002 — durable action execution | ACCEPTED | Owner approved; TMS provider experiments A/B/C remain deferred/unverified |
-| ADR-004 — canonical conversation states | ACCEPTED | Nine active and three terminal statuses; documentation validator in CI |
-| ADR-005 — backend technology and tenant boundary | ACCEPTED | Implemented in Phase 1 |
-| Phase 1 backend foundation | ACCEPTED / MERGED | PR #5 merged at fccdc98d0d8a370cee8e87b2483ae19d807e5da1 |
-| Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
-| Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
-| Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
-| Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
-| Phase 2B outbox lease/recovery | ACCEPTED / MERGED | PR #13 merged at `225b0a770e74b963090561371b2e58c59187854a`; 82 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. Docs-only PR #14 merged at `47621e3552b594a7d50ac24efce6614d6e5840d4`. |
+| Phase 0 baseline and offline hardening | ACCEPTED / MERGED | PRs #2, #3 and #4; Phase 0 exact PR-head regression also passed in run [51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020). |
+| ADR-002 — durable action execution | ACCEPTED | Owner approved; provider experiments A/B/C remain deferred/unverified. |
+| ADR-004 — canonical conversation states | ACCEPTED | Canonical conversation and action lifecycles; documentation validator remains in CI. |
+| ADR-005 — backend technology and tenant boundary | ACCEPTED | FastAPI, SQLAlchemy, PostgreSQL RLS, least-privilege runtime and separate migration role. |
+| Phase 1 backend foundation | ACCEPTED / MERGED | PR #5; subsequent exact Phase 3B PR-head PostgreSQL run passed 220 tests. |
+| Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6; historical 59-test suite passed. |
+| Phase 2B durable NDR ingestion and outbox lifecycle | ACCEPTED / MERGED | PRs #10 and #13; historical PostgreSQL, Phase 2 and Phase 0 checks passed. |
+| Phase 3A guarded TMS write adapter | IMPLEMENTED / MERGED | PR #24 and import correction PR #26; the Phase 3B exact-head TMS contract suite later passed, but provider guarantees remain unverified. |
+| Phase 3B durable action dispatcher | **ACCEPTED / MERGED** | PR #37 merged at `e4af83d8b3343eac1023dfe004fdf24b9340a129`; exact tested head `d83f8280ef546b4c452b348c9f3103291d6c16ed`; Phase 0/1/2 exact-head workflows all passed. |
+| Phase 4 conversation engine / backend API contracts | AUTHORIZED / IN PROGRESS | FORGE authorized on #27 from current main; implementation and API contracts not yet verified as complete. |
+| PIXEL M1 frontend foundation | IN PROGRESS / NOT READY FOR REVIEW | Branch `agent/pixel-28-frontend-foundation`; lockfile, clean install and exact-head frontend CI remain pending. |
+| SENTINEL operator-auth platform core | IN PROGRESS / NOT READY FOR REVIEW | Owner-authorized branch `agent/sentinel-30-operator-auth-core`; verifier/config/session code exists, but dedicated platform tests and exact-head CI are still required. |
+| 300-case evaluation harness | IN PROGRESS | Pilot pack auditor and structured-prediction evaluator exist; runtime evaluation awaits conversation engine integration. |
+| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or used during Phase 3B. |
 
-| Phase 3A guarded TMS write adapter | IMPLEMENTED / MERGED; CI FOLLOW-UP | PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`; separate five-endpoint adapter, no live writes. PR #26 merged at `f7a7bca355b0a6d0f783d6a831e7892cf575d654`. Exact PR #26 checks still report two Ruff I001 import findings; backend/TMS tests have not reached execution. The Phase 3B branch carries the corrected import order. |
-| Conversation/action lifecycle rules | IMPLEMENTED / MERGED | PR #23 merged at `945c937d4e673a9a131de94cd785de7d076b98e7`; pure state guards, recovery registry and write controls. CI check results were not surfaced at merge time. |
-| Phase 3B durable action dispatcher | IN PROGRESS | Branch `phase/3b-durable-action-dispatcher` from `f7a7bca`; migration 0003, action/outbox version binding, durable claim/permit/result/reaper services, worker/executor and PostgreSQL tests are being implemented. No live TMS writes. CI not yet run on this branch. |
-| Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
-| Frontend / Operations console | NOT STARTED | Scaffolds only |
-| 300-case evaluation harness | IN PROGRESS | Pilot pack v1.1 local ZIP auditor + structured-prediction evaluator added; 300-case runtime evaluation awaits conversation engine |
-| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation authorized or used in Phase 2A |
+## Current coordination and dependency gates
+
+- **Current `main`:** `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- **Phase 3B:** accepted and merged via PR #37. All three required workflows passed on the exact PR head; see the Phase 3B evidence section below.
+- **FORGE:** Phase 4 conversation engine and versioned backend API contract work authorized. All action writes must use the merged dispatcher. Operator-route integration waits for SENTINEL's tested/accepted operator principal interface. Customer-scoped access grants/BFF remain unapproved.
+- **PIXEL:** M1 remains a disconnected frontend foundation only. No APIs, customer/operator auth, fake business data, fake metrics or operational actions. A lockfile and exact-head frontend CI are mandatory before review.
+- **SENTINEL:** bounded OIDC/JWKS operator-token verification is owner-authorized. It does not include IdP selection, login/token issuance, browser BFF/cookies or customer grants. Dedicated tests belong in `backend/tests/platform/**`.
+- No live TMS writes, webhook registration, real shipment operations or customer messaging are authorized.
 
 ## Repository and merge state
 
@@ -272,18 +277,17 @@ Live dispatch now requires agreement from every policy layer: process/global wri
 
 Tests cover tenant and brand database controls overriding an otherwise permissive caller snapshot. The pre-closeout validation state above is superseded by the strict validation checkpoint below.
 
-## Phase 3B strict CI validation checkpoint — 2026-12-24
+## Phase 3B accepted and merged — 2026-12-24
 
-**Disposition:** Implementation and strict backend validation passed on the Phase 3B candidate. The phase is **READY FOR EXACT PR-HEAD VALIDATION / OWNER REVIEW**, not ACCEPTED or merged.
+**Disposition: ACCEPTED / MERGED by the project owner.**
 
-- Branch: `phase/3b-durable-action-dispatcher`.
-- Base: `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
-- Current branch head at this documentation update: `861b0674b5959299470f52c68412022eab8da5d6`.
-- Strict Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473) on `50d064124369050895543ac986ac1f36aee259f6`: **PASS**. Compile, Ruff lint, strict Ruff format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and patch whitespace all passed; **220 backend/PostgreSQL tests passed, one Starlette deprecation warning**.
-- Strict Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918) on `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**. Compile, Ruff lint, strict Ruff format, TMS/unit contract suite and patch whitespace all passed; **182 tests passed, one Starlette deprecation warning**.
-- Ruff formatter correction was committed by the hosted runner as `b19cb92418df88836dea43c96ec6c7973a07ceaa`. The temporary diagnostic/auto-format workflow changes were subsequently removed. Final Phase 1 and Phase 2 workflows use read-only contents permissions and strict `ruff format --check`; no workflow is allowed to mutate source during validation.
-- Two test failures discovered when the original format gate was temporarily made diagnostic were corrected without weakening safety: the address acknowledgement fixture now returns the exact requested line1 while retaining the assertion that acknowledgement objects do not retain returned PII; the explicit human-retry event now reaches the canonical transition guard, which rejects missing human approval instead of treating it as a same-state HUMAN_REVIEW no-op.
-- Generated `backend/relayx_backend.egg-info/**` files created by editable installation on the formatter runner were removed from the branch. They are build artifacts, not source.
-- No live TMS request, customer message, real shipment action, webhook registration or provider credential was used. Runtime write defaults remain disabled and dry-run remains enabled.
+- PR [#37 — durable action dispatcher](https://github.com/Praneeth0910/RelayX/pull/37) merged at 2026-12-24 17:11:45 UTC.
+- Merge commit and current main at this snapshot: `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- Exact tested PR head: `d83f8280ef546b4c452b348c9f3103291d6c16ed`.
+- Phase 0 offline run [51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020): Ubuntu and Windows passed; 20 loopback-guarded proxy tests per OS, zero failures/errors, and documentation validation passed.
+- Phase 1/PostgreSQL run [51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916): strict compile/Ruff lint/Ruff format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head, backend/PostgreSQL tests (**220 passed, 1 warning**) and patch check passed.
+- Phase 2/TMS run [51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017): strict compile/Ruff lint/Ruff format, TMS unit/contract tests (**182 passed, 1 warning**) and patch check passed.
+- The warnings are the existing Starlette TestClient/httpx deprecation warning.
+- No live TMS requests, real shipment writes, webhook registrations, customer messages or provider credentials were used. Runtime write defaults remain disabled and dry-run remains enabled.
 
-**Remaining gate:** Open one consolidated draft PR and require Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS workflows to pass on the exact PR head after all documentation and cleanup commits. Owner review and merge are still required; do not label Phase 3B ACCEPTED until then.
+The earlier candidate-validation checkpoint below this point has been superseded by the accepted PR merge above. Phase 4 is now authorized to proceed through FORGE using the merged dispatcher; SENTINEL's bounded operator-token verifier and PIXEL M1 remain separate workstreams with their own acceptance gates.
