@@ -44,4 +44,3 @@
 - [x] API contract explicitly keeps POST routes blocked until persisted idempotency semantics exist.
 - [ ] Exact-head Phase 0 / Phase 1 / Phase 2 CI green.
 - [ ] Owner review and merge.
-
