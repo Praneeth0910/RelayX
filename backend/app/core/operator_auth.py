@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import lru_cache
-from typing import Callable
+from collections.abc import Callable
 from uuid import UUID
 
 import jwt
@@ -54,9 +54,6 @@ class InvalidOperatorToken(ValueError):
 
 
 _operator_bearer = HTTPBearer(auto_error=False)
-_ALLOWED_ALGORITHMS = frozenset({"RS256", "ES256"})
-
-
 @lru_cache(maxsize=8)
 def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
     """Reuse a cached JWKS client per configured issuer endpoint."""
@@ -124,10 +121,17 @@ def verify_operator_token(
             raise ValueError("Unexpected principal type")
 
         raw_subject = claims["sub"]
-        if not isinstance(raw_subject, str) or not raw_subject.strip():
+        if (
+            not isinstance(raw_subject, str)
+            or not raw_subject.strip()
+            or raw_subject != raw_subject.strip()
+        ):
             raise ValueError("Invalid operator subject")
 
-        tenant_id = UUID(str(claims["tenant_id"]))
+        raw_tenant_id = claims["tenant_id"]
+        if not isinstance(raw_tenant_id, str):
+            raise ValueError("Invalid operator tenant claim")
+        tenant_id = UUID(raw_tenant_id)
         raw_permissions = claims["permissions"]
         if not isinstance(raw_permissions, list) or not all(
             isinstance(item, str) for item in raw_permissions
