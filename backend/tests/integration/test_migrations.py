@@ -88,7 +88,7 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
             text(
                 "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
                 "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = current_schema() AND c.relname = ANY(:names)"
+                "WHERE n.nspname = current_schema() AND c.relname::text = ANY(:names)"
             ),
             {"names": expected},
         ).all()
