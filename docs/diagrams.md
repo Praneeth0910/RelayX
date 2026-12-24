@@ -207,121 +207,30 @@ flowchart TD
 
 ## 7. Core data relationships (conceptual ER diagram)
 
+**ADR-001:** A shipment may have many NDR events. Each NDR event may have multiple historical conversations, but only one active conversation at a time.
+
 ```mermaid
 erDiagram
     TENANT ||--o{ BRAND : owns
-    TENANT ||--o{ SHIPMENT : isolates
-    TENANT ||--o{ CONVERSATION : isolates
-    TENANT ||--o{ ACTION : isolates
-    TENANT ||--o{ CONSENT_RECORD : scopes
+    TENANT ||--o{ CUSTOMER_REFERENCE : identifies
+    TENANT ||--o{ SHIPMENT : manages
     BRAND ||--o{ SHIPMENT : configures
-    SHIPMENT ||--o{ NDR_EVENT : has
-    SHIPMENT ||--o{ CONVERSATION : may_have
+    CUSTOMER_REFERENCE ||--o{ SHIPMENT : associated_with
+    SHIPMENT ||--o{ NDR_EVENT : experiences
+    NDR_EVENT ||--o{ CONVERSATION : initiates
     CONVERSATION ||--o{ MESSAGE : contains
     CONVERSATION ||--o{ CONVERSATION_OUTCOME : produces
-    CONVERSATION ||--o{ HUMAN_INTERVENTION : may_escalate_to
-    SHIPMENT ||--o{ SHIPMENT_TIMELINE_EVENT : records
+    CONVERSATION ||--o{ HUMAN_INTERVENTION : escalates_to
+    CONVERSATION ||--o{ ACTION : proposes
     SHIPMENT ||--o{ ACTION : receives
     ACTION ||--o{ ACTION_ATTEMPT : records
-    ACTION ||--o| OUTBOX_EVENT : dispatches_through
-    SHIPMENT ||--o{ CONSENT_RECORD : subject_of
-    TENANT {
-      uuid id PK
-      string name UK
-    }
-    BRAND {
-      uuid id PK
-      uuid tenant_id FK
-      string name "UK(tenant_id, name)"
-      json config
-    }
-    SHIPMENT {
-      uuid id PK
-      uuid tenant_id FK "IDX(tenant_id, status)"
-      uuid brand_id FK
-      string awb "UK(tenant_id, awb)"
-      string status
-      string payment_mode
-    }
-    NDR_EVENT {
-      uuid id PK
-      uuid tenant_id FK
-      uuid shipment_id FK "IDX(shipment_id, occurred_at)"
-      string external_event_id "UK(tenant_id, external_event_id)"
-      string reason_code
-      datetime occurred_at
-    }
-    CONVERSATION {
-      uuid id PK
-      uuid tenant_id FK "IDX(tenant_id, state)"
-      uuid shipment_id FK "UK(tenant_id, shipment_id)"
-      string state
-      string language
-      boolean human_owned
-    }
-    MESSAGE {
-      uuid id PK
-      uuid tenant_id FK
-      uuid conversation_id FK "IDX(conversation_id, created_at)"
-      string direction
-      text masked_body
-      datetime created_at
-    }
-    ACTION {
-      uuid id PK
-      uuid tenant_id FK "IDX(tenant_id, status)"
-      uuid shipment_id FK
-      string action_type
-      string idempotency_key "UK(tenant_id, idempotency_key)"
-      string status
-    }
-    ACTION_ATTEMPT {
-      uuid id PK
-      uuid tenant_id FK
-      uuid action_id FK "IDX(action_id, attempt_no)"
-      int attempt_no
-      string outcome "ACCEPTED|REJECTED|RETRY|UNKNOWN"
-      int http_status
-      string error_code
-      datetime attempted_at
-    }
-    OUTBOX_EVENT {
-      uuid id PK
-      uuid tenant_id FK "IDX(status, next_attempt_at)"
-      uuid action_id FK
-      string status
-      int attempts
-      datetime next_attempt_at
-    }
-    SHIPMENT_TIMELINE_EVENT {
-      uuid id PK
-      uuid tenant_id FK
-      uuid shipment_id FK "IDX(shipment_id, occurred_at)"
-      string event_type
-      datetime occurred_at
-    }
-    CONVERSATION_OUTCOME {
-      uuid id PK
-      uuid tenant_id FK
-      uuid conversation_id FK "UK(conversation_id)"
-      string outcome_type
-    }
-    CONSENT_RECORD {
-      uuid id PK
-      uuid tenant_id FK "IDX(tenant_id, scope, customer_key)"
-      uuid shipment_id FK "nullable when scope=CUSTOMER"
-      string scope "CUSTOMER|SHIPMENT"
-      string customer_key
-      string consent_state "OPTED_IN|OPTED_OUT"
-    }
-    HUMAN_INTERVENTION {
-      uuid id PK
-      uuid tenant_id FK
-      uuid conversation_id FK "IDX(conversation_id, status)"
-      string status
-      string assigned_to
-    }
+    ACTION ||--o{ OUTBOX_EVENT : dispatches
+    SHIPMENT ||--o{ SHIPMENT_TIMELINE_EVENT : records
+    CUSTOMER_REFERENCE ||--o{ CONSENT_RECORD : has
+    TENANT ||--o{ AUDIT_EVENT : records
 ```
+
+The physical PostgreSQL schema, including tenant-safe composite foreign keys, partial unique indexes and transaction boundaries, is specified in [database-schema.md](database-schema.md).
 
 ## 8. Deployment view (initial competition setup)
 
