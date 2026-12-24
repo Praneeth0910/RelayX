@@ -464,7 +464,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d.outcome == OperatorIdempotencyOutcome.NEW
         assert d.reservation is not None
         complete_operator_idempotency(
             session, d.reservation, status_code=200, projection={"conversation_id": str(conv_a)}
@@ -481,7 +481,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             request_payload=payload_b,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d_b.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d_b.outcome == OperatorIdempotencyOutcome.NEW
         visible_rows = session.scalars(select(OperatorRequestIdempotency.tenant_id)).all()
         assert all(t == tenant_b for t in visible_rows)
 
@@ -496,7 +496,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d_op.outcome == OperatorIdempotencyOutcome.NEW
 
     # Tenant A, same operator_subject, different operation, same key -> isolated
     with Session(postgres_engine) as session, session.begin():
@@ -509,7 +509,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d_other_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d_other_op.outcome == OperatorIdempotencyOutcome.NEW
 
 
 def test_expiry_reuse_and_least_privilege_delete_restriction(
