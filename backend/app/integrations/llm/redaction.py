@@ -26,6 +26,7 @@ _PATTERNS = (
     re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
     re.compile(r"(?<!\w)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\w)"),
     re.compile(r"(?<!\w)\d{8,16}(?!\w)"),
+    re.compile(r"(?<!\d)\d{6}(?!\d)"),
     re.compile(
         r"\b(?:awb|tracking(?:\s+id)?|shipment\s+id)\s*[:#-]?\s*[A-Z0-9-]{6,24}\b",
         re.IGNORECASE,
@@ -34,6 +35,20 @@ _PATTERNS = (
     re.compile(
         r"\b(?:my\s+address\s+is|delivery\s+address\s+is|address\s*:)\s*[^.!?\n]{4,180}",
         re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?<!\w)\d{1,5}[A-Z]?(?:[-/]\w+)?\s*[,/-]?\s*[^.!?\n]{2,100}?"
+        r"\b(?:street|st|road|rd|nagar|colony|layout|avenue|ave|cross|main|lane|ln)\b"
+        r"[^.!?\n]{0,80}",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?<!\w)(?:\d{1,5}\s*[,/-]\s*)?[^.!?\n]{0,100}"
+        r"(?:தெரு|சாலை|நகர்|காலனி)[^.!?\n]{0,80}"
+    ),
+    re.compile(
+        r"(?<!\w)(?:\d{1,5}\s*[,/-]\s*)?[^.!?\n]{0,100}"
+        r"(?:सड़क|मार्ग|नगर|कॉलोनी|गली)[^.!?\n]{0,80}"
     ),
     re.compile(r"https?://[^\s<>]+", re.IGNORECASE),
     re.compile(r"\bwww\.[^\s<>]+", re.IGNORECASE),
