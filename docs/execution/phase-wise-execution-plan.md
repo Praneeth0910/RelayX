@@ -509,7 +509,7 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 - HTTPS/origin/redirect, Bearer auth, pagination, retry/Retry-After, 24/minute process-local rate limiter, PII DTO omission, safe errors, response size cap and AWB/key log suppression all covered.
 - No live TMS requests, webhooks, persistent polling ingestion, customer messages, TMS writes or synthetic shipments.
 
-**Disposition:** Phase 2A is READY FOR OWNER REVIEW. Phase 2B remains blocked until webhook authentication/event identity, secret resolution, stable event deduplication, PII-safe persistence and distributed rate limiting are resolved. Phase 3 remains the first write-capable phase under ADR-002.
+**Disposition:** Phase 2A was accepted by owner merge of PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`. Phase 2B design preflight is in progress on `phase/2b-ingestion-contracts`; runtime ingestion remains blocked pending ADR-007 provider/security gates. Phase 3 remains the first write-capable phase under ADR-002.
 
 
 ### Phase 2B design preflight — 2026-12-24
