@@ -314,7 +314,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
 def test_same_key_different_payload_returns_typed_conflict(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-conflict-1")
-    idem_key = f"takeover-{uuid4()}"
+    idem_key = _new_idempotency_key()
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
@@ -587,7 +587,10 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
             session.execute(
                 update(OperatorRequestIdempotency)
                 .where(OperatorRequestIdempotency.id == first.reservation.record_id)
-                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+                .values(
+                    created_at=func.clock_timestamp() - text("INTERVAL '2 seconds'"),
+                    expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"),
+                )
             )
 
         # Hold the app row lock after renewal while cleanup runs on a separate
