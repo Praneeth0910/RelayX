@@ -10,11 +10,12 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 Phase 0 and Phase 1 are merged to main. Phase 1 established the FastAPI backend, PostgreSQL tenant isolation/RLS, durable action schema, migrations, health/readiness endpoints and its 36-test CI baseline.
 
-**Phase 2 — TMS integration and NDR event ingestion** is now in progress on `phase/2-tms-read-client`. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes. The current contract suite has 59 passing tests, with compile, Ruff and patch checks green in [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302). The synchronized Phase 2 head is CI-verified: [59 tests passed](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410), with compile, Ruff, and patch checks green.
+**Phase 2A — read-only TMS client** is merged through [PR #6](https://github.com/Praneeth0910/RelayX/pull/6). The current increment is Phase 2B contract and schema design on `phase/2b-ingestion-contract-gate`; no NDR poller or webhook receiver is enabled. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes. The current contract suite has 59 passing tests, with compile, Ruff and patch checks green in [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302). The synchronized Phase 2 head is CI-verified: [59 tests passed](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410), with compile, Ruff, and patch checks green.
 
 - [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
-- [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
+- [Phase 2A / Phase 2 report](docs/execution/phase-2-report.md)
 - [ADR-006 — read-only TMS boundary](docs/execution/adr-006-read-only-tms-client.md)
+- [ADR-007 — NDR polling and Scan Push boundaries](docs/execution/adr-007-ndr-and-scanpush-ingestion-boundary.md)
 - [Backend setup and security boundaries](backend/README.md)
 
 Phase 1's restricted PostgreSQL runtime role and separate migration role remain the persistence boundary. TMS provider experiments A/B/C remain deferred and unverified under ADR-002. Webhook ingestion and persistent polling are not enabled until webhook trust, stable event identity, secret resolution and PII-safe normalization are designed and tested.
@@ -76,6 +77,9 @@ Every document below includes the relevant Mermaid diagrams and full design deta
 | [docs/repository-structure.md](docs/repository-structure.md) | Repo layout, module ownership & hygiene | Module dependency boundaries |
 | [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
 | [docs/execution/current-status.md](docs/execution/current-status.md) | Current phase, branches, blockers & acceptance gates | Status snapshot |
+| [docs/execution/phase-2-report.md](docs/execution/phase-2-report.md) | Phase 2A delivered scope, tests and Phase 2B gates | TMS read-only foundation report |
+| [docs/execution/adr-006-read-only-tms-client.md](docs/execution/adr-006-read-only-tms-client.md) | Read-only TMS HTTP boundary | HTTPS, retries, pagination, privacy |
+| [docs/execution/adr-007-ndr-and-scanpush-ingestion-boundary.md](docs/execution/adr-007-ndr-and-scanpush-ingestion-boundary.md) | NDR identity, polling, Scan Push and ingestion schema gates | Phase 2B prerequisites |
 | [docs/execution/adr-004-canonical-conversation-states.md](docs/execution/adr-004-canonical-conversation-states.md) | Canonical conversation lifecycle states and active-index invariant | State vocabulary & transitions |
 
 ## Security notice
