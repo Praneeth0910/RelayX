@@ -99,11 +99,22 @@ def validate_address_fields(fields: AddressCorrectionFields | None) -> PolicyVal
 
 def validate_pincode_result(
     *,
+    requested_pincode: str | None,
+    validated_pincode: str | None,
     valid: bool | None,
     serviceable: bool | None,
 ) -> PolicyValidation:
-    """Interpret the read-only TMS pincode lookup result; absence is never success."""
+    """Accept only a positive lookup bound to the exact requested pincode."""
 
+    requested = requested_pincode.strip() if isinstance(requested_pincode, str) else None
+    validated = validated_pincode.strip() if isinstance(validated_pincode, str) else None
+    if (
+        requested is None
+        or validated is None
+        or re.fullmatch(r"\d{6}", requested) is None
+        or validated != requested
+    ):
+        return PolicyValidation(False, ValidationCode.PINCODE_UNVERIFIED, ("pincode",))
     if valid is None or serviceable is None:
         return PolicyValidation(False, ValidationCode.PINCODE_UNVERIFIED, ("pincode",))
     if valid is not True:
