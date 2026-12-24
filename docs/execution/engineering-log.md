@@ -657,3 +657,11 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **PIXEL M1:** full frontend validation [#51648587133](https://github.com/Praneeth0910/RelayX/actions/runs/51648587133) passed on branch SHA `bd2f1aa5ec60578db9ee7e3bee632eb018a19228`: Node 22.16/npm 11.21.3, npm ci, zero audit findings, ESLint, strict TypeScript, 4 Vitest files/9 tests, production build and 18 Playwright tests. M1 acceptance remains pending: the branch is 39 ahead / 10 behind current main, and the diff still includes `.agents/skills/frontend-design/**` and `skills-lock.json` outside PIXEL ownership. Sync, clean the diff and rerun exact-head validation before the M1 PR.
 - **Roadmap:** Phases 0–3 remain accepted; the three Phase 4 increments above are accepted, but Phase 4 overall is in progress. Takeover/release HTTP handlers await SENTINEL's idempotency store. Customer grant/BFF, message idempotency/delivery, effective consent, provider receipts, timeline/metrics and live provider/TMS integration remain blocked or incomplete. Phases 5–8 remain incomplete.
 - **Safety:** no live TMS writes, customer messages, shipment changes, webhooks or external provider side effects were performed.
+
+
+### 2026-12-25 — PR #52 current-status refresh and FORGE branch sync requirement
+
+- **Mainline update:** owner-merged PR #52 moved `main` to `58d29a662bb18bfbc039cf58c357285a7768073a`. It refreshes `current-status.md`, `engineering-log.md` and the top execution-plan checkpoint with PRs #48–#51 and latest PIXEL/SENTINEL gates.
+- **FORGE branch:** `agent/forge-27-phase4-doc-reconciliation-v2` was initially based on `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`. It must incorporate PR #52 as a normal two-parent mainline sync before opening the consolidated docs PR; only the three shared status/log/plan files overlap, and the FORGE-specific API and Phase 4 report updates remain separate.
+- **PIXEL current compare:** branch `agent/pixel-28-frontend-foundation` versus current main is **40 commits ahead / 4 behind**, merge base `cfe7a254b0f5e01a38f8d7780b7ca7efda806b3c`. The last full frontend matrix remains tied to `bd2f1aa5ec60578db9ee7e3bee632eb018a19228`; it is not final M1 acceptance until sync, ownership cleanup and exact-head rerun.
+- **Merge discipline:** no direct main edits or self-merge; owner review remains required.
