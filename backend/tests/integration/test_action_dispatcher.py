@@ -1055,20 +1055,13 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 )
             ).all()
         )
-        started_events = list(
-            observer.scalars(
-                select(ActionAttemptEvent).where(
-                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
-                    ActionAttemptEvent.attempt_id.in_([item.id for item in attempts]),
-                    ActionAttemptEvent.event_type == "STARTED",
-                )
-            ).all()
-        )
         assert len(permits) == 1
         assert len(attempts) == 1
-        assert len(started_events) == 1
         assert permits[0].action_id == winning_claim.lease.action_id
+        assert permits[0].attempt_id == attempts[0].id
         assert attempts[0].action_id == winning_claim.lease.action_id
+        assert attempts[0].worker_id == winning_claim.lease.worker_id
+        assert attempts[0].started_at is not None
         pending_action = next(
             action for action in actions if action.status == ActionStatus.PENDING.value
         )
