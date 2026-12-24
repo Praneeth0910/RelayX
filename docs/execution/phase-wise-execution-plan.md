@@ -716,3 +716,15 @@ PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic
 - Live claim and immediate pre-send preflight must require Tenant.config.tms_writes_enabled is literally true and re-read the current shipment brand allowlist.
 - Process/global enablement, tenant snapshot, brand allowlist, caller action allowlist and dry-run state must all agree; any absent/invalid gate fails closed.
 - Integration tests must prove a permissive caller snapshot cannot override a disabled tenant toggle or absent brand action permission.
+
+## Phase 3B — strict validation checkpoint — 2026-12-24
+
+The durable dispatcher candidate has progressed past the original Ruff-format blocker. The hosted-runner formatting diff was applied to the 18 reported files; the temporary formatter/push diagnostic was removed and strict, read-only Ruff format checks restored.
+
+- Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473), tested SHA `50d064124369050895543ac986ac1f36aee259f6`: **PASS**, including fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and **220 tests passed** (one warning).
+- Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested SHA `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**, including strict lint/format and **182 tests passed** (one warning).
+- Fixed the address-acknowledgement test fixture without weakening strict request/response matching, and fixed the explicit human retry guard so missing human approval is rejected.
+- Removed generated editable-install metadata from the branch; final CI workflows are read-only and do not commit formatter output.
+- No live TMS requests, actual customer messages, webhook registrations or real shipment writes were performed.
+
+**Current status:** implementation and strict candidate checks are validated, but Phase 3B remains **IN PROGRESS / NOT ACCEPTED** until the single consolidated PR receives green Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS checks on the exact PR head and the owner reviews/merges it. The accepted-main dependency gate for FORGE's conversation/action implementation remains in force until that owner merge.
