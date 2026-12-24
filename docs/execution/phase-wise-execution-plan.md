@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Discovery and architecture groundwork exist. TMS behavior has been explored, and an offline fault-injection validation harness has been reported as passing. The product application is **not yet complete**. Live TMS fault experiments remain gated by explicit authorization.
+> **Status as of 2026-12-24:** Phase 0 baseline and ADR-002 proposal were merged through PR #2. A Phase 0 security-hardening follow-up is in progress on `phase/0-security-hardening`; CI verification is pending. The product application is **not yet implemented**. Live TMS fault experiments remain separately gated by explicit authorization.
 
 ## 1. Execution model
 
@@ -39,7 +39,7 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 - ADR-001 domain decision: a conversation belongs to one NDR event; one NDR event can have historical conversations but at most one active conversation.
 - PostgreSQL physical schema draft exists; it is a design artifact, not proof that migrations or persistence are implemented.
 - TMS endpoints and key behaviors have been explored, including pagination, reattempt, address correction, prepaid conversion, RTO, opt-out, pincode lookup, rate limiting, and transient GET failures.
-- A separate experiment branch contains fault-injection/harness work. It is not merged into `main`; inspect and reconcile it deliberately, not by blind merge.
+- The `experiment/tms-sandbox-validation` branch remains separate. A reviewed offline fault-proxy subset and tests were copied into the Phase 0 workstream; live TMS utilities remain separate and must not be executed without scoped authorization.
 - Offline harness test results were reported as passing. Treat them as harness evidence only, not as proof of live TMS behavior or product readiness.
 
 ### Open architecture/validation items
@@ -434,3 +434,16 @@ RelayX is ready only when the complete system can:
 - Run in a reproducible deployment and satisfy the exact competition evaluation contract.
 
 **Operating principle:** reliability first, conversation intelligence second, operator experience third. Move forward only on evidence and explicit phase acceptance.
+
+
+## 8. Documentation and evidence maintenance standard
+
+For every meaningful implementation, experiment, review, merge, schema change or accepted decision, update the relevant documentation in the same phase branch/PR:
+
+- `docs/execution/current-status.md` — phase status, branches, commit SHAs, blockers and next gate.
+- `docs/execution/engineering-log.md` — dated work entries, engineering decisions, changes and limitations.
+- `docs/execution/experiment-registry.md` — experiment ID, hypothesis, exact source SHA, environment, command, result and evidence.
+- `docs/execution/benchmarks.md` — test/performance metrics, denominators, environment and confidence level.
+- Relevant ADR(s), architecture/schema/spec documents and the phase completion report.
+
+Every reported result must be labelled PASS-CI, PASS-LOCAL, PASS-SANDBOX, PASS-REPORTED, FAIL, BLOCKED or NOT-RUN. Include exact commands, exit codes, counts, duration where available, CI/artifact links and tested SHA. Never label an agent-reported result as independently verified. Never describe offline mocks as sandbox behavior or a proxy's Python monkeypatch as an OS security boundary.
