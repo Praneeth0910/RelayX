@@ -101,6 +101,4 @@ def test_fallback_identity_rejects_missing_attempt_number_or_timestamp() -> None
         attempted_at=datetime(2026, 12, 24, 10, 0, tzinfo=UTC),
     )
     with pytest.raises(ValueError, match="attempt_no"):
-        build_poll_ingestion_candidate(
-            tenant_id, shipment_id, missing_attempt, key_material=keys
-        )
+        build_poll_ingestion_candidate(tenant_id, shipment_id, missing_attempt, key_material=keys)
