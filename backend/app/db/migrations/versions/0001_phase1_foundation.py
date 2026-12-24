@@ -128,6 +128,30 @@ def upgrade() -> None:
         """
     )
 
+    op.execute(
+        """
+        GRANT USAGE ON SCHEMA public TO relayx_app;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO relayx_app;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO relayx_app;
+        DO $
+        DECLARE
+            migration_owner name := current_user;
+        BEGIN
+            EXECUTE format(
+                'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+                'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO relayx_app',
+                migration_owner
+            );
+            EXECUTE format(
+                'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+                'GRANT USAGE, SELECT ON SEQUENCES TO relayx_app',
+                migration_owner
+            );
+        END;
+        $
+        """
+    )
+
 
 def downgrade() -> None:
     bind = op.get_bind()
