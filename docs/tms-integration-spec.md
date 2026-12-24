@@ -165,3 +165,34 @@ The first adapter increment is implemented on `phase/2-tms-read-client` and CI-v
 - No TMS write path or synthetic shipment/provisioning action.
 
 Do not treat this offline adapter verification as provider contract verification. Open questions in Section 7 remain open until separately verified and documented.
+
+
+## 9. Phase 2B provider contract and ingestion gates — 2026-12-24
+
+### Keep the two provider feeds separate
+
+The observed custom NDR endpoint is a paginated feed with records containing fields such as ndr_id, awb, reason_code, attempt_no and attempted_at. It is the only current source intended to create a canonical NdrEvent. These observations do not prove ndr_id uniqueness/stability or timestamp/order semantics.
+
+Delhivery's public One Scan Push documentation describes shipment status notifications at AWB level. Its FAQ describes Scan Push as an alternative to pulling tracking scans, not as an NDR reason feed. Therefore Scan Push is not a trigger for NdrEvent creation, customer conversation, outbound messaging or TMS actions. At most, after its authentication and payload contract is approved, it may enrich shipment_timeline_events.
+
+### Public provider documentation reviewed
+
+- [Webhook Functionality — Delhivery One](https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality): separate shipment-status and document/POD push configurations; the client supplies account details, endpoint URL and authorization details for provider testing/enabling.
+- [FAQ — Delhivery One](https://one.delhivery.com/developer-portal/document/b2c/detail/faq): Scan Push sends shipment scans; a failed push is retried immediately, and if still missed the scan cannot be manually re-pushed, so Track API must be used to recover current status. The FAQ's 50-AWB request size and 750 requests per 5-minute window apply to the Tracking API only, not the separate custom NDR feed.
+- [API Token Generation — Delhivery Help Center](https://help.delhivery.com/docs/api-token-generation): tokens are account-scoped, test and production credentials are distinct, and generating a new token invalidates the previous token.
+
+The reviewed public pages do not publish a cryptographic callback signature algorithm, stable scan event ID, replay window or complete acknowledgement/order semantics. The account-specific Scan Push requirement document and custom NDR sandbox contract must be obtained before enabling either receiver or durable poller.
+
+### Phase 2B schema/security prerequisites
+
+1. Confirm whether ndr_id identifies a stable NDR occurrence, remains stable on updates and is unique within a tenant/account. Missing or ambiguous IDs are not assigned a synthetic key from AWB/reason/poll time.
+2. Confirm attempted_at semantics/timezone and whether a separate event-created/updated timestamp exists.
+3. Implement tenant-scoped AWB lookup using a dedicated HMAC key reference. Do not derive this key from the TMS API token. Unknown/ambiguous AWBs must not cause automatic Shipment creation.
+4. Add an NDR ingestion downstream intent model. Current OutboxEvent owns exactly one Action or Message and cannot reference NdrEvent; the NdrEvent insert plus downstream intent must be atomic.
+5. Design a checkpoint/overlap method only after confirming page ordering/snapshot behavior. Integer page numbers alone are not proven lossless while feed contents change.
+6. Keep the read limiter process-local only for single-worker use. A shared per-key rate coordinator and worker lease/single-flight policy are required before replicas share one TMS account.
+7. Keep Scan Push separate: confirm header/authentication, event ID, replay, ordering, acknowledgement, retries, IP controls, payload fields and PII characteristics from the account-specific document.
+
+### Phase 2B implementation status
+
+No webhook receiver, polling worker, checkpoint, NDR persistence, shipment lookup, ingestion outbox or customer orchestration is implemented. See [ADR-007](execution/adr-007-ndr-and-scanpush-ingestion-boundary.md) for the proposed boundary and [current status](execution/current-status.md) for the active gates.
