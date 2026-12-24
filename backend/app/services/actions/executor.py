@@ -138,9 +138,7 @@ class TmsActionExecutor:
                             if ack.next_attempt and ack.next_attempt.date
                             else None
                         ),
-                        "next_attempt_slot": (
-                            ack.next_attempt.slot if ack.next_attempt else None
-                        ),
+                        "next_attempt_slot": (ack.next_attempt.slot if ack.next_attempt else None),
                     }
                 )
             elif lease.action_type is ActionType.ADDRESS_CORRECTION:
@@ -154,14 +152,10 @@ class TmsActionExecutor:
                     idempotency_key=lease.idempotency_key,
                     controls=controls,
                 )
-                evidence["address_update_acknowledged"] = (
-                    ack.address_update_acknowledged
-                )
+                evidence["address_update_acknowledged"] = ack.address_update_acknowledged
             elif lease.action_type is ActionType.PREPAID:
                 if payload:
-                    raise ActionPreparationError(
-                        "prepaid action payload must be an empty object"
-                    )
+                    raise ActionPreparationError("prepaid action payload must be an empty object")
                 if self._payment_link_sink is None:
                     raise ActionPreparationError(
                         "prepaid dispatch requires a protected payment-link sink"
@@ -219,9 +213,7 @@ class TmsActionExecutor:
                 evidence["provider_status"] = ack.status
             elif lease.action_type is ActionType.OPT_OUT:
                 if payload:
-                    raise ActionPreparationError(
-                        "opt-out action payload must be an empty object"
-                    )
+                    raise ActionPreparationError("opt-out action payload must be an empty object")
                 ack = writer.record_opt_out(
                     awb=awb,
                     idempotency_key=lease.idempotency_key,

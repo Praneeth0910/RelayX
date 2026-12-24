@@ -74,12 +74,18 @@ def postgres_engine() -> Engine:
 @pytest.fixture
 def scenario(postgres_engine: Engine) -> ActionScenario:
     tenant_id, brand_id, shipment_id, ndr_id, conversation_id = (
-        uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
     )
     action_id = uuid4()
     now = datetime.now(UTC)
     idempotency_key = f"test-action-{uuid4()}"
-    payload_hash = hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}').hexdigest().encode("ascii")
+    payload_hash = (
+        hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}').hexdigest().encode("ascii")
+    )
 
     with Session(postgres_engine, expire_on_commit=False) as session:
         with session.begin():
@@ -200,9 +206,10 @@ def _session_factory(engine: Engine):
 
 
 def _count(session: Session, model, tenant_id: UUID) -> int:
-    return session.scalar(
-        select(func.count()).select_from(model).where(model.tenant_id == tenant_id)
-    ) or 0
+    return (
+        session.scalar(select(func.count()).select_from(model).where(model.tenant_id == tenant_id))
+        or 0
+    )
 
 
 def test_action_and_outbox_are_enqueued_atomically(
@@ -567,7 +574,6 @@ def test_same_idempotency_key_deduplicates_exact_intent_and_rejects_payload_chan
             enqueue_action_intent(session, changed_payload)
 
 
-
 def test_existing_unresolved_shipment_action_blocks_a_second_dispatch(
     postgres_engine: Engine,
     scenario: ActionScenario,
@@ -659,7 +665,6 @@ def test_opt_out_intents_deduplicate_per_shipment_even_with_new_keys(
         assert second_result.outbox_id == first_result.outbox_id
 
 
-
 def test_expired_permit_is_rejected_before_executor_boundary(
     postgres_engine: Engine,
     scenario: ActionScenario,
@@ -706,8 +711,7 @@ def test_expired_permit_is_rejected_before_executor_boundary(
         )
         assert any(
             event.event_type == "RECONCILIATION_STARTED"
-            and event.evidence_redacted.get("reason_code")
-            == "STALE_PERMIT_BLOCKED_BEFORE_EXECUTOR"
+            and event.evidence_redacted.get("reason_code") == "STALE_PERMIT_BLOCKED_BEFORE_EXECUTOR"
             for event in events
         )
 
@@ -746,7 +750,9 @@ def test_opt_out_is_independent_of_unresolved_actions_but_not_concurrent_writes(
             conversation_id=scenario.conversation_id,
             action_type=ActionType.RTO.value,
             idempotency_key=f"unresolved-rto-{uuid4()}",
-            payload_hash=hashlib.sha256(b'{"reason":"customer-refused"}').hexdigest().encode("ascii"),
+            payload_hash=hashlib.sha256(b'{"reason":"customer-refused"}')
+            .hexdigest()
+            .encode("ascii"),
             payload_ciphertext=b"encrypted-unresolved-rto",
             payload_key_ref="kms://test-key-ref",
             authorization_evidence_redacted={"policy_passed": True},
@@ -799,7 +805,6 @@ def test_opt_out_is_independent_of_unresolved_actions_but_not_concurrent_writes(
             assert claim.lease is None
 
 
-
 def test_worker_skips_executor_when_permit_preflight_fails(
     postgres_engine: Engine,
     scenario: ActionScenario,
@@ -811,7 +816,9 @@ def test_worker_skips_executor_when_permit_preflight_fails(
     monkeypatch.setattr(
         process_outbox,
         "validate_action_dispatch_lease",
-        lambda session, tenant_id, lease, *, controls, global_writes_enabled, dry_run, now=None: False,
+        lambda session, tenant_id, lease, *, controls, global_writes_enabled, dry_run, now=None: (
+            False
+        ),
     )
     called = False
 
@@ -833,7 +840,6 @@ def test_worker_skips_executor_when_permit_preflight_fails(
     assert result.status == "STALE_PERMIT"
     assert result.action_id == scenario.action_id
     assert called is False
-
 
 
 def test_tenant_database_toggle_is_required_even_with_enabled_snapshot(
@@ -904,7 +910,6 @@ def test_brand_database_allowlist_is_required_even_with_enabled_snapshot(
     assert called is False
 
 
-
 def test_action_intent_is_rejected_when_brand_disallows_action_type(
     postgres_engine: Engine,
     scenario: ActionScenario,
@@ -916,7 +921,9 @@ def test_action_intent_is_rejected_when_brand_disallows_action_type(
         conversation_id=scenario.conversation_id,
         action_type=ActionType.REATTEMPT.value,
         idempotency_key=f"brand-denied-{uuid4()}",
-        payload_hash=hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}').hexdigest().encode("ascii"),
+        payload_hash=hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}')
+        .hexdigest()
+        .encode("ascii"),
         payload_ciphertext=b"encrypted-brand-denied-action",
         payload_key_ref="kms://test-key-ref",
         authorization_evidence_redacted={"policy_passed": True},

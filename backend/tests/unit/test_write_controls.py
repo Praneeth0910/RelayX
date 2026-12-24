@@ -1,4 +1,5 @@
 """Tests for fail-closed, dry-run-first TMS write controls."""
+
 import pytest
 from app.domain.enums import ActionType
 from app.services.actions.write_controls import (
@@ -56,12 +57,8 @@ def test_global_and_tenant_switches_are_independent() -> None:
         tenant_enabled=True,
         allowed_action_types=frozenset({ActionType.REATTEMPT}),
     )
-    assert evaluate_write_controls(
-        ActionType.REATTEMPT, tenant_disabled
-    ).mode is WriteMode.BLOCKED
-    assert evaluate_write_controls(
-        ActionType.REATTEMPT, global_disabled
-    ).mode is WriteMode.BLOCKED
+    assert evaluate_write_controls(ActionType.REATTEMPT, tenant_disabled).mode is WriteMode.BLOCKED
+    assert evaluate_write_controls(ActionType.REATTEMPT, global_disabled).mode is WriteMode.BLOCKED
 
 
 def test_unknown_action_type_fails_closed() -> None:

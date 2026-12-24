@@ -54,11 +54,14 @@ def test_human_takeover_requires_explicit_release() -> None:
     with pytest.raises(InvalidConversationTransition, match="explicit operator release"):
         transition_conversation(ConversationStatus.HUMAN_ACTIVE, ConversationStatus.ACTIVE)
 
-    assert transition_conversation(
-        ConversationStatus.HUMAN_ACTIVE,
-        ConversationStatus.ACTIVE,
-        operator_release=True,
-    ) is ConversationStatus.ACTIVE
+    assert (
+        transition_conversation(
+            ConversationStatus.HUMAN_ACTIVE,
+            ConversationStatus.ACTIVE,
+            operator_release=True,
+        )
+        is ConversationStatus.ACTIVE
+    )
 
 
 def test_opt_out_is_safety_exit_from_every_non_terminal_state() -> None:
@@ -80,9 +83,10 @@ def test_terminal_conversation_cannot_be_reopened() -> None:
 
 
 def test_repeated_conversation_transition_is_idempotent_noop() -> None:
-    assert transition_conversation(
-        ConversationStatus.OPTED_OUT, ConversationStatus.OPTED_OUT
-    ) is ConversationStatus.OPTED_OUT
+    assert (
+        transition_conversation(ConversationStatus.OPTED_OUT, ConversationStatus.OPTED_OUT)
+        is ConversationStatus.OPTED_OUT
+    )
 
 
 def test_unknown_outcome_requires_reconciliation_before_acceptance() -> None:
@@ -93,31 +97,38 @@ def test_unknown_outcome_requires_reconciliation_before_acceptance() -> None:
             evidence=ActionTransitionEvidence(positive_provider_evidence=True),
         )
 
-    assert transition_action(
-        ActionStatus.UNKNOWN_OUTCOME, ActionStatus.RECONCILING
-    ) is ActionStatus.RECONCILING
+    assert (
+        transition_action(ActionStatus.UNKNOWN_OUTCOME, ActionStatus.RECONCILING)
+        is ActionStatus.RECONCILING
+    )
 
 
 def test_action_acceptance_requires_positive_provider_evidence() -> None:
     with pytest.raises(InvalidActionTransition, match="positive provider evidence"):
         transition_action(ActionStatus.DISPATCHING, ActionStatus.ACCEPTED)
 
-    assert transition_action(
-        ActionStatus.DISPATCHING,
-        ActionStatus.ACCEPTED,
-        evidence=ActionTransitionEvidence(positive_provider_evidence=True),
-    ) is ActionStatus.ACCEPTED
+    assert (
+        transition_action(
+            ActionStatus.DISPATCHING,
+            ActionStatus.ACCEPTED,
+            evidence=ActionTransitionEvidence(positive_provider_evidence=True),
+        )
+        is ActionStatus.ACCEPTED
+    )
 
 
 def test_rejection_requires_definitive_provider_evidence() -> None:
     with pytest.raises(InvalidActionTransition, match="definitive"):
         transition_action(ActionStatus.DISPATCHING, ActionStatus.REJECTED)
 
-    assert transition_action(
-        ActionStatus.DISPATCHING,
-        ActionStatus.REJECTED,
-        evidence=ActionTransitionEvidence(definitive_rejection=True),
-    ) is ActionStatus.REJECTED
+    assert (
+        transition_action(
+            ActionStatus.DISPATCHING,
+            ActionStatus.REJECTED,
+            evidence=ActionTransitionEvidence(definitive_rejection=True),
+        )
+        is ActionStatus.REJECTED
+    )
 
 
 def test_retry_requires_proven_no_effect_and_same_immutable_request() -> None:
@@ -140,25 +151,31 @@ def test_retry_requires_proven_no_effect_and_same_immutable_request() -> None:
         same_idempotency_key=True,
         same_payload=True,
     )
-    assert transition_action(
-        ActionStatus.DISPATCHING,
-        ActionStatus.RETRY_SCHEDULED,
-        evidence=safe,
-    ) is ActionStatus.RETRY_SCHEDULED
+    assert (
+        transition_action(
+            ActionStatus.DISPATCHING,
+            ActionStatus.RETRY_SCHEDULED,
+            evidence=safe,
+        )
+        is ActionStatus.RETRY_SCHEDULED
+    )
 
 
 def test_scheduled_retry_must_reuse_same_action_identity() -> None:
     with pytest.raises(InvalidActionTransition, match="same idempotency key"):
         transition_action(ActionStatus.RETRY_SCHEDULED, ActionStatus.DISPATCHING)
 
-    assert transition_action(
-        ActionStatus.RETRY_SCHEDULED,
-        ActionStatus.DISPATCHING,
-        evidence=ActionTransitionEvidence(
-            same_idempotency_key=True,
-            same_payload=True,
-        ),
-    ) is ActionStatus.DISPATCHING
+    assert (
+        transition_action(
+            ActionStatus.RETRY_SCHEDULED,
+            ActionStatus.DISPATCHING,
+            evidence=ActionTransitionEvidence(
+                same_idempotency_key=True,
+                same_payload=True,
+            ),
+        )
+        is ActionStatus.DISPATCHING
+    )
 
 
 def test_manual_retry_requires_human_approval_and_safe_evidence() -> None:
@@ -175,18 +192,20 @@ def test_manual_retry_requires_human_approval_and_safe_evidence() -> None:
             evidence=evidence,
         )
 
-    assert transition_action(
-        ActionStatus.HUMAN_REVIEW,
-        ActionStatus.RETRY_SCHEDULED,
-        evidence=ActionTransitionEvidence(
-            no_effect_proven=True,
-            endpoint_retry_safe=True,
-            same_idempotency_key=True,
-            same_payload=True,
-            human_approved=True,
-        ),
-    ) is ActionStatus.RETRY_SCHEDULED
-
+    assert (
+        transition_action(
+            ActionStatus.HUMAN_REVIEW,
+            ActionStatus.RETRY_SCHEDULED,
+            evidence=ActionTransitionEvidence(
+                no_effect_proven=True,
+                endpoint_retry_safe=True,
+                same_idempotency_key=True,
+                same_payload=True,
+                human_approved=True,
+            ),
+        )
+        is ActionStatus.RETRY_SCHEDULED
+    )
 
 
 def test_pending_action_can_be_marked_unknown_after_prior_permitted_attempt() -> None:

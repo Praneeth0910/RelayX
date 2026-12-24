@@ -1,0 +1,18 @@
+Metadata-Version: 2.4
+Name: relayx-backend
+Version: 0.1.0
+Summary: RelayX multilingual NDR recovery backend
+Requires-Python: <3.14,>=3.11
+Requires-Dist: fastapi==0.168.4
+Requires-Dist: uvicorn[standard]<1,>=0.38
+Requires-Dist: SQLAlchemy==2.1.10
+Requires-Dist: alembic==1.20.1
+Requires-Dist: psycopg[binary]<4,>=3.3
+Requires-Dist: pydantic==2.14.4
+Requires-Dist: pydantic-settings<3,>=2.12
+Requires-Dist: PyJWT[crypto]<3,>=2.10
+Requires-Dist: python-dotenv<2,>=1
+Requires-Dist: httpx<1,>=0.28
+Provides-Extra: dev
+Requires-Dist: pytest<10,>=8.4; extra == "dev"
+Requires-Dist: ruff<1,>=0.14; extra == "dev"

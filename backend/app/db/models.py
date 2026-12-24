@@ -475,9 +475,7 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     last_error_class: Mapped[str | None] = mapped_column(String(80))
     tms_response_redacted: Mapped[dict | None] = mapped_column(JSONB)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default="1"
-    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     __mapper_args__ = {"version_id_col": version}
 
@@ -554,9 +552,7 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
         UniqueConstraint(
             "tenant_id", "action_id", "fencing_token", name="uq_dispatch_permits_fence"
         ),
-        UniqueConstraint(
-            "tenant_id", "outbox_id", name="uq_dispatch_permits_outbox"
-        ),
+        UniqueConstraint("tenant_id", "outbox_id", name="uq_dispatch_permits_outbox"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "outbox_id", "action_id"],
@@ -597,9 +593,7 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "outbox_events"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_outbox_events_tenant_id"),
-        UniqueConstraint(
-            "tenant_id", "id", "action_id", name="uq_outbox_events_tenant_id_action"
-        ),
+        UniqueConstraint("tenant_id", "id", "action_id", name="uq_outbox_events_tenant_id_action"),
         UniqueConstraint("tenant_id", "dedupe_key", name="uq_outbox_tenant_dedupe"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(

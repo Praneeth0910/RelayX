@@ -202,8 +202,6 @@ def _require_transaction_tenant(session: Session, tenant_id: UUID) -> None:
         raise PermissionError("action dispatch tenant differs from transaction RLS context")
 
 
-
-
 def _brand_allowed_actions(
     session: Session,
     tenant_id: UUID,
@@ -239,11 +237,7 @@ def _tenant_write_enabled(session: Session, tenant_id: UUID) -> bool:
 
 def _resolve_now(session: Session, supplied: datetime | None) -> datetime:
     value = supplied if supplied is not None else session.scalar(select(func.clock_timestamp()))
-    if (
-        not isinstance(value, datetime)
-        or value.tzinfo is None
-        or value.utcoffset() is None
-    ):
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("now must be a timezone-aware datetime")
     return value.astimezone(UTC)
 
@@ -325,11 +319,7 @@ def enqueue_action_intent(
     # authoritative integrity backstop.
     idempotency_lock_key = f"{action.tenant_id}:{action.idempotency_key}"
     session.execute(
-        select(
-            func.pg_advisory_xact_lock(
-                func.hashtextextended(idempotency_lock_key, 0)
-            )
-        )
+        select(func.pg_advisory_xact_lock(func.hashtextextended(idempotency_lock_key, 0)))
     )
 
     existing_by_key = session.scalar(
@@ -376,9 +366,7 @@ def enqueue_action_intent(
     )
     if shipment is None:
         raise ActionIntentError("shipment does not exist for this tenant")
-    if action_type not in _brand_allowed_actions(
-        session, action.tenant_id, shipment.brand_id
-    ):
+    if action_type not in _brand_allowed_actions(session, action.tenant_id, shipment.brand_id):
         raise ActionIntentError("action type is not allowlisted for this shipment brand")
 
     if action_type is ActionType.OPT_OUT:
@@ -459,9 +447,7 @@ def _retry_authorized(
         .where(
             ActionAttemptEvent.tenant_id == tenant_id,
             ActionAttemptEvent.attempt_id == latest_attempt.id,
-            ActionAttemptEvent.event_type.in_(
-                ("RECONCILIATION_RESULT", "HUMAN_DISPOSITION")
-            ),
+            ActionAttemptEvent.event_type.in_(("RECONCILIATION_RESULT", "HUMAN_DISPOSITION")),
         )
         .order_by(
             ActionAttemptEvent.created_at.desc(),
@@ -500,9 +486,8 @@ def claim_next_action(
     network I/O. Expiry never authorizes redispatch of an existing permit.
     """
     worker = _validate_worker_id(worker_id)
-    if (
-        not isinstance(lease_ttl, timedelta)
-        or not timedelta(seconds=1) <= lease_ttl <= timedelta(minutes=5)
+    if not isinstance(lease_ttl, timedelta) or not timedelta(seconds=1) <= lease_ttl <= timedelta(
+        minutes=5
     ):
         raise ValueError("lease_ttl must be between one second and five minutes")
     _require_transaction_tenant(session, tenant_id)
@@ -596,9 +581,7 @@ def claim_next_action(
     effective_controls = WriteControlSnapshot(
         global_enabled=global_writes_enabled and controls.global_enabled,
         dry_run=dry_run or controls.dry_run,
-        tenant_enabled=(
-            controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)
-        ),
+        tenant_enabled=(controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)),
         allowed_action_types=(
             controls.allowed_action_types
             & _brand_allowed_actions(session, tenant_id, shipment.brand_id)
@@ -634,17 +617,18 @@ def claim_next_action(
                 DispatchClaimStatus.BLOCKED_BY_CONFLICT,
                 reason="a conflicting shipment action is unresolved",
             )
-        is_older_pending = (
-            other.status in {
+        is_older_pending = other.status in {
+            ActionStatus.PENDING.value,
+            ActionStatus.RETRY_SCHEDULED.value,
+        } and (other.created_at, str(other.id)) < (action.created_at, str(action.id))
+        if (
+            other.status
+            in {
                 ActionStatus.PENDING.value,
                 ActionStatus.RETRY_SCHEDULED.value,
             }
-            and (other.created_at, str(other.id)) < (action.created_at, str(action.id))
-        )
-        if other.status in {
-            ActionStatus.PENDING.value,
-            ActionStatus.RETRY_SCHEDULED.value,
-        } and not is_older_pending:
+            and not is_older_pending
+        ):
             continue
         outbox.available_at = current_time + CONFLICT_RECHECK_DELAY
         return ActionDispatchClaim(
@@ -727,12 +711,15 @@ def claim_next_action(
                 reason="retry lacks persisted endpoint-specific and human authorization evidence",
             )
 
-    previous_fence = session.scalar(
-        select(func.max(ActionDispatchPermit.fencing_token)).where(
-            ActionDispatchPermit.tenant_id == tenant_id,
-            ActionDispatchPermit.action_id == action.id,
+    previous_fence = (
+        session.scalar(
+            select(func.max(ActionDispatchPermit.fencing_token)).where(
+                ActionDispatchPermit.tenant_id == tenant_id,
+                ActionDispatchPermit.action_id == action.id,
+            )
         )
-    ) or 0
+        or 0
+    )
     next_fence = max(previous_fence, outbox.fencing_token) + 1
     next_attempt_no = (previous_attempts[-1].attempt_no + 1) if previous_attempts else 1
     lease_expiry = current_time + lease_ttl
@@ -823,8 +810,6 @@ def claim_next_action(
     )
 
 
-
-
 def validate_action_dispatch_lease(
     session: Session,
     tenant_id: UUID,
@@ -899,9 +884,7 @@ def validate_action_dispatch_lease(
     effective_controls = WriteControlSnapshot(
         global_enabled=global_writes_enabled and controls.global_enabled,
         dry_run=dry_run or controls.dry_run,
-        tenant_enabled=(
-            controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)
-        ),
+        tenant_enabled=(controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)),
         allowed_action_types=(
             controls.allowed_action_types
             & (
@@ -912,8 +895,7 @@ def validate_action_dispatch_lease(
         ),
     )
     controls_allow_dispatch = (
-        evaluate_write_controls(lease.action_type, effective_controls).mode
-        is WriteMode.LIVE
+        evaluate_write_controls(lease.action_type, effective_controls).mode is WriteMode.LIVE
     )
     permit_is_current = (
         controls_allow_dispatch
@@ -1016,8 +998,7 @@ def record_action_outcome(
         .with_for_update()
     )
     permit = session.scalar(
-        select(ActionDispatchPermit)
-        .where(
+        select(ActionDispatchPermit).where(
             ActionDispatchPermit.tenant_id == tenant_id,
             ActionDispatchPermit.id == lease.permit_id,
             ActionDispatchPermit.action_id == lease.action_id,
@@ -1274,7 +1255,8 @@ def recover_expired_action_leases(
                 action.last_error_class = "EXPIRED_LEASE_WITHOUT_RESULT"
 
         elif (
-            action.status in {
+            action.status
+            in {
                 ActionStatus.DISPATCHING.value,
                 ActionStatus.PENDING.value,
                 ActionStatus.RETRY_SCHEDULED.value,
@@ -1293,9 +1275,7 @@ def recover_expired_action_leases(
                     tenant_id=tenant_id,
                     attempt_id=attempt.id,
                     event_type="RECONCILIATION_STARTED",
-                    evidence_redacted={
-                        "reason_code": "EXPIRED_PERMIT_REQUIRES_RECONCILIATION"
-                    },
+                    evidence_redacted={"reason_code": "EXPIRED_PERMIT_REQUIRES_RECONCILIATION"},
                 )
             )
 
@@ -1362,9 +1342,7 @@ def authorize_same_key_retry(
         raise ActionIntentError("retry proof is incomplete or not human-approved")
 
     action_ref = session.execute(
-        select(Action.shipment_id).where(
-            Action.tenant_id == tenant_id, Action.id == action_id
-        )
+        select(Action.shipment_id).where(Action.tenant_id == tenant_id, Action.id == action_id)
     ).scalar_one_or_none()
     if action_ref is None:
         raise ActionIntentError("action does not exist for this tenant")

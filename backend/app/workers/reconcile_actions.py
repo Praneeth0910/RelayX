@@ -52,7 +52,11 @@ def route_old_unknown_actions_to_human_review(
     """
     if minimum_age < timedelta(0):
         raise ValueError("minimum_age cannot be negative")
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 100:
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or not 1 <= batch_size <= 100
+    ):
         raise ValueError("batch_size must be an integer between 1 and 100")
     with session_factory() as session:
         with session.begin():

@@ -1,4 +1,5 @@
 """Pure conversation transition rules aligned with ADR-004."""
+
 from types import MappingProxyType
 
 from app.domain.enums import ConversationStatus
@@ -8,54 +9,78 @@ class InvalidConversationTransition(ValueError):
     """Raised when a conversation transition violates ADR-004."""
 
 
-ACTIVE_STATUSES = frozenset({
-    ConversationStatus.NDR_RECEIVED,
-    ConversationStatus.CONTACT_PENDING,
-    ConversationStatus.ACTIVE,
-    ConversationStatus.REMINDER_SENT,
-    ConversationStatus.NEEDS_CLARIFICATION,
-    ConversationStatus.AWAITING_CONFIRMATION,
-    ConversationStatus.ACTION_PENDING,
-    ConversationStatus.HUMAN_QUEUE,
-    ConversationStatus.HUMAN_ACTIVE,
-})
-TERMINAL_STATUSES = frozenset({
-    ConversationStatus.RESOLVED,
-    ConversationStatus.CLOSED_REFUSED,
-    ConversationStatus.OPTED_OUT,
-})
-
-_ALLOWED_TRANSITIONS = MappingProxyType({
-    ConversationStatus.NDR_RECEIVED: frozenset({ConversationStatus.CONTACT_PENDING}),
-    ConversationStatus.CONTACT_PENDING: frozenset({
-        ConversationStatus.ACTIVE, ConversationStatus.REMINDER_SENT,
-    }),
-    ConversationStatus.ACTIVE: frozenset({
+ACTIVE_STATUSES = frozenset(
+    {
+        ConversationStatus.NDR_RECEIVED,
+        ConversationStatus.CONTACT_PENDING,
+        ConversationStatus.ACTIVE,
+        ConversationStatus.REMINDER_SENT,
         ConversationStatus.NEEDS_CLARIFICATION,
         ConversationStatus.AWAITING_CONFIRMATION,
-        ConversationStatus.HUMAN_QUEUE,
-    }),
-    ConversationStatus.REMINDER_SENT: frozenset({
-        ConversationStatus.ACTIVE, ConversationStatus.HUMAN_QUEUE,
-    }),
-    ConversationStatus.NEEDS_CLARIFICATION: frozenset({
-        ConversationStatus.ACTIVE, ConversationStatus.HUMAN_QUEUE,
-    }),
-    ConversationStatus.AWAITING_CONFIRMATION: frozenset({
-        ConversationStatus.ACTIVE,
         ConversationStatus.ACTION_PENDING,
         ConversationStatus.HUMAN_QUEUE,
-    }),
-    ConversationStatus.ACTION_PENDING: frozenset({
-        ConversationStatus.RESOLVED, ConversationStatus.HUMAN_QUEUE,
-    }),
-    ConversationStatus.HUMAN_QUEUE: frozenset({ConversationStatus.HUMAN_ACTIVE}),
-    ConversationStatus.HUMAN_ACTIVE: frozenset({
-        ConversationStatus.ACTIVE,
+        ConversationStatus.HUMAN_ACTIVE,
+    }
+)
+TERMINAL_STATUSES = frozenset(
+    {
         ConversationStatus.RESOLVED,
         ConversationStatus.CLOSED_REFUSED,
-    }),
-})
+        ConversationStatus.OPTED_OUT,
+    }
+)
+
+_ALLOWED_TRANSITIONS = MappingProxyType(
+    {
+        ConversationStatus.NDR_RECEIVED: frozenset({ConversationStatus.CONTACT_PENDING}),
+        ConversationStatus.CONTACT_PENDING: frozenset(
+            {
+                ConversationStatus.ACTIVE,
+                ConversationStatus.REMINDER_SENT,
+            }
+        ),
+        ConversationStatus.ACTIVE: frozenset(
+            {
+                ConversationStatus.NEEDS_CLARIFICATION,
+                ConversationStatus.AWAITING_CONFIRMATION,
+                ConversationStatus.HUMAN_QUEUE,
+            }
+        ),
+        ConversationStatus.REMINDER_SENT: frozenset(
+            {
+                ConversationStatus.ACTIVE,
+                ConversationStatus.HUMAN_QUEUE,
+            }
+        ),
+        ConversationStatus.NEEDS_CLARIFICATION: frozenset(
+            {
+                ConversationStatus.ACTIVE,
+                ConversationStatus.HUMAN_QUEUE,
+            }
+        ),
+        ConversationStatus.AWAITING_CONFIRMATION: frozenset(
+            {
+                ConversationStatus.ACTIVE,
+                ConversationStatus.ACTION_PENDING,
+                ConversationStatus.HUMAN_QUEUE,
+            }
+        ),
+        ConversationStatus.ACTION_PENDING: frozenset(
+            {
+                ConversationStatus.RESOLVED,
+                ConversationStatus.HUMAN_QUEUE,
+            }
+        ),
+        ConversationStatus.HUMAN_QUEUE: frozenset({ConversationStatus.HUMAN_ACTIVE}),
+        ConversationStatus.HUMAN_ACTIVE: frozenset(
+            {
+                ConversationStatus.ACTIVE,
+                ConversationStatus.RESOLVED,
+                ConversationStatus.CLOSED_REFUSED,
+            }
+        ),
+    }
+)
 
 
 def transition_conversation(
@@ -98,7 +123,5 @@ def transition_conversation(
         and destination == ConversationStatus.ACTIVE
         and not operator_release
     ):
-        raise InvalidConversationTransition(
-            "human takeover requires an explicit operator release"
-        )
+        raise InvalidConversationTransition("human takeover requires an explicit operator release")
     return destination

@@ -1,4 +1,5 @@
 """Offline contract and safety tests for the separate TMS write adapter."""
+
 from datetime import date
 
 import httpx
@@ -118,8 +119,7 @@ def test_reattempt_uses_observed_path_payload_and_idempotency_header() -> None:
     assert seen["authorization"] == "Bearer test-tenant-api-key"
     assert seen["idempotency_key"] == "action-reattempt-1"
     assert seen["payload"] == (
-        '{"date":"2026-12-26","slot":"afternoon",'
-        '"note":"Customer requested later delivery"}'
+        '{"date":"2026-12-26","slot":"afternoon","note":"Customer requested later delivery"}'
     )
     assert ack.status == "REATTEMPT_SCHEDULED"
     assert ack.next_attempt is not None
@@ -141,9 +141,7 @@ def test_reattempt_mismatched_success_response_is_unknown() -> None:
         with pytest.raises(TmsWriteOutcomeUnknown):
             client.schedule_reattempt(
                 awb="AWB-101",
-                request=ReattemptWriteRequest(
-                    date=date(2026, 12, 26), slot="afternoon"
-                ),
+                request=ReattemptWriteRequest(date=date(2026, 12, 26), slot="afternoon"),
                 idempotency_key="action-reattempt-2",
                 controls=controls_for(ActionType.REATTEMPT),
             )
@@ -303,9 +301,7 @@ def test_malformed_success_body_is_unknown() -> None:
 
 def test_oversized_success_response_is_unknown() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, content=b'{"opted_out":true,"padding":"' + b"x" * 300 + b'"}'
-        )
+        return httpx.Response(200, content=b'{"opted_out":true,"padding":"' + b"x" * 300 + b'"}')
 
     with make_client(handler, max_response_bytes=128) as client:
         with pytest.raises(TmsWriteOutcomeUnknown):
@@ -343,7 +339,6 @@ def test_non_https_origin_is_rejected() -> None:
             tms_dry_run=False,
             transport=httpx.MockTransport(lambda request: httpx.Response(200)),
         )
-
 
 
 def test_address_acknowledgement_mismatch_is_unknown() -> None:

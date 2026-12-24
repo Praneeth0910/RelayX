@@ -67,7 +67,6 @@ def make_executor(
     )
 
 
-
 def test_reattempt_executor_verifies_hash_and_sends_typed_request() -> None:
     captured: dict[str, object] = {}
 
@@ -159,9 +158,7 @@ def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> N
         raise RuntimeError("protected store unavailable")
 
     writer = SimpleNamespace(convert_to_prepaid=convert_to_prepaid)
-    executor = make_executor(
-        writer, raw_payload=b"{}", payload_sink=failing_sink
-    )
+    executor = make_executor(writer, raw_payload=b"{}", payload_sink=failing_sink)
     result = executor(make_lease(ActionType.PREPAID, b"{}"))
 
     assert result.status is ActionStatus.HUMAN_REVIEW

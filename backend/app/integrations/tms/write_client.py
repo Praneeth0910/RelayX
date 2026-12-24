@@ -4,6 +4,7 @@ Every public operation requires a fail-closed write-control snapshot and an
 immutable idempotency key. This adapter never retries writes. Ambiguous outcomes
 are surfaced for reconciliation by the action service.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -101,9 +102,7 @@ class TmsWriteClient:
     TmsWriteOutcomeUnknown and require action reconciliation.
     """
 
-    _DEFINITIVE_REJECTION_STATUSES = frozenset(
-        {400, 401, 403, 404, 405, 410, 413, 415, 422}
-    )
+    _DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404, 405, 410, 413, 415, 422})
 
     def __init__(
         self,
@@ -207,9 +206,7 @@ class TmsWriteClient:
         action = ActionType.PREPAID
         self._authorize(action, controls)
         path = self._shipment_path(awb, "payment-mode")
-        body = self._post_json(
-            path, {"mode": "prepaid"}, idempotency_key=idempotency_key
-        )
+        body = self._post_json(path, {"mode": "prepaid"}, idempotency_key=idempotency_key)
         return self._validate_ack(action, body)
 
     def confirm_rto(
@@ -240,9 +237,7 @@ class TmsWriteClient:
         body = self._post_json(path, {}, idempotency_key=idempotency_key)
         return self._validate_ack(action, body)
 
-    def _authorize(
-        self, action_type: ActionType, controls: WriteControlSnapshot
-    ) -> None:
+    def _authorize(self, action_type: ActionType, controls: WriteControlSnapshot) -> None:
         effective_controls = WriteControlSnapshot(
             global_enabled=self._writes_enabled and controls.global_enabled,
             dry_run=self._dry_run or controls.dry_run,
@@ -294,10 +289,7 @@ class TmsWriteClient:
                         declared_length = int(content_length)
                     except ValueError:
                         declared_length = None
-                    if (
-                        declared_length is not None
-                        and declared_length > self._max_response_bytes
-                    ):
+                    if declared_length is not None and declared_length > self._max_response_bytes:
                         raise TmsWriteOutcomeUnknown("ResponseTooLarge")
 
                 raw_body = bytearray()
@@ -336,9 +328,7 @@ class TmsWriteClient:
             status = status_value if isinstance(status_value, str) else None
             next_attempt: TmsNextAttempt | None = None
             payment_mode_value = body.get("payment_mode")
-            payment_mode = (
-                payment_mode_value if isinstance(payment_mode_value, str) else None
-            )
+            payment_mode = payment_mode_value if isinstance(payment_mode_value, str) else None
             payment_link: SecretStr | None = None
             opted_out_value = body.get("opted_out")
             opted_out = opted_out_value if isinstance(opted_out_value, bool) else None
@@ -364,8 +354,7 @@ class TmsWriteClient:
                     not isinstance(address_value, dict)
                     or expected is None
                     or any(
-                        address_value.get(field) != expected.get(field)
-                        for field in required_fields
+                        address_value.get(field) != expected.get(field) for field in required_fields
                     )
                 ):
                     raise ValueError("address acknowledgement does not match request")

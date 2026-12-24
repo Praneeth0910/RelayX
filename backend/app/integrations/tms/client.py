@@ -53,7 +53,6 @@ def _suppress_httpx_request_target_logs() -> None:
         logger.addFilter(_HttpxRequestTargetFilter())
 
 
-
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 

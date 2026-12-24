@@ -154,7 +154,6 @@ def test_phase2b_ingestion_models_have_explicit_constraints() -> None:
     assert any("COMPLETED" in str(c) and "completed_at" in str(c) for c in outbox_checks)
 
 
-
 def test_action_dispatch_runtime_links_permit_to_outbox_and_versions_action() -> None:
     from app.db.models import Action, ActionDispatchPermit, OutboxEvent
 

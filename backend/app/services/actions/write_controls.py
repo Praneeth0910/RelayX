@@ -3,6 +3,7 @@
 This is a pure policy gate. The dispatcher must call it immediately before
 network I/O and must never interpret DRY_RUN as permission to call the provider.
 """
+
 from dataclasses import dataclass
 from enum import StrEnum
 
