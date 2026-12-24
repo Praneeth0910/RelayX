@@ -429,6 +429,21 @@ def test_current_operator_maps_jwks_outage_to_sanitized_503(
     assert "network details" not in exc.value.detail
 
 
+@contextmanager
+def local_http_server(
+    handler: type[BaseHTTPRequestHandler],
+) -> Iterator[ThreadingHTTPServer]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def _public_jwk(private_key: rsa.RSAPrivateKey, kid: str) -> dict[str, object]:
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
     jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
