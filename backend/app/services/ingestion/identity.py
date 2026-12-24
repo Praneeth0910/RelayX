@@ -1,13 +1,15 @@
 """Versioned HMAC identities and canonical normalized-payload hashes."""
 from __future__ import annotations
+
 import hashlib
 import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from uuid import UUID
+from datetime import UTC, datetime
 from typing import TypeAlias
+from uuid import UUID
+
 from pydantic import SecretStr
 
 KeyMaterial: TypeAlias = bytes | str | SecretStr
@@ -76,8 +78,8 @@ def normalized_payload_hash(
     fields = {
         "reason_code": reason_code,
         "attempt_no": attempt_no,
-        "attempted_at": attempted_at.astimezone(timezone.utc).isoformat() if attempted_at else None,
-        "occurred_at": occurred_at.astimezone(timezone.utc).isoformat(),
+        "attempted_at": attempted_at.astimezone(UTC).isoformat() if attempted_at else None,
+        "occurred_at": occurred_at.astimezone(UTC).isoformat(),
         "external_ndr_id": external_ndr_id,
     }
     raw = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()

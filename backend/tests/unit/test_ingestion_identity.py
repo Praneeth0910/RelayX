@@ -1,8 +1,10 @@
 """Versioned event identity unit tests."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
+
 import pytest
 from pydantic import SecretStr
+
 from app.services.ingestion.identity import build_ndr_fingerprints, normalized_payload_hash
 from app.services.ingestion.ndr import NdrIngestionCandidate
 
@@ -23,10 +25,9 @@ def test_bad_fingerprint_inputs_fail_closed(identity, keys, version) -> None:
 
 
 def test_payload_hash_is_deterministic() -> None:
-    when = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    when = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
     values = dict(reason_code="NDR", attempt_no=1, attempted_at=None, occurred_at=when)
     assert normalized_payload_hash(**values) == normalized_payload_hash(**values)
-    from datetime import timedelta
     shifted = dict(values, occurred_at=when.astimezone(timezone(timedelta(hours=5, minutes=30))))
     assert normalized_payload_hash(**values) == normalized_payload_hash(**shifted)
 
@@ -34,7 +35,7 @@ def test_payload_hash_is_deterministic() -> None:
 def test_external_ndr_id_requires_verified_contract() -> None:
     fp = build_ndr_fingerprints(uuid4(), b"identity", keys={1: "secret"}, primary_key_version=1)
     payload = dict(tenant_id=uuid4(), shipment_id=uuid4(), source="POLL", reason_code="NDR",
-                   occurred_at=datetime.now(timezone.utc),
+                   occurred_at=datetime.now(UTC),
                    fingerprints=[{"key_version": 1, "digest": fp.fingerprints[0].digest}],
                    primary_fingerprint_key_version=1, normalized_payload_hash=b"h" * 32,
                    external_ndr_id="external-1")

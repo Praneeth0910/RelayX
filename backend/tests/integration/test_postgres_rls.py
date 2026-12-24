@@ -172,7 +172,8 @@ def test_append_only_audit_events_reject_updates(
 def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
     postgres_engine: Engine, tenant_pair: tuple
 ) -> None:
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
+
     from pydantic import SecretStr
 
     from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt, Shipment
@@ -180,8 +181,8 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
     from app.services.ingestion.ndr import NdrIngestionCandidate, record_ndr_event
 
     tenant_a, tenant_b, brand_a, _ = tenant_pair
-    occurred_at = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
-    attempted_at = datetime(2026, 12, 24, 9, 55, tzinfo=timezone.utc)
+    occurred_at = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
+    attempted_at = datetime(2026, 12, 24, 9, 55, tzinfo=UTC)
     fingerprints = build_ndr_fingerprints(
         tenant_a,
         b"stable-provider-identity-fixture",
@@ -246,6 +247,7 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
             assert session.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1
             receipt_id = accepted.receipt_id
 
+        session.expunge_all()
         with session.begin():
             _set_tenant(session, tenant_b)
             assert session.get(NdrIngestionReceipt, receipt_id) is None
