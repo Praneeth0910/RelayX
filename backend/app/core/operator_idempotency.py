@@ -18,7 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import delete, null, select, text, update
+from sqlalchemy import func, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -51,15 +51,14 @@ class OperatorIdempotencyOperation(StrEnum):
 
     CONVERSATION_TAKEOVER = "conversation:takeover"
     CONVERSATION_RELEASE = "conversation:release"
-    MESSAGE_SEND = "message:send"
-    BRAND_WRITE = "brand:write"
 
 
 class OperatorIdempotencyOutcome(StrEnum):
-    """Result of reserving an operator idempotency key."""
+    """Typed idempotency decision returned to the caller."""
 
-    ACQUIRED = "ACQUIRED"
+    NEW = "NEW"
     REPLAY = "REPLAY"
+    PAYLOAD_CONFLICT = "PAYLOAD_CONFLICT"
 
 
 class OperatorIdempotencyError(ValueError):
@@ -84,6 +83,7 @@ class OperatorIdempotencyReservation:
 
     record_id: UUID
     tenant_id: UUID
+    conversation_id: UUID
     operator_subject: str
     operation: OperatorIdempotencyOperation
     key_version: int
@@ -180,13 +180,36 @@ def sanitize_replay_projection(
             f"Replay projection contains non-allowlisted keys: {sorted(unexpected)}"
         )
     clean = dict(projection)
+    if "operation" in clean and clean["operation"] not in {
+        item.value for item in OperatorIdempotencyOperation
+    }:
+        raise OperatorIdempotencyError("Replay projection contains an unknown operation")
+    for key in ("conversation_id", "resource_id"):
+        if key in clean:
+            if not isinstance(clean[key], str):
+                raise OperatorIdempotencyError(f"Replay projection {key} must be a UUID string")
+            try:
+                UUID(clean[key])
+            except ValueError as exc:
+                raise OperatorIdempotencyError(
+                    f"Replay projection {key} must be a UUID string"
+                ) from exc
+    if "human_owned" in clean and not isinstance(clean["human_owned"], bool):
+        raise OperatorIdempotencyError("Replay projection human_owned must be boolean")
+    for key in ("status", "outcome"):
+        if key in clean and (
+            not isinstance(clean[key], str) or len(clean[key]) > 80
+        ):
+            raise OperatorIdempotencyError(f"Replay projection {key} must be a bounded string")
     clean["schema_version"] = response_version
     return clean
 
 
 def _require_tenant_rls_context(session: Session, expected_tenant_id: UUID) -> None:
-    """Fail closed if transaction-local relayx.tenant_id is missing or mismatched."""
+    """Require the caller-owned active transaction and its matching tenant RLS context."""
 
+    if not session.in_transaction():
+        raise OperatorIdempotencyStateError("An active caller-owned transaction is required")
     raw_setting = session.execute(
         text("SELECT NULLIF(current_setting('relayx.tenant_id', true), '')")
     ).scalar_one()
@@ -210,7 +233,6 @@ def begin_operator_idempotency(
     hmac_secret: SecretStr | str,
     ttl: timedelta = DEFAULT_IDEMPOTENCY_TTL,
     key_version: int = DEFAULT_KEY_VERSION,
-    now: datetime | None = None,
 ) -> OperatorIdempotencyDecision:
     """Reserve an idempotency key or return a safe replay inside the caller transaction.
 
@@ -226,7 +248,25 @@ def begin_operator_idempotency(
 
     _require_tenant_rls_context(session, principal.tenant_id)
 
-    current_time = now or datetime.now(UTC)
+    if len(subject) > 160:
+        raise OperatorIdempotencyStateError("Verified principal subject exceeds 160 characters")
+    required_permission = (
+        OperatorPermission.CONVERSATION_TAKEOVER
+        if operation == OperatorIdempotencyOperation.CONVERSATION_TAKEOVER
+        else OperatorPermission.CONVERSATION_RELEASE
+    )
+    if required_permission not in principal.permissions:
+        raise OperatorIdempotencyStateError("Operator principal lacks permission for this operation")
+    raw_conversation_id = request_payload.get("conversation_id")
+    if not isinstance(raw_conversation_id, str):
+        raise OperatorIdempotencyError("request_payload must include conversation_id")
+    try:
+        conversation_id = UUID(raw_conversation_id)
+    except ValueError as exc:
+        raise OperatorIdempotencyError("request_payload conversation_id must be a UUID") from exc
+    current_time = session.scalar(select(func.clock_timestamp()))
+    if current_time is None:
+        raise OperatorIdempotencyStateError("Database clock is unavailable")
     expires_at = current_time + ttl
     key_digest = compute_idempotency_key_digest(
         idempotency_key, hmac_secret=hmac_secret, key_version=key_version
@@ -241,6 +281,7 @@ def begin_operator_idempotency(
         .values(
             id=candidate_id,
             tenant_id=principal.tenant_id,
+            conversation_id=conversation_id,
             operator_subject=subject,
             operation=operation.value,
             idempotency_key_digest=key_digest,
@@ -260,10 +301,11 @@ def begin_operator_idempotency(
     inserted_id = session.execute(stmt).scalar_one_or_none()
     if inserted_id is not None:
         return OperatorIdempotencyDecision(
-            outcome=OperatorIdempotencyOutcome.ACQUIRED,
+            outcome=OperatorIdempotencyOutcome.NEW,
             reservation=OperatorIdempotencyReservation(
                 record_id=inserted_id,
                 tenant_id=principal.tenant_id,
+                conversation_id=conversation_id,
                 operator_subject=subject,
                 operation=operation,
                 key_version=key_version,
@@ -289,10 +331,11 @@ def begin_operator_idempotency(
         if retried_id is None:
             raise OperatorIdempotencyStateError("Failed to acquire idempotency reservation")
         return OperatorIdempotencyDecision(
-            outcome=OperatorIdempotencyOutcome.ACQUIRED,
+            outcome=OperatorIdempotencyOutcome.NEW,
             reservation=OperatorIdempotencyReservation(
                 record_id=retried_id,
                 tenant_id=principal.tenant_id,
+                conversation_id=conversation_id,
                 operator_subject=subject,
                 operation=operation,
                 key_version=key_version,
@@ -317,10 +360,11 @@ def begin_operator_idempotency(
             )
         )
         return OperatorIdempotencyDecision(
-            outcome=OperatorIdempotencyOutcome.ACQUIRED,
+            outcome=OperatorIdempotencyOutcome.NEW,
             reservation=OperatorIdempotencyReservation(
                 record_id=existing.id,
                 tenant_id=principal.tenant_id,
+                conversation_id=conversation_id,
                 operator_subject=subject,
                 operation=operation,
                 key_version=key_version,
@@ -328,8 +372,13 @@ def begin_operator_idempotency(
         )
 
     if existing.request_hash != request_hash:
-        raise OperatorIdempotencyConflictError(
-            "Idempotency key was already used with a different request payload"
+        return OperatorIdempotencyDecision(
+            outcome=OperatorIdempotencyOutcome.PAYLOAD_CONFLICT,
+            response_status_code=409,
+            response_projection={
+                "schema_version": DEFAULT_RESPONSE_VERSION,
+                "outcome": "PAYLOAD_CONFLICT",
+            },
         )
 
     if existing.status != "COMPLETED":
@@ -352,22 +401,24 @@ def complete_operator_idempotency(
     status_code: int,
     projection: Mapping[str, Any],
     response_version: int = DEFAULT_RESPONSE_VERSION,
-    now: datetime | None = None,
-) -> None:
+ ) -> None:
     """Persist the allowlisted replay projection for an active reservation."""
 
-    if status_code < 100 or status_code > 599:
-        raise OperatorIdempotencyError("status_code must be a valid HTTP status code")
+    if status_code not in {200, 409}:
+        raise OperatorIdempotencyError("Only deterministic 200 or 409 outcomes may be replayed")
 
     _require_tenant_rls_context(session, reservation.tenant_id)
     clean_projection = sanitize_replay_projection(projection, response_version=response_version)
-    completed_at = now or datetime.now(UTC)
 
     updated = session.execute(
         update(OperatorRequestIdempotency)
         .where(
             OperatorRequestIdempotency.id == reservation.record_id,
             OperatorRequestIdempotency.tenant_id == reservation.tenant_id,
+            OperatorRequestIdempotency.conversation_id == reservation.conversation_id,
+            OperatorRequestIdempotency.operator_subject == reservation.operator_subject,
+            OperatorRequestIdempotency.operation == reservation.operation.value,
+            OperatorRequestIdempotency.key_version == reservation.key_version,
             OperatorRequestIdempotency.status == "IN_PROGRESS",
         )
         .values(
@@ -375,7 +426,7 @@ def complete_operator_idempotency(
             response_version=response_version,
             response_status_code=status_code,
             response_projection=clean_projection,
-            completed_at=completed_at,
+            completed_at=func.clock_timestamp(),
         )
         .returning(OperatorRequestIdempotency.id)
     ).scalar_one_or_none()
@@ -389,22 +440,23 @@ def complete_operator_idempotency(
 def cleanup_expired_operator_idempotency(
     session: Session,
     *,
-    now: datetime | None = None,
     limit: int = 500,
 ) -> int:
-    """Delete expired idempotency rows (intended for privileged maintenance role)."""
+    """Purge expired rows through the bounded tenant-scoped maintenance function."""
 
-    if limit < 1:
-        raise OperatorIdempotencyError("limit must be positive")
-    cutoff = now or datetime.now(UTC)
-    target_ids = (
-        select(OperatorRequestIdempotency.id)
-        .where(OperatorRequestIdempotency.expires_at <= cutoff)
-        .order_by(OperatorRequestIdempotency.expires_at.asc())
-        .limit(limit)
-        .scalar_subquery()
-    )
+    if limit < 1 or limit > 5000:
+        raise OperatorIdempotencyError("limit must be between 1 and 5000")
+    if not session.in_transaction():
+        raise OperatorIdempotencyStateError("An active caller-owned transaction is required")
+    raw_setting = session.execute(
+        text("SELECT NULLIF(current_setting('relayx.tenant_id', true), '')")
+    ).scalar_one()
+    if raw_setting is None:
+        raise OperatorIdempotencyStateError(
+            "Tenant RLS context is required for idempotency cleanup"
+        )
     result = session.execute(
-        delete(OperatorRequestIdempotency).where(OperatorRequestIdempotency.id.in_(target_ids))
+        text("SELECT public.relayx_purge_operator_request_idempotency(:limit)"),
+        {"limit": limit},
     )
-    return int(result.rowcount or 0)
+    return int(result.scalar_one())
