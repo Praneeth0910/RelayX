@@ -139,7 +139,13 @@ jobs:
           node - "$RUNNER_TEMP/frontend-npm-audit.json" <<'NODE'
           const fs = require("node:fs");
           const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-          const counts = report.metadata?.vulnerabilities ?? {};
+          if (report.error) {
+            throw new Error(`npm audit failed: ${report.error.summary ?? report.error.code ?? "unknown error"}`);
+          }
+          if (!report.metadata?.vulnerabilities) {
+            throw new Error("npm audit did not return a complete vulnerability summary");
+          }
+          const counts = report.metadata.vulnerabilities;
           console.log("npm audit vulnerability totals:", JSON.stringify(counts));
           for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
             console.log(JSON.stringify({
