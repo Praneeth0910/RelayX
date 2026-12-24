@@ -363,7 +363,7 @@ def test_expired_permit_becomes_unknown_and_is_never_redispatched(
         count = recover_expired_action_leases(
             session,
             scenario.tenant_id,
-            now=now + timedelta(seconds=2),
+            now=now + timedelta(seconds=16),
         )
         assert count == 1
 
