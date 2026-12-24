@@ -183,7 +183,7 @@ See [Phase 2B provider-contract evidence report](execution/phase-2b-provider-con
 
 ## 10. Phase 3A guarded write-adapter implementation — 2026-12-24
 
-The `feat/guarded-tms-write-adapter` branch adds a separate `TmsWriteClient`; the existing read-only `TmsClient` remains GET-only.
+PR #24 merged a separate `TmsWriteClient`; the existing read-only `TmsClient` remains GET-only.
 
 Implemented adapter surface, based on the supplied local contract:
 - `schedule_reattempt`: requires the returned `REATTEMPT_SCHEDULED` status and exact requested date/slot.
@@ -200,3 +200,4 @@ Safety and transport:
 - Offline MockTransport tests exercise request paths, payloads, idempotency headers, response validation, PII handling, no-retry behavior and fail-closed defaults.
 
 This is an HTTP adapter only. It does not claim database-backed dispatch, one-shot permit enforcement, worker fencing, same-shipment serialization or live provider behavior. Those belong to the next durable-dispatch slice.
+**Merge and CI note:** PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The initial exact-head CI run passed both offline proxy jobs (Ubuntu and Windows) but the backend/PostgreSQL and TMS contract workflows stopped at Ruff import lint before running tests. PR #25 carries import-only cleanup; full test validation remains pending.

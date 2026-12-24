@@ -3,10 +3,10 @@
 Ambiguous outcomes are never automatically retried. Provider-specific no-effect,
 rejection, and idempotency guarantees must be supplied as explicit evidence.
 """
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Callable, Mapping
 
 from app.domain.enums import ActionStatus
 from app.services.actions.state_machine import (

@@ -517,3 +517,18 @@ The current experiment register now marks the liveness, fresh migration, migrati
 **Not included in Phase 3A:** database dispatcher, one-shot permit transaction, outbox lease/fencing worker, same-shipment single-flight serialization, reconciliation worker, live TMS calls, LLM/conversation integration, and frontend.
 
 **Validation:** Offline HTTPX MockTransport tests were added for each action and the safety boundary. Exact-head CI evidence is pending.
+---
+
+## 2026-12-24 — PR #24 merged; CI lint correction
+
+**Merge checkpoint:** PR #24 merged into `main` at `7918814a03f1ceded9660d3c2532b9e2d7167904`.
+
+**Implemented:** The separate, fail-closed `TmsWriteClient` for the five locally documented shipment write operations. The read-only `TmsClient` remains GET-only. The adapter performs one attempt, requires an idempotency key and write-control snapshot, validates action-specific responses, and maps ambiguous outcomes to reconciliation. No live provider call or database dispatcher is enabled.
+
+**Exact-head CI record for PR #24 head `91b6732cfb911fb4d1335b7813bc3c99d233f16f`:**
+- Offline proxy tests on Ubuntu — PASS.
+- Offline proxy tests on Windows — PASS.
+- Backend/PostgreSQL and TMS contract jobs — stopped at Ruff lint (`I001` import sorting and `UP035` import modernization), before their test steps ran.
+- Therefore the adapter has not yet received a green full backend/contract test run.
+
+**Follow-up:** PR #25 carries import-only cleanup across the newly added adapter/tests, PR #23 lifecycle modules, and three existing ingestion modules. It does not change runtime behavior. Full CI must pass on the PR #25 head before the adapter slice is treated as fully validated.

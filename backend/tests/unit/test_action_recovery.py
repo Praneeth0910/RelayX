@@ -1,6 +1,5 @@
 """Tests for conservative TMS recovery classification."""
 import pytest
-
 from app.domain.enums import ActionStatus
 from app.services.actions.recovery import (
     RECOVERY_HANDLERS,
@@ -10,7 +9,10 @@ from app.services.actions.recovery import (
     classify_transport_failure,
     decide_recovery,
 )
-from app.services.actions.state_machine import ActionTransitionEvidence, InvalidActionTransition
+from app.services.actions.state_machine import (
+    ActionTransitionEvidence,
+    InvalidActionTransition,
+)
 
 
 def test_recovery_registry_covers_every_event() -> None:

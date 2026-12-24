@@ -18,7 +18,7 @@
 | Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
 | Phase 2B outbox lease/recovery | ACCEPTED / MERGED | PR #13 merged at `225b0a770e74b963090561371b2e58c59187854a`; 82 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. Docs-only PR #14 merged at `47621e3552b594a7d50ac24efce6614d6e5840d4`. |
 
-| Phase 3A guarded TMS write adapter | IN PROGRESS | Separate five-endpoint adapter and fail-closed controls on `feat/guarded-tms-write-adapter`; no live writes or dispatcher |
+| Phase 3A guarded TMS write adapter | IMPLEMENTED / MERGED | PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`; separate five-endpoint adapter, no live writes or dispatcher. PR #25 carries import-order CI cleanup. |
 | Conversation/action lifecycle rules | IMPLEMENTED / MERGED | PR #23 merged at `945c937d4e673a9a131de94cd785de7d076b98e7`; pure state guards, recovery registry and write controls. CI check results were not surfaced at merge time. |
 | Phase 3B durable action dispatcher | NOT STARTED | Existing Action/Attempt/Permit/Outbox schema and pure guards; SQL transaction/worker/reconciliation wiring remains pending |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
@@ -237,3 +237,12 @@ Production poll activation remains gated on selected secret-manager/KMS integrat
 - Runtime defaults remain `TMS_WRITES_ENABLED=false` and `TMS_DRY_RUN=true`; tenant permission and action-type allowlisting are also mandatory. No live request is issued by tests.
 - The adapter is not a dispatcher. Durable claim/permit/lease/fencing transactions, outbox worker, authorization/consent integration, and reconciliation worker remain pending.
 - CI/test results for the exact PR #24 head will be recorded after GitHub checks run.
+## PR #24 validation note
+
+PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904` from tested head `91b6732cfb911fb4d1335b7813bc3c99d233f16f`.
+
+- Offline proxy tests: Ubuntu **PASS**, Windows **PASS**.
+- Backend foundation / PostgreSQL job: **FAILED at Ruff lint** before tests.
+- Read-only TMS contract/fault job: **FAILED at Ruff lint** before tests.
+- The reported causes were import sorting (`I001`) and `UP035` in the recovery registry; no behavioral test failure was reported because the affected jobs did not reach their test steps.
+- PR #25 carries import-only corrections. Full backend/contract test status remains unverified until those checks run against the corrected head.

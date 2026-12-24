@@ -106,7 +106,7 @@ Current code response: canonical transition guards, conservative recovery classi
 
 ## 9. Phase 3A guarded write-adapter evidence — 2026-12-24
 
-**Implementation status:** A separate write adapter is present on the `feat/guarded-tms-write-adapter` branch, based on the locally documented five-endpoint contract. It has not been used against a live TMS. The existing read-only client remains GET-only.
+**Implementation status:** The separate write adapter was merged through PR #24 at `7918814a03f1ceded9660d3c2532b9e2d7167904`, based on the locally documented five-endpoint contract. It has not been used against a live TMS. The existing read-only client remains GET-only.
 
 **Offline design properties:**
 - Required `Idempotency-Key`; one network attempt per adapter call; no automatic write retries.
@@ -117,3 +117,9 @@ Current code response: canonical transition guards, conservative recovery classi
 - Ambiguous statuses and transport/protocol failures become unknown outcomes requiring reconciliation.
 
 **Still unproven:** Provider idempotency scope/TTL, same-key changed-payload behavior, concurrency semantics, lost-response-after-commit behavior, endpoint-specific reconciliation correlation/freshness, complete address response schema and production account-specific integration contract. The adapter does not close these evidence gaps and does not justify live writes.
+## 10. PR #24 CI evidence and current limitation — 2026-12-24
+
+- Ubuntu and Windows offline proxy checks passed on PR #24 head `91b6732cfb911fb4d1335b7813bc3c99d233f16f`.
+- Backend/PostgreSQL and TMS contract workflows stopped at Ruff import lint (`I001`, `UP035`) before running tests.
+- PR #25 contains import-only cleanup. No behavior has been changed by that cleanup.
+- Until the corrected full CI passes, the new TMS write adapter is code-reviewed and merged but not yet fully CI-validated. No live write has been performed.
