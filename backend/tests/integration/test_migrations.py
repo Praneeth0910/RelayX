@@ -200,10 +200,10 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
         cleanup_function = connection.execute(
             text(
                 """
-                SELECT owner_role.rolname, procedure.prosecdef
-                FROM pg_proc AS procedure
-                JOIN pg_roles AS owner_role ON owner_role.oid = procedure.proowner
-                WHERE procedure.proname = 'relayx_purge_operator_request_idempotency'
+                SELECT owner_role.rolname, proc.prosecdef
+                FROM pg_proc AS proc
+                JOIN pg_roles AS owner_role ON owner_role.oid = proc.proowner
+                WHERE proc.proname = 'relayx_purge_operator_request_idempotency'
                 """
             )
         ).one()
