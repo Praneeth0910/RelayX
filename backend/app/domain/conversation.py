@@ -53,17 +53,24 @@ class ReattemptSlot(StrEnum):
 
 
 class ExtractedFields(BaseModel):
-    """Allow-listed, PII-minimized fields an interpreter may extract."""
+    """Allow-listed non-PII fields an external interpreter may return."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     reattempt_date: date | None = None
     reattempt_slot: ReattemptSlot | None = None
+    preferred_language: SupportedLanguage | None = None
+
+
+class AddressCorrectionFields(BaseModel):
+    """Sensitive customer-supplied address values; never included in an LLM prompt."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
     address_line1: str | None = Field(default=None, max_length=240)
     landmark: str | None = Field(default=None, max_length=160)
     city: str | None = Field(default=None, max_length=120)
     pincode: str | None = Field(default=None, pattern=r"^\d{6}$")
-    preferred_language: SupportedLanguage | None = None
 
     @field_validator("address_line1", "landmark", "city", mode="before")
     @classmethod
