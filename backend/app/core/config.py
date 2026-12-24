@@ -85,9 +85,15 @@ class Settings(BaseSettings):
         if self.operator_jwks_url is not None:
             if self.operator_jwks_url.scheme != "https":
                 raise ValueError("OPERATOR_JWKS_URL must use HTTPS")
-            if self.operator_jwks_url.username is not None or self.operator_jwks_url.password is not None:
+            if (
+                self.operator_jwks_url.username is not None
+                or self.operator_jwks_url.password is not None
+            ):
                 raise ValueError("OPERATOR_JWKS_URL must not contain user credentials")
-            if self.operator_jwks_url.query is not None or self.operator_jwks_url.fragment is not None:
+            if (
+                self.operator_jwks_url.query is not None
+                or self.operator_jwks_url.fragment is not None
+            ):
                 raise ValueError("OPERATOR_JWKS_URL must not contain a query or fragment")
         if self.operator_jwt_issuer is not None and not self.operator_jwt_issuer.strip():
             raise ValueError("OPERATOR_JWT_ISSUER cannot be empty")
