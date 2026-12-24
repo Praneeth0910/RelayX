@@ -1,0 +1,59 @@
+# RelayX — Experiment Registry
+
+> Every experiment is recorded with an ID, hypothesis, exact source revision, environment, command, observed result, artifacts and limitations. Never upgrade an agent-reported result into independently verified evidence without rerunning it.
+
+## Status legend
+
+- **PASS-REPORTED** — result recorded by an execution agent; not independently rerun in this session.
+- **PASS-CI** — GitHub Actions completed successfully on the identified commit and platform.
+- **IN-PROGRESS** — execution is still running.
+- **BLOCKED** — permission, credential or environment prerequisite is missing.
+- **NOT-RUN** — no execution evidence exists.
+- **FAIL** — the experiment ran and failed.
+
+## Phase 0 offline experiments
+
+| ID | Experiment | Source revision | Environment / command | Result | Evidence / limitation |
+|---|---|---|---|---|---|
+| P0-OFF-001 | Initial offline harness baseline | `da71c96c36ba02819b52195f991b5b8bfc9f2906` plus current-main detached candidate | Python 3.11.9; PowerShell `verify-harness.ps1` | PASS-REPORTED: 43 tests, 64 subtests | Earlier Phase 0 report. Pre-redaction-remediation baseline only. |
+| P0-OFF-002 | Credential redaction canaries for query/header values | `aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea` | Synthetic values through localhost mock upstream | PASS-REPORTED as part of 44-test run | Earlier report says 44 tests/64 subtests; includes no real credentials. |
+| P0-OFF-003 | Parent/child Python network guard | `aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea` | `python experiments/fault-proxy/audit_network.py` and detached full-suite candidate | PASS-REPORTED: 19 standalone tests; full candidate 44 tests | Python-level monkeypatch only; prior audit did not cover `sendmsg`. |
+| P0-OFF-004 | Targeted secret-pattern scan | `aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea` | 135 tracked repository/experiment files; 8 pattern classes | PASS-REPORTED: zero non-placeholder matches | Not a substitute for maintained secret scanning (e.g. gitleaks); absence of matches does not prove no secret exists. |
+| P0-OFF-005 | Fragment rejection and evidence redaction | Current branch; initial implementation commits `e54f716` and `39f6955` | Synthetic `access_token` in HTTP request-target fragment; localhost proxy | IN-PROGRESS until CI | Expected: HTTP 400, no upstream request, no proof written, canary absent from logs, fragment masked. |
+| P0-OFF-006 | `socket.sendmsg` network guard | Current branch; implementation commits `8c42eb4` and `5b64aff` | Parent and child Python process; non-loopback TEST-NET destination; platform capability check | IN-PROGRESS until CI | Expected: assertion before underlying send on platforms exposing `sendmsg`; platform skips when unavailable. |
+| P0-OFF-007 | Cross-platform CI | Current branch; workflow commit `c0a7e3c` | GitHub Actions; Ubuntu + Windows; Python 3.11 | IN-PROGRESS | Run ID 51545888619 was started for the workflow commit. Check the exact run before claiming a pass. |
+
+## Deferred live TMS experiments
+
+These are intentionally not run by the current offline phase.
+
+| ID | Experiment | Purpose | Required prerequisites | Status |
+|---|---|---|---|---|
+| P0-TMS-A | Lost response after provider commit | Prove whether an identical-key retry after a committed write is deduplicated | Fresh sandbox credentials held outside chat/repo; synthetic shipment creation permission; explicit separate authorization for the retry-after-ambiguous-result; isolated proxy and evidence capture | BLOCKED — not run |
+| P0-TMS-B | Same idempotency key, different payload | Determine provider behavior for conflicting payload under a reused key | Fresh sandbox credentials; synthetic shipment; explicit authorization for both write variants | BLOCKED — not run |
+| P0-TMS-C | Concurrent duplicate dispatch | Determine provider behavior for genuinely concurrent duplicate requests | Fresh sandbox credentials; synthetic shipment; explicit authorization for concurrent writes | BLOCKED — not run |
+
+### Live experiment safety rules
+
+- No production endpoint, real AWB or customer record.
+- Credentials remain in a local secret store or environment variable and are never placed in prompts, logs, fixtures or GitHub.
+- Provisioning a synthetic shipment and performing each action are separate permissions.
+- Experiment A's retry after an ambiguous outcome requires its own explicit authorization.
+- A tool's `--confirm` flag is not owner authorization.
+- Record each request's redacted identity, time, idempotency-key digest, payload hash, response, correlated provider state, and expected-vs-observed result.
+- If the outcome is ambiguous, stop and reconcile; do not generate a fresh idempotency key.
+
+## Recording template for future experiments
+
+For every run, append an entry with:
+
+1. Experiment ID and question/hypothesis.
+2. Date/time with timezone.
+3. Branch, commit SHA and clean/dirty working tree.
+4. OS, runtime and dependency versions.
+5. Environment (offline mock, sandbox, staging or production—production is out of scope here).
+6. Exact command/API operation and sanitized input identity.
+7. Expected result and observed result.
+8. Exit code, test counts, duration and artifact links.
+9. Deviations, failures, retries and whether the run was repeated.
+10. Evidence confidence and explicit limitations.
