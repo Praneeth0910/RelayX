@@ -197,3 +197,25 @@ The lint/format failures are static quality-gate outcomes; they are not runtime 
 - Base fetch and merge-base resolution: PASS.
 - Final diff-check: FAIL because current-status.md line 3 had two trailing spaces. Removed in the follow-up status edit.
 - This run is a partial pass; final workflow acceptance requires a green run on the whitespace-clean head.
+
+
+### Final Phase 1 backend foundation verification — 2026-12-24
+
+**Run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)  
+**Commit:** `1347def5af6bea19e46ddd91143c9cf6f1a9d21c`
+
+| Measurement | Result |
+|---|---:|
+| Python compile | PASS |
+| Ruff lint | PASS |
+| Ruff format | PASS |
+| Fresh PostgreSQL 16.16 migration | PASS, revision `0001_phase1` |
+| Repeat `alembic upgrade head` | PASS, idempotent |
+| Alembic current | `0001_phase1 (head)` |
+| Backend tests | 36 passed, 1 warning, 0 failures/errors |
+| Test-suite duration | 0.70s |
+| Base branch fetch and merge-base | PASS |
+| `git diff --check origin/main...HEAD` | PASS |
+| Workflow conclusion | SUCCESS |
+
+Newly covered in this run: DB readiness success and outage behavior, signed JWT tenant claim precedence over caller-supplied `X-Tenant-ID`, and migration idempotence. The one warning is Starlette TestClient's `httpx` deprecation notice. These figures describe a CI test run, not production performance.
