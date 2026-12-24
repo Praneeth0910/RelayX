@@ -56,3 +56,13 @@ The repository defined a modular-monolith backend boundary but its Python entryp
 ## Scope exclusions
 
 Phase 1 does not implement live TMS access, TMS webhooks/polling, outbound messages, TMS writes, automatic retries, LLM calls, evaluation hooks, Redis-backed rate limiting, UI, or token issuance. Provider experiments A/B/C remain deferred and unverified under ADR-002.
+
+
+## Deployment role separation — 2026-12-24
+
+The initial Compose/CI implementation uses two PostgreSQL roles:
+
+- relayx_admin: privileged database bootstrap and migration account; credentials are only supplied to the one-shot migration service and database administration.
+- relayx_app: runtime role created with NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS. It does not own application tables. The migration grants only the required schema/table/sequence privileges.
+
+The API container receives only the relayx_app connection string. PostgreSQL FORCE RLS policies are therefore evaluated for the API role rather than silently bypassed by a superuser/table owner. CI asserts the role flags before running cross-tenant integration tests. This split is mandatory, not an optional hardening measure.
