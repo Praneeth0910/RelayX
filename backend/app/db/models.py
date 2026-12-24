@@ -80,7 +80,7 @@ class Brand(Base, UUIDPrimaryKey, UpdatedAt):
         JSONB,
         nullable=False,
         default=lambda: ["en", "hi", "hinglish", "ta"],
-        server_default=text("'{\"en\",\"hi\",\"hinglish\",\"ta\"}'::jsonb"),
+        server_default=text("'[\"en\",\"hi\",\"hinglish\",\"ta\"]'::jsonb"),
     )
     config: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
@@ -482,16 +482,16 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
         ),
         ForeignKeyConstraint(
             ["tenant_id", "ndr_event_id"], ["ndr_events.tenant_id", "ndr_events.id"],
-            ondelete="SET NULL",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "conversation_id"],
             ["conversations.tenant_id", "conversations.id"],
-            ondelete="SET NULL",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
-            ondelete="SET NULL",
+            ondelete="RESTRICT",
         ),
         CheckConstraint("source IN ('TMS','RELAYX')", name="source_valid"),
         Index("ix_timeline_tenant_shipment_occurred", "tenant_id", "shipment_id", "occurred_at"),
