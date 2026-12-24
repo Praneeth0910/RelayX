@@ -5,6 +5,7 @@ on:
     branches:
       - phase/1-backend-foundation
       - phase/3b-durable-action-dispatcher
+      - agent/**
     paths:
       - "backend/**"
       - "docs/execution/**"
