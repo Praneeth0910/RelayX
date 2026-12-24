@@ -100,3 +100,8 @@ The outbox lease lifecycle was submitted in PR #11 and merged at `11ae270bb7af1f
 ## 11. Follow-on outbox lease/recovery status
 
 The follow-on lease lifecycle merged in PR #11 and formatting correction PR #12, but their backend workflows failed at Ruff formatting before the lease tests or migrations ran. PR #13 is the current validation follow-up. This does not affect the accepted/green persistence core described above; it means the outbox lease/recovery increment remains unvalidated.
+
+
+## 12. Outbox lease/recovery validation result
+
+The follow-on outbox lease/recovery increment passed exact-head CI in PR #13 at `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`: PostgreSQL/backend 82 tests, Phase 2 69 tests and Phase 0 Ubuntu/Windows passed. See [lease lifecycle report](phase-2b-outbox-lease-report.md). PR #13 remains open for owner review/merge; the accepted persistence core remains separate and already merged.

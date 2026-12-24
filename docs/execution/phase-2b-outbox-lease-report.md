@@ -2,7 +2,7 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** Internal outbox claim, lease, fencing and recovery
-- **Status:** CODE MERGED VIA PR #11/#12; BACKEND CI FAILED AT FORMAT; PR #13 VALIDATION FOLLOW-UP OPEN
+- **Status:** PR #13 EXACT-HEAD CI PASSED; READY FOR OWNER REVIEW
 - **Base main:** `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`
 - **Branch:** `phase/2b-outbox-lease-lifecycle`
 - **PR #11 merge:** `11ae270bb7af1fe2e546041cb2571289684b260e` (merged at 12:20:23 UTC; tested head `21709a663c31ea80c5f259eceb9875ae3adb3991`)
@@ -75,4 +75,13 @@ PR #11 merged head `21709a663c31ea80c5f259eceb9875ae3adb3991` at 12:20:23 UTC (m
 
 PR #12 merged head `47b330753e50b8ad49e2542bd2851a45a89a5877` at 12:22:18 UTC (merge commit `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`). Its backend workflows again passed compile/lint but failed Ruff format, now narrowed to one extra blank line before `_seed_outbox_item`; tests and migration steps were skipped.
 
-PR #13 is open with the final spacing correction and docs reconciliation. Exact PR creation head `79c4ea474cdd22ba424f067e14ad786a9bedcd5a`; the final head will be the documentation commit that records this exception. Fresh exact-head CI is still required. Do not merge until PostgreSQL lease/recovery tests, Phase 2 and Phase 0 Ubuntu/Windows pass.
+PR #13 exact tested head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed all checks: PostgreSQL/backend 82 passed (one warning), Phase 2 69 passed (one warning), and Phase 0 Ubuntu/Windows passed. Run links: [51584572129](https://github.com/Praneeth0910/RelayX/actions/runs/51584572129), [51584572121](https://github.com/Praneeth0910/RelayX/actions/runs/51584572121), [51584572131](https://github.com/Praneeth0910/RelayX/actions/runs/51584572131). PR #13 remains open for owner review/merge; the tested head is not merged.
+
+
+## 9. Exact-head validation result — 2026-12-24
+
+- Final tested head: `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`.
+- PostgreSQL/backend run 51584572129: fresh migration, repeat-upgrade, Alembic head, RLS, compile, Ruff and diff check passed; 82 tests passed, one warning.
+- Phase 2 run 51584572121: compile, Ruff lint/format, 69 tests passed, one warning; diff check passed.
+- Phase 0 run 51584572131: offline/docs/proxy tests passed on Ubuntu and Windows.
+- PR #13 is ready for owner review. No consumer, worker loop, customer messaging, provider ingress or TMS operation is enabled.

@@ -306,3 +306,13 @@ The lease state-transition functions and PostgreSQL tests are present in the PR 
 ## 14. Outbox lease lifecycle validation gate — 2026-12-24
 
 The service and test code merged through PR #11/#12, but both exact backend CI attempts stopped at Ruff formatting before tests/migrations. PR #13 carries the last formatting correction. The lifecycle must not be treated as validated or relied on by a consumer until fresh exact-head PostgreSQL migration/RLS/lease tests, Phase 2 and Phase 0 Ubuntu/Windows checks all pass.
+
+
+## 15. Outbox lease/recovery validation — exact head passed
+
+The outbox lease/recovery implementation and PostgreSQL integration tests passed on PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`:
+- [PostgreSQL/backend 51584572129](https://github.com/Praneeth0910/RelayX/actions/runs/51584572129): 82 passed, one warning; fresh migration, repeat-upgrade, Alembic head, RLS and diff check passed.
+- [Phase 2 51584572121](https://github.com/Praneeth0910/RelayX/actions/runs/51584572121): 69 passed, one warning.
+- [Phase 0 51584572131](https://github.com/Praneeth0910/RelayX/actions/runs/51584572131): Ubuntu and Windows passed.
+
+PR #13 is open for owner review/merge. The code is internal queue-state management only. A worker consumer, webhook or poller is not enabled.
