@@ -107,3 +107,15 @@
 - **Docs/ADR:** proposed ADR-004 added; schema, workflow, diagrams and Ops Console aligned; a validator now protects the contract against drift.
 - **Scope:** no production or live TMS calls, no synthetic shipment provisioning, no external writes, no migrations and no application code implementation.
 - **Acceptance still pending:** PR #3 is draft. ADR-002 and ADR-004 are proposed and require owner review. Deferred TMS provider semantics A/B/C remain unverified and need a separate explicit decision/authorization. Phase 1 remains not started.
+
+
+### 2026-12-24 — Final PR-head validation green
+
+- **Exact tested head:** `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c`.
+- **Push workflow:** [51547683912](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) — SUCCESS on Ubuntu and Windows.
+- **PR workflow:** [51547679675](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675) — SUCCESS on Ubuntu and Windows.
+- **Per OS checks:** compileall PASS; documentation tests 4/4 PASS; direct canonical status validator PASS; offline proxy/audit tests 20/20 PASS; `git diff --check origin/main...HEAD` PASS.
+- **Measured proxy test duration:** Ubuntu Python 3.11.18: 9.997s; Windows Python 3.11.9: 12.198s. Documentation unit tests: 4 tests on each OS (0.001s Ubuntu, 0.005s Windows).
+- **Network observations:** only `127.0.0.1` and `::1`. `sendmsg` enabled/exercised on Ubuntu; API unavailable on Windows and explicitly reported.
+- **PR:** [#3](https://github.com/Praneeth0910/RelayX/pull/3), currently draft/ready for owner review. The PR is not merged by this entry.
+- **Remaining:** ADR-002 and ADR-004 are Proposed, not accepted. Live TMS A/B/C and provider guarantees remain unverified. Phase 1 remains not started.
