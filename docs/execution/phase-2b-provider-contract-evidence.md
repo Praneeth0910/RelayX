@@ -119,3 +119,12 @@ The kickoff transcript adds implementation facts for this sandbox: NDR polling i
 The repository TMS integration spec records the sandbox routes, payloads and response observations used by the Phase 2A mock contract tests. Together, these owner-provided artifacts are sufficient to proceed with polling, mock-backed write contracts, conversation workflows and evaluation. The archive does not contain a standalone OpenAPI JSON/YAML file or a completed webhook requirement form; neither is required to continue the hackathon implementation. Do not invent webhook signature/replay guarantees. Treat polling as the recovery path, preserve the supplied idempotency requirements for writes, and mark any remaining sandbox assumptions in tests and engineering notes.
 
 The raw pilot pack is local-only and must not be committed. The 300 labelled conversations are evaluation inputs; keep their raw text and customer-like identifiers out of logs, traces, LLM provider prompts, PR diffs and aggregate reports.
+
+
+## Hackathon-supplied feed — polling implementation basis — 24 Dec 2026
+
+The owner-provided Dellivery pack resolves the earlier ambiguity about whether polling is part of the hackathon scope. Its kickoff transcript explicitly says the NDR feed is paginated at 50 records per page and webhook deliveries may be dropped, so the system must poll even when a webhook exists. It also specifies a per-key ceiling of 30 requests/minute and intermittent HTTP 500 responses. The existing Phase 2A read client applies a more conservative 24 requests/minute process-local limiter and bounded GET retries.
+
+The supplied seed has a unique ndr_id for each of its 2,000 records, and the README says each sandbox key receives a key-specific copy with prefixed IDs/AWBs. The polling runner therefore requires a non-empty NDR ID and timezone-aware attempt timestamp before passing a record to ingestion. Its consumer must use the existing tenant-scoped HMAC identity/receipt/outbox path so repeat full scans become duplicates rather than duplicate conversation work.
+
+The pack does not define a stable snapshot token/cursor or ordering during concurrent feed mutation. The current approach restarts from page one on every invocation and relies on idempotent overlap. This reduces dependence on webhook delivery and persistent pagination checkpoints, but does not prove lossless polling while pages are mutating. A later improvement may add a bounded overlap/watermark strategy after it is measurable against the sandbox.
