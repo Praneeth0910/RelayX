@@ -103,6 +103,11 @@ jobs:
           MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
         run: alembic -c backend/alembic.ini upgrade head
 
+      - name: Verify migration idempotence
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: alembic -c backend/alembic.ini upgrade head
+
       - name: Verify migration head
         env:
           MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
