@@ -310,7 +310,7 @@ def begin_operator_idempotency(
                 status="IN_PROGRESS",
                 response_version=None,
                 response_status_code=None,
-                response_projection=None,
+                response_projection=null(),
                 expires_at=expires_at,
                 created_at=current_time,
                 completed_at=None,
