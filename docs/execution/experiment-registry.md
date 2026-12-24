@@ -86,15 +86,15 @@ This is a documentation consistency test only. It does not test application runt
 
 | ID | Experiment | Purpose | Status |
 |---|---|---|---|
-| P1-BOOT-001 | Liveness without DB | Verify process liveness is independent from PostgreSQL | NOT-RUN |
-| P1-DB-001 | Fresh PostgreSQL migration | Upgrade a clean PostgreSQL 16 database to Alembic head | NOT-RUN |
-| P1-DB-002 | Alembic head idempotence | Run upgrade twice and inspect current revision | NOT-RUN |
-| P1-TEN-001 | Signed JWT tenant context | Verify valid/missing/malformed/expired/issuer/audience cases | NOT-RUN |
-| P1-RLS-001 | Cross-tenant read | Ensure tenant A cannot see tenant B rows even without query filter | NOT-RUN |
-| P1-RLS-002 | Cross-tenant write | Ensure tenant A cannot create/update tenant B rows | NOT-RUN |
-| P1-RLS-003 | Connection-pool context reset | Alternate two tenants through reused connections without context bleed | NOT-RUN |
-| P1-LOG-001 | Sensitive-data log canaries | Ensure bearer/API key/password/phone-like canaries do not appear | NOT-RUN |
-| P1-READY-001 | Database readiness | Ready when DB responds; 503 when unavailable | NOT-RUN |
+| P1-BOOT-001 | Liveness without DB | Verify process liveness is independent from PostgreSQL | PASS-CI — run 51566364537 |
+| P1-DB-001 | Fresh PostgreSQL migration | Upgrade a clean PostgreSQL 16 database to Alembic head | PASS-CI — run 51566364537, revision 0001_phase1 |
+| P1-DB-002 | Alembic head idempotence | Run upgrade twice and inspect current revision | PASS-CI — second upgrade no-op; current 0001_phase1 (head), run 51566364537 |
+| P1-TEN-001 | Signed JWT tenant context | Verify valid/missing/malformed/expired/issuer/audience cases and reject unsigned tenant-header override | PASS-CI — run 51566364537 |
+| P1-RLS-001 | Cross-tenant read | Ensure tenant A cannot see tenant B rows even without query filter | PASS-CI — run 51566364537 |
+| P1-RLS-002 | Cross-tenant write | Ensure tenant A cannot create/update tenant B rows | PASS-CI — run 51566364537 |
+| P1-RLS-003 | Connection-pool context reset | Alternate two tenants through reused connections without context bleed | PASS-CI — run 51566364537 |
+| P1-LOG-001 | Sensitive-data log canaries | Ensure bearer/API key/password/phone-like canaries do not appear | PASS-CI — run 51566364537 |
+| P1-READY-001 | Database readiness | Ready when DB responds; 503 when unavailable | PASS-CI — run 51566364537 |
 
 ### Provider-risk disposition
 
@@ -129,8 +129,8 @@ On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build a
 | P1-RLS-003 | Connection context reset | NOT-PASSED | Reuse pooled connections while alternating two tenants without context bleed |
 | P1-LOG-001 | Sensitive-data log canaries | NOT-PASSED | Synthetic canary absent from captured logs |
 | P1-READY-001 | Database readiness | NOT-PASSED | Ready with PostgreSQL; 503 when unavailable |
-| P1-MIG-001 | Frozen initial migration metadata | PENDING | Revision 0001 imports only frozen snapshot; immutability guard tests pass |
-| P1-MOD-001 | Composite ORM integrity constraints | PENDING | Timeline same-shipment FKs, ActionAttempt payload-hash FK, Consent source/message/customer FKs, conversation close and Outbox lease constraints pass metadata and PostgreSQL tests |
+| P1-MIG-001 | Frozen initial migration metadata | PASS-CI — migration immutability tests and unique constraint-name guard passed, run 51566364537 | Revision 0001 imports only frozen snapshot; immutability guard tests pass |
+| P1-MOD-001 | Composite ORM integrity constraints | PASS-CI — metadata and PostgreSQL integration tests passed, run 51566364537 | Timeline same-shipment FKs, ActionAttempt payload-hash FK, Consent source/message/customer FKs, conversation close and Outbox lease constraints pass metadata and PostgreSQL tests |
 
 No Phase 1 experiment is counted as passed until the current exact branch head has a green workflow and its test logs are recorded. No live TMS experiment is included in Phase 1.
 
@@ -147,10 +147,13 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 | P1-CI-015 | [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) | 12d2ccf6debfa24427bd0d8dccc2609af57272c7 | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — migration, Alembic head and 32 tests pass; final diff check fails | Run shows 0001_phase1 (head), 32 passed / 1 warning in 0.65s. `origin/main` missing from checkout; corrected by workflow commit ef50723. This run predates duplicate-name guard test. |
 | P1-CI-016 | [51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728), [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041) | 4834b6f / ef50723 | PostgreSQL 16.16 / Python 3.11.18 | FAIL — Ruff format | New metadata guard's list comprehension was not Ruff formatted. Fixed in 98f7bbe. |
-| P1-CI-017 | [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) | 98f7bbeeed5b37e3627acaa5d24a837c1b0c0973 | PostgreSQL 16.16 / Python 3.11.18 | QUEUED at last inspection | Must confirm full run result, including explicit base fetch and duplicate constraint name regression test. |
+| P1-CI-017 | [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) | 98f7bbeeed5b37e3627acaa5d24a837c1b0c0973 | PostgreSQL 16.16 / Python 3.11.18 | FAIL — Ruff format | Superseded intermediate run; formatting corrected in later tests. |
 
 
 | P1-CI-018 | [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059) | 0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — all backend/migration/test stages pass; final diff-check fails | Fresh migration to 0001_phase1, Alembic current reports head; compile, Ruff lint/format pass; 33 tests passed, 1 warning, 0 failures/errors (0.68s). Base fetch and merge-base succeeded. Diff check found two trailing spaces in docs/execution/current-status.md line 3; fixed after run. |
 
 
 | P1-CI-019 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI | Compile, Ruff lint/format, restricted runtime role, fresh migration, second `alembic upgrade head` idempotence check, Alembic current (`0001_phase1 (head)`), 36 tests (1 deprecation warning), base fetch and whitespace diff-check all passed. 0 failures/errors. |
+
+
+| P1-CI-020 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | 1347def5af6bea19e46ddd91143c9cf6f1a9d21c | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI — full workflow | Compile, Ruff, fresh migration, repeat Alembic upgrade, Alembic head, 36 tests, base fetch and diff-check all passed. 1 Starlette deprecation warning; 0 failures/errors. |
