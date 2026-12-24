@@ -137,3 +137,6 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 | P1-CI-011 | [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127) | 44d2398773ebc90ab4aad49c469fa2410bceced6 | Same | FAIL — Ruff format | Compile and Ruff lint passed; formatter requested a one-line Path return and a compact generator assertion. Fixed in d7bd8f7 and d908738. Migration and tests were skipped. |
 | P1-CI-012 | [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) push and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) PR | d90873889ce16c2ba4edf104c82e6e23724ba667 | Same | QUEUED at last observation | Verify compile, lint, format, migration, migration head and PostgreSQL tests on this exact latest head. |
+
+
+| P1-CI-013 | [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) | 59688ba1651be4c1559eac8493c1f4b3c0c7a64f | PostgreSQL 16 / Python 3.11.18 | FAIL — fresh migration | Compile, Ruff lint and Ruff format passed. Alembic failed because two ActionAttempt FKs generated the same PostgreSQL constraint name. Removed redundant two-column FK; three-column FK remains. Added duplicate-constraint-name unit guard in 44b05b5. Migration-head and DB integration tests were not reached. |
