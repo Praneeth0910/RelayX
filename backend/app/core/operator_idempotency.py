@@ -187,6 +187,20 @@ def sanitize_replay_projection(
             f"Replay projection contains non-allowlisted keys: {sorted(unexpected)}"
         )
     clean = dict(projection)
+    clean["schema_version"] = response_version
+    try:
+        encoded = json.dumps(
+            clean,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise OperatorIdempotencyError("Replay projection must be JSON-safe") from exc
+    if len(encoded) > MAX_REPLAY_PROJECTION_BYTES:
+        raise OperatorIdempotencyError("Replay projection exceeds 4 KiB")
+
     if "operation" in clean and clean["operation"] not in {
         item.value for item in OperatorIdempotencyOperation
     }:
@@ -206,19 +220,6 @@ def sanitize_replay_projection(
     for key in ("status", "outcome"):
         if key in clean and (not isinstance(clean[key], str) or len(clean[key]) > 80):
             raise OperatorIdempotencyError(f"Replay projection {key} must be a bounded string")
-    clean["schema_version"] = response_version
-    try:
-        encoded = json.dumps(
-            clean,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
-    except (TypeError, ValueError) as exc:
-        raise OperatorIdempotencyError("Replay projection must be JSON-safe") from exc
-    if len(encoded) > MAX_REPLAY_PROJECTION_BYTES:
-        raise OperatorIdempotencyError("Replay projection exceeds 4 KiB")
     return clean
 
 
