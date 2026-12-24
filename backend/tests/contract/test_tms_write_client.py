@@ -3,6 +3,7 @@ from datetime import date
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.domain.enums import ActionType
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
@@ -17,7 +18,6 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
-from pydantic import SecretStr
 
 
 def controls_for(action: ActionType) -> WriteControlSnapshot:

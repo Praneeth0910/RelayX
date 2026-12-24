@@ -660,3 +660,6 @@ Wire the existing Action, ActionAttempt, ActionAttemptEvent, ActionDispatchPermi
 ## Phase 3A merge and validation follow-up — 2026-12-24
 
 PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The adapter is implemented but the first exact-head CI run stopped on Ruff import-order findings before the backend and TMS contract tests executed. Ubuntu and Windows offline proxy jobs passed. PR #25 carries import-only cleanup; do not treat Phase 3A as fully validated until full backend and contract CI pass.
+## Phase 3A CI cleanup — PR #26
+
+PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic` with third-party imports in the TMS write adapter and its contract test. No business behavior changes. Full backend/PostgreSQL and contract test validation remains pending until CI passes on PR #26's exact head.
