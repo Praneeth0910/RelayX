@@ -65,7 +65,7 @@ For every run, append an entry with:
 
 | ID | Experiment | Source / environment | Expected result | Status |
 |---|---|---|---|---|
-| P0-DOC-001 | Canonical conversation state consistency | `scripts/validate_docs.py`; stdlib unittest in `scripts/tests/test_validate_docs.py`; CI on Ubuntu + Windows | Schema CHECK equals all 12 statuses; active partial index equals 9 non-terminal states; workflow and diagram gallery include all states and human transitions; obsolete conversation-state values absent from active index | PENDING CI on current branch head |
+| P0-DOC-001 | Canonical conversation state consistency | `scripts/validate_docs.py`; stdlib unittest in `scripts/tests/test_validate_docs.py`; CI on Ubuntu + Windows | PASS-CI: 4/4 documentation contract tests and direct validator passed on both OS | Push run 51547936155 and PR run 51547940083, both tested head `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`. Confirmed 9 active / 3 terminal states and separation of Action unknown outcomes. |
 
 This is a documentation consistency test only. It does not test application runtime transitions or an applied SQL migration.
 
@@ -74,3 +74,9 @@ This is a documentation consistency test only. It does not test application runt
 
 
 | P0-OFF-011 | Final PR-head combined validation | `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c` | Push run 51547683912 and PR run 51547679675; Ubuntu 26.04/Python 3.11.18 + Windows Server 2025/Python 3.11.9 | PASS-CI: 4 documentation tests, direct status validator, 20 proxy tests, compileall and diff check passed on both OS | [Push run](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) · [PR run](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675). No live TMS calls. |
+
+
+### Merge disposition
+
+- PR #3 merged with squash commit `0abee682f8ee6fe763881a37920fd12dad16f0bd` after both platform workflows passed.
+- No live TMS experiments were run. Deferred experiment IDs P0-TMS-A/B/C remain BLOCKED/UNVERIFIED.
