@@ -1,0 +1,114 @@
+"""Tests for the pure application turn processor."""
+
+import json
+from datetime import UTC, datetime
+
+from app.domain.enums import ActionType, ConversationStatus
+from app.integrations.llm.client import ConversationInterpreter
+from app.services.conversations.engine import (
+    ConversationContext,
+    DecisionKind,
+)
+from app.services.conversations.turn_processor import process_customer_turn
+
+
+NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
+
+
+class FakeProvider:
+    def __init__(self, response: str) -> None:
+        self.response = response
+        self.calls: list[str] = []
+
+    def complete_json(self, *, system_prompt: str, user_prompt: str, prompt_version: str) -> str:
+        self.calls.append(user_prompt)
+        return self.response
+
+
+VALID_TAMIL_REATTEMPT = json.dumps(
+    {
+        "language": "ta",
+        "script": "TAMIL",
+        "intent": "REATTEMPT_REQUEST",
+        "confidence": 0.95,
+        "fields": {"reattempt_date": "2026-12-26", "reattempt_slot": "afternoon"},
+        "needs_human": False,
+        "abuse_detected": False,
+        "prompt_injection_detected": False,
+    }
+)
+
+
+def _context(**kwargs) -> ConversationContext:
+    return ConversationContext(
+        reason_code="FUTURE_DELIVERY_REQUESTED",
+        status=ConversationStatus.ACTIVE,
+        minimum_confidence=0.7,
+        allowed_actions=frozenset({ActionType.REATTEMPT}),
+        **kwargs,
+    )
+
+
+def test_turn_processor_redacts_then_interprets_and_returns_localized_template() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(),
+        "Ravi called from 9876543210 and wants delivery on 26 December.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="ta",
+        sensitive_values=("Ravi",),
+        now=NOW,
+    )
+    assert result.interpreter_used
+    assert result.extraction is not None
+    assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+    assert "உறுதிப்படுத்தவும்" in result.reply_text
+    assert "Ravi" not in provider.calls[0]
+    assert "9876543210" not in provider.calls[0]
+    assert result.redaction_replacements >= 2
+
+
+def test_turn_processor_short_circuits_stop_before_model_call() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(),
+        "STOP",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+    assert not provider.calls
+    assert not result.interpreter_used
+    assert result.decision.kind is DecisionKind.SUPPRESS_OUTBOUND
+    assert result.decision.suppress_outbound
+
+
+def test_turn_processor_short_circuits_human_owned_conversation() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(
+            status=ConversationStatus.HUMAN_ACTIVE,
+            human_owner_active=True,
+        ),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+    assert not provider.calls
+    assert result.decision.kind is DecisionKind.PAUSE_FOR_HUMAN
+
+
+def test_turn_processor_fails_closed_when_provider_output_is_invalid() -> None:
+    provider = FakeProvider('{"intent":"TMS_WRITE","customer_confirmed":true}')
+    result = process_customer_turn(
+        _context(),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+    assert result.interpreter_used is False
+    assert result.extraction is None
+    assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
+    assert result.decision.action_ready is False
