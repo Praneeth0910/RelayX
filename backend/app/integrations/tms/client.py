@@ -9,6 +9,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable, Iterator
+from typing import TypeVar
 from urllib.parse import quote
 
 import httpx
