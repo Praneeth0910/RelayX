@@ -88,3 +88,10 @@ PR #7 merged into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. The owner re
 The first core adds a versioned tenant-scoped event fingerprint, an append-only PII-minimal source receipt, a dedicated NDR ingestion outbox, forced tenant RLS, least-privilege table grants, and a transaction-owned persistence service. It preserves accepted/duplicate/conflict dispositions and creates exactly one outbox item only for a newly accepted NDR event. The existing Action/Message outbox is unchanged.
 
 Provider authentication, trusted endpoint-to-tenant resolution, stable external event identity/fallback field composition, secret-manager integration, raw PII/quarantine retention, stable polling cursor/completeness, distributed rate limiting and poller leases remain unverified and are not enabled. No live provider request, customer message, or TMS write was performed.
+
+
+## 9. Phase 2B merge and CI status — 2026-12-24
+
+PR #8 merged the approved persistence core at `5e559456e6ec00a554a82a7d8517841ad55bc949`; PR #9 merged the first import-order/RLS test correction at `ef784a2977d4c4f2067729e6038fe17db2b43ee0`. The former backend checks failed Ruff lint; the latter passed lint but failed Ruff formatting. Neither reached the new unit or PostgreSQL migration tests.
+
+PR #10 is the final formatting follow-up, exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; fresh Phase 1/PostgreSQL and Phase 2 workflows were queued (51580744544 and 51580744554). Do not mark Phase 2B accepted until those exact-head workflows and all tests/migrations pass.

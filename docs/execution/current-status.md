@@ -15,7 +15,7 @@
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
-| Phase 2B durable NDR ingestion core | IN PROGRESS — IMPLEMENTATION / PR REVIEW | Owner approved ADR-007 after PR #7 merge; branch `phase/2b-durable-ingestion-core`; migration, versioned tenant-scoped fingerprints, append-only receipts and NDR outbox implemented; PR #8 CI/review pending |
+| Phase 2B durable NDR ingestion core | IN PROGRESS — MERGED / VALIDATION FOLLOW-UP | PR #8 and PR #9 merged; PR #8 backend jobs stopped at Ruff lint and PR #9 jobs stopped at Ruff format. PR #10 carries the final formatting patch; exact-head CI is pending. Not yet technically accepted. |
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
@@ -24,7 +24,7 @@
 
 ## Repository and merge state
 
-- **Current main:** `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7` (PR #7 merge commit; PR #6 remains its first parent).
+- **Current main:** `ef784a2977d4c4f2067729e6038fe17db2b43ee0` (PR #9 merge commit; PR #8 and PR #7 are in history).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -33,7 +33,9 @@
 - **Merge-triggered validation:** Phase 2 push [51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688), Phase 2 PR [51574002529](https://github.com/Praneeth0910/RelayX/actions/runs/51574002529), Phase 1 PR [51574002511](https://github.com/Praneeth0910/RelayX/actions/runs/51574002511), and Phase 0 PR [51574002517](https://github.com/Praneeth0910/RelayX/actions/runs/51574002517) all succeeded. The Phase 2 contract job ran 59 tests with one warning and zero failures.
 - **Phase 2B design PR:** [#7](https://github.com/Praneeth0910/RelayX/pull/7) merged on 2026-12-24 at 11:31:41 UTC; merge commit `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`.
 - **Current implementation branch:** `phase/2b-durable-ingestion-core`, based on that merge commit; code commit before the documentation refresh was `c36b9960e9ae07baae026ccdbb54bcf9b8720b2a`.
-- **Implementation PR:** PR #8 will carry the durable core, docs and evidence; its final head/CI status will be added after validation.
+- **Phase 2B core PR:** [#8](https://github.com/Praneeth0910/RelayX/pull/8) merged at 11:51:40 UTC; merge commit `5e559456e6ec00a554a82a7d8517841ad55bc949`; merged head `bb05b0d61a0be5163f836f424cc78b637d140b00`.
+- **Validation PR:** [#9](https://github.com/Praneeth0910/RelayX/pull/9) merged at 12:00:26 UTC with head `2a575daaacaf8be7468302d7d121f8ffc12d1a79`; lint passed but formatting failed.
+- **Final format follow-up:** [PR #10](https://github.com/Praneeth0910/RelayX/pull/10), open/draft, exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; fresh Phase 1/PostgreSQL and Phase 2 runs `51580744544` and `51580744554` are queued.
 
 ## Phase 1 delivered
 
@@ -91,7 +93,8 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 
 - Accepted contract: [ADR-007](adr-007-ndr-ingestion-contract.md); preflight evidence: [Phase 2B report](phase-2b-preflight-report.md); implementation details: [Phase 2B core report](phase-2b-core-report.md).
 - PR #7 is merged into main. Owner approval authorizes the internal persistence slice only.
-- PR #8 adds a fingerprint-key version, append-only receipt ledger, dedicated NDR ingestion outbox, RLS policies, least-privilege grants, identity helpers and transaction-owned persistence service. The existing action/message outbox is unchanged.
+- PR #8 merged the fingerprint-key version, append-only receipt ledger, dedicated NDR ingestion outbox, RLS policies, least-privilege grants, identity helpers and transaction-owned persistence service. The existing action/message outbox is unchanged.
+- PR #8 backend runs `51578989197` and `51578989081` failed Ruff lint before tests/migrations; PR #9 runs `51580307073` and `51580307036` passed lint but failed Ruff format before tests/migrations. PR #10 exact-head runs are queued; acceptance remains pending.
 - Webhook authentication/tenant binding/replay; provider ndr_id stability; trusted secret resolution; raw-payload/PII retention; polling snapshot/completeness; and cross-process rate limiting remain gates before provider-facing adapters can be enabled.
 - No webhook route, poller, live TMS call, API credential, customer message or TMS write is introduced by this implementation slice.
 
@@ -100,3 +103,12 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 - Do not implement TMS write dispatch in Phase 2A. Phase 3 is the first write-capable phase and must implement ADR-002's durable attempt, one-shot permit, fencing, fail-closed ambiguous outcome and reconciliation semantics.
 - Do not start conversation/LLM behavior before Phase 3 is accepted.
 - Do not start Phase 4 or production/pilot deployment from the current partial adapter.
+
+
+## Phase 2B merge audit and present gate — 2026-12-24
+
+PR #5, #6, #7, #8 and #9 are all merged. Current main is `ef784a2977d4c4f2067729e6038fe17db2b43ee0`. PR #8 added the internal durable ingestion core. PR #8's backend checks failed at Ruff lint; PR #9's backend checks failed at Ruff formatting. Neither PR ran the new persistence tests or fresh Phase 2B migration end-to-end.
+
+PR #10 contains the last formatting correction at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Its fresh Phase 1/PostgreSQL run `51580744544` and Phase 2 run `51580744554` were queued at this update. Do not label the Phase 2B core accepted until both workflows finish green on the exact reviewed head. The repository has no required-branch-check protection currently.
+
+Current candidate ingress is POLL-only. Webhook and polling source adapters, secret resolution, trusted tenant endpoint binding, stable provider event identity, polling completeness, shared rate limiting, customer messaging and TMS write paths remain gated.

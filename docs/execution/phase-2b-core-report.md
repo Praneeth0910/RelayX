@@ -2,12 +2,13 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** 2B internal durable persistence core
-- **Status:** IMPLEMENTATION SUBMITTED FOR REVIEW; CI evidence pending
+- **Status:** CORE MERGED VIA PR #8/#9; FINAL FORMAT VALIDATION PR #10 OPEN
 - **Authorization:** Owner reviewed ADR-007 and explicitly approved Phase 2B implementation on 2026-12-24
 - **Base main SHA:** 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7
 - **Branch:** phase/2b-durable-ingestion-core
-- **PR:** #8 (to be created after documentation synchronization)
-- **Tested head:** To be filled after final documentation commit and CI execution
+- **PR #8 merge:** `5e559456e6ec00a554a82a7d8517841ad55bc949` (11:51:40 UTC; tested head `bb05b0d61a0be5163f836f424cc78b637d140b00`)
+- **PR #9 merge:** `ef784a2977d4c4f2067729e6038fe17db2b43ee0` (12:00:26 UTC; tested head `2a575daaacaf8be7468302d7d121f8ffc12d1a79`)
+- **PR #10 validation follow-up:** open/draft; exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`
 
 ## 1. Repository audit and merge verification
 
@@ -52,7 +53,7 @@ These omissions are intentional. Provider-specific gates in ADR-007 remain unres
 
 ## 5. Verification and review
 
-CI status: pending for the final PR head. Required checks:
+PR #8 backend CI failed Ruff lint before tests/migrations. PR #9 backend CI passed lint but failed Ruff format before tests/migrations. PR #8's Phase 0 offline run passed on Ubuntu/Windows but is not database evidence. PR #10 is the active validation gate; its exact-head Phase 1/PostgreSQL run 51580744544 and Phase 2 run 51580744554 were queued at the time this report was updated. Required checks:
 - compileall, Ruff lint/format and git diff --check;
 - fresh PostgreSQL 16 migration, repeat upgrade, Alembic current/head;
 - ORM metadata, forced RLS, duplicate/conflict/append-only/tenant-isolation tests;
@@ -71,7 +72,16 @@ Any CI failure must be fixed and final SHA plus run links recorded here. An open
 
 ## 7. Recommendation and next steps
 
-- PR #8 should remain unmerged until all CI checks pass and the owner reviews the exact tested SHA.
+- PR #8/#9 are already merged. Keep PR #10 open until all CI checks pass and the owner reviews the exact tested SHA. The repository currently lacks required-branch-check protection.
 - After core merge, implement provider contract verification and secret-resolver design in a separately reviewed adapter increment. Do not switch on webhook/poller by default.
 - Polling must not be scheduled until a stable cursor/snapshot or owner-approved completeness bound and shared per-key coordination are available.
 - After Phase 2B acceptance, implement the downstream ingestion-outbox consumer; do not introduce customer messages or TMS writes before their later phase gates.
+
+
+## 8. Merge exception and final validation follow-up — 2026-12-24
+
+PR #8 merged at 11:51:40 UTC. Its backend jobs stopped at Ruff lint import-order errors, so compile passed but Ruff format, tests, migration and PostgreSQL checks were skipped. PR #9 merged at 12:00:26 UTC; its backend jobs passed Ruff lint but stopped at Ruff format in seven files. Neither run proves the Phase 2B migration or service tests pass.
+
+PR #10 is the required final validation follow-up, exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Run IDs 51580744544 (Phase 1/PostgreSQL) and 51580744554 (Phase 2) were queued. Replace this pending statement only after fetching exact conclusions and job steps. If either fails, fix on a fresh PR head and repeat the gate.
+
+The persistence service only accepts POLL candidates at present. Webhook source records remain a future schema capability, not an enabled runtime input. Provider authentication, trusted tenant binding, replay/acknowledgement and stable polling completeness remain unresolved.

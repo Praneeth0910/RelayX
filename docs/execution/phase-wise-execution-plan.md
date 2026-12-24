@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. PR #7 merged the Phase 2B preflight into main at `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`. The owner reviewed and approved ADR-007 on 2026-12-24. The internal durable-ingestion core is in progress on `phase/2b-durable-ingestion-core`; provider-facing webhook/poll adapters remain disabled pending external contract evidence.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. PR #7 merged the Phase 2B preflight into main at `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`. The owner reviewed and approved ADR-007 on 2026-12-24. The internal durable-ingestion core merged through PR #8; PR #9 merged the first correction, but both sets of backend checks failed before tests/migrations (Ruff lint then format). PR #10 is open with the exact formatter patch at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; provider-facing webhook/poll adapters remain disabled pending external contract evidence.
 
 ## 1. Execution model
 
@@ -528,9 +528,16 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 ### Phase 2B owner authorization and core implementation — 2026-12-24
 
 - PR #7 merged into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. The owner reviewed ADR-007 and explicitly authorized the Phase 2B internal persistence core.
-- Implementation branch: phase/2b-durable-ingestion-core, based on the PR #7 merge commit. PR #8 contains the implementation and tests.
+- Implementation branch: phase/2b-durable-ingestion-core, based on the PR #7 merge commit. PR #8 merged the implementation; PR #9 merged an initial fix; PR #10 is the final-format validation follow-up.
 - Internal core: versioned tenant-domain-separated HMAC identity with active-key comparison; canonical normalized payload hash; NdrIngestionReceipt; dedicated NdrIngestionOutbox; migration 0002; forced tenant RLS; append-only receipt trigger; least-privilege grants; transaction-owned persistence service.
 - Existing outbox_events remains unchanged because its action/message XOR constraint is deliberate.
 - Scope excludes provider authentication, trusted endpoint/tenant resolver, secret manager, webhook route, polling worker/checkpoint, shared throttle, raw payload/quarantine, customer messages and TMS writes.
 - Provider event-ID stability, fallback canonical fields and polling completeness remain unverified. No event canonicalization tuple is declared provider-confirmed by this implementation.
 - CI and review evidence must be recorded against the exact final PR head; do not mark Phase 2B accepted until owner review/merge.
+
+
+### Phase 2B PR merge and validation exception — 2026-12-24
+
+PR #8 and PR #9 have both merged, but neither exact backend run reached the new test/migration steps. PR #8 failed Ruff lint; PR #9 passed lint but failed Ruff formatting. The merge state is not equivalent to technical acceptance. PR #10 contains formatter corrections at exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; its fresh Phase 1/PostgreSQL and Phase 2 checks are queued (51580744544, 51580744554). Keep Phase 2B IN PROGRESS until these checks and any resulting test failures are resolved.
+
+The repository does not enforce required checks before merge. Record this as a release-control risk and request owner approval before changing repository protection settings.

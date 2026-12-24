@@ -362,3 +362,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - No webhook receiver/authenticator, tenant endpoint resolver, secret manager adapter, provider ID stability assumption, raw payload quarantine, poller/checkpoint, shared rate limiter, distributed lease, downstream outbox worker, conversation, customer messaging or TMS write.
 - The fallback canonical event tuple still requires provider-confirmed stable fields. The identity helper accepts canonical bytes; it does not invent field composition.
 - CI and independent review for the implementation branch are pending. Do not call this phase accepted until PR checks pass and the owner reviews/merges the exact tested SHA.
+
+
+### 2026-12-24 — Phase 2B PR #8/#9 merge audit and PR #10 validation gate
+
+**Verified merge state**
+- PR #8 merged at 11:51:40 UTC; merged head `bb05b0d61a0be5163f836f424cc78b637d140b00`, merge commit `5e559456e6ec00a554a82a7d8517841ad55bc949`.
+- PR #9 merged at 12:00:26 UTC; merged head `2a575daaacaf8be7468302d7d121f8ffc12d1a79`, merge commit `ef784a2977d4c4f2067729e6038fe17db2b43ee0`.
+- Both merges occurred with backend CI failing. PR #8 backend workflows compiled and then failed Ruff lint import order; no format, unit tests or PostgreSQL migration steps ran. PR #9 backend workflows passed Ruff lint but failed Ruff format in seven files; no tests or migration steps ran.
+- PR #8 Phase 0 run `51578989189` succeeded on Ubuntu and Windows. This does not validate the Phase 2B database layer.
+- Repository branch protection / required status checks are not configured. This is a release-process gap; no setting change was made here.
+
+**Correction and current gate**
+- PR #10: https://github.com/Praneeth0910/RelayX/pull/10 — open, draft; branch `phase/2b-durable-ingestion-core`; exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`.
+- PR #10 applies the exact Ruff formatter output to seven Python files, with no intended semantic change to migration, identity, persistence or POLL-only source boundary.
+- Fresh Phase 1/PostgreSQL run `51580744544` and Phase 2 run `51580744554` were queued against this exact head at the time of this entry. They are not recorded as passed until final conclusions and job steps are fetched.
+- Current branch head is not on main. Current main remains `ef784a2977d4c4f2067729e6038fe17db2b43ee0`.
+- Do not mark Phase 2B technically accepted until the exact latest head has successful compile, Ruff lint/format, unit tests, fresh PostgreSQL migration, idempotence/Alembic head, RLS, receipt immutability, duplicate/conflict and Phase 2 regressions.
+
+**Scope boundary**
+- Persistence candidate remains POLL-only. Webhook records are not accepted by the service until provider authentication, endpoint-to-tenant binding, replay and acknowledgement are implemented and tested.
+- No provider calls, secrets, real shipment/customer records, webhook registration, customer messaging or TMS writes have occurred.

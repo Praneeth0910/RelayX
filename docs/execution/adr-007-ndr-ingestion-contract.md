@@ -124,7 +124,7 @@ The diagram shows the target flow. PR #8 implements only the tenant-scoped persi
 | PII retention | Approved allow-list, AWB lookup/encryption path, courier-remark handling, quarantine TTL | PROPOSED |
 | Poll completeness | Snapshot/cursor/watermark or owner-accepted bounded overlap/reconciliation contract | UNVERIFIED |
 | Shared throttling | Multi-process coordinator and single-poller lease design | NOT IMPLEMENTED |
-| Atomic queueing | New ingestion outbox schema, tenant RLS, grants, transaction/replay tests | IMPLEMENTED IN PR #8 — CI pending |
+| Atomic queueing | New ingestion outbox schema, tenant RLS, grants, transaction/replay tests | MERGED IN PR #8; validation follow-ups #9/#10 pending |
 
 ## Acceptance tests required
 
@@ -151,3 +151,12 @@ The authorization does not establish any provider-specific fact in the unanswere
 - **Secret resolution and PII retention:** remain open provider/security gates. No plaintext secrets or raw payload storage are introduced by the core.
 - This ADR does not authorize live TMS calls, webhook registration, synthetic shipment creation, production credentials, customer messages, or TMS writes.
 - Phase 3 remains the first write-capable phase and must satisfy ADR-002.
+
+
+## Merge and validation exception — 2026-12-24
+
+- PR #8 merged the internal core at `5e559456e6ec00a554a82a7d8517841ad55bc949`. Its backend workflows compiled but failed Ruff import ordering before formatter, unit tests, or migrations ran. Phase 0 offline checks passed.
+- PR #9 merged head `2a575daaacaf8be7468302d7d121f8ffc12d1a79`; Ruff lint passed, but Ruff format failed in seven files, so migration and test steps still did not execute.
+- PR #10 is open against main to apply the exact formatter corrections. Its tested head is `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; Phase 1/PostgreSQL and Phase 2 workflows have been queued. This ADR does not mark the core accepted until those exact-head checks pass.
+- The repository does not currently enforce branch protection, which allowed PR #8 and PR #9 to merge with failing checks. Before the next merge, require green checks or enable required status checks through an owner-approved repository setting change.
+- The persistence candidate currently accepts `POLL` only. The receipt schema allows `WEBHOOK` for the future adapter, but no webhook event can currently be passed through the service.
