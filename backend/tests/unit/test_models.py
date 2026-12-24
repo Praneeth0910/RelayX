@@ -50,7 +50,6 @@ def test_conversation_status_contract_matches_adr004() -> None:
     assert active_index.unique is True
 
 
-
 def _foreign_key_pairs(table) -> set[tuple[tuple[str, ...], tuple[str, ...]]]:
     """Return local-column to remote-column mappings for composite FK assertions."""
 
@@ -125,4 +124,6 @@ def test_conversation_terminal_timestamp_and_outbox_lease_constraints_exist() ->
         "closed_at" in str(sqltext) and "OPTED_OUT" in str(sqltext)
         for sqltext in conversation_checks
     )
-    assert any("LEASED" in str(sqltext) and "lease_owner" in str(sqltext) for sqltext in outbox_checks)
+    assert any(
+        "LEASED" in str(sqltext) and "lease_owner" in str(sqltext) for sqltext in outbox_checks
+    )
