@@ -572,3 +572,21 @@ PR #25 merged at `65ff71306e27735871a47cb1c4bc629f0a666e15`. Its CI confirmed th
 ### Phase 3B database policy gates
 
 The dispatcher does not trust a permissive caller-supplied WriteControlSnapshot by itself. New action intent creation checks the shipment brand's persisted allowed_actions; claim and pre-send preflight re-read the brand allowlist and require Tenant.config.tms_writes_enabled to be literal true, in addition to process/global enablement, dry-run off, tenant snapshot and caller action allowlist. The test fixture opts its synthetic tenant in explicitly; default empty tenant config remains disabled.
+
+---
+
+## 2026-12-24 — Phase 3B validation closeout and strict CI restoration
+
+The Phase 3B branch `phase/3b-durable-action-dispatcher` was brought through its first full backend/PostgreSQL and TMS test execution. The initial push had failed at Ruff format before tests. A temporary hosted-runner diagnostic was used to capture Ruff's exact formatting diff and expose downstream tests; no local formatter output was fabricated.
+
+**Test defects fixed:**
+- The address acknowledgement test had asked for line1 `99 Private Street` but returned `99 Private Street, Secret Landmark`. The validator correctly rejected that mismatched acknowledgement. The fixture now returns the exact requested line1, and the assertion that the returned private address is absent from the acknowledgement representation remains. The strict validator was not weakened.
+- The human-approved-retry handler treated a missing human approval as a same-state HUMAN_REVIEW result. The explicit HUMAN_APPROVED_RETRY event now passes safe-to-retry evidence to the canonical state machine; if human approval is absent, the transition guard raises `InvalidActionTransition` as required.
+
+**Formatting and workflow hygiene:** Ruff formatted the 18 files reported by the formatter. The hosted runner initially committed generated editable-install metadata under `backend/relayx_backend.egg-info/**`; those five generated files were removed. The temporary formatter/push step was removed from both backend workflows, and strict formatter checks plus read-only workflow contents permissions were restored.
+
+**Strict CI evidence:**
+- Phase 1/PostgreSQL [run 51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473), tested commit `50d064124369050895543ac986ac1f36aee259f6`: strict Ruff lint/format, compile, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and patch checks all passed; **220 tests passed, one non-blocking Starlette deprecation warning**.
+- Phase 2 TMS [run 51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested commit `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: strict Ruff lint/format, compile, TMS contract/unit tests and patch check passed; **182 tests passed, one non-blocking Starlette deprecation warning**.
+
+The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. They do not replace the final PR-head matrix. The consolidated PR must rerun Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS on one exact head before the phase is considered ready for owner review. No live TMS operations or customer messages were performed.
