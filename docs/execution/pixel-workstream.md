@@ -1,20 +1,16 @@
 # PIXEL — Frontend Foundation Workstream (M1)
 
-- **Status:** IN PROGRESS / NOT READY FOR REVIEW
-- **Last checked:** 2026-12-24 (UTC)
+- **Status:** READY FOR CONSOLIDATED PR REVIEW (M1)
+- **Last checked:** 2026-12-25 (UTC)
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28)
 - **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Active branch:** `agent/pixel-28-frontend-foundation`
-- **Accepted main base after orchestrator PR #45:** `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34`
-- **Branch head before the PR #41 synchronization:** `9d7a294708c8db4c24a9d62662f33805d544341b`.
-- **PR #40 synchronization commit:** `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; main `02029fce...` was first parent, previous PIXEL head `c7d9fb4...` second parent.
-- **PR #41 synchronization commit:** `73ba4857cfb302286b90bd88a767baee154e612f`; main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` is first parent, previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` second parent.
-- **PR #42 synchronization commit:** `84c241110a4264036ac47287a03ee593c9362084`; main `57dec4261e16d93d4922babd9704501c7f160de1` is first parent, previous PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` second parent.
-- **PR #43 synchronization commit:** `36add9edbd2becec0f468cf53cfaa9e8e82dc64d`; main `6ee2562066352b187c0961e67444d9bc4499b250` was first parent and previous PIXEL head `8f75faafbc0fc4381eaac95532e03605004b0e6d` was second parent.
-- **PR #44 synchronization commit:** `3fcf1e1f4736dccec630ed97cc84f984165b4d64`; main `2597c08c7a4d0214d15802b0c2379740dbb1931b` is first parent and prior PIXEL head `4ead2ee123bea76d816dc37f96584ab6675b78b3` is second parent.
-- **PR #45 synchronization commit:** `876e381c04a3930fc9d101a0c28309636737a068`; main `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34` is first parent and prior PIXEL head `4cc086461efb0b0082f59e245e239ac12c6baa0d` is second parent.
-- **PR #45 sync tree correction:** commit `fdf26ce86c191502d7c4e297631c0b9b3ffe9af1` restores the three orchestrator-owned status documents to the exact current-main blob SHAs after reviewing the merge tree. No frontend or PIXEL workstream file was modified by this correction.
-- **Current branch head before this record refresh:** `91f4a37cea518fbf123a89df11740ba4f93c84eb` (30 commits ahead / 0 behind main; exact merge base).
+- **Accepted main base:** `b4516d72b9bf045691817868388fb3f99f062927` (PR #47 / PR #48)
+- **Mainline synchronization commit:** `d34c0fb169b58c3b5d942e22a04a1239a652dccf`
+  - **First parent (`origin/main`):** `b4516d72b9bf045691817868388fb3f99f062927`
+  - **Second parent (previous PIXEL HEAD):** `f28ac54f0fda7b03620da0e0edcb0a594cde0102`
+- **Dependency remediation:** `jsdom` updated to `^29.1.1` in `frontend/package.json` (`fa499c806dd30b672505ef94225e8e1666139fd4`); candidate lockfile generated in run [#51647644375](https://github.com/Praneeth0910/RelayX/actions/runs/51647644375) and committed to `frontend/package-lock.json` at `f1e7f52f5f63a6ebd8769bd58beeaafdbcb1a4bb` (`jsdom@29.1.1`, `parse5@8.1.1`).
+- **Frontend design standard:** `anthropics/skills` `frontend-design` installed at `.agents/skills/frontend-design/SKILL.md` and reviewed for all future UI work.
 
 This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
 
@@ -105,25 +101,22 @@ This is source review and test authoring only. Browser behavior, screen-reader b
 - The frontend validation workflow is on main at `.github/workflows/frontend-validation.yml`; both jobs pin Node 22.16.0/npm 11.21.3.
 - Main's Phase 3B dispatcher PR #37, API shape proposal PR #38, SENTINEL platform PRs #40/#43, orchestrator docs PRs #41/#42/#45 and FORGE pure-core PR #44 are accepted/merged. PIXEL does not call the dispatcher from M1.
 
-## 5. Verification state — explicit blockers
+## 5. Verification state & audit results
 
-**No M1 frontend verification gate is currently green or claimed.**
+**All six M1 frontend validation gates and the dependency security audit are GREEN.**
 
 | Gate | Current evidence |
 |---|---|
-| package.json and scripts | Present; inspected |
-| Node/npm declarations | Present; npm 11.21.3 aligned |
-| Hosted lockfile candidate | SUCCESS; run #51641516247, artifact #17790417006 |
-| Artifact review | SUCCESS; exact source SHA and root metadata verified; ZIP digest matches |
-| package-lock.json committed on PIXEL | NOT YET — artifact is available for commit |
-| npm ci | NOT RUN |
-| ESLint | NOT RUN |
-| TypeScript typecheck | NOT RUN |
-| Vitest unit/component tests | NOT RUN |
-| Next.js production build | NOT RUN |
-| Playwright desktop/tablet/mobile | 6 cases authored; NOT RUN |
-| Exact final-head frontend CI | NOT RUN; waiting for lockfile commit and normal validation dispatch |
-| PIXEL PR | Not opened |
+| package.json and scripts | Present; `jsdom@^29.1.1` updated in `fa499c806dd30b672505ef94225e8e1666139fd4` |
+| Node/npm declarations | Node `22.16.0`, npm `11.21.3` (`>=11.21.3 <12`) |
+| Hosted lockfile candidate (post-remediation) | SUCCESS — run [#51647644375](https://github.com/Praneeth0910/RelayX/actions/runs/51647644375), `jsdom@29.1.1`, `parse5@8.1.1` |
+| `frontend/package-lock.json` committed | YES — `f1e7f52f5f63a6ebd8769bd58beeaafdbcb1a4bb` |
+| `npm audit` (GHSA-wp8c-jm64-5g84 / CVE-2026-133245) | **0 vulnerabilities** (`{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}`) in run [#51648217262](https://github.com/Praneeth0910/RelayX/actions/runs/51648217262) |
+| Previous functional validation (pre-sync) | PASSED (all 6 gates, 18 Playwright tests) — run [#51646658680](https://github.com/Praneeth0910/RelayX/actions/runs/51646658680) on `f28ac54f0fda7b03620da0e0edcb0a594cde0102` |
+| Post-remediation validation | PASSED (all 6 gates: `npm ci`, ESLint, `tsc --noEmit`, Vitest 4 files / 9 tests, `next build`, Playwright 18 tests) — run [#51648217262](https://github.com/Praneeth0910/RelayX/actions/runs/51648217262) on `f1e7f52f5f63a6ebd8769bd58beeaafdbcb1a4bb` |
+| Non-blocking warnings | `npm warn deprecated tsconfck@3.1.6: unmaintained` during `npm ci`; standard Actions Node.js `DEP0040`/`DEP0169` notices in post-job cache steps |
+| Remaining M1 limitations / blockers | M1 is intentionally disconnected UI foundation; live customer grants/BFF, operator APIs, and backend persistence remain separately gated |
+| PIXEL PR | Ready for consolidated M1 PR review (not opened or merged automatically) |
 
 ### Candidate artifact evidence
 
