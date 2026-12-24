@@ -409,7 +409,7 @@ def test_rollback_before_completion_allows_next_caller_to_acquire(
             request_payload=payload,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert d1.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert d1.outcome == OperatorIdempotencyOutcome.NEW
         session.rollback()
 
     # Caller 2 acquires cleanly
