@@ -464,9 +464,7 @@ def test_patched_pyjwt_rejects_redirect_without_contacting_destination() -> None
 
     with local_http_server(DestinationHandler) as destination:
         origin_hits: list[str] = []
-        destination_url = (
-            f"http://127.0.0.1:{destination.server_port}/attacker-controlled-jwks"
-        )
+        destination_url = f"http://127.0.0.1:{destination.server_port}/attacker-controlled-jwks"
 
         class OriginHandler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
