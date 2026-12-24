@@ -5,6 +5,7 @@ on:
     branches:
       - phase/2-tms-read-client
       - phase/3b-durable-action-dispatcher
+      - agent/**
     paths:
       - "backend/**"
       - "docs/execution/**"
@@ -45,6 +46,11 @@ jobs:
         working-directory: backend
         run: python -m pip install -e ".[dev]"
 
+      - name: Verify minimum supported PyJWT security behavior
+        run: |
+          python -m pip install "PyJWT[crypto]==2.14.0"
+          python -m pytest -c backend/pyproject.toml backend/tests/platform/test_operator_auth.py -k "patched_pyjwt" -v
+
       - name: Compile backend
         run: python -m compileall -q backend/app backend/tests
 
@@ -55,7 +61,7 @@ jobs:
         run: ruff format --check --config backend/pyproject.toml backend
 
       - name: Run unit and TMS contract tests
-        run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract -v
+        run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract backend/tests/platform -v
 
       - name: Fetch base branch
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
