@@ -127,9 +127,7 @@ def normalize_idempotency_key(raw_key: str) -> str:
         raise InvalidIdempotencyKeyError("Idempotency key is not canonical base64url") from exc
     canonical = base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
     if len(decoded) != IDEMPOTENCY_KEY_BYTES or canonical != raw_key:
-        raise InvalidIdempotencyKeyError(
-            "Idempotency key must encode exactly 32 CSPRNG bytes"
-        )
+        raise InvalidIdempotencyKeyError("Idempotency key must encode exactly 32 CSPRNG bytes")
     return raw_key
 
 
