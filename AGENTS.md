@@ -34,7 +34,7 @@ Workstreams:
 - [FORGE — Issue #27](https://github.com/Praneeth0910/RelayX/issues/27)
 - [PIXEL — Issue #28](https://github.com/Praneeth0910/RelayX/issues/28)
 - [PIXEL → SENTINEL platform contract — Issue #29](https://github.com/Praneeth0910/RelayX/issues/29)
-- [SENTINEL — Issue #31](https://github.com/Praneeth0910/RelayX/issues/31)
+- [SENTINEL — Issue #30](https://github.com/Praneeth0910/RelayX/issues/30)
 
 ## Git and review rules
 
