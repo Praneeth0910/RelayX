@@ -164,3 +164,15 @@ The lint/format failures are static quality-gate outcomes; they are not runtime 
 - Fresh migration: FAIL, PostgreSQL 16 returned duplicate constraint name `fk_action_attempts_tenant_id_actions` for `action_attempts`.
 - Cause: redundant two-column and three-column foreign keys to `actions` shared a generated name. The extra two-column FK has been removed from live and frozen metadata; uniqueness is still enforced by the remaining composite FK.
 - Added pre-migration duplicate constraint name test. Migration duration, Alembic head verification, and PostgreSQL integration test counts remain NOT-MEASURED / NOT-PASSED until a clean run.
+
+
+### First passing PostgreSQL substeps — run 51564582261
+
+- Tested source SHA: `12d2ccf6debfa24427bd0d8dccc2609af57272c7`.
+- PostgreSQL image version: 16.16.
+- Fresh migration: PASS; applied `0001_phase1`.
+- Alembic current: `0001_phase1 (head)`.
+- Backend tests: 32 passed, 1 warning, 0 failed/errors; 0.65 seconds.
+- Expected denial cases in PostgreSQL logs: cross-tenant brand INSERT and audit-event UPDATE rejected by RLS/append-only trigger; tests observed these as expected failures.
+- Warning: Starlette TestClient emits a deprecation warning for use of `httpx`, recommending `httpx2`. Track for a future dependency compatibility change.
+- Full workflow: FAIL at final `git diff --check` because `origin/main` was unavailable. The CI now explicitly fetches main before diff-check. The test run predates the added duplicate-name metadata unit guard, so the current head still requires a full green rerun.
