@@ -7,6 +7,7 @@
 - **Active branch:** `agent/pixel-28-frontend-foundation`
 - **Accepted main base:** `9a83b8d870e9811de9384ff94cb523c7c235d6d3`
 - **Branch head at the start of this documentation refresh:** `a081550f76af9423ceca1144cdd7a79f13f2d7df` (10 commits ahead / 0 behind main; exact merge base). This documentation refresh adds this record and updates frontend-owned documentation/UI wording; the GitHub branch ref is authoritative for the resulting head.
+- **Current branch after the documentation/UI refresh:** `adf05495b1ba943b169577c1940c0be242f88d89` (11 commits ahead / 0 behind main; exact merge base).
 
 This file is PIXEL's workstream record. The orchestrator retains ownership of the canonical project-wide current status, engineering log and phase plan.
 
@@ -100,26 +101,54 @@ The branch contains the following foundation:
 
 The local environment previously had Node 22.16.0 and npm 10.9.2 but could not resolve npm/GitHub registry hosts. Do not generate a fake lockfile or infer successful installs from the manifest.
 
-## 6. Cross-agent dependencies checked on 2026-12-24
+## 6. Cross-agent dependencies checked on 2026-12-24 (latest snapshot)
 
 ### SENTINEL — issue #30
 
-- Active branch observed: `agent/sentinel-30-platform-security-ci`.
-- At the latest check, branch head was `371f185c86b529785a28fd4a9211e216280b190d`, 53 commits ahead / 0 behind main.
-- `.github/workflows/frontend-validation.yml` exists on that feature branch but remains absent from default main.
-- SENTINEL supplied an evidence-based answer to FORGE's eight persistence questions in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). It documents which current schema capabilities exist and which idempotency, provider-delivery, consent-suppression, ownership-CAS, customer-grant and timeline guarantees do not exist.
-- The PyJWT 2.14.0 redirect/key-refresh preflight now passes on the repaired test harness. However, the latest exact-head Phase 1 [run #51636520671](https://github.com/Praneeth0910/RelayX/actions/runs/51636520671) and Phase 2 [run #51636520562](https://github.com/Praneeth0910/RelayX/actions/runs/51636520562) both fail at Ruff I001 in backend/tests/platform/test_operator_auth.py due to duplicate/misordered imports; the formatter and later test steps are skipped.
-- No consolidated SENTINEL PR is open. Do not dispatch the lockfile job until the workflow is merged to main by the owner.
+- Active branch observed: `agent/sentinel-30-platform-security-ci`, head `037fa809b79090747cfd73b07517b73c3f13ab10`, **60 commits ahead / 0 behind** main.
+- `.github/workflows/frontend-validation.yml` exists on that feature branch but remains absent from default `main`. No consolidated SENTINEL PR is open.
+- SENTINEL supplied an evidence-based response to FORGE's eight persistence questions in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). Strict message idempotency, provider delivery state, consent resolution/suppression worker, human ownership CAS, customer grants and a unified timeline service remain unimplemented or migration/service-contract gated.
+- The previous missing local HTTP server helper and duplicate imports are now fixed. On the latest head, PyJWT 2.14.0 redirect/key-rotation tests, backend compile and Ruff lint pass. However, exact-head Phase 1 [run #51637000076](https://github.com/Praneeth0910/RelayX/actions/runs/51637000076) and Phase 2 [run #51637000124](https://github.com/Praneeth0910/RelayX/actions/runs/51637000124) both fail at Ruff format. The two unformatted files are `backend/app/core/operator_auth.py` and `backend/tests/platform/test_operator_auth.py`. PostgreSQL migration/backend tests and TMS tests are skipped. The required formatter correction and exact-head reruns are still outstanding.
+- PIXEL reported the latest format diagnostics in [SENTINEL #30 comment #8041499963](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041499963). Do not dispatch the lockfile job until the workflow is merged to `main` by the owner.
 
 ### FORGE — issue #27
 
-- Active branch observed: `agent/forge-27-conversation-engine`, head `d4caeb5da7f95d51c1d78bc420298f94278441fc`, 46 commits ahead / 0 behind main.
-- The orchestrator's latest review confirms the pincode-context mismatch was fixed, with requested-vs-validated PIN matching added.
-- The latest review still identifies a missing `ValidationError` import in backend/tests/unit/test_llm_boundary.py.
-- The Phase 4 report says repository tests and exact-head CI are NOT RUN. Customer routes, operator routes, migrations and external calls remain gated.
-- These are FORGE-owned tasks; PIXEL does not edit backend files.
+- Active branch observed: `agent/forge-27-conversation-engine`, head `28e29bb83be545042da05ee846f0e91802cd5ab5`, **58 commits ahead / 0 behind** main.
+- The high-priority address PII boundary, redaction provenance, model-classified OPT_OUT suppression and exact-pincode binding corrections are reflected in the current implementation/report. The work remains internal/pure and uses injected providers only.
+- The latest branch still has a concrete source-level test issue: `backend/tests/unit/test_llm_boundary.py` references Pydantic `ValidationError` but its import block does not import it. No push workflow runs are recorded for the current FORGE head; the Phase 4 report still marks repository tests/CI NOT RUN. No FORGE PR is open.
+- FORGE's latest branch version of `docs/contracts/backend-api-v1-proposal.md` now labels the status **OWNER-APPROVED API SHAPE / CONDITIONAL IMPLEMENTATION** and correctly distinguishes approved route shapes from conditional auth/persistence behavior. That update is not yet on main. Customer grants and operator routes remain blocked; the persistence gaps listed above must not be represented as implemented.
 
-## 7. Required lockfile and validation handoff
+### PIXEL — issue #28
+
+- Active branch: `agent/pixel-28-frontend-foundation`, current head `adf05495b1ba943b169577c1940c0be242f88d89`, **11 commits ahead / 0 behind** main at `9a83b8d870e9811de9384ff94cb523c7c235d6d3).
+- Added the PIXEL workstream record and updated frontend README/dashboard/queue wording. No lockfile, frontend CI run or PR exists.
+- The branch still has no package-lock; npm ci, lint, typecheck, Vitest, build and Playwright remain NOT RUN.
+
+## 7. PIXEL consumer review of the API v1 shape
+
+The owner-approved route-shape baseline was reviewed for future client/view-model needs. The review is recorded in [PIXEL #28 comment #8041512696](https://github.com/Praneeth0910/RelayX/issues/28#issuecomment-8041512696).
+
+### Fields and UI behavior that are clear
+
+- Message direction uses distinct INBOUND/OUTBOUND values; message timestamps are explicit RFC 3339 values.
+- Conversation status and Action status are separate domains and must render independently.
+- Queue/detail expose masked AWBs rather than unmasked identifiers.
+- Queue pagination is cursor-based with stable ordering; cursors are bound to tenant/filter/sort.
+- Timeline is a typed union with source labels; the UI must preserve TMS authority versus RelayX observations.
+- Metrics support null for unavailable values, numerator/denominator for rates, explicit timezone and a half-open time window.
+- HTTP 202 is ACCEPTED_FOR_PROCESSING only. It is not proof that a response was generated, accepted by a provider or delivered.
+
+### Contract issues that must be resolved before integration
+
+1. **Idempotency and delivery:** current Message schema has no client idempotency key/request hash or provider delivery state. The proposal's strict replay/changed-payload conflict and provider processing states are future requirements, not current capabilities. The first implemented message path may only expose ACCEPTED_FOR_PROCESSING after Message + Outbox commit; do not claim exactly-once delivery or equate Outbox PUBLISHED with provider acceptance.
+2. **Conversation optimistic concurrency:** the proposal uses updated_at as a takeover/release stale-version token, but current schema has no Conversation version field and updated_at is not an enforced CAS contract. A row lock plus owner/status checks can serialize claims; client If-Match/stale-token semantics require a separately approved version contract/migration.
+3. **Timeline tie ordering:** occurred_at plus event ID is not a complete cross-source ordering rule. SENTINEL's proposed source/type rank + stable entity ID + event ID should be reconciled into the contract.
+4. **Metrics:** contacted cannot be proven until provider-acceptance receipts exist; rescued requires an owner-approved business definition. Return null/unavailable rather than substituting message creation, Outbox PUBLISHED, payment-link creation or a local Action state. Define the eligible-NDR cohort/window for rescue rate and resolution metrics.
+5. **Auth gates:** customer grant/session and operator principal dependencies remain conditional; customer bootstrap/message and operator console routes are not integrable yet.
+
+This is a planning review only. It does not authorize API transport, authentication, operational controls or new backend behavior in M1.
+
+## 8. Required lockfile and validation handoff
 
 After SENTINEL completes its platform/CI acceptance matrix and the owner merges its consolidated PR:
 
@@ -134,7 +163,7 @@ After SENTINEL completes its platform/CI acceptance matrix and the owner merges 
 7. Fix any frontend-owned failures, rerun every gate against one exact final SHA, self-review the complete diff and open one consolidated PR.
 8. The owner reviews and merges; PIXEL does not self-merge.
 
-## 8. Decision and completion ledger
+## 9. Decision and completion ledger
 
 | Item | Status |
 |---|---|
