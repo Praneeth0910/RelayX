@@ -100,3 +100,22 @@ Before a webhook receiver or poller is enabled, obtain and record:
 - [Delhivery Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1)
 - [Delhivery API Token Generation](https://help.delhivery.com/docs/api-token-generation)
 - [Delhivery B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq)
+
+
+## Supplied hackathon pilot pack v1.1 — contract and data now available
+
+On 2026-12-24 the owner supplied the Dellivery pilot pack ZIP. This is the primary source for the hackathon deployment scope and supersedes the assumption that the project must wait for separate account-specific correspondence.
+
+The archive README states:
+- Sandbox origin: https://d2fx6o52qv8n2b.cloudfront.net
+- Sandbox documentation is served from the origin root.
+- A sandbox key is created with POST /v1/sandbox/tenants.
+- Every key receives its own copy of the 2,000 NDR seed events, with key-specific AWB/NDR ID prefixes and fresh attempt times.
+
+The supplied client brief defines the pilot targets and constraints: contact every NDR customer within 30 minutes in their language; support reattempt, address correction and prepaid; do not expose customer phone numbers or addresses to third-party AI logs; honour STOP; do not offer refunds, discounts or free delivery; and permit reattempt dates from today through three days ahead, excluding Sundays.
+
+The kickoff transcript adds implementation facts for this sandbox: NDR polling is paginated at 50 records per page; a webhook exists but may drop events, so polling remains necessary; rate limit is 30 requests/minute/key; transient 500 responses occur; and write requests must carry Idempotency-Key because the sandbox does not deduplicate writes without it.
+
+The repository TMS integration spec records the sandbox routes, payloads and response observations used by the Phase 2A mock contract tests. Together, these owner-provided artifacts are sufficient to proceed with polling, mock-backed write contracts, conversation workflows and evaluation. The archive does not contain a standalone OpenAPI JSON/YAML file or a completed webhook requirement form; neither is required to continue the hackathon implementation. Do not invent webhook signature/replay guarantees. Treat polling as the recovery path, preserve the supplied idempotency requirements for writes, and mark any remaining sandbox assumptions in tests and engineering notes.
+
+The raw pilot pack is local-only and must not be committed. The 300 labelled conversations are evaluation inputs; keep their raw text and customer-like identifiers out of logs, traces, LLM provider prompts, PR diffs and aggregate reports.

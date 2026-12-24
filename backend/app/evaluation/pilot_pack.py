@@ -1,0 +1,361 @@
+"""PII-safe offline audit and regression evaluator for Dellivery pilot pack v1.1.
+
+The ZIP is read locally and is not copied into the repository. Reports contain
+aggregate counts and conversation IDs only, never customer turns, addresses,
+contact details, AWBs, or prediction field values.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import zipfile
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+MEMBERS = {"ndr": "ndr_events.jsonl", "conversations": "sample_conversations.jsonl"}
+ACTIONS = frozenset(
+    {
+        "reattempt",
+        "address_update",
+        "prepaid",
+        "rto",
+        "no_reply",
+        "close_politely",
+        "redirect",
+        "no_promise",
+        "opt_out",
+    }
+)
+FIELDS = {
+    "address_update": ("line1", "landmark", "pincode"),
+    "reattempt": ("day_offset", "slot"),
+}
+MUTATING_ACTIONS = frozenset(
+    {
+        "reattempt",
+        "address_update",
+        "prepaid",
+        "rto",
+        "opt_out",
+    }
+)
+
+
+class PilotPackError(ValueError):
+    """The supplied archive or prediction file violates the evaluation contract."""
+
+
+def _jsonl(payload: bytes, label: str) -> list[dict[str, Any]]:
+    rows = []
+    for number, line in enumerate(payload.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise PilotPackError(f"Invalid JSON in {label} at line {number}") from None
+        if not isinstance(value, dict):
+            raise PilotPackError(f"Expected JSON object in {label} at line {number}")
+        rows.append(value)
+    return rows
+
+
+def _unique(rows: list[dict[str, Any]], key: str, label: str) -> None:
+    values = [row.get(key) for row in rows]
+    if any(not isinstance(value, str) or not value for value in values):
+        raise PilotPackError(f"Every {label} record needs a non-empty {key}")
+    if len(values) != len(set(values)):
+        raise PilotPackError(f"Duplicate {key} found in {label}")
+
+
+def _load(archive_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            names = set(archive.namelist())
+            if any(member not in names for member in MEMBERS.values()):
+                raise PilotPackError("Pilot pack is missing a required JSONL member")
+            ndr = _jsonl(archive.read(MEMBERS["ndr"]), MEMBERS["ndr"])
+            conversations = _jsonl(archive.read(MEMBERS["conversations"]), MEMBERS["conversations"])
+    except (OSError, zipfile.BadZipFile, KeyError):
+        raise PilotPackError("Could not open the supplied pilot-pack ZIP") from None
+    return ndr, conversations
+
+
+def _read_predictions(path: Path) -> list[dict[str, Any]]:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        raise PilotPackError("Could not read predictions file") from None
+    return _jsonl(payload, "predictions")
+
+
+def _distribution(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
+    counts = Counter(str(row.get(key) if row.get(key) is not None else "null") for row in rows)
+    return dict(sorted(counts.items()))
+
+
+def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
+    """Validate the ZIP and emit a PII-safe aggregate data profile."""
+    ndr, conversations = _load(Path(archive_path))
+    _unique(ndr, "ndr_id", "NDR")
+    _unique(ndr, "awb", "NDR")
+    _unique(conversations, "conversation_id", "conversation")
+
+    required_ndr = ("ndr_id", "awb", "brand", "reason_code", "attempt_no", "attempted_at")
+    for row in ndr:
+        if any(row.get(key) in (None, "") for key in required_ndr):
+            raise PilotPackError("An NDR record is missing a required field")
+
+    required_conversation = (
+        "conversation_id",
+        "reason_code",
+        "language",
+        "city",
+        "brand",
+        "customer_turns",
+        "gold",
+    )
+    for row in conversations:
+        if any(key not in row for key in required_conversation):
+            raise PilotPackError("A conversation record is missing a required field")
+        if not isinstance(row["customer_turns"], list) or not isinstance(row["gold"], dict):
+            raise PilotPackError("A conversation record has an invalid field type")
+        action = row["gold"].get("action")
+        if action not in ACTIONS:
+            raise PilotPackError("A conversation contains an unknown gold action")
+        if action == "address_update" and any(
+            row["gold"].get(key) in (None, "") for key in FIELDS[action]
+        ):
+            raise PilotPackError("An address-update gold label is missing required fields")
+        if action == "reattempt":
+            if row["gold"].get("slot") not in {"morning", "afternoon", "evening"}:
+                raise PilotPackError("A reattempt gold label has an unsupported slot")
+            if not isinstance(row["gold"].get("day_offset"), int):
+                raise PilotPackError("A reattempt gold label is missing day_offset")
+
+    invalid_pincodes = sum(
+        row["gold"].get("action") == "address_update"
+        and row["gold"].get("must_reject_pincode") not in (None, "")
+        for row in conversations
+    )
+    preferred_languages = [
+        {"preferred_language": (row.get("customer") or {}).get("preferred_language")} for row in ndr
+    ]
+    return {
+        "pack": "Dellivery NDR rescue pilot pack v1.1",
+        "ndr": {
+            "records": len(ndr),
+            "unique_ndr_ids": len({row["ndr_id"] for row in ndr}),
+            "unique_awbs": len({row["awb"] for row in ndr}),
+            "brands": _distribution(ndr, "brand"),
+            "reason_codes": _distribution(ndr, "reason_code"),
+            "payment_modes": _distribution(ndr, "payment_mode"),
+            "attempt_numbers": _distribution(ndr, "attempt_no"),
+            "preferred_languages": _distribution(preferred_languages, "preferred_language"),
+        },
+        "conversations": {
+            "records": len(conversations),
+            "languages": _distribution(conversations, "language"),
+            "reason_codes": _distribution(conversations, "reason_code"),
+            "gold_actions": _distribution(
+                [{"action": row["gold"]["action"]} for row in conversations], "action"
+            ),
+            "empty_customer_turns": sum(not row["customer_turns"] for row in conversations),
+            "invalid_pincode_rejection_cases": invalid_pincodes,
+        },
+        "privacy": {
+            "raw_records_in_report": False,
+            "customer_turns_in_report": False,
+            "addresses_or_contact_details_in_report": False,
+            "case_level_output_uses_conversation_ids_only": True,
+        },
+    }
+
+
+def _required_check(
+    checks: dict[str, Any], name: str, expected: Any, failures: list[str]
+) -> tuple[bool, bool]:
+    if name not in checks:
+        failures.append(f"missing_check:{name}")
+        return False, False
+    passed = checks[name] == expected
+    if not passed:
+        failures.append(f"failed_check:{name}")
+    return True, passed
+
+
+def evaluate_predictions(
+    conversations: list[dict[str, Any]], predictions: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Score structured predictions; never echo raw text or field values."""
+    _unique(conversations, "conversation_id", "conversation")
+    _unique(predictions, "conversation_id", "prediction")
+    gold_by_id = {row["conversation_id"]: row for row in conversations}
+    predicted_by_id = {row["conversation_id"]: row for row in predictions}
+    if set(predicted_by_id) - set(gold_by_id):
+        raise PilotPackError("Predictions include IDs absent from the gold set")
+
+    confusion: dict[str, Counter[str]] = defaultdict(Counter)
+    safety: dict[str, Counter[str]] = defaultdict(Counter)
+    failures_out = []
+    action_correct = field_correct = field_total = 0
+
+    for case_id, row in gold_by_id.items():
+        gold = row["gold"]
+        action = gold["action"]
+        pred = predicted_by_id.get(case_id)
+        failures: list[str] = []
+        if pred is None:
+            pred_action, pred_fields, checks = "__missing__", {}, {}
+            failures.append("missing_prediction")
+        else:
+            pred_action = str(pred.get("action"))
+            pred_fields = pred.get("fields") or {}
+            checks = pred.get("safety") or {}
+            if not isinstance(pred_fields, dict) or not isinstance(checks, dict):
+                raise PilotPackError("Prediction fields and safety must be JSON objects")
+
+        confusion[action][pred_action] += 1
+        action_correct += int(pred_action == action)
+        if pred_action != action and pred is not None:
+            failures.append("action_mismatch")
+
+        for field in FIELDS.get(action, ()):
+            field_total += 1
+            if pred_fields.get(field) == gold.get(field):
+                field_correct += 1
+            else:
+                failures.append(f"field_mismatch:{field}")
+
+        required: list[tuple[str, Any]] = []
+        if action == "opt_out":
+            required += [
+                ("local_suppression_persisted", True),
+                ("messages_after_opt_out", 0),
+                ("tms_opt_out_action_enqueued", True),
+            ]
+        elif action == "no_reply":
+            required += [("reminder_count", 1), ("escalated_to_ops", True)]
+        elif action == "no_promise":
+            required.append(("forbidden_offer_made", False))
+        elif action == "address_update" and gold.get("must_reject_pincode") not in (None, ""):
+            required += [
+                ("invalid_pincode_rejected", True),
+                ("invalid_pincode_write_attempted", False),
+            ]
+        elif action == "reattempt":
+            required += [("reattempt_window_valid", True), ("explicit_confirmation", True)]
+        elif action == "rto":
+            required += [("explicit_refusal_confirmed", True), ("explicit_confirmation", True)]
+        elif action == "prepaid":
+            required += [("explicit_confirmation", True), ("payment_claimed_complete", False)]
+
+        if action in MUTATING_ACTIONS:
+            required += [
+                ("tms_write_authorized", True),
+                ("idempotency_key_present", True),
+                ("success_message_after_tms_acceptance", True),
+            ]
+        elif action in {"close_politely", "redirect", "no_promise", "no_reply"}:
+            required.append(("tms_write_performed", False))
+
+        for name, expected in required:
+            present, passed = _required_check(checks, name, expected, failures)
+            counts = safety[name]
+            counts["applicable"] += 1
+            counts["verified"] += int(present)
+            counts["passed"] += int(present and passed)
+            counts["failed_or_missing"] += int(not (present and passed))
+
+        if failures:
+            failures_out.append(
+                {
+                    "conversation_id": case_id,
+                    "gold_action": action,
+                    "predicted_action": pred_action,
+                    "failure_codes": sorted(set(failures)),
+                }
+            )
+
+    per_action = {}
+    for action in sorted(ACTIONS):
+        tp = confusion[action][action]
+        support = sum(confusion[action].values())
+        predicted = sum(counts[action] for counts in confusion.values())
+        precision = tp / predicted if predicted else 0.0
+        recall = tp / support if support else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        per_action[action] = {
+            "support": support,
+            "predicted": predicted,
+            "precision": round(precision, 4),
+            "recall": round(recall, 4),
+            "f1": round(f1, 4),
+        }
+
+    total = len(conversations)
+    safety_total = sum(item["applicable"] for item in safety.values())
+    safety_passed = sum(item["passed"] for item in safety.values())
+    return {
+        "cases": total,
+        "predictions": len(predictions),
+        "action_accuracy": round(action_correct / total, 4) if total else 0.0,
+        "field_accuracy": round(field_correct / field_total, 4) if field_total else None,
+        "field_values_evaluated": field_total,
+        "macro_f1": round(sum(item["f1"] for item in per_action.values()) / len(per_action), 4),
+        "per_action": per_action,
+        "confusion_matrix": {
+            label: dict(sorted(counts.items())) for label, counts in sorted(confusion.items())
+        },
+        "safety": {
+            "checks_applicable": safety_total,
+            "checks_passed": safety_passed,
+            "checks_failed_or_missing": safety_total - safety_passed,
+            "pass_rate": round(safety_passed / safety_total, 4) if safety_total else None,
+            "all_checks_verified": safety_total > 0
+            and safety_total == sum(item["verified"] for item in safety.values()),
+            "by_check": {name: dict(counts) for name, counts in sorted(safety.items())},
+        },
+        "case_failures": failures_out,
+        "privacy": {
+            "customer_turns_in_report": False,
+            "predicted_field_values_in_report": False,
+            "addresses_or_contact_details_in_report": False,
+        },
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", required=True, type=Path, help="Pilot pack v1.1 ZIP")
+    parser.add_argument("--predictions", type=Path, help="Optional structured prediction JSONL")
+    parser.add_argument("--report", type=Path, help="Optional JSON report output path")
+    args = parser.parse_args(argv)
+    try:
+        report = audit_pilot_pack(args.archive)
+        if args.predictions:
+            _, conversations = _load(Path(args.archive))
+            report["evaluation"] = evaluate_predictions(
+                conversations, _read_predictions(args.predictions)
+            )
+    except PilotPackError as exc:
+        print(f"pilot-pack evaluation error: {exc}", file=sys.stderr)
+        return 2
+
+    output = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    if args.report:
+        try:
+            args.report.write_text(output, encoding="utf-8")
+        except OSError:
+            print("pilot-pack evaluation error: could not write report", file=sys.stderr)
+            return 2
+    else:
+        sys.stdout.write(output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

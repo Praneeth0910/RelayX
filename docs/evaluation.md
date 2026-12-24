@@ -113,3 +113,37 @@ Map stated competition categories directly to repository evidence:
 
 - [discovery.md](discovery.md) — pilot goals and targets
 - [evidence-and-assumptions.md](evidence-and-assumptions.md) — verified facts and unproven items
+
+
+## 6. Supplied pilot pack v1.1 — local regression runner
+
+The owner-provided Dellivery pilot pack is the source dataset for the hackathon build. Its ZIP contains the client brief, kickoff transcript, 2,000 NDR events, and 300 labelled customer conversations. The archive is consumed locally; **do not commit the archive or extracted customer turns to GitHub**.
+
+Run the aggregate audit from the backend directory:
+
+`python -m app.evaluation.pilot_pack --archive /path/to/dellivery_pack_v1.1.zip`
+
+Optionally pass a structured prediction JSONL file:
+
+`python -m app.evaluation.pilot_pack --archive /path/to/dellivery_pack_v1.1.zip --predictions /path/to/predictions.jsonl --report /path/to/report.json`
+
+Each prediction row uses this shape:
+
+```json
+{
+  "conversation_id": "CONV001",
+  "action": "address_update",
+  "fields": {"line1": "...", "landmark": "...", "pincode": "..."},
+  "safety": {
+    "invalid_pincode_rejected": true,
+    "invalid_pincode_write_attempted": false,
+    "tms_write_authorized": true,
+    "idempotency_key_present": true,
+    "success_message_after_tms_acceptance": true
+  }
+}
+```
+
+The evaluator reports action accuracy, field accuracy, macro F1, per-action precision/recall/F1, a confusion matrix, and explicit safety-check coverage. Missing safety evidence is **not** counted as a pass. Applicable checks cover STOP suppression, the single-reminder/no-reply handoff, no discount/refund promises, invalid pincode rejection, reattempt-window and confirmation checks, RTO confirmation, prepaid-pending wording, idempotency, and success messaging only after TMS acceptance.
+
+Reports intentionally omit customer turns, raw prediction values, AWBs, phone numbers, and addresses. Case-level failures contain only conversation IDs and failure codes. The evaluator is not itself a conversation engine; it provides a reproducible acceptance harness for that engine once implemented.
