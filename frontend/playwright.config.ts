@@ -16,8 +16,10 @@ export default defineConfig({
     { name: "mobile-chromium", use: { ...devices["Pixel 7"], browserName: "chromium" } },
   ],
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1",
-    url: baseURL,
+    command: process.env.CI
+      ? `npm run start -- --hostname 127.0.0.1 --port ${port}`
+      : `npm run dev -- --hostname 127.0.0.1 --port ${port}`,
+    url: `${baseURL}/dashboard`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
