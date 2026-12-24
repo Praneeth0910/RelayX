@@ -181,6 +181,7 @@ def complete_ndr_outbox_item(
 ) -> None:
     """Complete an item only while its worker ID and fencing token are current."""
 
+    _require_transaction_tenant(session, lease.tenant_id)
     current_time = _resolve_now(session, now)
     row = _lock_valid_lease(session, lease, current_time)
     row.status = "COMPLETED"
@@ -223,6 +224,7 @@ def retry_ndr_outbox_item(
     ):
         raise ValueError("max_delay_seconds must be between base_delay_seconds and 86400")
 
+    _require_transaction_tenant(session, lease.tenant_id)
     current_time = _resolve_now(session, now)
     row = _lock_valid_lease(session, lease, current_time)
     if retryable and row.attempts < max_attempts:
