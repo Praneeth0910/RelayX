@@ -6,8 +6,9 @@
 - **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Active branch:** `agent/pixel-28-frontend-foundation`
 - **Accepted main base:** `9a83b8d870e9811de9384ff94cb523c7c235d6d3`
-- **Branch head at the start of this documentation refresh:** `a081550f76af9423ceca1144cdd7a79f13f2d7df` (10 commits ahead / 0 behind main; exact merge base). This documentation refresh adds this record and updates frontend-owned documentation/UI wording; the GitHub branch ref is authoritative for the resulting head.
-- **Current branch after the documentation/UI refresh:** `adf05495b1ba943b169577c1940c0be242f88d89` (11 commits ahead / 0 behind main; exact merge base).
+- **Branch head at the start of the documentation refresh:** `a081550f76af9423ceca1144cdd7a79f13f2d7df` (10 commits ahead / 0 behind main; exact merge base).
+- **Documentation/UI refresh commit:** `adf05495b1ba943b169577c1940c0be242f88d89` (11 ahead / 0 behind).
+- **API consumer review and cross-agent evidence update:** `dc5dbceebe61fb933d2676137b1fc13f2ac08807` (12 ahead / 0 behind). This is the current PIXEL head before the present status refresh; verify the GitHub branch ref for the resulting commit.
 
 This file is PIXEL's workstream record. The orchestrator retains ownership of the canonical project-wide current status, engineering log and phase plan.
 
@@ -78,7 +79,7 @@ The branch contains the following foundation:
 - The branch was synchronized to main using normal merge commits, with main preserved as first parent and the existing PIXEL branch as second parent.
 - Main's Phase 3B dispatcher PR #37 is accepted/merged. PIXEL does not modify the dispatcher or call it directly from M1.
 - Main's API v1 proposal PR #38 is accepted/merged. PIXEL reviewed it for future consumer compatibility while keeping M1 disconnected.
-- Last branch comparison before this documentation refresh: 10 ahead / 0 behind, exact merge base at main SHA `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
+- Current branch comparison before this status refresh: 12 ahead / 0 behind, exact merge base at main SHA `9a83b8d870e9811de9384ff94cb523c7c235d6d3`. All changed paths remain `frontend/**` plus this PIXEL-owned workstream record.
 - PIXEL's implementation changes remain under frontend/. This record is the agent-owned workstream note allowed by the coordination agreement; shared canonical status and engineering-log files remain orchestrator-owned.
 
 ## 5. Verification state — explicit blockers
@@ -105,23 +106,23 @@ The local environment previously had Node 22.16.0 and npm 10.9.2 but could not r
 
 ### SENTINEL — issue #30
 
-- Active branch observed: `agent/sentinel-30-platform-security-ci`, head `037fa809b79090747cfd73b07517b73c3f13ab10`, **60 commits ahead / 0 behind** main.
+- Active branch observed: `agent/sentinel-30-platform-security-ci`, head `46b6f81bfaf0949b864f00701e926197f14305b0`, **62 commits ahead / 0 behind** main.
 - `.github/workflows/frontend-validation.yml` exists on that feature branch but remains absent from default `main`. No consolidated SENTINEL PR is open.
 - SENTINEL supplied an evidence-based response to FORGE's eight persistence questions in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). Strict message idempotency, provider delivery state, consent resolution/suppression worker, human ownership CAS, customer grants and a unified timeline service remain unimplemented or migration/service-contract gated.
-- The previous missing local HTTP server helper and duplicate imports are now fixed. On the latest head, PyJWT 2.14.0 redirect/key-rotation tests, backend compile and Ruff lint pass. However, exact-head Phase 1 [run #51637000076](https://github.com/Praneeth0910/RelayX/actions/runs/51637000076) and Phase 2 [run #51637000124](https://github.com/Praneeth0910/RelayX/actions/runs/51637000124) both fail at Ruff format. The two unformatted files are `backend/app/core/operator_auth.py` and `backend/tests/platform/test_operator_auth.py`. PostgreSQL migration/backend tests and TMS tests are skipped. The required formatter correction and exact-head reruns are still outstanding.
-- PIXEL reported the latest format diagnostics in [SENTINEL #30 comment #8041499963](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041499963). Do not dispatch the lockfile job until the workflow is merged to `main` by the owner.
+- SENTINEL fixed the local HTTP server helper, duplicate import block and Ruff formatting. On the latest head, PyJWT 2.14.0 redirect/key-rotation tests, compile, Ruff lint and Ruff format pass. Phase 1 [run #51637500176](https://github.com/Praneeth0910/RelayX/actions/runs/51637500176) passed the PostgreSQL migrations, migration idempotence/head checks and full backend/PostgreSQL suite (**275 passed, 1 warning**) but is marked failure only because `git diff --check` finds trailing spaces on `docs/execution/sentinel-workstream.md:366`. Phase 2 [run #51637500133](https://github.com/Praneeth0910/RelayX/actions/runs/51637500133) passed the full TMS/unit suite (**237 passed, 1 warning**) and all other checks, but the same final diff check fails on that one trailing-space line. Exact findings are in [SENTINEL #30 comment #8041583888](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041583888). Neither workflow is green yet; SENTINEL must remove the trailing whitespace and rerun both checks on one final head.
+- `.github/workflows/frontend-validation.yml` remains absent from `main`; do not dispatch the lockfile job until the workflow is merged to `main` by the owner.
 
 ### FORGE — issue #27
 
-- Active branch observed: `agent/forge-27-conversation-engine`, head `28e29bb83be545042da05ee846f0e91802cd5ab5`, **58 commits ahead / 0 behind** main.
+- Active branch observed: `agent/forge-27-conversation-engine`, head `00cc91423dd30a9bc8d25b8c8523fe5c8949ed67`, **62 commits ahead / 0 behind** main at the last branch comparison.
 - The high-priority address PII boundary, redaction provenance, model-classified OPT_OUT suppression and exact-pincode binding corrections are reflected in the current implementation/report. The work remains internal/pure and uses injected providers only.
-- The latest branch still has a concrete source-level test issue: `backend/tests/unit/test_llm_boundary.py` references Pydantic `ValidationError` but its import block does not import it. No push workflow runs are recorded for the current FORGE head; the Phase 4 report still marks repository tests/CI NOT RUN. No FORGE PR is open.
+- The previously missing Pydantic `ValidationError` import in `backend/tests/unit/test_llm_boundary.py` is now present on the latest checked source. However, no push workflow runs are recorded for the current FORGE head; the Phase 4 report still marks repository tests/CI NOT RUN. No FORGE PR is open.
 - FORGE's latest branch version of `docs/contracts/backend-api-v1-proposal.md` now labels the status **OWNER-APPROVED API SHAPE / CONDITIONAL IMPLEMENTATION** and correctly distinguishes approved route shapes from conditional auth/persistence behavior. That update is not yet on main. Customer grants and operator routes remain blocked; the persistence gaps listed above must not be represented as implemented.
 
 ### PIXEL — issue #28
 
 - Active branch: `agent/pixel-28-frontend-foundation`, current head `adf05495b1ba943b169577c1940c0be242f88d89`, **11 commits ahead / 0 behind** main at `9a83b8d870e9811de9384ff94cb523c7c235d6d3).
-- Added the PIXEL workstream record and updated frontend README/dashboard/queue wording. No lockfile, frontend CI run or PR exists.
+- Added the PIXEL workstream record, updated frontend README/dashboard/queue wording, and documented the API consumer review. No lockfile, frontend CI run or PR exists.
 - The branch still has no package-lock; npm ci, lint, typecheck, Vitest, build and Playwright remain NOT RUN.
 
 ## 7. PIXEL consumer review of the API v1 shape
