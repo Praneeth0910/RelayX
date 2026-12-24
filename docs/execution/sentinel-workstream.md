@@ -3,7 +3,7 @@
 - **Status:** IN PROGRESS — owner-authorized provider-neutral operator-auth core implementation; remaining IdP/session/customer-grant decisions stay open.
 - **Date:** 2026-12-24
 - **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-- **Primary workstream:** [Issue #30](https://github.com/Praneeth0910/RelayX/issues/31)
+- **Primary workstream:** [Issue #30](https://github.com/Praneeth0910/RelayX/issues/30)
 - **PIXEL dependency:** [Issue #29 — authentication, session and runtime contract](https://github.com/Praneeth0910/RelayX/issues/29)
 - **Coordination hub:** [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Implementation base:** `39412674357e74922ce6537c6e134345977698b0` (accepted main at operator-auth kickoff)
