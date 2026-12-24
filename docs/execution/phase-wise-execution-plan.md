@@ -498,3 +498,15 @@ The owner approved ADR-002 and ADR-004, accepted the residual risk of deferring 
 ### Phase 1 verification disposition — 2026-12-24
 
 The backend foundation on tested head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c passed the complete GitHub Actions workflow (run 51566364537): compile, Ruff, fresh PostgreSQL migration, repeated alembic upgrade head, Alembic head, 36 tests and diff-check. It is submitted as a draft for owner review. No merge or Phase 2 work until explicit acceptance.
+
+
+### Phase 2A read-only TMS foundation — verification disposition, 2026-12-24
+
+Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) at tested head `5a7b0571079ac27492baf9caaa2a900a1a375bc5`:
+
+- Compile, Ruff lint, Ruff format and `git diff --check`: PASS.
+- 59 unit + TMS contract tests passed, 1 deprecation warning, 0 failures/errors (0.76s).
+- HTTPS/origin/redirect, Bearer auth, pagination, retry/Retry-After, 24/minute process-local rate limiter, PII DTO omission, safe errors, response size cap and AWB/key log suppression all covered.
+- No live TMS requests, webhooks, persistent polling ingestion, customer messages, TMS writes or synthetic shipments.
+
+**Disposition:** Phase 2A is READY FOR OWNER REVIEW. Phase 2B remains blocked until webhook authentication/event identity, secret resolution, stable event deduplication, PII-safe persistence and distributed rate limiting are resolved. Phase 3 remains the first write-capable phase under ADR-002.
