@@ -182,3 +182,17 @@ Earlier failed/intermediate runs are retained below/above as historical evidence
 
 
 | P2A-CI-003 | [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) | `2a72999d29e3ea31b8e1b449b660ef682a9860cc` | Ubuntu / Python 3.11.18 | PASS-CI | Phase 2 branch synchronized with latest main (`e92e400...`) using a two-parent merge commit; 55 ahead, 0 behind. Compile, Ruff, all 59 unit/contract tests, base fetch and diff check passed; 1 deprecation warning, 0 failures/errors in 0.71s. |
+
+
+## Phase 2A merge verification and Phase 2B design gate — 2026-12-24
+
+| ID | Experiment / verification | Revision / run | Result | Evidence / limitation |
+|---|---|---|---|---|
+| P2A-MERGE-001 | Phase 2A merge and post-merge workflow checks | PR #6 merge 4910d726f3f2b7335f4f082a02c73d4001462c48; reviewed head 67ad00db59b7b3a6971281017f6be0bd2504f1d9 | PASS-CI | Phase2 push 51574000688, Phase2 PR 51574002529, Phase1 PostgreSQL PR 51574002511, Phase0 Ubuntu/Windows regression 51574002517 all succeeded. |
+| P2B-DESIGN-001 | Public provider webhook contract review | Delhivery One Webhook Functionality + FAQ + API Token Generation docs | REVIEWED / OPEN QUESTIONS | Public docs describe AWB scan status push separate from NDR feed; client provides endpoint/auth details. Signature algorithm, stable scan event ID, replay window and complete acknowledgement semantics are not published. Obtain account-specific requirement document. |
+| P2B-SCHEMA-001 | NDR event/outbox readiness | Phase 1 merged SQLAlchemy model and initial Alembic schema | BLOCKED | NdrEvent identity/time and AWB resolver require confirmation; OutboxEvent currently supports only Action or Message aggregates, so NDR insert + downstream intent cannot be atomic without a reviewed schema change. |
+| P2B-POLL-001 | Poll pagination/checkpoint correctness | Observed page/next_page API contract | NOT-RUN / BLOCKED | Stable snapshot/order/updated_since semantics are not established; offset pages may shift while records change. |
+| P2B-WEBHOOK-001 | Scan Push authentication/replay contract | Public Delhivery docs + account-specific doc pending | NOT-RUN / BLOCKED | Do not invent HMAC/signature or replay ID. No webhook receiver enabled. |
+| P2B-SECRET-001 | Tenant TMS and AWB HMAC secret resolution | Phase 1 Tenant.tms_secret_ref / Shipment.awb_lookup_hmac model | NOT-IMPLEMENTED | Dedicated secret manager binding and separate AWB HMAC key reference required. Never reuse TMS API token as HMAC key. |
+
+No Phase 2B webhook, polling worker, persistence or write experiment has been run. P0-TMS-A/B/C remain DEFERRED / UNVERIFIED.
