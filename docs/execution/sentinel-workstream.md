@@ -469,7 +469,7 @@ The CI evidence above refers to the exact code head shown. The consolidated PR a
 
 ### 14.1 Design checkpoint
 
-- **Table:** `operator_request_idempotency` (Alembic revision `0004_operator_request_idempotency`, parent `0003_action_dispatch_runtime`).
+- **Table:** `operator_request_idempotency` (Alembic revision `0004_operator_idempotency`, parent `0003_action_dispatch_runtime`).
 - **Scope & uniqueness:** `UNIQUE (tenant_id, operator_subject, operation, idempotency_key_digest)` where `operation` is a closed vocabulary (`conversation:takeover`, `conversation:release`, `message:send`, `brand:write`) and `idempotency_key_digest` is a 32-byte versioned, domain-separated HMAC-SHA256 digest (`relayx:op-idempotency:v<key_version>:<key>`).
 - **Secret isolation:** `OPERATOR_IDEMPOTENCY_HMAC_SECRET` (`>= 32` chars) is validated independently in `Settings` and explicitly rejected if equal to `AUTH_JWT_SECRET`.
 - **Canonical request binding:** `request_hash` is SHA-256 over canonical JSON (`sort_keys=True`, `separators=(",", ":")`, `allow_nan=False`) of `{operation, payload}`.

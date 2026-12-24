@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0004_operator_request_idempotency"
+revision = "0004_operator_idempotency"
 down_revision = "0003_action_dispatch_runtime"
 branch_labels = None
 depends_on = None
