@@ -59,3 +59,12 @@ For every run, append an entry with:
 8. Exit code, test counts, duration and artifact links.
 9. Deviations, failures, retries and whether the run was repeated.
 10. Evidence confidence and explicit limitations.
+
+
+## Documentation contract experiment
+
+| ID | Experiment | Source / environment | Expected result | Status |
+|---|---|---|---|---|
+| P0-DOC-001 | Canonical conversation state consistency | `scripts/validate_docs.py`; stdlib unittest in `scripts/tests/test_validate_docs.py`; CI on Ubuntu + Windows | Schema CHECK equals all 12 statuses; active partial index equals 9 non-terminal states; workflow and diagram gallery include all states and human transitions; obsolete conversation-state values absent from active index | PENDING CI on current branch head |
+
+This is a documentation consistency test only. It does not test application runtime transitions or an applied SQL migration.
