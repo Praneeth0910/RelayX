@@ -23,9 +23,17 @@ def settings() -> Settings:
     )
 
 
-def make_request(settings: Settings) -> Request:
+def make_request(settings: Settings, headers: list[tuple[bytes, bytes]] | None = None) -> Request:
     app = SimpleNamespace(state=SimpleNamespace(settings=settings))
-    return Request({"type": "http", "method": "GET", "path": "/", "headers": [], "app": app})
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": headers or [],
+            "app": app,
+        }
+    )
 
 
 def create_token(
@@ -93,3 +101,19 @@ def test_invalid_tenant_uuid_is_rejected(settings: Settings) -> None:
     with pytest.raises(HTTPException) as exc:
         get_current_tenant(make_request(settings), credentials(token))
     assert exc.value.status_code == 401
+
+
+
+def test_unsigned_tenant_header_cannot_override_signed_tenant_claim(settings: Settings) -> None:
+    signed_tenant = uuid4()
+    attacker_tenant = uuid4()
+    token = create_token(settings, tenant_id=str(signed_tenant))
+    request = make_request(
+        settings,
+        headers=[(b"x-tenant-id", str(attacker_tenant).encode("ascii"))],
+    )
+
+    principal = get_current_tenant(request, credentials(token))
+
+    assert principal.tenant_id == signed_tenant
+    assert principal.tenant_id != attacker_tenant
