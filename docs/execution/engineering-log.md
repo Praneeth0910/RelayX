@@ -674,4 +674,3 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **Design review:** initial schema/replay proposal is #30 comment #8043754747. Follow-up review #8043833055 covers key entropy/digest, same-session caller-owned transaction semantics, PostgreSQL unique-conflict behavior, typed replay/conflict outcomes, versioned safe response projection, RLS/default grants and TTL-race tests.
 - **Next acceptance gate:** first implementation commit on the same branch; then PostgreSQL exact replay, changed-payload conflict, concurrent duplicate, rollback, tenant/operator/operation isolation, expiry/cleanup and RLS tests, followed by exact-head Phase 0/1/2.
 - No takeover/release HTTP handlers, customer-message idempotency, consent, provider delivery or external side effects are included in this authorized increment.
-
