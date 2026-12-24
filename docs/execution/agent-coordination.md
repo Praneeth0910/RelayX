@@ -202,6 +202,7 @@ These authorizations are deliberately limited to the named workstream and do not
 - No mock business records, fake metrics, simulated conversations, API calls, authentication/session, customer grants or operational action controls in M1.
 - M1 is NOT READY FOR REVIEW until a reproducible lockfile and clean `npm ci` exist and exact-head lint, typecheck, unit, browser and production build checks pass.
 - PIXEL owns the lockfile and all `frontend/**`; SENTINEL owns frontend CI under `.github/workflows/**`.
+- **Owner-accepted M1 exception (PR #53):** the owner merged `.agents/skills/frontend-design/**` and root `skills-lock.json` with the M1 foundation. This one-time exception does not transfer general ownership of `.agents/**` or root skill management to PIXEL; future changes to those paths require explicit owner authorization or a separate ownership assignment.
 
 ### SENTINEL — bounded operator-auth platform core
 
