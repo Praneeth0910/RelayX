@@ -62,3 +62,24 @@ Do not infer business performance from the 300 labelled examples or the offline 
 - **Contract dimensions:** 12 canonical conversation statuses; 9 non-terminal/active states; 3 terminal states; 2 explicit human ownership transitions; separation of Action `UNKNOWN_OUTCOME`/`RECONCILING` from conversation state.
 - **Measured result:** pending GitHub Actions run on current branch after ADR-004 alignment. No pass is claimed until CI reports the validator tests and full workflow green.
 - **Performance relevance:** this is a correctness/consistency guard, not an application performance benchmark.
+
+
+## Final Phase 0 hardening + documentation CI — 2026-12-24
+
+**Tested commit:** `b67803ac197035554d553a40bc3abdf4e8df44e0` (current PR #3 head at the time of the run).
+
+| Check | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Compile `experiments/fault-proxy` and `scripts` | PASS | PASS |
+| Documentation contract unit tests | 4 passed, 0 failures/errors | 4 passed, 0 failures/errors |
+| Direct canonical conversation status validator | PASS; 9 active / 3 terminal | PASS; 9 active / 3 terminal |
+| Offline fault-proxy / network-audit tests | 20 passed, 0 failures/errors; 9.518s | 20 passed, 0 failures/errors; 11.757s |
+| Observed network targets | `127.0.0.1`, `::1` only | `127.0.0.1`, `::1` only |
+| `sendmsg` coverage | Enabled and exercised | API unavailable on this platform; other supported checks passed |
+| `git diff --check origin/main...HEAD` | PASS | PASS |
+| Workflow conclusion | PASS | PASS |
+
+- Push-triggered run: [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957).
+- PR-triggered run: [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228).
+
+The two workflow runs were executed against the same commit and both completed successfully. These are engineering correctness checks for the offline harness and documentation consistency—not RelayX app performance, TMS sandbox behavior, or production metrics.
