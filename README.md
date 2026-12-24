@@ -10,7 +10,7 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 Phase 0 and Phase 1 are merged to main. Phase 1 established the FastAPI backend, PostgreSQL tenant isolation/RLS, durable action schema, migrations, health/readiness endpoints and its 36-test CI baseline.
 
-**Phase 2 — TMS integration and NDR event ingestion** is now in progress on `phase/2-tms-read-client`. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes. It is CI-verified on the current implementation head: [59 tests passed](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), with compile, Ruff, and patch checks green.
+**Phase 2 — TMS integration and NDR event ingestion** is now in progress on `phase/2-tms-read-client`. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes. The current contract suite has 59 passing tests, with compile, Ruff and patch checks green in [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302). It is CI-verified on the current implementation head: [59 tests passed](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), with compile, Ruff, and patch checks green.
 
 - [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
 - [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
