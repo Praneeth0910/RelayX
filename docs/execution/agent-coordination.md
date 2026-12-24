@@ -31,7 +31,7 @@ Each agent has exactly one primary workstream issue. Substantial cross-agent req
 - [FORGE — Backend & AI Engineering (#27)](https://github.com/Praneeth0910/RelayX/issues/27)
 - [PIXEL — Frontend & Product Experience (#28)](https://github.com/Praneeth0910/RelayX/issues/28)
 - [PIXEL → SENTINEL — Authentication, session & runtime contract (#29)](https://github.com/Praneeth0910/RelayX/issues/29)
-- [SENTINEL — Database & Platform Engineering (#31)](https://github.com/Praneeth0910/RelayX/issues/31)
+- [SENTINEL — Database & Platform Engineering (#30)](https://github.com/Praneeth0910/RelayX/issues/30)
 - [Project control tower and decision index (#32)](https://github.com/Praneeth0910/RelayX/issues/32)
 
 Do not create duplicate primary workstream issues. Link requests to the relevant issue and update it with decisions and evidence.
