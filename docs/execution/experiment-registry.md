@@ -196,3 +196,20 @@ Earlier failed/intermediate runs are retained below/above as historical evidence
 | P2B-SECRET-001 | Tenant TMS and AWB HMAC secret resolution | Phase 1 Tenant.tms_secret_ref / Shipment.awb_lookup_hmac model | NOT-IMPLEMENTED | Dedicated secret manager binding and separate AWB HMAC key reference required. Never reuse TMS API token as HMAC key. |
 
 No Phase 2B webhook, polling worker, persistence or write experiment has been run. P0-TMS-A/B/C remain DEFERRED / UNVERIFIED.
+
+
+## Phase 2B contract research and design gates — 2026-12-24
+
+| ID | Experiment / question | Status | Required evidence |
+|---|---|---|---|
+| P2B-ID-001 | ndr_id stable uniqueness across attempts/updates | BLOCKED / NOT-VERIFIED | Provider confirmation and fixtures covering same ID updates, repeated attempts and open-to-closed changes |
+| P2B-TIME-001 | attempted_at meaning/timezone and event timestamp | BLOCKED / NOT-VERIFIED | Provider field contract plus sample values with timezone |
+| P2B-PAGE-001 | Page ordering/snapshot/next_page consistency under concurrent updates | NOT-RUN | Sandbox or provider-approved fixture/fault test; verify no omission with shifting pages |
+| P2B-AWB-001 | Tenant-scoped AWB HMAC lookup | NOT-IMPLEMENTED | Dedicated HMAC key reference/provider and exact one-shipment lookup tests |
+| P2B-OUTBOX-001 | Atomic NDR insert + downstream intent | BLOCKED / SCHEMA CHANGE REQUIRED | Extend OutboxEvent aggregate ownership or add dedicated NDR ingestion outbox and PostgreSQL transaction tests |
+| P2B-WEB-001 | Scan Push authentication/header/signature/event ID/replay contract | BLOCKED / DOCUMENT REQUIRED | Account-specific Scan Push requirement document and provider POC confirmation |
+| P2B-WEB-002 | Scan Push retry/ack/order semantics | PARTIAL PUBLIC EVIDENCE | Public FAQ documents immediate retry once and Track API recovery after a missed scan; exact account-specific acknowledgement/order remains unverified |
+| P2B-SEC-001 | Tenant TMS/AWB HMAC/webhook secret resolution | NOT-IMPLEMENTED | Secret manager interface, distinct refs, rotation/revocation and log-canary tests |
+| P2B-RATE-001 | Shared per-key poller throttling/single flight | NOT-IMPLEMENTED | Multi-process tests and provider-safe 24/minute rolling behavior |
+
+These are design blockers, not passing tests. No Phase 2B webhook receiver, polling worker, database ingestion or live TMS operation has been performed.
