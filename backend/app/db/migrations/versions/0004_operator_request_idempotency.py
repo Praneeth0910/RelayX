@@ -17,7 +17,8 @@ def upgrade() -> None:
         _TABLE_NAME,
         sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("tenant_id", sa.Uuid(as_uuid=True), nullable=False),
-        sa.Column("operator_subject", sa.String(length=256), nullable=False),
+        sa.Column("conversation_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("operator_subject", sa.String(length=160), nullable=False),
         sa.Column("operation", sa.String(length=64), nullable=False),
         sa.Column("idempotency_key_digest", sa.LargeBinary(length=32), nullable=False),
         sa.Column("key_version", sa.Integer(), nullable=False),
@@ -35,6 +36,11 @@ def upgrade() -> None:
         ),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "conversation_id"],
+            ["conversations.tenant_id", "conversations.id"],
+            ondelete="RESTRICT",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_operator_request_idempotency")),
         sa.UniqueConstraint(
             "tenant_id",
@@ -44,12 +50,28 @@ def upgrade() -> None:
             name="uq_op_idempotency_scope_key",
         ),
         sa.CheckConstraint(
-            "length(trim(operator_subject)) > 0",
+            "length(trim(operator_subject)) BETWEEN 1 AND 160",
             name="ck_op_idempotency_subject_nonempty",
+        ),
+        sa.CheckConstraint(
+            "operation IN ('conversation:takeover', 'conversation:release')",
+            name="ck_op_idempotency_operation_valid",
         ),
         sa.CheckConstraint(
             "key_version > 0",
             name="ck_op_idempotency_key_version_positive",
+        ),
+        sa.CheckConstraint(
+            "octet_length(idempotency_key_digest) = 32",
+            name="ck_op_idempotency_key_digest_sha256",
+        ),
+        sa.CheckConstraint(
+            "octet_length(request_hash) = 32",
+            name="ck_op_idempotency_request_hash_sha256",
+        ),
+        sa.CheckConstraint(
+            "expires_at > created_at",
+            name="ck_op_idempotency_expiry_after_creation",
         ),
         sa.CheckConstraint(
             "status IN ('IN_PROGRESS', 'COMPLETED')",
