@@ -13,7 +13,7 @@ from app.domain.conversation import (
     SupportedLanguage,
 )
 from app.integrations.llm.prompt_assets import PROMPT_VERSION, SYSTEM_PROMPT
-from app.integrations.llm.redaction import RedactedText
+from app.integrations.llm.redaction import RedactedText, is_redacted_text
 
 
 class LLMNotConfigured(RuntimeError):
@@ -50,8 +50,8 @@ class ConversationInterpreter:
     ) -> ConversationExtraction:
         if self._provider is None:
             raise LLMNotConfigured("no approved LLM provider is configured")
-        if not isinstance(customer_text, RedactedText):
-            raise TypeError("customer_text must be passed through the PII redaction boundary")
+        if not is_redacted_text(customer_text):
+            raise TypeError("customer_text must be created by the trusted PII redaction function")
 
         prompt_payload = {
             "prompt_version": PROMPT_VERSION,
