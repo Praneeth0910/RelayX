@@ -128,6 +128,59 @@ class TestSharedRateLimiter(unittest.TestCase):
         elapsed = time.monotonic() - start
         self.assertGreaterEqual(elapsed, 0.35)
 
+    def test_corrupt_empty_invalid_types_and_future_skew_state_recover_cleanly(self) -> None:
+        now = time.time()
+        cases = [
+            ("empty_file", ""),
+            ("corrupt_json", "{broken-json"),
+            ("non_dict_json", "[1, 2, 3]"),
+            (
+                "bool_and_non_finite_values",
+                json.dumps(
+                    {
+                        "timestamps": [True, False, "bad", None, now + 60.0],
+                        "retry_after_until_epoch": True,
+                    }
+                ),
+            ),
+            (
+                "non_finite_json_infinity_and_far_future_retry",
+                '{"timestamps": [Infinity, -Infinity, NaN], "retry_after_until_epoch": Infinity}',
+            ),
+            (
+                "future_backward_clock_skew_timestamps",
+                json.dumps(
+                    {
+                        "timestamps": [now + 120.0, now + 3600.0],
+                        "retry_after_until_epoch": 0.0,
+                    }
+                ),
+            ),
+        ]
+        for name, raw_content in cases:
+            with self.subTest(case=name):
+                state_path = self.tmp_path / f"{name}.json"
+                state_path.write_text(raw_content, encoding="utf-8")
+                limiter = SharedRateLimiter(state_path=state_path, rpm_limit=1)
+                start = time.monotonic()
+                ticket = limiter.acquire()
+                elapsed = time.monotonic() - start
+                self.assertIsInstance(ticket, RateLimitTicket)
+                self.assertEqual(ticket.window_count, 1)
+                self.assertLess(elapsed, 0.5)
+
+    def test_parse_retry_after_rejects_negative_and_caps_huge_values(self) -> None:
+        self.assertIsNone(parse_retry_after("-5"))
+        self.assertIsNone(parse_retry_after(-5))
+        self.assertIsNone(parse_retry_after(-0.01))
+        self.assertIsNone(parse_retry_after(True))
+        self.assertEqual(parse_retry_after(999999), 300.0)
+        self.assertEqual(parse_retry_after("999999"), 300.0)
+        self.assertEqual(
+            parse_retry_after("Wed, 21 Oct 2037 07:28:00 GMT", now_epoch=1700000000.0),
+            300.0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

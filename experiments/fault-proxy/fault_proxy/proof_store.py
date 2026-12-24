@@ -57,7 +57,7 @@ def write_proof_atomically(proof_dir: Path | str, proof_record: dict[str, Any]) 
             encoding="utf-8",
             dir=target_dir,
             prefix=".tmp_proof_",
-            suffix=".json",
+            suffix=".tmp",
             delete=False,
         ) as handle:
             tmp_path = Path(handle.name)

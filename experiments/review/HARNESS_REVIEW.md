@@ -1,0 +1,34 @@
+# Phase 3 Review — Validation Harness (`experiments/scripts/`, Commit `b1fc89e`)
+
+**Target Reviewed:** `experiments/scripts/` at Stage A commit `b1fc89ee9066ad6478f2f9b77f00b0047a621df1`.  
+**Scope:** IST date validation, shared rate limiter, TMS HTTP client, synthetic provenance & baseline checks, Exp A/B/C runners, redaction, and PowerShell 5.1 wrappers.
+
+---
+
+## 1. Verified Clean Areas on `b1fc89e`
+
+- **IST date & slot validation (`lib/ist_dates.py`):** Correctly enforces `Asia/Kolkata` (`ZoneInfo` with fixed `+05:30` fallback), `today..today+3` inclusive window, Sunday exclusion (`weekday() == 6`), and `"morning"|"afternoon"|"evening"` slot allowlist.
+- **No automatic `POST` retries (`lib/tms_client.py`):** Bounded retries with exponential backoff + full jitter apply exclusively to `GET` operations; `POST` writes perform zero automatic retries.
+- **Strictly read-only inspection (`lib/inspect_shipments.py`, `inspect-shipments.ps1`):** Executes only `GET /v1/shipments/{awb}` and `GET /v1/ndr?awb={awb}` with zero mutating calls.
+- **Windows PowerShell 5.1 wrappers & AST linter (`*.ps1`, `lint_harness.py`):** Clean PowerShell 5.1 syntax (`System.Management.Automation.Language.Parser::ParseFile`) and Python `ast`/`py_compile` verification.
+
+---
+
+## 2. Confirmed Defects Reproduced on `b1fc89e` (14 Findings)
+
+| # | Severity | File & Lines (`b1fc89e`) | Defect & Impact | Required Remediation |
+|---|---|---|---|---|
+| 1 | **HIGH** | `lib/runner_common.py:171-220` | **Incomplete baseline verification:** `verify_synthetic_origin_and_baseline` omits `awb` match check, `opted_out` baseline check, `next_attempt` baseline check, and `timeline` checks for prior mutations / `REATTEMPT_SCHEDULED` events. | Verify returned `awb` matches requested AWB (when present), `opted_out` is not `True`, `next_attempt` is initially `None`/unset, and `timeline` contains no prior `REATTEMPT_SCHEDULED` mutation before allowing any experiment write. |
+| 2 | **HIGH** | `lib/rate_limiter.py:167-191, 208-246` | **Brittle rate-limit state recovery:** Fails on corrupt JSON state, `bool` values (`isinstance(True, int)`) or non-finite (`NaN`/`Inf`) timestamps, and backward clock-skew or far-future `retry_after_until_epoch` / window timestamps. | Recover safely from corrupt JSON, reject `bool` and non-finite numeric entries, clamp/sanitize clock-skewed future timestamps, and bound sleep horizons cleanly. |
+| 3 | **HIGH** | `lib/prep_shipments.py:69-113` | **Non-incremental provenance save:** `prep_shipments.py` saves `synthetic_shipments.json` only after the full `A`/`B`/`C` loop completes; if `C` fails, already-created live synthetic shipments `A` and `B` are orphaned without local provenance. | Persist `synthetic_shipments.json` incrementally after each successful `POST /v1/sandbox/ndr` creation. |
+| 4 | **HIGH** | `lib/exp_b.py:301-308` | **Unsafe `OTHER` safety classification:** The `OTHER` branch hardcodes `external_idempotency_safe = True`, which would falsely certify unknown/unexpected TMS payload-conflict behavior as safe for ADR-002. | Set `external_idempotency_safe = False` for `OTHER` (only `CONFLICT_REJECTED` or verified `ORIGINAL_RESPONSE_REPLAYED` may mark `True`). |
+| 5 | **HIGH** | `lib/exp_c.py:90-108, 154-157` | **Barrier & thread lifecycle defects:** Pre-barrier `acquire_ticket()` can hit `BrokenBarrierError` under rate pressure, skew pre-barrier slot timestamps relative to actual dispatch, and leave worker threads unjoined on exception paths. | Acquire tickets safely without racing barrier timeout, capture true post-barrier dispatch timestamps, and guarantee worker thread `join()` in `finally`. |
+| 6 | **MEDIUM** | `lib/prep_shipments.py`, `prepare-shipments.ps1` | **Mismatched default NDR `reason_code`:** Defaults to `CUSTOMER_NOT_REACHABLE` instead of `FUTURE_DELIVERY_REQUESTED` (`language="en"`), which directly matches reattempt-scheduling scenarios. | Align default `--reason-code` / `$ReasonCode` to `FUTURE_DELIVERY_REQUESTED` while keeping `language="en"`. |
+| 7 | **MEDIUM** | `lib/tms_client.py` | **Broken `429` `Retry-After` parsing on `GET`:** Malformed `Retry-After` headers cause `GET` to retry immediately with zero delay, and negative `Retry-After` values are accepted as `0.0`. | Apply bounded fallback backoff when `Retry-After` is missing/malformed or negative instead of immediate `0.0` retry. |
+| 8 | **MEDIUM** | `lib/exp_a.py` | **Proxy pre-response `502`/`504` misclassified as `FAIL`:** When the proxy returns `502`/`504` prior to upstream receipt, `exp_a.py` marks `FAIL` instead of `INCONCLUSIVE`. | Classify proxy pre-response `502`/`504` transport/upstream failures as `INCONCLUSIVE` (no upstream commit proof). |
+| 9 | **MEDIUM** | `lib/exp_a.py` | **Fragile proof correlation (`_find_correlated_proof`):** Uses raw string sorting on ISO timestamps (`'Z'` sorts after `'.'`), treats `request_body_sha256` as optional, omits `method == "POST"`, and allows zero clock-skew tolerance. | Parse UTC timestamps to `datetime` with bounded clock-skew tolerance, require `method == "POST"`, and require matching `request_body_sha256` and `idempotency_key_sha256`. |
+| 10 | **MEDIUM** | `lib/exp_a.py`, `lib/exp_b.py`, `lib/exp_c.py` | **Uncaught reconciliation `TmsClientError`:** Unhandled `TmsClientError` during post-write reconciliation `GET` crashes the runner without persisting `INCONCLUSIVE` evidence. | Catch `TmsClientError` during reconciliation and emit/persist a structured `INCONCLUSIVE` evidence artifact with the redacted error details. |
+| 11 | **MEDIUM** | `lib/exp_b.py` | **Weak Request-1/Request-2 equivalence & state check:** Omits `next_attempt.date` and `status` checks and treats missing-field `2xx` JSON responses as equivalent. | Require explicit `status`, `next_attempt.date`, and `next_attempt.slot` verification; treat incomplete `2xx` responses as non-equivalent / `INCONCLUSIVE` unless disambiguated by TMS state. |
+| 12 | **MEDIUM** | `lib/exp_c.py` | **`PASS` criteria omit `next_attempt` and `2xx` check:** Allows `PASS` without verifying `next_attempt` matches the requested `date`/`slot` and without checking `any_2xx_response`. | Require `next_attempt` (`date` & `slot`) match and `any_2xx_response` verification for deterministic `PASS`. |
+| 13 | **LOW** | `lib/exp_a.py`, `lib/exp_b.py`, `lib/exp_c.py` | **Missing AWB context in header redaction:** `redact_headers(...)` calls omit `extra_awbs=[awb]`, risking leakage if an upstream response header echoes the AWB. | Pass `extra_awbs=[awb]` to `redact_headers` in all experiment runners. |
+| 14 | **LOW** | `lib/exp_b.py` | **Conflicting `note` alongside `slot`:** Request 2 modifies `note` in addition to `slot`, introducing a second variable beyond the `slot` (`"morning"` vs. `"evening"`) conflict under test. | Keep `note` identical between Request 1 and Request 2 in Experiment B so `slot` is the sole conflicting field. |

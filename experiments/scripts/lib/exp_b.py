@@ -46,12 +46,28 @@ def _extract_slot(snapshot: dict[str, Any]) -> str | None:
     return None
 
 
-def _responses_equivalent(resp1_snapshot: dict[str, Any], resp2_snapshot: dict[str, Any], status1: int, status2: int) -> bool:
-    return (
-        status1 == status2
-        and resp1_snapshot.get("status") == resp2_snapshot.get("status")
-        and resp1_snapshot.get("next_attempt") == resp2_snapshot.get("next_attempt")
-    )
+def _responses_equivalent(
+    resp1_snapshot: dict[str, Any],
+    resp2_snapshot: dict[str, Any],
+    status1: int,
+    status2: int,
+    body_bytes_1: bytes | None = None,
+    body_bytes_2: bytes | None = None,
+) -> bool:
+    if status1 != status2:
+        return False
+    if not resp1_snapshot.get("status") or not isinstance(resp1_snapshot.get("next_attempt"), dict):
+        return False
+    if not resp2_snapshot.get("status") or not isinstance(resp2_snapshot.get("next_attempt"), dict):
+        return False
+    if body_bytes_1 is not None and body_bytes_2 is not None:
+        if sha256_hex(body_bytes_1) == sha256_hex(body_bytes_2):
+            return True
+        err_1 = redact_response_body(body_bytes_1).get("error_fields")
+        err_2 = redact_response_body(body_bytes_2).get("error_fields")
+        if err_1 != err_2:
+            return False
+    return resp1_snapshot == resp2_snapshot
 
 
 def run_experiment_b(
@@ -62,8 +78,7 @@ def run_experiment_b(
     date_str: str | None = None,
     slot_1: str = "morning",
     slot_2: str = "evening",
-    note_1: str = "RelayX Experiment B request 1 (morning)",
-    note_2: str = "RelayX Experiment B request 2 (evening)",
+    note: str = "RelayX Experiment B conflict validation",
     idempotency_key: str | None = None,
     label: str = "B",
 ) -> dict[str, Any]:
@@ -80,8 +95,8 @@ def run_experiment_b(
     validate_reattempt_request(chosen_date, slot_2)
 
     idem_key = idempotency_key or f"relayx-exp-b-{uuid.uuid4().hex}"
-    payload_1 = {"date": chosen_date, "slot": slot_1, "note": note_1}
-    payload_2 = {"date": chosen_date, "slot": slot_2, "note": note_2}
+    payload_1 = {"date": chosen_date, "slot": slot_1, "note": note}
+    payload_2 = {"date": chosen_date, "slot": slot_2, "note": note}
     key_sha = sha256_hex(idem_key)
     payload_1_sha = sha256_hex(canonical_payload_bytes(payload_1))
     payload_2_sha = sha256_hex(canonical_payload_bytes(payload_2))
@@ -127,7 +142,7 @@ def run_experiment_b(
                 "payload_sha256": payload_1_sha,
                 "http_status": req1_resp.status,
                 "reason": req1_resp.reason,
-                "headers_redacted": redact_headers(req1_resp.headers),
+                "headers_redacted": redact_headers(req1_resp.headers, extra_awbs=[awb]),
                 "body_summary": redact_response_body(req1_resp.body_bytes, known_awbs=[awb]),
                 "started_utc": req1_resp.started_utc,
                 "completed_utc": req1_resp.completed_utc,
@@ -153,43 +168,81 @@ def run_experiment_b(
     # Request-1 Commit Guard
     req1_committed = False
     if req1_resp is not None and 200 <= req1_resp.status < 300:
-        inter_get = client.get_shipment(awb)
-        store.save_raw_artifact("experiment-b", run_id, "intermediate_get", response_raw_record(inter_get))
-        if inter_get.status == 200 and isinstance(inter_get.json_body, dict):
-            intermediate_snapshot = redact_shipment_snapshot(inter_get.json_body, known_awbs=[awb])
-            if (
-                intermediate_snapshot.get("status") == "REATTEMPT_SCHEDULED"
-                and _extract_slot(intermediate_snapshot) == slot_1
-            ):
-                req1_committed = True
-        observed_requests.append(
-            {
-                "request_index": "1_verify",
-                "method": "GET",
-                "http_status": inter_get.status,
-                "started_utc": inter_get.started_utc,
-                "completed_utc": inter_get.completed_utc,
-                "observed_slot": _extract_slot(intermediate_snapshot),
-            }
-        )
-        observed_facts.append(
-            f"Intermediate GET after Request 1 returned HTTP {inter_get.status}; "
-            f"status={intermediate_snapshot.get('status')}, slot={_extract_slot(intermediate_snapshot)}."
-        )
+        try:
+            inter_get = client.get_shipment(awb)
+            store.save_raw_artifact("experiment-b", run_id, "intermediate_get", response_raw_record(inter_get))
+            if inter_get.status == 200 and isinstance(inter_get.json_body, dict):
+                intermediate_snapshot = redact_shipment_snapshot(inter_get.json_body, known_awbs=[awb])
+                if (
+                    intermediate_snapshot.get("status") == "REATTEMPT_SCHEDULED"
+                    and intermediate_snapshot.get("next_attempt") == {"date": chosen_date, "slot": slot_1}
+                ):
+                    req1_committed = True
+            observed_requests.append(
+                {
+                    "request_index": "1_verify",
+                    "method": "GET",
+                    "http_status": inter_get.status,
+                    "started_utc": inter_get.started_utc,
+                    "completed_utc": inter_get.completed_utc,
+                    "observed_slot": _extract_slot(intermediate_snapshot),
+                    "observed_next_attempt": intermediate_snapshot.get("next_attempt"),
+                }
+            )
+            observed_facts.append(
+                f"Intermediate GET after Request 1 returned HTTP {inter_get.status}; "
+                f"status={intermediate_snapshot.get('status')}, next_attempt={intermediate_snapshot.get('next_attempt')}."
+            )
+        except TmsClientError as exc:
+            err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+            observed_requests.append(
+                {
+                    "request_index": "1_verify",
+                    "method": "GET",
+                    "result": "transport_error",
+                    "error_type": exc.error_type,
+                    "message": err_msg,
+                    "started_utc": exc.started_utc,
+                    "completed_utc": exc.completed_utc,
+                }
+            )
+            observed_facts.append(
+                f"Intermediate GET after Request 1 failed with transport error {exc.error_type}: {err_msg}."
+            )
+            limitations.append(
+                f"Intermediate reconciliation GET after Request 1 failed with {exc.error_type}: {err_msg}."
+            )
     else:
-        reconcile_get = client.get_shipment(awb)
-        store.save_raw_artifact("experiment-b", run_id, "req1_guard_get", response_raw_record(reconcile_get))
-        if reconcile_get.status == 200 and isinstance(reconcile_get.json_body, dict):
-            final_snapshot = redact_shipment_snapshot(reconcile_get.json_body, known_awbs=[awb])
-        observed_requests.append(
-            {
-                "request_index": "1_guard_reconcile",
-                "method": "GET",
-                "http_status": reconcile_get.status,
-                "started_utc": reconcile_get.started_utc,
-                "completed_utc": reconcile_get.completed_utc,
-            }
-        )
+        try:
+            reconcile_get = client.get_shipment(awb)
+            store.save_raw_artifact("experiment-b", run_id, "req1_guard_get", response_raw_record(reconcile_get))
+            if reconcile_get.status == 200 and isinstance(reconcile_get.json_body, dict):
+                final_snapshot = redact_shipment_snapshot(reconcile_get.json_body, known_awbs=[awb])
+            observed_requests.append(
+                {
+                    "request_index": "1_guard_reconcile",
+                    "method": "GET",
+                    "http_status": reconcile_get.status,
+                    "started_utc": reconcile_get.started_utc,
+                    "completed_utc": reconcile_get.completed_utc,
+                }
+            )
+        except TmsClientError as exc:
+            err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+            observed_requests.append(
+                {
+                    "request_index": "1_guard_reconcile",
+                    "method": "GET",
+                    "result": "transport_error",
+                    "error_type": exc.error_type,
+                    "message": err_msg,
+                    "started_utc": exc.started_utc,
+                    "completed_utc": exc.completed_utc,
+                }
+            )
+            limitations.append(
+                f"Request-1 guard reconciliation GET failed with {exc.error_type}: {err_msg}."
+            )
 
     if not req1_committed:
         limitations.append(
@@ -212,7 +265,7 @@ def run_experiment_b(
                     "payload_sha256": payload_2_sha,
                     "http_status": req2_resp.status,
                     "reason": req2_resp.reason,
-                    "headers_redacted": redact_headers(req2_resp.headers),
+                    "headers_redacted": redact_headers(req2_resp.headers, extra_awbs=[awb]),
                     "body_summary": redact_response_body(req2_resp.body_bytes, known_awbs=[awb]),
                     "started_utc": req2_resp.started_utc,
                     "completed_utc": req2_resp.completed_utc,
@@ -235,36 +288,76 @@ def run_experiment_b(
             )
             limitations.append(f"Request 2 failed with transport error {err_type}: {err_msg}.")
 
-        final_get = client.get_shipment(awb)
-        store.save_raw_artifact("experiment-b", run_id, "final_get", response_raw_record(final_get))
-        if final_get.status == 200 and isinstance(final_get.json_body, dict):
-            final_snapshot = redact_shipment_snapshot(final_get.json_body, known_awbs=[awb])
-        observed_requests.append(
-            {
-                "request_index": "final_get",
-                "method": "GET",
-                "http_status": final_get.status,
-                "started_utc": final_get.started_utc,
-                "completed_utc": final_get.completed_utc,
-            }
-        )
+        final_get = None
+        try:
+            final_get = client.get_shipment(awb)
+            store.save_raw_artifact("experiment-b", run_id, "final_get", response_raw_record(final_get))
+            if final_get.status == 200 and isinstance(final_get.json_body, dict):
+                final_snapshot = redact_shipment_snapshot(final_get.json_body, known_awbs=[awb])
+            observed_requests.append(
+                {
+                    "request_index": "final_get",
+                    "method": "GET",
+                    "http_status": final_get.status,
+                    "started_utc": final_get.started_utc,
+                    "completed_utc": final_get.completed_utc,
+                }
+            )
+        except TmsClientError as exc:
+            err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+            observed_requests.append(
+                {
+                    "request_index": "final_get",
+                    "method": "GET",
+                    "result": "transport_error",
+                    "error_type": exc.error_type,
+                    "message": err_msg,
+                    "started_utc": exc.started_utc,
+                    "completed_utc": exc.completed_utc,
+                }
+            )
+            limitations.append(
+                f"Final reconciliation GET failed with {exc.error_type}: {err_msg}."
+            )
 
         final_timeline = list(final_snapshot.get("timeline") or [])
         final_reattempt = find_reattempt_timeline_entries(final_timeline)
         reattempt_delta = len(final_reattempt) - len(baseline_reattempt)
+        final_status = final_snapshot.get("status")
+        final_next = final_snapshot.get("next_attempt")
+        final_date = final_next.get("date") if isinstance(final_next, dict) else None
         final_slot = _extract_slot(final_snapshot)
 
-        observed_facts.append(
-            f"Final GET returned HTTP {final_get.status}; final status={final_snapshot.get('status')}, "
-            f"final slot={final_slot}, reattempt_timeline_delta={reattempt_delta}."
-        )
+        if final_get is not None:
+            observed_facts.append(
+                f"Final GET returned HTTP {final_get.status}; final status={final_status}, "
+                f"final next_attempt={final_next}, reattempt_timeline_delta={reattempt_delta}."
+            )
 
         if req2_resp is not None and req1_resp is not None:
             response_equivalent = _responses_equivalent(
-                req1_snapshot, req2_snapshot, req1_resp.status, req2_resp.status
+                req1_snapshot,
+                req2_snapshot,
+                req1_resp.status,
+                req2_resp.status,
+                body_bytes_1=req1_resp.body_bytes,
+                body_bytes_2=req2_resp.body_bytes,
             )
 
-        if req2_resp is None or final_get.status != 200 or req2_resp.status >= 500 or req2_resp.status == 429:
+        state_matches_req1 = (
+            final_status == "REATTEMPT_SCHEDULED"
+            and final_date == chosen_date
+            and final_next == {"date": chosen_date, "slot": slot_1}
+            and reattempt_delta == 1
+        )
+
+        if (
+            req2_resp is None
+            or final_get is None
+            or final_get.status != 200
+            or req2_resp.status >= 500
+            or req2_resp.status == 429
+        ):
             classification = "INCONCLUSIVE"
             external_idempotency_safe = None
             outcome = "INCONCLUSIVE"
@@ -283,38 +376,36 @@ def run_experiment_b(
             inferences.append(
                 "TMS overwrote/executed the second conflicting payload under the same Idempotency-Key; external idempotency is UNSAFE."
             )
-        elif final_slot == slot_1 and reattempt_delta == 1 and req2_resp.status in {400, 409, 422}:
+        elif state_matches_req1 and req2_resp.status in {400, 409, 422}:
             classification = "CONFLICT_REJECTED"
             external_idempotency_safe = True
             outcome = "PASS"
             inferences.append(
                 "TMS rejected the conflicting payload with a 4xx conflict status while preserving Request 1's committed state."
             )
-        elif (
-            final_slot == slot_1
-            and reattempt_delta == 1
-            and 200 <= req2_resp.status < 300
-            and response_equivalent is True
-        ):
+        elif state_matches_req1 and 200 <= req2_resp.status < 300 and response_equivalent is True:
             classification = "ORIGINAL_RESPONSE_REPLAYED"
             external_idempotency_safe = True
             outcome = "PASS"
             inferences.append(
                 "TMS replayed the original Request 1 response and preserved slot_1 without executing slot_2."
             )
-        elif final_slot == slot_1 and reattempt_delta == 1:
+        elif state_matches_req1:
             classification = "OTHER"
-            external_idempotency_safe = True
+            external_idempotency_safe = False
             outcome = "PASS"
             inferences.append(
-                f"TMS preserved slot_1 (single reattempt event) while returning HTTP {req2_resp.status} with non-identical body."
+                f"TMS preserved Request 1 state (single reattempt event on {chosen_date} {slot_1}), "
+                f"but Request 2 returned HTTP {req2_resp.status} with non-equivalent/unexpected payload; "
+                "external idempotency safety is NOT unambiguously proven (treated as UNSAFE)."
             )
         else:
             classification = "INCONCLUSIVE"
             external_idempotency_safe = None
             outcome = "INCONCLUSIVE"
             limitations.append(
-                f"Could not disambiguate final_slot={final_slot!r}, reattempt_delta={reattempt_delta}, req2_status={req2_resp.status}."
+                f"Could not disambiguate final_status={final_status!r}, final_date={final_date!r}, "
+                f"final_slot={final_slot!r}, reattempt_delta={reattempt_delta}, req2_status={req2_resp.status}."
             )
 
     final_tl = list(final_snapshot.get("timeline") or [])

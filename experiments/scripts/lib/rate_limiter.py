@@ -48,25 +48,29 @@ class RateLimitTicket:
     state_path: str
 
 
+MAX_RETRY_AFTER_SECONDS: float = 300.0
+MAX_FUTURE_TIMESTAMP_SKEW_SECONDS: float = 1.0
+
+
 def parse_retry_after(
     value: int | float | str, now_epoch: float | None = None
 ) -> float | None:
-    """Parse an HTTP Retry-After header (seconds or HTTP-date) into finite delay seconds >= 0, or None."""
+    """Parse an HTTP Retry-After header (seconds or HTTP-date) into bounded finite delay seconds >= 0, or None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         numeric = float(value)
-        if not math.isfinite(numeric):
+        if not math.isfinite(numeric) or numeric < 0.0:
             return None
-        return max(0.0, numeric)
+        return min(numeric, MAX_RETRY_AFTER_SECONDS)
     raw = str(value).strip()
     if not raw:
         return None
     try:
         numeric = float(raw)
-        if not math.isfinite(numeric):
+        if not math.isfinite(numeric) or numeric < 0.0:
             return None
-        return max(0.0, numeric)
+        return min(numeric, MAX_RETRY_AFTER_SECONDS)
     except ValueError:
         pass
     try:
@@ -77,7 +81,7 @@ def parse_retry_after(
         delta = target_dt.timestamp() - now
         if not math.isfinite(delta):
             return None
-        return max(0.0, delta)
+        return min(max(0.0, delta), MAX_RETRY_AFTER_SECONDS)
     except (TypeError, ValueError, OverflowError):
         return None
 
@@ -172,21 +176,37 @@ class SharedRateLimiter:
         timestamps: list[float] = []
         retry_after_until = 0.0
         if self.state_path.exists():
-            raw = self.state_path.read_text(encoding="utf-8")
-            if raw.strip():
-                data = json.loads(raw)
-                if isinstance(data, dict):
-                    raw_ts = data.get("timestamps", [])
-                    if isinstance(raw_ts, list):
-                        cutoff = now_epoch - self.window_seconds
-                        timestamps = sorted(
-                            float(ts)
-                            for ts in raw_ts
-                            if isinstance(ts, (int, float)) and float(ts) > cutoff
-                        )
-                    raw_retry = data.get("retry_after_until_epoch", 0.0)
-                    if isinstance(raw_retry, (int, float)):
-                        retry_after_until = float(raw_retry)
+            try:
+                raw = self.state_path.read_text(encoding="utf-8")
+                if raw.strip():
+                    data = json.loads(raw)
+                    if isinstance(data, dict):
+                        raw_ts = data.get("timestamps", [])
+                        if isinstance(raw_ts, list):
+                            cutoff = now_epoch - self.window_seconds
+                            max_future = now_epoch + MAX_FUTURE_TIMESTAMP_SKEW_SECONDS
+                            valid_ts: list[float] = []
+                            for ts in raw_ts:
+                                if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+                                    continue
+                                val = float(ts)
+                                if not math.isfinite(val):
+                                    continue
+                                if cutoff < val <= max_future:
+                                    valid_ts.append(val)
+                            timestamps = sorted(valid_ts)
+                        raw_retry = data.get("retry_after_until_epoch", 0.0)
+                        if not isinstance(raw_retry, bool) and isinstance(raw_retry, (int, float)):
+                            retry_val = float(raw_retry)
+                            if math.isfinite(retry_val) and retry_val > 0.0:
+                                retry_after_until = min(
+                                    retry_val, now_epoch + MAX_RETRY_AFTER_SECONDS
+                                )
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError, TypeError, OSError):
+                return {
+                    "timestamps": [],
+                    "retry_after_until_epoch": 0.0,
+                }
         return {
             "timestamps": timestamps,
             "retry_after_until_epoch": retry_after_until,

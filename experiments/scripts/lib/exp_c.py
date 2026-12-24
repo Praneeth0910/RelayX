@@ -73,23 +73,27 @@ def run_experiment_c(
     awb = baseline.record.awb
     baseline_reattempt = find_reattempt_timeline_entries(baseline.initial_timeline)
 
+    ticket_1 = client.acquire_ticket()
+    ticket_2 = client.acquire_ticket()
+    tickets = [ticket_1, ticket_2]
+
     barrier = threading.Barrier(2, timeout=barrier_timeout_sec)
     worker_results: list[dict[str, Any]] = [{} for _ in range(2)]
     raw_responses: list[dict[str, Any] | None] = [None, None]
 
     def _worker(idx: int) -> None:
         client_name = f"Client-{idx + 1}"
+        ticket = tickets[idx]
         conn: http.client.HTTPConnection | None = None
         record: dict[str, Any] = {
             "client_id": client_name,
             "barrier_released": False,
+            "ticket_acquired_utc": ticket.acquired_at_utc,
         }
         try:
             try:
-                ticket = client.acquire_ticket()
                 conn = client.open_connection()
                 conn.connect()
-                record["ticket_acquired_utc"] = ticket.acquired_at_utc
                 record["socket_connected_utc"] = utc_now_iso()
             except Exception as exc:
                 barrier.abort()
@@ -104,7 +108,7 @@ def run_experiment_c(
                 return
 
             try:
-                barrier_idx = barrier.wait()
+                barrier_idx = barrier.wait(timeout=barrier_timeout_sec)
                 record["barrier_released"] = True
                 record["barrier_index"] = barrier_idx
                 record["barrier_released_utc"] = utc_now_iso()
@@ -132,7 +136,7 @@ def run_experiment_c(
                 raw_responses[idx] = response_raw_record(resp)
                 record["http_status"] = resp.status
                 record["reason"] = resp.reason
-                record["headers_redacted"] = redact_headers(resp.headers)
+                record["headers_redacted"] = redact_headers(resp.headers, extra_awbs=[awb])
                 record["body_summary"] = redact_response_body(resp.body_bytes, known_awbs=[awb])
                 record["started_utc"] = resp.started_utc
                 record["completed_utc"] = resp.completed_utc
@@ -140,7 +144,7 @@ def run_experiment_c(
             except (TmsClientError, OSError, TimeoutError, http.client.HTTPException) as exc:
                 err_type = exc.error_type if isinstance(exc, TmsClientError) else type(exc).__name__
                 err_msg = (
-                    exc.message
+                    redact_error_message(exc.message, extra_awbs=[awb])
                     if isinstance(exc, TmsClientError)
                     else redact_error_message(str(exc), extra_awbs=[awb])
                 )
@@ -149,6 +153,11 @@ def run_experiment_c(
                 record["completed_utc"] = utc_now_iso()
                 record["elapsed_ms"] = (time.monotonic() - dispatch_mono) * 1000.0
         finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
             worker_results[idx] = record
 
     threads = [
@@ -164,13 +173,35 @@ def run_experiment_c(
         if raw_rec is not None:
             store.save_raw_artifact("experiment-c", run_id, f"client_{idx + 1}_post", raw_rec)
 
-    final_get = client.get_shipment(awb)
-    store.save_raw_artifact("experiment-c", run_id, "final_get", response_raw_record(final_get))
-    final_snapshot = (
-        redact_shipment_snapshot(final_get.json_body, known_awbs=[awb])
-        if final_get.status == 200 and isinstance(final_get.json_body, dict)
-        else {}
-    )
+    final_get = None
+    final_snapshot: dict[str, Any] = {}
+    reconcile_obs: dict[str, Any]
+    reconcile_error: str | None = None
+    try:
+        final_get = client.get_shipment(awb)
+        store.save_raw_artifact("experiment-c", run_id, "final_get", response_raw_record(final_get))
+        if final_get.status == 200 and isinstance(final_get.json_body, dict):
+            final_snapshot = redact_shipment_snapshot(final_get.json_body, known_awbs=[awb])
+        reconcile_obs = {
+            "client_id": "reconcile_get",
+            "method": "GET",
+            "http_status": final_get.status,
+            "started_utc": final_get.started_utc,
+            "completed_utc": final_get.completed_utc,
+        }
+    except TmsClientError as exc:
+        err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+        reconcile_error = f"{exc.error_type}: {err_msg}"
+        reconcile_obs = {
+            "client_id": "reconcile_get",
+            "method": "GET",
+            "result": "transport_error",
+            "error_type": exc.error_type,
+            "message": err_msg,
+            "started_utc": exc.started_utc,
+            "completed_utc": exc.completed_utc,
+        }
+
     final_timeline = list(final_snapshot.get("timeline") or [])
     new_entries = compute_new_timeline_entries(baseline.initial_timeline, final_timeline)
     final_reattempt = find_reattempt_timeline_entries(final_timeline)
@@ -184,9 +215,15 @@ def run_experiment_c(
     observed_facts: list[str] = [
         f"Verified synthetic shipment {label} ({baseline.masked_awb}) created_via={baseline.record.created_via} with initial status={baseline.initial_status}.",
         f"Worker barrier_released={[r.get('barrier_released') for r in worker_results]}, http_statuses={http_statuses}.",
-        f"Final GET returned HTTP {final_get.status}; status={final_snapshot.get('status')}, "
-        f"next_attempt={final_snapshot.get('next_attempt')}, reattempt_timeline_delta={reattempt_delta}.",
     ]
+    if final_get is not None:
+        observed_facts.append(
+            f"Final GET returned HTTP {final_get.status}; status={final_snapshot.get('status')}, "
+            f"next_attempt={final_snapshot.get('next_attempt')}, reattempt_timeline_delta={reattempt_delta}."
+        )
+    else:
+        observed_facts.append(f"Final GET failed with transport error {reconcile_error}.")
+
     inferences: list[str] = []
     assumptions: list[str] = [
         "Pre-connecting two independent HTTP/HTTPS sockets and synchronizing via threading.Barrier dispatches both POST writes concurrently.",
@@ -200,6 +237,9 @@ def run_experiment_c(
     if not both_barrier_released:
         outcome = "INCONCLUSIVE"
         limitations.append("At least one client failed before or at the synchronization barrier.")
+    elif final_get is None:
+        outcome = "INCONCLUSIVE"
+        limitations.append(f"Final reconciliation GET failed with {reconcile_error}.")
     elif final_get.status != 200:
         outcome = "INCONCLUSIVE"
         limitations.append(f"Final reconciliation GET returned HTTP {final_get.status}.")
@@ -209,21 +249,28 @@ def run_experiment_c(
         inferences.append(
             f"Concurrent duplicate dispatch produced {reattempt_delta} REATTEMPT_SCHEDULED timeline entries (duplicate logical effects detected)."
         )
-    elif reattempt_delta == 1 and final_snapshot.get("status") == "REATTEMPT_SCHEDULED":
+    elif (
+        any_2xx_response
+        and reattempt_delta == 1
+        and final_snapshot.get("status") == "REATTEMPT_SCHEDULED"
+        and final_snapshot.get("next_attempt") == {"date": chosen_date, "slot": slot}
+    ):
         duplicate_effects_detected = False
         outcome = "PASS"
         if two_2xx_responses:
             inferences.append(
                 "Both concurrent clients received 2xx responses, and reconciled final state/timeline confirmed exactly ONE logical REATTEMPT_SCHEDULED operation."
             )
-        elif any_2xx_response:
+        else:
             inferences.append(
                 f"Concurrent dispatch yielded statuses {http_statuses} with exactly ONE logical REATTEMPT_SCHEDULED operation committed."
             )
     else:
         outcome = "INCONCLUSIVE"
         limitations.append(
-            f"Cannot disambiguate single vs duplicate execution (http_statuses={http_statuses}, reattempt_delta={reattempt_delta}, status={final_snapshot.get('status')!r})."
+            f"Cannot disambiguate single vs duplicate execution (http_statuses={http_statuses}, "
+            f"reattempt_delta={reattempt_delta}, status={final_snapshot.get('status')!r}, "
+            f"next_attempt={final_snapshot.get('next_attempt')!r})."
         )
 
     evidence = {
@@ -247,13 +294,7 @@ def run_experiment_c(
         "duplicate_effects_detected": duplicate_effects_detected,
         "observed_requests": [
             *worker_results,
-            {
-                "client_id": "reconcile_get",
-                "method": "GET",
-                "http_status": final_get.status,
-                "started_utc": final_get.started_utc,
-                "completed_utc": final_get.completed_utc,
-            },
+            reconcile_obs,
         ],
         "post_write_state": {
             "snapshot": final_snapshot,

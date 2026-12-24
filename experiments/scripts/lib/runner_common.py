@@ -10,7 +10,7 @@ from typing import Any, Mapping
 import uuid
 
 from .rate_limiter import SharedRateLimiter
-from .redaction import mask_awb, redact_shipment_snapshot, utc_now_iso
+from .redaction import mask_awb, redact_shipment_snapshot, scrub_text, utc_now_iso
 from .shipment_store import (
     SYNTHETIC_ORIGIN_ENDPOINT,
     ShipmentStore,
@@ -18,6 +18,15 @@ from .shipment_store import (
     atomic_write_json,
 )
 from .tms_client import SANDBOX_BASE_URL, TmsClient, TmsResponse
+
+UNEXPECTED_BASELINE_EVENTS: frozenset[str] = frozenset(
+    {
+        "REATTEMPT_SCHEDULED",
+        "RTO_CONFIRMED",
+        "CUSTOMER_OPTED_OUT",
+        "ADDRESS_UPDATED",
+    }
+)
 
 REQUIRED_EVIDENCE_FIELDS: frozenset[str] = frozenset(
     {
@@ -201,6 +210,13 @@ def verify_synthetic_origin_and_baseline(
         )
 
     body = response.json_body
+    body_awb = body.get("awb")
+    if body_awb is not None and str(body_awb).strip() != record.awb:
+        raise RuntimeError(
+            f"Shipment {label!r} AWB mismatch: expected {mask_awb(record.awb)}, "
+            f"got {mask_awb(str(body_awb))}."
+        )
+
     status = body.get("status")
     if status != "NDR":
         raise RuntimeError(
@@ -208,7 +224,48 @@ def verify_synthetic_origin_and_baseline(
             "expected 'NDR' before experiment write."
         )
 
+    opted_out = body.get("opted_out")
+    if opted_out is not None and opted_out is not False:
+        raise RuntimeError(
+            f"Shipment {label!r} ({mask_awb(record.awb)}) has opted_out={opted_out!r}, "
+            "expected False or None before experiment write."
+        )
+
+    if record.initial_next_attempt is not None:
+        raise RuntimeError(
+            f"Shipment {label!r} ({mask_awb(record.awb)}) local store already has "
+            "initial_next_attempt scheduled before experiment write."
+        )
+    if body.get("next_attempt") != record.initial_next_attempt:
+        raise RuntimeError(
+            f"Shipment {label!r} ({mask_awb(record.awb)}) has next_attempt="
+            f"{scrub_text(repr(body.get('next_attempt')), extra_awbs=[record.awb])}, "
+            "expected None matching initial baseline."
+        )
+
+    raw_timeline = body.get("timeline")
+    if raw_timeline is not None and not isinstance(raw_timeline, list):
+        raise RuntimeError(
+            f"Shipment {label!r} ({mask_awb(record.awb)}) returned non-list timeline."
+        )
+    for entry in raw_timeline or []:
+        if not isinstance(entry, dict):
+            continue
+        event_name = str(entry.get("event") or "").upper()
+        if event_name in UNEXPECTED_BASELINE_EVENTS or "REATTEMPT" in event_name:
+            raise RuntimeError(
+                f"Shipment {label!r} ({mask_awb(record.awb)}) has unexpected prior "
+                f"mutation event {event_name!r} in timeline."
+            )
+
     redacted = redact_shipment_snapshot(body, known_awbs=[record.awb])
+    live_timeline = list(redacted.get("timeline") or [])
+    if live_timeline != list(record.initial_timeline or []):
+        raise RuntimeError(
+            f"Shipment {label!r} ({mask_awb(record.awb)}) live timeline does not match "
+            "stored initial_timeline baseline."
+        )
+
     return BaselineSnapshot(
         label=label,
         record=record,
@@ -216,7 +273,7 @@ def verify_synthetic_origin_and_baseline(
         synthetic_verified=True,
         initial_status=str(redacted.get("status") or ""),
         initial_next_attempt=redacted.get("next_attempt"),
-        initial_timeline=list(redacted.get("timeline") or []),
+        initial_timeline=live_timeline,
         captured_at_utc=response.completed_utc,
     )
 

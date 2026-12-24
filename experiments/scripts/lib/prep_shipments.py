@@ -45,7 +45,7 @@ def prepare_synthetic_shipments(
     labels: tuple[str, ...] = ("A", "B", "C"),
     confirm_live_writes: bool = False,
     overwrite: bool = False,
-    reason_code: str = "CUSTOMER_NOT_REACHABLE",
+    reason_code: str = "FUTURE_DELIVERY_REQUESTED",
     language: str = "en",
     customer_prefix: str = "RelayX Synthetic",
 ) -> dict[str, SyntheticShipmentRecord]:
@@ -58,6 +58,12 @@ def prepare_synthetic_shipments(
         raise WriteNotAuthorizedError(
             "Refusing to create synthetic shipments: TmsClient.allow_writes is False."
         )
+    if not labels:
+        raise ValueError("labels must be non-empty.")
+    if any(not isinstance(lbl, str) or not lbl.strip() for lbl in labels):
+        raise ValueError(f"All labels must be non-empty strings: {list(labels)!r}")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"Duplicate labels are not allowed: {list(labels)!r}")
 
     existing = store.load()
     if not overwrite:
@@ -85,6 +91,13 @@ def prepare_synthetic_shipments(
             )
 
         awb, ndr_id = _extract_awb_and_ndr_id(create_resp.json_body)
+        for other_label, other_rec in updated.items():
+            if other_label != label and other_rec.awb == awb:
+                raise RuntimeError(
+                    f"Sandbox returned duplicate AWB {mask_awb(awb)} for label {label!r}, "
+                    f"already stored under label {other_label!r}."
+                )
+
         get_resp = client.get_shipment(awb)
         store.save_raw_artifact("prep", run_id, f"verify_{label}", response_raw_record(get_resp))
         if get_resp.status != 200 or not isinstance(get_resp.json_body, dict):
@@ -110,8 +123,8 @@ def prepare_synthetic_shipments(
             initial_timeline=list(redacted.get("timeline") or []),
         )
         updated[label] = record
+        store.save(updated)
 
-    store.save(updated)
     return {lbl: updated[lbl] for lbl in labels}
 
 
@@ -135,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         default=["A", "B", "C"],
         help="Shipment labels to create (default: A B C).",
     )
-    parser.add_argument("--reason-code", default="CUSTOMER_NOT_REACHABLE")
+    parser.add_argument("--reason-code", default="FUTURE_DELIVERY_REQUESTED")
     parser.add_argument("--language", default="en")
     parser.add_argument("--store-path", default=str(DEFAULT_STORE_PATH))
     parser.add_argument("--raw-dir", default=str(DEFAULT_RAW_DIR))

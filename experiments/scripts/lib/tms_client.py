@@ -12,7 +12,7 @@ import time
 from typing import Any, Mapping
 from urllib.parse import urlencode, urlparse, ParseResult
 
-from .rate_limiter import RateLimitTicket, SharedRateLimiter
+from .rate_limiter import RateLimitTicket, SharedRateLimiter, parse_retry_after
 from .redaction import redact_error_message, utc_now_iso
 
 SANDBOX_HOST = "d2fx6o52qv8n2b.cloudfront.net"
@@ -300,11 +300,23 @@ class TmsClient:
 
             last_response = response
             if response.status == 429:
-                retry_after = _get_header_ci(response.headers, "Retry-After")
-                self.rate_limiter.record_retry_after(
-                    retry_after if retry_after is not None else 1.0
+                retry_after_raw = _get_header_ci(response.headers, "Retry-After")
+                parsed_delay = (
+                    parse_retry_after(retry_after_raw)
+                    if retry_after_raw is not None
+                    else None
                 )
+                if parsed_delay is not None:
+                    self.rate_limiter.record_retry_after(parsed_delay)
+                    if attempt_num < self.get_max_attempts:
+                        continue
+                    return response
+
+                base = self.get_backoff_base_sec if self.get_backoff_base_sec > 0 else 0.25
+                fallback_delay = min(5.0, base * (2**attempt_idx))
+                self.rate_limiter.record_retry_after(fallback_delay)
                 if attempt_num < self.get_max_attempts:
+                    time.sleep(fallback_delay)
                     continue
                 return response
 
@@ -363,9 +375,14 @@ class TmsClient:
             connection=connection,
         )
         if response.status == 429:
-            retry_after = _get_header_ci(response.headers, "Retry-After")
+            retry_after_raw = _get_header_ci(response.headers, "Retry-After")
+            parsed_delay = (
+                parse_retry_after(retry_after_raw)
+                if retry_after_raw is not None
+                else None
+            )
             self.rate_limiter.record_retry_after(
-                retry_after if retry_after is not None else 1.0
+                parsed_delay if parsed_delay is not None else 1.0
             )
         return response
 

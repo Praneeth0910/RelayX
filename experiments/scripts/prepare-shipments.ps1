@@ -3,7 +3,7 @@ param(
     [switch]$ConfirmLiveWrites,
     [switch]$Overwrite,
     [string[]]$Labels = @('A', 'B', 'C'),
-    [string]$ReasonCode = 'CUSTOMER_NOT_REACHABLE',
+    [string]$ReasonCode = 'FUTURE_DELIVERY_REQUESTED',
     [string]$Language = 'en'
 )
 

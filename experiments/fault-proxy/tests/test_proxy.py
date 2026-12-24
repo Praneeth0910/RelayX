@@ -14,13 +14,20 @@ import threading
 import time
 from typing import Any
 import unittest
+from unittest import mock
 
 PROXY_ROOT = Path(__file__).resolve().parents[1]
 if str(PROXY_ROOT) not in sys.path:
     sys.path.insert(0, str(PROXY_ROOT))
 
 from fault_proxy.config import ProxyConfig  # noqa: E402
+from fault_proxy.proof_store import write_proof_atomically  # noqa: E402
 from fault_proxy.proxy import create_proxy_server  # noqa: E402
+from fault_proxy.redaction import (  # noqa: E402
+    redact_headers,
+    redact_path_and_query,
+    scrub_text,
+)
 
 
 class _MockUpstreamServer(ThreadingHTTPServer):
@@ -35,6 +42,7 @@ class _MockUpstreamServer(ThreadingHTTPServer):
         self.response_status: int = 200
         self.response_body: bytes = b'{"status":"OK"}'
         self.extra_response_headers: dict[str, str] = {}
+        self.raw_response_override: bytes | None = None
         super().__init__(("127.0.0.1", 0), handler_cls)
 
     @property
@@ -70,9 +78,16 @@ class _MockUpstreamHandler(BaseHTTPRequestHandler):
             status = srv.response_status
             resp_body = srv.response_body
             extra_headers = dict(srv.extra_response_headers)
+            raw_override = srv.raw_response_override
 
         if delay > 0:
             time.sleep(delay)
+
+        if raw_override is not None:
+            self.wfile.write(raw_override)
+            self.wfile.flush()
+            self.close_connection = True
+            return
 
         if chunked:
             mid = max(1, len(resp_body) // 2)
@@ -116,6 +131,9 @@ class _MockUpstreamHandler(BaseHTTPRequestHandler):
         self._handle_any()
 
     def do_PUT(self) -> None:
+        self._handle_any()
+
+    def do_HEAD(self) -> None:
         self._handle_any()
 
 
@@ -563,6 +581,344 @@ class TestProxyBehavior(unittest.TestCase):
                     self.assertNotIn("www.pay.example.com/abc", text)
                     self.assertNotIn("9876543210", text)
                     self.assertNotIn("test_mask_token_1234567890", text)
+
+    def test_proof_persistence_failure_returns_500_and_log_failure_still_completes(self) -> None:
+        unwritable_dir = self.tmp_path / "not_a_directory"
+        unwritable_dir.write_text("occupied", encoding="utf-8")
+
+        for fault_mode in ("drop_after_response", "none"):
+            for mode_label, proof_target, patch_write in (
+                ("unwritable_proof_dir", unwritable_dir, False),
+                ("mocked_write_oserror", self.proof_dir / f"mock_{fault_mode}", True),
+            ):
+                log_path = self.tmp_path / f"fail_{fault_mode}_{mode_label}.log"
+                cfg = self._make_config(
+                    fault_mode=fault_mode,
+                    proof_dir=proof_target,
+                    log_file=log_path,
+                )
+                with self.subTest(fault_mode=fault_mode, cause=mode_label):
+                    with create_proxy_server(cfg) as proxy:
+                        if patch_write:
+                            ctx = mock.patch(
+                                "fault_proxy.proxy.write_proof_atomically",
+                                side_effect=OSError("simulated disk full"),
+                            )
+                        else:
+                            ctx = mock.patch.object(
+                                self.upstream, "response_status", 200
+                            )
+                        with ctx:
+                            conn = http.client.HTTPConnection(
+                                "127.0.0.1", proxy.server_port, timeout=5.0
+                            )
+                            try:
+                                conn.request(
+                                    "POST",
+                                    "/v1/shipments/SYN1/reattempt",
+                                    body=b"{}",
+                                    headers={"Idempotency-Key": f"idem-{fault_mode}-{mode_label}"},
+                                )
+                                resp = conn.getresponse()
+                                body = resp.read()
+                            finally:
+                                conn.close()
+                    self.assertEqual(resp.status, 500)
+                    self.assertEqual(json.loads(body), {"error": "proof_persistence_failed"})
+                    log_entries = [
+                        json.loads(line)
+                        for line in log_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip()
+                    ]
+                    persist_err_logs = [
+                        e for e in log_entries if e.get("event") == "proof_persistence_failed"
+                    ]
+                    self.assertEqual(len(persist_err_logs), 1)
+                    self.assertFalse(persist_err_logs[0]["fault_triggered_after_proof"])
+                    self.assertEqual(persist_err_logs[0]["proxy_status"], 500)
+
+        # append_redacted_log failure after durable proof still completes both modes
+        for fault_mode in ("none", "drop_after_response"):
+            sub_proof_dir = self.proof_dir / f"log_fail_{fault_mode}"
+            cfg = self._make_config(
+                fault_mode=fault_mode,
+                proof_dir=sub_proof_dir,
+                log_file=self.tmp_path / f"log_fail_{fault_mode}.log",
+            )
+            with self.subTest(log_failure_in_mode=fault_mode):
+                with create_proxy_server(cfg) as proxy:
+                    with mock.patch(
+                        "fault_proxy.proxy.append_redacted_log",
+                        side_effect=OSError("simulated log write failure"),
+                    ):
+                        conn = http.client.HTTPConnection(
+                            "127.0.0.1", proxy.server_port, timeout=5.0
+                        )
+                        observed_err: Exception | None = None
+                        resp_status: int | None = None
+                        try:
+                            conn.request(
+                                "POST",
+                                "/v1/shipments/SYN1/reattempt",
+                                body=b"{}",
+                                headers={"Idempotency-Key": f"idem-log-fail-{fault_mode}"},
+                            )
+                            resp = conn.getresponse()
+                            resp.read()
+                            resp_status = resp.status
+                        except (OSError, http.client.HTTPException) as exc:
+                            observed_err = exc
+                        finally:
+                            conn.close()
+                proofs = list(sub_proof_dir.glob("*.json"))
+                self.assertEqual(len(proofs), 1)
+                proof_json = json.loads(proofs[0].read_text(encoding="utf-8"))
+                if fault_mode == "none":
+                    self.assertIsNone(observed_err)
+                    self.assertEqual(resp_status, 200)
+                    self.assertFalse(proof_json["fault_triggered_after_proof"])
+                else:
+                    self.assertIsNotNone(observed_err)
+                    self.assertTrue(proof_json["fault_triggered_after_proof"])
+
+    def test_truncated_upstream_headers_return_502_without_proof_while_empty_200_and_204_succeed(self) -> None:
+        with self.upstream.lock:
+            self.upstream.raw_response_override = (
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+            )
+        trunc_proof_dir = self.proof_dir / "truncated"
+        trunc_cfg = self._make_config(
+            fault_mode="drop_after_response",
+            proof_dir=trunc_proof_dir,
+            log_file=self.tmp_path / "truncated.log",
+        )
+        with create_proxy_server(trunc_cfg) as proxy:
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=5.0)
+            try:
+                conn.request("POST", "/v1/shipments/SYN1/reattempt", body=b"{}")
+                resp = conn.getresponse()
+                resp.read()
+            finally:
+                conn.close()
+        self.assertEqual(resp.status, 502)
+        self.assertFalse(trunc_proof_dir.exists() and any(trunc_proof_dir.iterdir()))
+
+        for label, raw_resp, expected_status in (
+            (
+                "empty_200_cl0",
+                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                200,
+            ),
+            (
+                "no_content_204",
+                b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
+                204,
+            ),
+        ):
+            with self.subTest(case=label):
+                with self.upstream.lock:
+                    self.upstream.raw_response_override = raw_resp
+                ok_proof_dir = self.proof_dir / label
+                ok_cfg = self._make_config(
+                    fault_mode="none",
+                    proof_dir=ok_proof_dir,
+                    log_file=self.tmp_path / f"{label}.log",
+                )
+                with create_proxy_server(ok_cfg) as proxy:
+                    conn = http.client.HTTPConnection(
+                        "127.0.0.1", proxy.server_port, timeout=5.0
+                    )
+                    try:
+                        conn.request("GET", "/v1/ndr")
+                        ok_resp = conn.getresponse()
+                        ok_body = ok_resp.read()
+                    finally:
+                        conn.close()
+                self.assertEqual(ok_resp.status, expected_status)
+                self.assertEqual(ok_body, b"")
+                self.assertEqual(len(list(ok_proof_dir.glob("*.json"))), 1)
+
+    def test_non_ascii_port_in_host_returns_400(self) -> None:
+        cfg = self._make_config()
+        with create_proxy_server(cfg) as proxy:
+            for label, host_hdr in (
+                ("ipv4_superscript_2", b"127.0.0.1:\xb2"),
+                ("ipv6_superscript_2", b"[::1]:\xb2"),
+            ):
+                with self.subTest(case=label):
+                    raw_req = (
+                        b"GET /v1/ndr HTTP/1.1\r\nHost: "
+                        + host_hdr
+                        + b"\r\n\r\n"
+                    )
+                    raw_resp = _send_raw_http("127.0.0.1", proxy.server_port, raw_req)
+                    status_line = raw_resp.split(b"\r\n", 1)[0]
+                    self.assertTrue(status_line.startswith(b"HTTP/1.1 400 "), status_line)
+        self.assertEqual(len(self.upstream.received_requests), 0)
+
+    def test_proof_temp_file_uses_tmp_suffix_and_never_matches_json_glob(self) -> None:
+        proof_dir = self.proof_dir / "tmp_suffix_check"
+        proof_record = {
+            "request_id": "req-tmp-1",
+            "utc_timestamp": "2026-12-24T07:00:00Z",
+            "method": "POST",
+            "path": "/v1/shipments/****1234/reattempt",
+            "idempotency_key_sha256": "a" * 64,
+            "request_body_sha256": "b" * 64,
+            "upstream_host": "127.0.0.1",
+            "upstream_status": 200,
+            "upstream_reason": "OK",
+            "upstream_headers_redacted": {},
+            "upstream_body_sha256": "c" * 64,
+            "upstream_body_bytes": 2,
+            "upstream_body_summary_redacted": {},
+            "upstream_received_at_utc": "2026-12-24T07:00:00Z",
+            "fault_mode": "drop_after_response",
+            "fault_triggered_after_proof": True,
+        }
+        observed_tmp_paths: list[Path] = []
+        observed_json_during_write: list[list[Path]] = []
+        orig_replace = os.replace
+
+        def _spy_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+            src_path = Path(src)
+            observed_tmp_paths.append(src_path)
+            observed_json_during_write.append(list(proof_dir.glob("*.json")))
+            orig_replace(src, dst)
+
+        with mock.patch("fault_proxy.proof_store.os.replace", side_effect=_spy_replace):
+            final_path = write_proof_atomically(proof_dir, proof_record)
+
+        self.assertEqual(len(observed_tmp_paths), 1)
+        self.assertEqual(observed_tmp_paths[0].suffix, ".tmp")
+        self.assertTrue(observed_tmp_paths[0].name.startswith(".tmp_proof_"))
+        self.assertEqual(observed_json_during_write, [[]])
+        self.assertEqual(list(proof_dir.glob("*.json")), [final_path])
+        self.assertEqual(list(proof_dir.glob("*.tmp")), [])
+
+        fail_dir = self.proof_dir / "tmp_cleanup_on_replace_err"
+        with mock.patch("fault_proxy.proof_store.os.replace", side_effect=OSError("replace failed")):
+            with self.assertRaises(OSError):
+                write_proof_atomically(fail_dir, proof_record)
+        self.assertEqual(list(fail_dir.glob("*.json")), [])
+        self.assertEqual(list(fail_dir.iterdir()), [])
+
+    def test_strict_http_1x_version_header_syntax_and_duplicate_idempotency_key(self) -> None:
+        cfg = self._make_config()
+        cases = [
+            (
+                "http_1_9",
+                b"GET /v1/ndr HTTP/1.9\r\nHost: 127.0.0.1\r\n\r\n",
+                b"HTTP/1.1 505 ",
+            ),
+            (
+                "space_before_colon_host",
+                b"GET /v1/ndr HTTP/1.1\r\nHost : 127.0.0.1\r\n\r\n",
+                b"HTTP/1.1 400 ",
+            ),
+            (
+                "space_before_colon_content_length",
+                b"POST /v1/ndr HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length : 2\r\n\r\n{}",
+                b"HTTP/1.1 400 ",
+            ),
+            (
+                "underscore_content_length",
+                b"POST /v1/ndr HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1_0\r\n\r\n0123456789",
+                b"HTTP/1.1 400 ",
+            ),
+            (
+                "underscore_chunk_size",
+                b"POST /v1/ndr HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n1_a\r\nabc\r\n0\r\n\r\n",
+                b"HTTP/1.1 400 ",
+            ),
+            (
+                "duplicate_conflicting_idempotency_key",
+                (
+                    b"POST /v1/shipments/SYN1/reattempt HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Idempotency-Key: key-alpha\r\n"
+                    b"Idempotency-Key: key-beta\r\n"
+                    b"Content-Length: 2\r\n\r\n{}"
+                ),
+                b"HTTP/1.1 400 ",
+            ),
+        ]
+        with create_proxy_server(cfg) as proxy:
+            for name, raw_req, expected_prefix in cases:
+                with self.subTest(case=name):
+                    raw_resp = _send_raw_http("127.0.0.1", proxy.server_port, raw_req)
+                    status_line = raw_resp.split(b"\r\n", 1)[0]
+                    self.assertTrue(status_line.startswith(expected_prefix), status_line)
+        self.assertEqual(len(self.upstream.received_requests), 0)
+
+    def test_redaction_extended_headers_protocol_relative_paths_links_phones_reason_trailer_and_head(self) -> None:
+        redacted = redact_headers(
+            {
+                "X-Auth-Token": "tok-secret-auth-1",
+                "Api-Key": "tok-secret-apikey-2",
+                "X-Amz-Security-Token": "tok-secret-amz-3",
+                "X-Access-Token": "tok-secret-access-4",
+                "X-Safe": "plain-value",
+            }
+        )
+        for hdr in ("X-Auth-Token", "Api-Key", "X-Amz-Security-Token", "X-Access-Token"):
+            with self.subTest(header=hdr):
+                self.assertEqual(redacted[hdr], "***REDACTED***", f"{hdr} was not redacted")
+        self.assertEqual(redacted["X-Safe"], "plain-value")
+
+        self.assertEqual(
+            redact_path_and_query("//evil.example/v1/shipments/12345678"),
+            "//evil.example/v1/shipments/****5678",
+        )
+        scrubbed = scrub_text("Pay at rzp.io/i/secret99 or call 555-123-4567")
+        self.assertNotIn("rzp.io", scrubbed)
+        self.assertNotIn("555-123-4567", scrubbed)
+        self.assertIn("[REDACTED_URL]", scrubbed)
+        self.assertIn("[REDACTED_PHONE]", scrubbed)
+
+        # Proxy scrubs upstream_reason, strips Trailer, and preserves HEAD Content-Length
+        with self.upstream.lock:
+            self.upstream.raw_response_override = (
+                b"HTTP/1.1 200 OK Call 555-123-4567 rzp.io/i/secret99\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Content-Length: 123\r\n"
+                b"Trailer: X-Checksum\r\n"
+                b"Connection: close\r\n"
+                b"\r\n"
+            )
+        head_proof_dir = self.proof_dir / "head_and_reason"
+        cfg = self._make_config(
+            fault_mode="none",
+            proof_dir=head_proof_dir,
+            log_file=self.tmp_path / "head_and_reason.log",
+        )
+        with create_proxy_server(cfg) as proxy:
+            raw_req = (
+                b"HEAD /v1/shipments/DLV12345678 HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Trailer: X-Req-Checksum\r\n"
+                b"X-Auth-Token: secret-head-auth\r\n"
+                b"\r\n"
+            )
+            raw_resp = _send_raw_http("127.0.0.1", proxy.server_port, raw_req)
+
+        self.assertEqual(len(self.upstream.received_requests), 1)
+        seen_headers = self.upstream.received_requests[0]["headers_lower"]
+        self.assertNotIn("trailer", seen_headers)
+
+        head_block, _, body_block = raw_resp.partition(b"\r\n\r\n")
+        head_lower = head_block.decode("iso-8859-1").lower()
+        self.assertIn("content-length: 123", head_lower)
+        self.assertNotIn("trailer:", head_lower)
+        self.assertEqual(body_block, b"")
+
+        proofs = list(head_proof_dir.glob("*.json"))
+        self.assertEqual(len(proofs), 1)
+        proof_raw = proofs[0].read_text(encoding="utf-8")
+        proof_json = json.loads(proof_raw)
+        self.assertNotIn("555-123-4567", proof_json["upstream_reason"])
+        self.assertNotIn("rzp.io", proof_json["upstream_reason"])
+        self.assertNotIn("secret-head-auth", proof_raw)
 
 
 class TestProxyCliEntrypoints(unittest.TestCase):

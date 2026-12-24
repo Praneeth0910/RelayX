@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 from pathlib import Path
@@ -87,27 +87,33 @@ def _find_correlated_proof(
     if not proof_dir.is_dir():
         return None
     started_dt = _parse_iso_utc(step1_started_utc)
-    candidates: list[tuple[str, dict[str, Any], Path]] = []
+    skew_tolerance = timedelta(seconds=2.0)
+    candidates: list[tuple[datetime, dict[str, Any], Path]] = []
 
-    for proof_file in sorted(proof_dir.glob("*.json")):
+    for proof_file in sorted(proof_dir.iterdir()):
+        if proof_file.name.startswith(".") or proof_file.suffix != ".json" or not proof_file.is_file():
+            continue
         try:
             data = json.loads(proof_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
         if not isinstance(data, dict):
             continue
+        if data.get("method") != "POST":
+            continue
         if data.get("idempotency_key_sha256") != key_sha256:
             continue
-        if "request_body_sha256" in data and data.get("request_body_sha256") != payload_sha256:
+        if data.get("request_body_sha256") != payload_sha256:
+            continue
+        if data.get("fault_triggered_after_proof") is not True:
             continue
         recv_str = data.get("upstream_received_at_utc")
         recv_dt = _parse_iso_utc(recv_str)
-        if started_dt is not None and recv_dt is not None:
-            if recv_dt < started_dt:
-                continue
-        elif isinstance(recv_str, str) and recv_str < step1_started_utc:
+        if recv_dt is None:
             continue
-        candidates.append((str(recv_str or ""), data, proof_file))
+        if started_dt is not None and recv_dt < (started_dt - skew_tolerance):
+            continue
+        candidates.append((recv_dt, data, proof_file))
 
     if not candidates:
         return None
@@ -224,7 +230,7 @@ def run_experiment_a(
         step1_response_summary = {
             "http_status": step1_resp.status,
             "reason": step1_resp.reason,
-            "headers_redacted": redact_headers(step1_resp.headers),
+            "headers_redacted": redact_headers(step1_resp.headers, extra_awbs=[awb]),
             "body_summary": redact_response_body(step1_resp.body_bytes, known_awbs=[awb]),
             "started_utc": step1_resp.started_utc,
             "completed_utc": step1_resp.completed_utc,
@@ -271,31 +277,55 @@ def run_experiment_a(
         )
 
     # Step 3: Post-fault reconciliation via direct GET
-    step3_resp = direct_client.get_shipment(awb)
-    store.save_raw_artifact("experiment-a", run_id, "step3_reconcile_get", response_raw_record(step3_resp))
-    step3_snapshot = (
-        redact_shipment_snapshot(step3_resp.json_body, known_awbs=[awb])
-        if step3_resp.status == 200 and isinstance(step3_resp.json_body, dict)
-        else {}
-    )
-    reconciled_committed, step3_new_entries, step3_reattempt_entries = _reconcile_matches_payload(
-        step3_snapshot, baseline.initial_timeline, chosen_date, slot
-    )
-    observed_requests.append(
-        {
-            "step": 3,
-            "via": "direct_tms",
-            "method": "GET",
-            "http_status": step3_resp.status,
-            "started_utc": step3_resp.started_utc,
-            "completed_utc": step3_resp.completed_utc,
-            "reconciled_committed": reconciled_committed,
-        }
-    )
-    observed_facts.append(
-        f"Step 3 direct GET returned HTTP {step3_resp.status}; status={step3_snapshot.get('status')}, "
-        f"next_attempt={step3_snapshot.get('next_attempt')}, new_timeline_entries={len(step3_new_entries)}."
-    )
+    step3_resp = None
+    step3_snapshot: dict[str, Any] = {}
+    reconciled_committed = False
+    step3_new_entries: list[dict[str, Any]] = []
+    step3_reattempt_entries: list[dict[str, Any]] = []
+    try:
+        step3_resp = direct_client.get_shipment(awb)
+        store.save_raw_artifact("experiment-a", run_id, "step3_reconcile_get", response_raw_record(step3_resp))
+        if step3_resp.status == 200 and isinstance(step3_resp.json_body, dict):
+            step3_snapshot = redact_shipment_snapshot(step3_resp.json_body, known_awbs=[awb])
+        reconciled_committed, step3_new_entries, step3_reattempt_entries = _reconcile_matches_payload(
+            step3_snapshot, baseline.initial_timeline, chosen_date, slot
+        )
+        observed_requests.append(
+            {
+                "step": 3,
+                "via": "direct_tms",
+                "method": "GET",
+                "http_status": step3_resp.status,
+                "started_utc": step3_resp.started_utc,
+                "completed_utc": step3_resp.completed_utc,
+                "reconciled_committed": reconciled_committed,
+            }
+        )
+        observed_facts.append(
+            f"Step 3 direct GET returned HTTP {step3_resp.status}; status={step3_snapshot.get('status')}, "
+            f"next_attempt={step3_snapshot.get('next_attempt')}, new_timeline_entries={len(step3_new_entries)}."
+        )
+    except TmsClientError as exc:
+        err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+        observed_requests.append(
+            {
+                "step": 3,
+                "via": "direct_tms",
+                "method": "GET",
+                "result": "transport_error",
+                "error_type": exc.error_type,
+                "message": err_msg,
+                "started_utc": exc.started_utc,
+                "completed_utc": exc.completed_utc,
+                "reconciled_committed": False,
+            }
+        )
+        observed_facts.append(
+            f"Step 3 direct GET failed with transport error {exc.error_type}: {err_msg}."
+        )
+        limitations.append(
+            f"Step 3 reconciliation GET failed with {exc.error_type}: {err_msg}."
+        )
 
     # Step 4: Uncertainty / pre-retry gate
     proof_valid_2xx = (
@@ -313,10 +343,17 @@ def run_experiment_a(
     outcome = "INCONCLUSIVE"
 
     if step1_error is None:
-        limitations.append(
-            "Step 1 did not observe a client-side response fault; fault proxy did not drop the response."
-        )
-        outcome = "FAIL"
+        step1_http_status = (step1_response_summary or {}).get("http_status")
+        if step1_http_status in {502, 504}:
+            limitations.append(
+                f"Step 1 fault proxy returned HTTP {step1_http_status} (pre-response upstream/proxy error without dropped-response proof)."
+            )
+            outcome = "INCONCLUSIVE"
+        else:
+            limitations.append(
+                f"Step 1 did not observe a client-side response fault; fault proxy returned HTTP {step1_http_status} instead of dropping the response."
+            )
+            outcome = "FAIL"
     elif not proof_valid_2xx or not reconciled_committed:
         limitations.append(
             "Step 4 halted before retry: upstream pre-drop 2xx receipt proof or post-fault TMS reconciliation was not confirmed."
@@ -342,7 +379,7 @@ def run_experiment_a(
                 "result": "http_response",
                 "http_status": step5_resp.status,
                 "reason": step5_resp.reason,
-                "headers_redacted": redact_headers(step5_resp.headers),
+                "headers_redacted": redact_headers(step5_resp.headers, extra_awbs=[awb]),
                 "body_summary": redact_response_body(step5_resp.body_bytes, known_awbs=[awb]),
                 "started_utc": step5_resp.started_utc,
                 "completed_utc": step5_resp.completed_utc,
@@ -352,59 +389,85 @@ def run_experiment_a(
                 f"Step 5 authorized identical-key retry returned HTTP {step5_resp.status}."
             )
 
-            final_resp = direct_client.get_shipment(awb)
-            store.save_raw_artifact("experiment-a", run_id, "step5_final_get", response_raw_record(final_resp))
-            if final_resp.status == 200 and isinstance(final_resp.json_body, dict):
-                final_snapshot = redact_shipment_snapshot(final_resp.json_body, known_awbs=[awb])
-            final_matched, final_new_entries, final_reattempt_entries = _reconcile_matches_payload(
-                final_snapshot, baseline.initial_timeline, chosen_date, slot
-            )
-            observed_requests.append(
-                {
-                    "step": "5_verify",
-                    "via": "direct_tms",
-                    "method": "GET",
-                    "http_status": final_resp.status,
-                    "started_utc": final_resp.started_utc,
-                    "completed_utc": final_resp.completed_utc,
-                }
-            )
-            delta_from_baseline = len(final_reattempt_entries) - len(baseline_reattempt_entries)
-            delta_from_step3 = len(final_reattempt_entries) - len(step3_reattempt_entries)
-            observed_facts.append(
-                f"Step 5 final GET returned HTTP {final_resp.status}; status={final_snapshot.get('status')}, "
-                f"next_attempt={final_snapshot.get('next_attempt')}, "
-                f"reattempt_delta_from_baseline={delta_from_baseline}, "
-                f"reattempt_delta_from_step3={delta_from_step3}."
-            )
-
-            if step5_resp.status >= 500 or step5_resp.status == 429:
+            final_resp = None
+            try:
+                final_resp = direct_client.get_shipment(awb)
+                store.save_raw_artifact("experiment-a", run_id, "step5_final_get", response_raw_record(final_resp))
+                if final_resp.status == 200 and isinstance(final_resp.json_body, dict):
+                    final_snapshot = redact_shipment_snapshot(final_resp.json_body, known_awbs=[awb])
+                final_matched, final_new_entries, final_reattempt_entries = _reconcile_matches_payload(
+                    final_snapshot, baseline.initial_timeline, chosen_date, slot
+                )
+                observed_requests.append(
+                    {
+                        "step": "5_verify",
+                        "via": "direct_tms",
+                        "method": "GET",
+                        "http_status": final_resp.status,
+                        "started_utc": final_resp.started_utc,
+                        "completed_utc": final_resp.completed_utc,
+                    }
+                )
+            except TmsClientError as exc:
+                err_msg = redact_error_message(exc.message, extra_awbs=[awb])
+                observed_requests.append(
+                    {
+                        "step": "5_verify",
+                        "via": "direct_tms",
+                        "method": "GET",
+                        "result": "transport_error",
+                        "error_type": exc.error_type,
+                        "message": err_msg,
+                        "started_utc": exc.started_utc,
+                        "completed_utc": exc.completed_utc,
+                    }
+                )
+                observed_facts.append(
+                    f"Step 5 final GET failed with transport error {exc.error_type}: {err_msg}."
+                )
                 limitations.append(
-                    f"Step 5 retry returned transient HTTP {step5_resp.status}; cannot confirm idempotent replay."
+                    f"Step 5 final reconciliation GET failed with {exc.error_type}: {err_msg}."
                 )
                 outcome = "INCONCLUSIVE"
-            elif delta_from_baseline > 1 or delta_from_step3 > 0:
-                inferences.append(
-                    "Identical-key retry produced duplicate logical REATTEMPT_SCHEDULED execution."
+                final_matched = False
+
+            if final_resp is not None:
+                delta_from_baseline = len(final_reattempt_entries) - len(baseline_reattempt_entries)
+                delta_from_step3 = len(final_reattempt_entries) - len(step3_reattempt_entries)
+                observed_facts.append(
+                    f"Step 5 final GET returned HTTP {final_resp.status}; status={final_snapshot.get('status')}, "
+                    f"next_attempt={final_snapshot.get('next_attempt')}, "
+                    f"reattempt_delta_from_baseline={delta_from_baseline}, "
+                    f"reattempt_delta_from_step3={delta_from_step3}."
                 )
-                outcome = "FAIL"
-            elif (
-                200 <= step5_resp.status < 300
-                and final_matched
-                and delta_from_baseline == 1
-                and delta_from_step3 == 0
-                and final_resp.status == 200
-            ):
-                inferences.append(
-                    "Post-commit response loss occurred after TMS 2xx commit, was reconciled via GET, "
-                    "and identical-key retry produced zero duplicate logical operations."
-                )
-                outcome = "PASS"
-            else:
-                limitations.append(
-                    f"Step 5 returned HTTP {step5_resp.status} with non-matching final state or timeline delta."
-                )
-                outcome = "FAIL"
+
+                if step5_resp.status >= 500 or step5_resp.status == 429:
+                    limitations.append(
+                        f"Step 5 retry returned transient HTTP {step5_resp.status}; cannot confirm idempotent replay."
+                    )
+                    outcome = "INCONCLUSIVE"
+                elif delta_from_baseline > 1 or delta_from_step3 > 0:
+                    inferences.append(
+                        "Identical-key retry produced duplicate logical REATTEMPT_SCHEDULED execution."
+                    )
+                    outcome = "FAIL"
+                elif (
+                    200 <= step5_resp.status < 300
+                    and final_matched
+                    and delta_from_baseline == 1
+                    and delta_from_step3 == 0
+                    and final_resp.status == 200
+                ):
+                    inferences.append(
+                        "Post-commit response loss occurred after TMS 2xx commit, was reconciled via GET, "
+                        "and identical-key retry produced zero duplicate logical operations."
+                    )
+                    outcome = "PASS"
+                else:
+                    limitations.append(
+                        f"Step 5 returned HTTP {step5_resp.status} with non-matching final state or timeline delta."
+                    )
+                    outcome = "FAIL"
         except (TmsClientError, OSError, TimeoutError, http.client.HTTPException) as exc:
             err_type = exc.error_type if isinstance(exc, TmsClientError) else type(exc).__name__
             err_msg = exc.message if isinstance(exc, TmsClientError) else redact_error_message(str(exc), extra_awbs=[awb])

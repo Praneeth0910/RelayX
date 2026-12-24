@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import threading
@@ -18,8 +20,8 @@ for _path in (str(SCRIPTS_ROOT), str(PROXY_ROOT)):
 
 from fault_proxy.config import ProxyConfig  # noqa: E402
 from fault_proxy.proxy import create_proxy_server  # noqa: E402
-from lib.exp_a import run_experiment_a  # noqa: E402
-from lib.exp_b import run_experiment_b  # noqa: E402
+from lib.exp_a import _find_correlated_proof, run_experiment_a  # noqa: E402
+from lib.exp_b import _responses_equivalent, run_experiment_b  # noqa: E402
 from lib.exp_c import run_experiment_c  # noqa: E402
 from lib.inspect_shipments import inspect_shipments  # noqa: E402
 from lib.ist_dates import pick_default_reattempt_date  # noqa: E402
@@ -36,7 +38,12 @@ from lib.shipment_store import (  # noqa: E402
     ShipmentStore,
     SyntheticShipmentRecord,
 )
-from lib.tms_client import TmsClient, WriteNotAuthorizedError  # noqa: E402
+from lib.tms_client import (  # noqa: E402
+    TmsClient,
+    TmsClientError,
+    TmsResponse,
+    WriteNotAuthorizedError,
+)
 
 
 class _MockTmsServer(ThreadingHTTPServer):
@@ -51,11 +58,12 @@ class _MockTmsServer(ThreadingHTTPServer):
         self.get_failures_remaining: list[tuple[int, dict[str, str]]] = []
         self.post_forced_statuses: list[int] = []
         self.idem_store: dict[tuple[str, str], dict[str, Any]] = {}
-        # "replay" | "conflict_409" | "overwrite_second" | "duplicate_both"
+        # "replay" | "conflict_409" | "overwrite_second" | "duplicate_both" | "misleading_200_slot2"
         self.conflict_mode: str = "replay"
         # "single" | "duplicate"
         self.concurrent_mode: str = "single"
         self.commit_on_post: bool = True
+        self.post_delay_sec: float = 0.0
         self.next_seq: int = 1
         super().__init__(("127.0.0.1", 0), _MockTmsHandler)
 
@@ -191,6 +199,15 @@ class _MockTmsHandler(BaseHTTPRequestHandler):
                     "body": req_json,
                 }
             )
+            post_delay = srv.post_delay_sec
+            if post_delay > 0:
+                srv.post_delay_sec = 0.0
+        if post_delay > 0:
+            import time
+
+            time.sleep(post_delay)
+
+        with srv.lock:
             if srv.post_forced_statuses:
                 forced = srv.post_forced_statuses.pop(0)
                 self._send_json(forced, {"error": f"forced_{forced}"})
@@ -286,6 +303,14 @@ class _MockTmsHandler(BaseHTTPRequestHandler):
                         }
                         self._send_json(200, resp_obj)
                         return
+                    if srv.conflict_mode == "misleading_200_slot2":
+                        resp_obj = {
+                            "awb": awb,
+                            "status": "REATTEMPT_SCHEDULED",
+                            "next_attempt": {"date": date_val, "slot": slot_val},
+                        }
+                        self._send_json(200, resp_obj)
+                        return
 
                 ship["status"] = "REATTEMPT_SCHEDULED"
                 ship["next_attempt"] = {"date": date_val, "slot": slot_val}
@@ -339,6 +364,7 @@ class TestRunnersAndClient(unittest.TestCase):
         self,
         base_url: str | None = None,
         allow_writes: bool = True,
+        get_backoff_base_sec: float = 0.01,
         **kwargs: Any,
     ) -> TmsClient:
         return TmsClient(
@@ -346,7 +372,7 @@ class TestRunnersAndClient(unittest.TestCase):
             base_url=base_url or self.tms.base_url,
             rate_limiter=self.limiter,
             allow_writes=allow_writes,
-            get_backoff_base_sec=0.01,
+            get_backoff_base_sec=get_backoff_base_sec,
             **kwargs,
         )
 
@@ -357,8 +383,14 @@ class TestRunnersAndClient(unittest.TestCase):
         created_via: str = SYNTHETIC_ORIGIN_ENDPOINT,
         seed_server: bool = True,
     ) -> SyntheticShipmentRecord:
+        initial_timeline: list[dict[str, Any]] = []
         if seed_server:
             self.tms.seed_shipment(awb, status="NDR", include_pii=True)
+            with self.tms.lock:
+                seeded = self.tms.shipments[awb]
+            initial_timeline = list(
+                redact_shipment_snapshot(seeded, known_awbs=[awb]).get("timeline") or []
+            )
         records = self.store.load()
         rec = SyntheticShipmentRecord(
             label=label,
@@ -368,7 +400,7 @@ class TestRunnersAndClient(unittest.TestCase):
             synthetic_ndr_id=f"ndr_{awb[-4:]}",
             initial_status="NDR",
             initial_next_attempt=None,
-            initial_timeline=[],
+            initial_timeline=initial_timeline,
         )
         records[label] = rec
         self.store.save(records)
@@ -442,7 +474,7 @@ class TestRunnersAndClient(unittest.TestCase):
         self.assertEqual(created["A"].created_via, SYNTHETIC_ORIGIN_ENDPOINT)
         post_create_reqs = [r for r in self.tms.requests if r["path"] == "/v1/sandbox/ndr"]
         self.assertEqual(len(post_create_reqs), 1)
-        self.assertEqual(post_create_reqs[0]["body"]["reason_code"], "CUSTOMER_NOT_REACHABLE")
+        self.assertEqual(post_create_reqs[0]["body"]["reason_code"], "FUTURE_DELIVERY_REQUESTED")
 
         with self.assertRaises(RuntimeError):
             inspect_shipments(rw_client, self.store, labels=("A",))
@@ -772,6 +804,569 @@ class TestRunnersAndClient(unittest.TestCase):
         self.assertNotIn("9876543210", snap_text)
         self.assertNotIn("221B Secret Street", snap_text)
         self.assertNotIn("https://pay.example.com", snap_text)
+
+    def test_tms_client_429_malformed_retry_after_performs_bounded_fallback_backoff(self) -> None:
+        awb = "DLV1111222244"
+        self.tms.seed_shipment(awb, status="NDR")
+        for base_sec, expected_delay in ((0.05, 0.05), (0.0, 0.25)):
+            with self.subTest(get_backoff_base_sec=base_sec):
+                with self.tms.lock:
+                    self.tms.get_failures_remaining = [(429, {"Retry-After": "soon"})]
+                client = self._make_client(
+                    allow_writes=False, get_backoff_base_sec=base_sec
+                )
+                sleep_calls: list[float] = []
+                recorded_delays: list[Any] = []
+                orig_record = self.limiter.record_retry_after
+
+                def _spy_record(val: Any) -> float:
+                    recorded_delays.append(val)
+                    return orig_record(0.0)
+
+                with mock.patch("lib.tms_client.time.sleep", side_effect=sleep_calls.append):
+                    with mock.patch.object(
+                        self.limiter, "record_retry_after", side_effect=_spy_record
+                    ):
+                        resp = client.get_shipment(awb)
+
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.attempts, 2)
+                self.assertEqual(sleep_calls, [expected_delay])
+                self.assertEqual(recorded_delays, [expected_delay])
+
+    def test_verify_synthetic_origin_and_baseline_rejects_opted_out_next_attempt_awb_mismatch_and_prior_mutations(self) -> None:
+        client = self._make_client(allow_writes=False)
+
+        # 1) opted_out=True
+        self._seed_store_record("BASE_OPT", "DLV8888777701")
+        with self.tms.lock:
+            self.tms.shipments["DLV8888777701"]["opted_out"] = True
+        with self.assertRaises(RuntimeError):
+            verify_synthetic_origin_and_baseline(client, self.store, "BASE_OPT")
+
+        # 2) Non-null initial_next_attempt in local store
+        self._seed_store_record("BASE_LOCAL_NA", "DLV8888777702")
+        recs = self.store.load()
+        old_rec = recs["BASE_LOCAL_NA"]
+        recs["BASE_LOCAL_NA"] = SyntheticShipmentRecord(
+            label=old_rec.label,
+            awb=old_rec.awb,
+            created_via=old_rec.created_via,
+            created_at_utc=old_rec.created_at_utc,
+            synthetic_ndr_id=old_rec.synthetic_ndr_id,
+            initial_status=old_rec.initial_status,
+            initial_next_attempt={"date": self.valid_date, "slot": "morning"},
+            initial_timeline=old_rec.initial_timeline,
+        )
+        self.store.save(recs)
+        with self.assertRaises(RuntimeError):
+            verify_synthetic_origin_and_baseline(client, self.store, "BASE_LOCAL_NA")
+
+        # 3) Non-null next_attempt on server
+        self._seed_store_record("BASE_SRV_NA", "DLV8888777703")
+        with self.tms.lock:
+            self.tms.shipments["DLV8888777703"]["next_attempt"] = {
+                "date": self.valid_date,
+                "slot": "morning",
+            }
+        with self.assertRaises(RuntimeError):
+            verify_synthetic_origin_and_baseline(client, self.store, "BASE_SRV_NA")
+
+        # 4) Mismatched AWB in server response
+        self._seed_store_record("BASE_AWB", "DLV8888777704")
+        with self.tms.lock:
+            self.tms.shipments["DLV8888777704"]["awb"] = "DLV0000000000"
+        with self.assertRaises(RuntimeError):
+            verify_synthetic_origin_and_baseline(client, self.store, "BASE_AWB")
+
+        # 5) Prior mutation events in timeline
+        for lbl, awb, ev_name in (
+            ("BASE_TL_RE", "DLV8888777705", "REATTEMPT_SCHEDULED"),
+            ("BASE_TL_OP", "DLV8888777706", "CUSTOMER_OPTED_OUT"),
+        ):
+            with self.subTest(event=ev_name):
+                self._seed_store_record(lbl, awb)
+                with self.tms.lock:
+                    self.tms.shipments[awb]["timeline"].append(
+                        {"at": "2026-12-24T05:00:00Z", "event": ev_name, "detail": "prior"}
+                    )
+                with self.assertRaises(RuntimeError):
+                    verify_synthetic_origin_and_baseline(client, self.store, lbl)
+
+    def test_prep_shipments_incremental_save_duplicate_guards_and_default_reason_code(self) -> None:
+        rw_client = self._make_client(allow_writes=True)
+
+        # Reject duplicate labels
+        with self.assertRaises(ValueError):
+            prepare_synthetic_shipments(
+                rw_client, self.store, labels=("A", "A"), confirm_live_writes=True
+            )
+
+        # Incremental save on partial failure (A & B preserved if C fails)
+        orig_create = rw_client.create_sandbox_ndr
+        call_count = [0]
+
+        def _fail_on_third(payload: dict[str, Any]) -> TmsResponse:
+            call_count[0] += 1
+            if call_count[0] == 3:
+                return TmsResponse(
+                    status=500,
+                    reason="Internal Server Error",
+                    headers={},
+                    body_bytes=b'{"error":"fail_c"}',
+                    json_body={"error": "fail_c"},
+                    started_utc="2026-12-24T06:00:00Z",
+                    completed_utc="2026-12-24T06:00:01Z",
+                    elapsed_ms=1.0,
+                    attempts=1,
+                    ticket=None,
+                )
+            return orig_create(payload)
+
+        with mock.patch.object(rw_client, "create_sandbox_ndr", side_effect=_fail_on_third):
+            with self.assertRaises(RuntimeError):
+                prepare_synthetic_shipments(
+                    rw_client,
+                    self.store,
+                    labels=("A", "B", "C"),
+                    confirm_live_writes=True,
+                )
+
+        saved = self.store.load()
+        self.assertIn("A", saved)
+        self.assertIn("B", saved)
+        self.assertNotIn("C", saved)
+        create_reqs = [r for r in self.tms.requests if r["path"] == "/v1/sandbox/ndr"]
+        self.assertEqual(len(create_reqs), 2)
+        self.assertTrue(
+            all(r["body"]["reason_code"] == "FUTURE_DELIVERY_REQUESTED" for r in create_reqs)
+        )
+
+        # Duplicate AWB returned by sandbox is rejected
+        dup_store = ShipmentStore(
+            store_path=self.tmp_path / "dup_awb_shipments.json",
+            raw_dir=self.tmp_path / "raw_dup",
+        )
+        dup_awb = "DLV9900009999"
+        self.tms.seed_shipment(dup_awb, status="NDR")
+        with mock.patch.object(
+            rw_client,
+            "create_sandbox_ndr",
+            return_value=TmsResponse(
+                status=201,
+                reason="Created",
+                headers={},
+                body_bytes=json.dumps({"awb": dup_awb, "ndr_id": "ndr_dup"}).encode("utf-8"),
+                json_body={"awb": dup_awb, "ndr_id": "ndr_dup"},
+                started_utc="2026-12-24T06:00:00Z",
+                completed_utc="2026-12-24T06:00:01Z",
+                elapsed_ms=1.0,
+                attempts=1,
+                ticket=None,
+            ),
+        ):
+            with self.assertRaises(RuntimeError):
+                prepare_synthetic_shipments(
+                    rw_client, dup_store, labels=("X", "Y"), confirm_live_writes=True
+                )
+
+    def test_exp_a_proxy_502_504_reconcile_get_error_and_proof_correlation_rules(self) -> None:
+        direct_client = self._make_client(allow_writes=True)
+
+        # 1) Proxy 502 (dead upstream port) -> INCONCLUSIVE
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            dead_port = int(s.getsockname()[1])
+        self._seed_store_record("A_502", "DLV1234567801")
+        cfg_502 = ProxyConfig(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            upstream_base_url=f"http://127.0.0.1:{dead_port}",
+            allow_local_mock_upstream=True,
+            fault_mode="drop_after_response",
+            proof_dir=self.tmp_path / "proofs_502",
+            log_file=self.tmp_path / "proxy_502.log",
+        )
+        with create_proxy_server(cfg_502) as proxy:
+            proxy_client = self._make_client(base_url=proxy.base_url, allow_writes=True)
+            res_502 = run_experiment_a(
+                direct_client=direct_client,
+                proxy_client=proxy_client,
+                store=self.store,
+                proof_dir=cfg_502.proof_dir,
+                evidence_dir=self.tmp_path / "ev_a_502",
+                confirm_live_writes=True,
+                authorize_retry=True,
+                date_str=self.valid_date,
+                label="A_502",
+            )
+        self.assertEqual(res_502["outcome"], "INCONCLUSIVE")
+        self.assertFalse(res_502["step5_executed"])
+
+        # 2) Proxy 504 (upstream timeout) -> INCONCLUSIVE
+        self._seed_store_record("A_504", "DLV1234567802")
+        cfg_504 = ProxyConfig(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            upstream_base_url=self.tms.base_url,
+            allow_local_mock_upstream=True,
+            fault_mode="drop_after_response",
+            read_timeout_sec=0.08,
+            proof_dir=self.tmp_path / "proofs_504",
+            log_file=self.tmp_path / "proxy_504.log",
+        )
+        with self.tms.lock:
+            self.tms.post_delay_sec = 0.4
+        with create_proxy_server(cfg_504) as proxy:
+            proxy_client = self._make_client(base_url=proxy.base_url, allow_writes=True)
+            res_504 = run_experiment_a(
+                direct_client=direct_client,
+                proxy_client=proxy_client,
+                store=self.store,
+                proof_dir=cfg_504.proof_dir,
+                evidence_dir=self.tmp_path / "ev_a_504",
+                confirm_live_writes=True,
+                authorize_retry=True,
+                date_str=self.valid_date,
+                label="A_504",
+            )
+        self.assertEqual(res_504["outcome"], "INCONCLUSIVE")
+        self.assertFalse(res_504["step5_executed"])
+
+        # 3) TmsClientError on Step 3 reconciliation GET persists INCONCLUSIVE evidence
+        self._seed_store_record("A_GET_ERR", "DLV1234567803")
+        cfg_err = ProxyConfig(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            upstream_base_url=self.tms.base_url,
+            allow_local_mock_upstream=True,
+            fault_mode="drop_after_response",
+            proof_dir=self.tmp_path / "proofs_get_err",
+            log_file=self.tmp_path / "proxy_get_err.log",
+        )
+        orig_get = direct_client.get_shipment
+        get_calls = [0]
+
+        def _fail_step3_get(awb: str) -> TmsResponse:
+            get_calls[0] += 1
+            if get_calls[0] == 2:
+                raise TmsClientError(
+                    "TimeoutError",
+                    "simulated step3 reconciliation error",
+                    "2026-12-24T06:00:00Z",
+                    "2026-12-24T06:00:01Z",
+                )
+            return orig_get(awb)
+
+        with create_proxy_server(cfg_err) as proxy:
+            proxy_client = self._make_client(base_url=proxy.base_url, allow_writes=True)
+            with mock.patch.object(direct_client, "get_shipment", side_effect=_fail_step3_get):
+                res_err = run_experiment_a(
+                    direct_client=direct_client,
+                    proxy_client=proxy_client,
+                    store=self.store,
+                    proof_dir=cfg_err.proof_dir,
+                    evidence_dir=self.tmp_path / "ev_a_get_err",
+                    confirm_live_writes=True,
+                    authorize_retry=True,
+                    date_str=self.valid_date,
+                    label="A_GET_ERR",
+                )
+        self.assertEqual(res_err["outcome"], "INCONCLUSIVE")
+        self.assertFalse(res_err["step5_executed"])
+        ev_path = Path(res_err["evidence_path"])
+        self.assertTrue(ev_path.is_file())
+        self.assertEqual(json.loads(ev_path.read_text(encoding="utf-8"))["outcome"], "INCONCLUSIVE")
+
+        # 4) _find_correlated_proof filtering, datetime sort (Z vs .999999Z), and skew tolerance
+        corr_dir = self.tmp_path / "corr_proofs"
+        corr_dir.mkdir(parents=True, exist_ok=True)
+        key_sha = sha256_hex("corr-key")
+        body_sha = sha256_hex(b'{"date":"2026-12-24","slot":"morning"}')
+        started_dt = datetime(2026, 12, 24, 6, 0, 0, tzinfo=timezone.utc)
+        started_str = started_dt.isoformat().replace("+00:00", "Z")
+
+        def _write_proof(name: str, overrides: dict[str, Any]) -> None:
+            rec = {
+                "request_id": name,
+                "method": "POST",
+                "path": "/v1/shipments/****1234/reattempt",
+                "idempotency_key_sha256": key_sha,
+                "request_body_sha256": body_sha,
+                "upstream_status": 200,
+                "upstream_received_at_utc": "2026-12-24T06:00:00Z",
+                "fault_mode": "drop_after_response",
+                "fault_triggered_after_proof": True,
+            }
+            rec.update(overrides)
+            (corr_dir / name).write_text(json.dumps(rec), encoding="utf-8")
+
+        _write_proof(".tmp_proof_ignored.tmp", {"request_id": "tmp", "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof("proof_ignored.tmp", {"request_id": "tmp2", "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof(".hidden.json", {"request_id": "hidden", "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof("proof_get.json", {"request_id": "get_only", "method": "GET", "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof("proof_bad_body.json", {"request_id": "bad_body", "request_body_sha256": "0" * 64, "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof("proof_no_fault.json", {"request_id": "no_fault", "fault_triggered_after_proof": False, "upstream_received_at_utc": "2026-12-24T06:00:05Z"})
+        _write_proof(
+            "proof_too_old.json",
+            {
+                "request_id": "too_old",
+                "upstream_received_at_utc": (started_dt - timedelta(seconds=3.0)).isoformat().replace("+00:00", "Z"),
+            },
+        )
+        _write_proof(
+            "proof_skew_ok.json",
+            {
+                "request_id": "skew_ok",
+                "upstream_received_at_utc": (started_dt - timedelta(seconds=1.5)).isoformat().replace("+00:00", "Z"),
+            },
+        )
+        _write_proof("proof_z.json", {"request_id": "exact_z", "upstream_received_at_utc": "2026-12-24T06:00:00Z"})
+        _write_proof("proof_frac.json", {"request_id": "frac_newer", "upstream_received_at_utc": "2026-12-24T06:00:00.999999Z"})
+
+        best = _find_correlated_proof(corr_dir, key_sha, body_sha, started_str)
+        self.assertIsNotNone(best)
+        self.assertEqual(best["request_id"], "frac_newer")  # type: ignore[index]
+
+        # Verify skew tolerance alone succeeds when newer proofs are absent
+        for p in ("proof_z.json", "proof_frac.json"):
+            (corr_dir / p).unlink()
+        skew_match = _find_correlated_proof(corr_dir, key_sha, body_sha, started_str)
+        self.assertIsNotNone(skew_match)
+        self.assertEqual(skew_match["request_id"], "skew_ok")  # type: ignore[index]
+
+    def test_exp_b_noop_req1_other_unsafe_shared_note_non_equiv_and_reconcile_get_error(self) -> None:
+        client = self._make_client(allow_writes=True)
+
+        # 1) Req-1 returns 200 no-op without mutating shipment -> stops as INCONCLUSIVE
+        self._seed_store_record("B_NOOP", "DLV2234567801")
+        with self.tms.lock:
+            before_posts = sum(1 for r in self.tms.requests if r["method"] == "POST")
+        with mock.patch.object(
+            client,
+            "post_reattempt",
+            return_value=TmsResponse(
+                status=200,
+                reason="OK",
+                headers={},
+                body_bytes=b'{"status":"REATTEMPT_SCHEDULED"}',
+                json_body={"status": "REATTEMPT_SCHEDULED"},
+                started_utc="2026-12-24T06:00:00Z",
+                completed_utc="2026-12-24T06:00:01Z",
+                elapsed_ms=1.0,
+                attempts=1,
+                ticket=None,
+            ),
+        ) as mocked_post:
+            res_noop = run_experiment_b(
+                client=client,
+                store=self.store,
+                evidence_dir=self.tmp_path / "ev_b_noop",
+                confirm_live_writes=True,
+                date_str=self.valid_date,
+                label="B_NOOP",
+            )
+        self.assertEqual(mocked_post.call_count, 1)
+        with self.tms.lock:
+            after_posts = sum(1 for r in self.tms.requests if r["method"] == "POST")
+        self.assertEqual(after_posts, before_posts)
+        self.assertEqual(res_noop["outcome"], "INCONCLUSIVE")
+        self.assertEqual(res_noop["classification"], "INCONCLUSIVE")
+
+        # 2) OTHER with misleading 200 slot_2 sets external_idempotency_safe = False & shares note
+        self._seed_store_record("B_OTHER", "DLV2234567802")
+        with self.tms.lock:
+            self.tms.conflict_mode = "misleading_200_slot2"
+            req_start = len(self.tms.requests)
+        res_other = run_experiment_b(
+            client=client,
+            store=self.store,
+            evidence_dir=self.tmp_path / "ev_b_other",
+            confirm_live_writes=True,
+            date_str=self.valid_date,
+            label="B_OTHER",
+        )
+        with self.tms.lock:
+            post_reqs = [
+                r for r in self.tms.requests[req_start:] if r["method"] == "POST"
+            ]
+        self.assertEqual(len(post_reqs), 2)
+        self.assertEqual(post_reqs[0]["body"]["note"], post_reqs[1]["body"]["note"])
+        self.assertEqual(res_other["classification"], "OTHER")
+        self.assertFalse(res_other["external_idempotency_safe"])
+        self.assertEqual(res_other["outcome"], "PASS")
+
+        # 3) Missing-field 2xx responses are not equivalent
+        self.assertFalse(_responses_equivalent({}, {}, 200, 200))
+        self.assertFalse(
+            _responses_equivalent(
+                {"status": "REATTEMPT_SCHEDULED"},
+                {"status": "REATTEMPT_SCHEDULED"},
+                200,
+                200,
+            )
+        )
+
+        # 4) TmsClientError on final reconciliation GET persists INCONCLUSIVE evidence
+        self._seed_store_record("B_GET_ERR", "DLV2234567803")
+        with self.tms.lock:
+            self.tms.conflict_mode = "replay"
+        orig_get = client.get_shipment
+        b_get_calls = [0]
+
+        def _fail_final_get(awb: str) -> TmsResponse:
+            b_get_calls[0] += 1
+            if b_get_calls[0] == 3:
+                raise TmsClientError(
+                    "TimeoutError",
+                    "simulated final get error",
+                    "2026-12-24T06:00:00Z",
+                    "2026-12-24T06:00:01Z",
+                )
+            return orig_get(awb)
+
+        with mock.patch.object(client, "get_shipment", side_effect=_fail_final_get):
+            res_b_err = run_experiment_b(
+                client=client,
+                store=self.store,
+                evidence_dir=self.tmp_path / "ev_b_get_err",
+                confirm_live_writes=True,
+                date_str=self.valid_date,
+                label="B_GET_ERR",
+            )
+        self.assertEqual(res_b_err["outcome"], "INCONCLUSIVE")
+        self.assertEqual(res_b_err["classification"], "INCONCLUSIVE")
+        ev_path = Path(res_b_err["evidence_path"])
+        self.assertTrue(ev_path.is_file())
+        self.assertEqual(json.loads(ev_path.read_text(encoding="utf-8"))["outcome"], "INCONCLUSIVE")
+
+    def test_exp_c_sequential_tickets_pass_gates_and_reconcile_get_error(self) -> None:
+        client = self._make_client(allow_writes=True)
+
+        # 1) Sequential pre-barrier ticket acquisition + mixed [200, 409] -> PASS
+        self._seed_store_record("C_SEQ", "DLV3234567801")
+        with self.tms.lock:
+            self.tms.concurrent_mode = "single"
+            self.tms.post_forced_statuses = [409]
+
+        ticket_events: list[tuple[bool, int]] = []
+        open_calls = [0]
+        orig_acquire = client.acquire_ticket
+        orig_open = client.open_connection
+        main_tid = threading.get_ident()
+
+        def _spy_acquire() -> Any:
+            ticket_events.append((threading.get_ident() == main_tid, open_calls[0]))
+            return orig_acquire()
+
+        def _spy_open() -> Any:
+            open_calls[0] += 1
+            return orig_open()
+
+        with mock.patch.object(client, "acquire_ticket", side_effect=_spy_acquire):
+            with mock.patch.object(client, "open_connection", side_effect=_spy_open):
+                res_mixed = run_experiment_c(
+                    client=client,
+                    store=self.store,
+                    evidence_dir=self.tmp_path / "ev_c_seq",
+                    confirm_live_writes=True,
+                    date_str=self.valid_date,
+                    slot="afternoon",
+                    label="C_SEQ",
+                )
+        # Baseline GET acquires 1 ticket (0 opens), then 2 sequential tickets on main thread before worker opens
+        self.assertEqual(len(ticket_events), 4)
+        self.assertEqual(ticket_events[1:3], [(True, 1), (True, 1)])
+        self.assertEqual(ticket_events[3], (True, 3))
+        self.assertTrue(res_mixed["both_barrier_released"])
+        self.assertFalse(res_mixed["two_2xx_responses"])
+        self.assertFalse(res_mixed["duplicate_effects_detected"])
+        self.assertEqual(res_mixed["outcome"], "PASS")
+
+        # 2) Non-2xx from both workers (even if state mutated) -> INCONCLUSIVE
+        self._seed_store_record("C_NO2XX", "DLV3234567802")
+        with self.tms.lock:
+            self.tms.post_forced_statuses = [500, 500]
+        res_no2xx = run_experiment_c(
+            client=client,
+            store=self.store,
+            evidence_dir=self.tmp_path / "ev_c_no2xx",
+            confirm_live_writes=True,
+            date_str=self.valid_date,
+            slot="afternoon",
+            label="C_NO2XX",
+        )
+        self.assertEqual(res_no2xx["outcome"], "INCONCLUSIVE")
+
+        # 3) Mismatched next_attempt slot on final GET -> INCONCLUSIVE
+        self._seed_store_record("C_MISMATCH", "DLV3234567803")
+        with self.tms.lock:
+            self.tms.concurrent_mode = "single"
+        orig_get = client.get_shipment
+        mismatch_calls = [0]
+
+        def _mismatch_final_get(awb: str) -> TmsResponse:
+            mismatch_calls[0] += 1
+            resp = orig_get(awb)
+            if mismatch_calls[0] == 2 and isinstance(resp.json_body, dict):
+                mutated = dict(resp.json_body)
+                mutated["next_attempt"] = {"date": self.valid_date, "slot": "morning"}
+                body_b = json.dumps(mutated).encode("utf-8")
+                return TmsResponse(
+                    status=resp.status,
+                    reason=resp.reason,
+                    headers=resp.headers,
+                    body_bytes=body_b,
+                    json_body=mutated,
+                    started_utc=resp.started_utc,
+                    completed_utc=resp.completed_utc,
+                    elapsed_ms=resp.elapsed_ms,
+                    attempts=resp.attempts,
+                    ticket=resp.ticket,
+                )
+            return resp
+
+        with mock.patch.object(client, "get_shipment", side_effect=_mismatch_final_get):
+            res_mismatch = run_experiment_c(
+                client=client,
+                store=self.store,
+                evidence_dir=self.tmp_path / "ev_c_mismatch",
+                confirm_live_writes=True,
+                date_str=self.valid_date,
+                slot="afternoon",
+                label="C_MISMATCH",
+            )
+        self.assertEqual(res_mismatch["outcome"], "INCONCLUSIVE")
+
+        # 4) TmsClientError on reconciliation GET persists INCONCLUSIVE evidence
+        self._seed_store_record("C_GET_ERR", "DLV3234567804")
+        err_calls = [0]
+
+        def _fail_c_get(awb: str) -> TmsResponse:
+            err_calls[0] += 1
+            if err_calls[0] == 2:
+                raise TmsClientError(
+                    "TimeoutError",
+                    "simulated exp_c final get error",
+                    "2026-12-24T06:00:00Z",
+                    "2026-12-24T06:00:01Z",
+                )
+            return orig_get(awb)
+
+        with mock.patch.object(client, "get_shipment", side_effect=_fail_c_get):
+            res_c_err = run_experiment_c(
+                client=client,
+                store=self.store,
+                evidence_dir=self.tmp_path / "ev_c_get_err",
+                confirm_live_writes=True,
+                date_str=self.valid_date,
+                slot="afternoon",
+                label="C_GET_ERR",
+            )
+        self.assertEqual(res_c_err["outcome"], "INCONCLUSIVE")
+        ev_path = Path(res_c_err["evidence_path"])
+        self.assertTrue(ev_path.is_file())
+        self.assertEqual(json.loads(ev_path.read_text(encoding="utf-8"))["outcome"], "INCONCLUSIVE")
 
 
 if __name__ == "__main__":

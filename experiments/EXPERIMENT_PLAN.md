@@ -16,7 +16,7 @@ To prevent unauthorized live TMS mutations or unreviewed proxy behavior, executi
    - Run offline local static checks (`lint_harness.py`) and automated unit/mock-server tests (`verify-harness.ps1`).
    - **HARD STOP:** Make **zero** live requests to `https://d2fx6o52qv8n2b.cloudfront.net` and create **zero** synthetic shipments until explicit human confirmation is granted and `TMS_API_KEY` is configured locally.
 2. **Stage B — Live Sandbox Execution & ADR-002 Synthesis (Post-Confirmation Only):**
-   - Create synthetic shipments A, B, and C via `POST /v1/sandbox/ndr` (`prepare-shipments.ps1 -ConfirmLiveWrites`).
+   - Create synthetic shipments A, B, and C via `POST /v1/sandbox/ndr` (`prepare-shipments.ps1 -ConfirmLiveWrites`) with provisioning payload `{"reason_code": "FUTURE_DELIVERY_REQUESTED", "language": "en", "customer_name": "RelayX Synthetic <label>"}`.
    - Execute Experiments A, B, and C against the live sandbox with explicit write confirmation flags.
    - Persist redacted JSON evidence under `experiments/evidence/experiment-{a,b,c}/` (keeping unredacted artifacts strictly in git-ignored `experiments/local/` and `experiments/evidence/raw/`).
    - Author `experiments/RESULTS.md`, `experiments/EVIDENCE_AND_ASSUMPTIONS_UPDATE.md`, and `experiments/ADR-002-RECOMMENDATION.md`.
@@ -40,7 +40,7 @@ To prevent unauthorized live TMS mutations or unreviewed proxy behavior, executi
 4. **Strictly Read-Only Cleanup (`inspect-shipments.ps1`):**
    - Cleanup/inspection scripts execute **only** `GET /v1/shipments/{awb}` and `GET /v1/ndr?awb={awb}`. They **never** cancel, RTO, opt-out, or otherwise mutate shipments.
 5. **PII & Secret Redaction:**
-   - All committed logs, proxy proofs, and evidence JSONs mask AWBs (`****` + last 4 chars), hash `Idempotency-Key` and request bodies (`sha256`), strip `Authorization` / cookies / API keys, and filter response snapshots through an explicit safe-field allowlist (`status`, `next_attempt`, `opted_out`, `payment_mode`, `reason_code`, `attempt_no`, `timeline[].at`, `timeline[].event`) with pattern scrubbing on `timeline[].detail` and error text.
+   - All committed logs, proxy proofs, and evidence JSONs mask AWBs (`****` + last 4 chars), hash `Idempotency-Key` and request bodies (`sha256`), strip `Authorization` / cookies / API keys, and filter response snapshots through an explicit safe-field allowlist (`status`, `next_attempt`, `opted_out`, `payment_mode`, `reason_code`, `attempt_no`, plus `SAFE_TIMELINE_FIELDS = {"at", "event", "detail"}`) with `scrub_text` pattern scrubbing applied to allowlisted string values (`at`, `event`, `detail`, `next_attempt`, etc.) and error text.
 
 ---
 
@@ -101,7 +101,7 @@ Implemented from scratch with Python standard library (`socket`, `socketserver`,
 - **Execution Sequence:**
   1. **Pre-check:** Verify synthetic origin, `status == "NDR"`, `initial_next_attempt`, and complete `initial_timeline` on Shipment C.
   2. **Pre-Barrier Setup:** Two independent workers (`Client-1`, `Client-2`) each pre-acquire a `RateLimitTicket` from `SharedRateLimiter` and open independent `http.client.HTTPSConnection` sockets **before** entering `threading.Barrier(2, timeout=30.0)`. Any pre-barrier failure calls `barrier.abort()` so the sibling never hangs.
-  3. **Synchronized Dispatch:** On barrier release, both clients simultaneously call `POST /v1/shipments/{awb}/reattempt` with identical payload (`date = D`, `slot = "morning"`) and identical `Idempotency-Key` `K_C`, recording per-client start/completion UTC timestamps, HTTP status, and redacted response metadata.
+  3. **Synchronized Dispatch:** On barrier release, both clients simultaneously call `POST /v1/shipments/{awb}/reattempt` with identical payload (`date = D`, `slot = "afternoon"` default in `exp_c.py`, configurable via `--slot`) and identical `Idempotency-Key` `K_C`, recording per-client start/completion UTC timestamps, HTTP status, and redacted response metadata.
   4. **Reconcile:** Query `GET /v1/shipments/{awb}` and capture complete relevant `timeline` entries. (Two `200` responses alone do **not** prove two logical operations; timeline entries and `next_attempt` determine `duplicate_effects_detected`.)
 - **Outcome Criteria:**
   - `PASS`: Both clients cleared the barrier concurrently without accidental serialization or `BrokenBarrierError`, and final TMS state + complete timeline deterministically established whether single execution (`duplicate_effects_detected=False`) or duplicate execution (`duplicate_effects_detected=True`) occurred.

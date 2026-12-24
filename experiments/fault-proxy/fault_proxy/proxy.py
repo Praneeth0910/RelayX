@@ -4,10 +4,12 @@ from datetime import datetime, timezone
 import hashlib
 import http.client
 from pathlib import Path
+import re
 import socket
 import socketserver
 import ssl
 import struct
+import sys
 import threading
 from typing import Any
 import uuid
@@ -18,10 +20,15 @@ from fault_proxy.redaction import (
     redact_body_summary,
     redact_headers,
     redact_path_and_query,
+    scrub_text,
 )
 
 MAX_HEADER_BYTES: int = 65536
 MAX_REQUEST_BODY_BYTES: int = 10 * 1024 * 1024
+
+_HTTP_TOKEN_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+_CONTENT_LENGTH_RE = re.compile(r"[0-9]+")
+_CHUNK_SIZE_RE = re.compile(r"[0-9A-Fa-f]+")
 
 HOP_BY_HOP_HEADERS: frozenset[str] = frozenset(
     {
@@ -30,6 +37,7 @@ HOP_BY_HOP_HEADERS: frozenset[str] = frozenset(
         "proxy-authenticate",
         "proxy-authorization",
         "te",
+        "trailer",
         "trailers",
         "transfer-encoding",
         "upgrade",
@@ -57,7 +65,7 @@ def _extract_host_without_port(host_header_value: str) -> str | None:
             if not remainder.startswith(":"):
                 return None
             port_str = remainder[1:]
-            if not port_str.isdigit():
+            if not port_str or not port_str.isascii() or not port_str.isdigit():
                 return None
             port = int(port_str)
             if port < 1 or port > 65535:
@@ -68,7 +76,7 @@ def _extract_host_without_port(host_header_value: str) -> str | None:
         if raw.count(":") > 1:
             return None
         host_part, port_str = raw.split(":", 1)
-        if not host_part or not port_str.isdigit():
+        if not host_part or not port_str or not port_str.isascii() or not port_str.isdigit():
             return None
         port = int(port_str)
         if port < 1 or port > 65535:
@@ -89,20 +97,58 @@ def _parse_connection_header_tokens(headers: list[tuple[str, str]]) -> set[str]:
     return tokens
 
 
-def _get_header_ci(headers: list[tuple[str, str]], target_name: str) -> str | None:
-    target_lower = target_name.lower()
-    for name, value in headers:
-        if name.lower() == target_lower:
-            return value
-    return None
-
-
 class _HttpParseError(Exception):
     def __init__(self, status: int, reason: str, message: str) -> None:
         super().__init__(message)
         self.status = status
         self.reason = reason
         self.message = message
+
+
+class _HeaderTerminationCheckingFp:
+    def __init__(self, fp: Any) -> None:
+        self._fp = fp
+        self.saw_eof = False
+        self.saw_blank_line = False
+
+    def readline(self, limit: int = -1) -> bytes:
+        line = self._fp.readline(limit)
+        if line == b"":
+            self.saw_eof = True
+        elif line in (b"\r\n", b"\n"):
+            self.saw_blank_line = True
+        else:
+            self.saw_blank_line = False
+        return line
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fp, name)
+
+
+class _StrictHTTPResponse(http.client.HTTPResponse):
+    def begin(self) -> None:
+        if self.headers is not None or self.fp is None:
+            super().begin()
+            return
+        orig_fp = self.fp
+        checked_fp = _HeaderTerminationCheckingFp(orig_fp)
+        self.fp = checked_fp
+        try:
+            super().begin()
+        finally:
+            self.fp = orig_fp
+        if checked_fp.saw_eof or not checked_fp.saw_blank_line:
+            raise http.client.BadStatusLine(
+                "Truncated upstream headers before header terminator"
+            )
+
+
+class _StrictHTTPConnection(http.client.HTTPConnection):
+    response_class = _StrictHTTPResponse
+
+
+class _StrictHTTPSConnection(http.client.HTTPSConnection):
+    response_class = _StrictHTTPResponse
 
 
 def _recv_until(sock: socket.socket, delimiter: bytes, max_bytes: int) -> tuple[bytes, bytes]:
@@ -167,13 +213,18 @@ def _recv_chunked_body(sock: socket.socket, initial: bytes) -> bytes:
         return data
 
     while True:
-        size_line = _read_line().split(b";", 1)[0].strip()
+        raw_chunk_line = _read_line()
+        if b";" in raw_chunk_line:
+            size_bytes = raw_chunk_line.split(b";", 1)[0].rstrip(b" \t")
+        else:
+            size_bytes = raw_chunk_line
         try:
-            chunk_size = int(size_line, 16)
-        except ValueError as exc:
+            size_token = size_bytes.decode("ascii")
+        except UnicodeDecodeError as exc:
             raise _HttpParseError(400, "Bad Request", "Invalid chunk size") from exc
-        if chunk_size < 0:
-            raise _HttpParseError(400, "Bad Request", "Negative chunk size")
+        if not _CHUNK_SIZE_RE.fullmatch(size_token):
+            raise _HttpParseError(400, "Bad Request", "Invalid chunk size")
+        chunk_size = int(size_token, 16)
         if len(out) + chunk_size > MAX_REQUEST_BODY_BYTES:
             raise _HttpParseError(413, "Payload Too Large", "Request body exceeds limit")
         if chunk_size == 0:
@@ -205,18 +256,21 @@ def _read_http_request(
     if len(parts) != 3:
         raise _HttpParseError(400, "Bad Request", "Malformed HTTP request line")
     method, target, version = parts
-    if not method or not version.startswith("HTTP/1."):
-        raise _HttpParseError(400, "Bad Request", "Unsupported HTTP version or method")
+    if not method or not _HTTP_TOKEN_RE.fullmatch(method):
+        raise _HttpParseError(400, "Bad Request", "Invalid HTTP method")
+    if version not in ("HTTP/1.0", "HTTP/1.1"):
+        if version.startswith("HTTP/"):
+            raise _HttpParseError(505, "HTTP Version Not Supported", "Unsupported HTTP version")
+        raise _HttpParseError(400, "Bad Request", "Malformed HTTP version")
 
     headers: list[tuple[str, str]] = []
     for raw_line in lines[1:]:
         if ":" not in raw_line:
             raise _HttpParseError(400, "Bad Request", "Malformed HTTP header")
         name, val = raw_line.split(":", 1)
-        clean_name = name.strip()
-        if not clean_name or any(ch.isspace() for ch in clean_name):
+        if not _HTTP_TOKEN_RE.fullmatch(name):
             raise _HttpParseError(400, "Bad Request", "Invalid HTTP header name")
-        headers.append((clean_name, val.strip()))
+        headers.append((name, val.strip()))
 
     content_lengths = [v for k, v in headers if k.lower() == "content-length"]
     transfer_encodings = [v.lower() for k, v in headers if k.lower() == "transfer-encoding"]
@@ -229,14 +283,12 @@ def _read_http_request(
             raise _HttpParseError(501, "Not Implemented", "Unsupported Transfer-Encoding")
         body = _recv_chunked_body(sock, leftover)
     elif content_lengths:
+        for cl_val in content_lengths:
+            if not _CONTENT_LENGTH_RE.fullmatch(cl_val):
+                raise _HttpParseError(400, "Bad Request", "Invalid Content-Length")
         if len(set(content_lengths)) > 1:
             raise _HttpParseError(400, "Bad Request", "Multiple conflicting Content-Length headers")
-        try:
-            length = int(content_lengths[0])
-        except ValueError as exc:
-            raise _HttpParseError(400, "Bad Request", "Invalid Content-Length") from exc
-        if length < 0:
-            raise _HttpParseError(400, "Bad Request", "Negative Content-Length")
+        length = int(content_lengths[0])
         if length > MAX_REQUEST_BODY_BYTES:
             raise _HttpParseError(413, "Payload Too Large", "Request body exceeds limit")
         body = _recv_exact(sock, leftover, length)
@@ -277,6 +329,41 @@ def _validate_origin_request(
         raise _HttpParseError(400, "Bad Request", "Malformed Host header")
     if extracted_host not in LOOPBACK_HOSTS:
         raise _HttpParseError(403, "Forbidden", "Non-loopback Host header rejected")
+
+    idem_values = [val for name, val in headers if name.lower() == "idempotency-key"]
+    if len(set(idem_values)) > 1:
+        raise _HttpParseError(400, "Bad Request", "Conflicting Idempotency-Key headers")
+
+
+def _safe_append_redacted_log(
+    log_file: Path | None,
+    entry: dict[str, Any],
+    *,
+    context: str,
+) -> None:
+    try:
+        append_redacted_log(log_file, entry)
+    except Exception as exc:
+        print(
+            f"fault_proxy: warning: failed to append redacted log ({context}): "
+            f"{type(exc).__name__}: {scrub_text(str(exc))}",
+            file=sys.stderr,
+        )
+
+
+def _send_proof_persistence_failed_response(sock: socket.socket) -> None:
+    body = b'{"error":"proof_persistence_failed"}\n'
+    response = (
+        "HTTP/1.1 500 Internal Server Error\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+    ).encode("ascii") + body
+    try:
+        sock.sendall(response)
+    except OSError:
+        pass
 
 
 def _send_simple_error_response(
@@ -353,7 +440,19 @@ def _build_client_response_bytes(
         lines.append(f"{name}: {value}")
 
     suppress_body = method == "HEAD" or status in (204, 304) or (100 <= status < 200)
-    if not suppress_body:
+    if method == "HEAD" and status != 204 and not (100 <= status < 200):
+        cl_values = [
+            value.strip()
+            for name, value in upstream_headers
+            if name.lower() == "content-length"
+        ]
+        if (
+            cl_values
+            and all(_CONTENT_LENGTH_RE.fullmatch(v) for v in cl_values)
+            and len(set(cl_values)) == 1
+        ):
+            lines.append(f"Content-Length: {cl_values[0]}")
+    elif not suppress_body:
         lines.append(f"Content-Length: {len(body_bytes)}")
     lines.append("Connection: close")
 
@@ -391,7 +490,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
         try:
             _validate_origin_request(method, target, client_headers)
         except _HttpParseError as exc:
-            append_redacted_log(
+            _safe_append_redacted_log(
                 config.log_file,
                 {
                     "event": "request_rejected",
@@ -402,6 +501,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
                     "status": exc.status,
                     "reason": exc.reason,
                 },
+                context="request_rejected",
             )
             _send_simple_error_response(sock, exc.status, exc.reason, exc.message)
             return
@@ -410,7 +510,10 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
         upstream_path = f"{config.upstream_base_path}{target}" if config.upstream_base_path else target
         log_path = redact_path_and_query(target)
 
-        idempotency_key_raw = _get_header_ci(client_headers, "Idempotency-Key")
+        idempotency_key_raw = next(
+            (v for k, v in forwarded_headers.items() if k.lower() == "idempotency-key"),
+            None,
+        )
         idempotency_key_sha256 = (
             hashlib.sha256(idempotency_key_raw.encode("utf-8")).hexdigest()
             if idempotency_key_raw is not None
@@ -422,14 +525,14 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
         upstream_conn: http.client.HTTPConnection | None = None
         try:
             if config.upstream_scheme == "https":
-                upstream_conn = http.client.HTTPSConnection(
+                upstream_conn = _StrictHTTPSConnection(
                     config.upstream_host,
                     config.upstream_port,
                     timeout=config.connect_timeout_sec,
                     context=ssl.create_default_context(),
                 )
             else:
-                upstream_conn = http.client.HTTPConnection(
+                upstream_conn = _StrictHTTPConnection(
                     config.upstream_host,
                     config.upstream_port,
                     timeout=config.connect_timeout_sec,
@@ -460,7 +563,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
             upstream_body = upstream_resp.read()
             upstream_received_at_utc = _utc_now_iso()
         except TimeoutError:
-            append_redacted_log(
+            _safe_append_redacted_log(
                 config.log_file,
                 {
                     "event": "upstream_timeout",
@@ -471,13 +574,14 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
                     "idempotency_key_sha256": idempotency_key_sha256,
                     "proxy_status": 504,
                 },
+                context="upstream_timeout",
             )
             _send_simple_error_response(
                 sock, 504, "Gateway Timeout", "Upstream timed out before returning a response"
             )
             return
         except (OSError, http.client.HTTPException) as exc:
-            append_redacted_log(
+            _safe_append_redacted_log(
                 config.log_file,
                 {
                     "event": "upstream_error",
@@ -489,6 +593,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
                     "error_type": type(exc).__name__,
                     "proxy_status": 502,
                 },
+                context="upstream_error",
             )
             _send_simple_error_response(
                 sock, 502, "Bad Gateway", "Upstream connection or protocol failure"
@@ -512,7 +617,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
             "request_headers_redacted": request_headers_redacted,
             "upstream_host": config.upstream_host,
             "upstream_status": upstream_status,
-            "upstream_reason": upstream_reason,
+            "upstream_reason": scrub_text(upstream_reason),
             "upstream_headers_redacted": redact_headers(upstream_headers_raw),
             "upstream_body_sha256": hashlib.sha256(upstream_body).hexdigest(),
             "upstream_body_bytes": len(upstream_body),
@@ -525,8 +630,35 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
             "fault_triggered_after_proof": fault_triggered,
         }
 
-        proof_path: Path = write_proof_atomically(config.proof_dir, proof_record)
-        append_redacted_log(
+        try:
+            proof_path: Path = write_proof_atomically(config.proof_dir, proof_record)
+        except Exception as exc:
+            print(
+                f"fault_proxy: error: proof persistence failed for request_id={request_id}: "
+                f"{type(exc).__name__}: {scrub_text(str(exc))}",
+                file=sys.stderr,
+            )
+            _safe_append_redacted_log(
+                config.log_file,
+                {
+                    "event": "proof_persistence_failed",
+                    "request_id": request_id,
+                    "utc_timestamp": utc_timestamp,
+                    "method": method,
+                    "path": log_path,
+                    "idempotency_key_sha256": idempotency_key_sha256,
+                    "upstream_status": upstream_status,
+                    "error_type": type(exc).__name__,
+                    "fault_mode": config.fault_mode,
+                    "fault_triggered_after_proof": False,
+                    "proxy_status": 500,
+                },
+                context="proof_persistence_failed",
+            )
+            _send_proof_persistence_failed_response(sock)
+            return
+
+        _safe_append_redacted_log(
             config.log_file,
             {
                 "event": "upstream_response_captured",
@@ -542,6 +674,7 @@ class _ProxyRequestHandler(socketserver.BaseRequestHandler):
                 "fault_triggered_after_proof": fault_triggered,
                 "proof_file": str(proof_path),
             },
+            context="upstream_response_captured",
         )
 
         if fault_triggered:

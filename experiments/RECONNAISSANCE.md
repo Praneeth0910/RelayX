@@ -10,7 +10,10 @@
 
 ### 1.1 Git State & Commit History
 - **Pre-branch working tree state:** Clean (`git status --short --branch` showed `## main...origin/main` with zero modified or untracked files).
-- **Experiment branch:** `experiment/tms-sandbox-validation` created locally from `main` at `32d1dba` (unpushed, unmerged).
+- **Experiment branch & remote divergence (post-Stage-A commit state):**
+  - `experiment/tms-sandbox-validation` was branched locally from `main` at `32d1dba` (`32d1dbaafdf0750a22d712c5eb4cbfb56d7ca138`) on `2026-12-24 11:53:20 +0530`.
+  - Stage A commit `b1fc89e` (`b1fc89ee9066ad6478f2f9b77f00b0047a621df1`) was committed at `2026-12-24 12:11:34 +0530` (originally written while unpushed) and subsequently pushed to `origin/experiment/tms-sandbox-validation` at `2026-12-24 12:13:17 +0530` (1m43s later).
+  - Local `main` and local tracking ref `refs/remotes/origin/main` remain at `32d1dba`, whereas live `origin` (`git ls-remote origin`) shows `HEAD` and `refs/heads/main` moved ahead to `9a46d6bfa51f4739c46046bf160ddec5843615a4`. `experiment/tms-sandbox-validation` remains unmerged into `main`.
 - **Recent commits on `main`:**
   1. `32d1dba` (2026-12-24 11:27:01 +0530) — `docs: add comprehensive architecture documentation and repository structure specifications` (13 files changed: `README.md`, `ARCHITECTURE.md`, and 11 files in `docs/`).
   2. `5bdd8b0` (2026-12-24 01:55:11 +0530) — `docs: add architecture and workflow diagrams for RelayX` (`docs/diagrams.md`).
@@ -46,22 +49,25 @@ All design specifications live in root Markdown files and `docs/*.md`, while all
 
 ---
 
-## 2. Confirmed TMS Sandbox Contracts (From Repository Docs)
+## 2. Documented & Prior-Observed TMS Sandbox Contracts (Not Verified Live in Stage A)
 
-All contracts below are documented in `docs/tms-integration-spec.md`, `docs/evidence-and-assumptions.md`, `docs/safety-and-policy.md`, `docs/deployment-and-observability.md`, and `.env.example`. They have **not** yet been re-executed live in this experiment branch during Stage A.
+All contracts below are drawn from repository documentation (`docs/tms-integration-spec.md`, `docs/evidence-and-assumptions.md`, `docs/safety-and-policy.md`, `docs/deployment-and-observability.md`, and `.env.example`). **Zero live TMS requests were executed during Stage A**; these items must not be treated as experimentally verified in Stage A and are separated below by evidence tier:
+- **Tier 1 (Documented Pilot/Spec Contract):** Base URL, `Authorization: Bearer <key>`, 30 req/min limit, IST date/slot rules (`docs/tms-integration-spec.md` header block & §6, `docs/safety-and-policy.md` §3, `docs/deployment-and-observability.md` §3).
+- **Tier 3 (Prior Interactive Sandbox Observations):** Response fields and single-attempt `REATTEMPT_SCHEDULED` behavior previously observed in `docs/evidence-and-assumptions.md` §4 and `docs/tms-integration-spec.md` §4.
+- **Tier 4 (Unproven / Pending Stage B Verification):** `POST /v1/sandbox/ndr` full response schema beyond identifiers, `GET /v1/ndr?awb={awb}` shape, lost-response-after-commit reconciliation, idempotency payload-conflict handling, and concurrent duplicate execution (`docs/evidence-and-assumptions.md` §5, `docs/tms-integration-spec.md` §7).
 
-### 2.1 Base URL, Authentication & Rate Limits
-- **Base URL:** `https://d2fx6o52qv8n2b.cloudfront.net` (`TMS_BASE_URL` in `.env.example` and `docs/tms-integration-spec.md`).
-- **Authentication Header:** **`Authorization: Bearer <key>`** (verified in `docs/tms-integration-spec.md` §0 and `docs/deployment-and-observability.md` §3 — **NOT** `X-API-Key`).
-- **Rate Limits:** **30 requests/minute per API key** (`429 Too Many Requests` returns a `Retry-After` header). Transient `5xx` (e.g., `500`) errors are documented as observed in the sandbox. Safe harness/application target is **`24` req/min** (`TMS_RPM_LIMIT=24` in `.env.example`).
+### 2.1 Base URL, Authentication & Rate Limits (Tier 1 Documented Spec)
+- **Base URL:** `https://d2fx6o52qv8n2b.cloudfront.net` (`TMS_BASE_URL` in `.env.example` and `docs/tms-integration-spec.md` header block).
+- **Authentication Header:** **`Authorization: Bearer <key>`** (documented in `docs/tms-integration-spec.md` header block and `docs/deployment-and-observability.md` §3 — **NOT** `X-API-Key`).
+- **Rate Limits:** **30 requests/minute per API key** (`429 Too Many Requests` returns a `Retry-After` header). Transient `5xx` (e.g., `500`) errors are documented as prior sandbox observations (`docs/evidence-and-assumptions.md` §4). Safe harness/application target is **`24` req/min** (`TMS_RPM_LIMIT=24` in `.env.example`).
 
-### 2.2 Target Endpoints for Sandbox Validation
-| Method | Endpoint | Purpose & Contract | Idempotency / Notes |
+### 2.2 Target Endpoints for Sandbox Validation (Tier 1 / Tier 3 / Tier 4 Separation)
+| Method | Endpoint | Documented Contract (Tier 1) & Prior Observations (Tier 3) | Tier 4 Unproven / Pending Stage B Verification |
 |---|---|---|---|
-| `POST` | `/v1/sandbox/ndr` | Create synthetic NDR record for testing. Documented payload: `{"reason_code": "...", "language": "...", "customer_name": "..."}`. | Exact response fields beyond NDR/AWB identifiers remain to be verified live in Stage B. |
-| `GET` | `/v1/ndr` | Read NDR feed (`?status=open&page=1&per_page=50`) or single-AWB lookup (`?awb={awb}`). Envelope: `data`, `next_page`, `page`, `per_page`, `total`. Record fields: `ndr_id`, `awb`, `brand`, `reason_code`, `courier_remark`, `attempt_no`, `attempted_at`, `payment_mode`, `cod_amount`, `customer`, `address`, `items`. | Open question from `docs/tms-integration-spec.md` §7: whether `GET /v1/ndr?awb={awb}` returns a list or single object. |
-| `GET` | `/v1/shipments/{awb}` | Authoritative shipment state and timeline. Documented fields: `awb`, `brand`, `address`, `cod_amount`, `next_attempt`, `opted_out`, `payment_mode`, `status`, `timeline` (items with `at`, `event`, `detail`). | Used for pre-write baseline verification and post-write / post-fault reconciliation. |
-| `POST` | `/v1/shipments/{awb}/reattempt` | Schedule delivery reattempt. Payload: `{"date": "YYYY-MM-DD", "slot": "morning\|afternoon\|evening", "note": "..."}`. | Requires `Idempotency-Key` header. Documented response: `status=REATTEMPT_SCHEDULED`, `next_attempt.date`, `next_attempt.slot`; appends `REATTEMPT_SCHEDULED` to `timeline`. |
+| `POST` | `/v1/sandbox/ndr` | Tier 1 payload: `{"reason_code": "...", "language": "...", "customer_name": "..."}`. Provisioning default for Stage B: `reason_code="FUTURE_DELIVERY_REQUESTED"`, `language="en"`. | Exact response schema beyond NDR/AWB identifiers remains unproven (Tier 4) and must be verified live in Stage B. |
+| `GET` | `/v1/ndr` | Tier 1/3 feed (`?status=open&page=1&per_page=50`) or single-AWB lookup (`?awb={awb}`). Prior-observed envelope: `data`, `next_page`, `page`, `per_page`, `total`; record fields: `ndr_id`, `awb`, `brand`, `reason_code`, `courier_remark`, `attempt_no`, `attempted_at`, `payment_mode`, `cod_amount`, `customer`, `address`, `items`. | Open question from `docs/tms-integration-spec.md` §7 (Tier 4): whether `GET /v1/ndr?awb={awb}` returns a list or single object, plus nullable/optional field edge cases. |
+| `GET` | `/v1/shipments/{awb}` | Tier 3 prior-observed shipment state & timeline fields: `awb`, `brand`, `address`, `cod_amount`, `next_attempt`, `opted_out`, `payment_mode`, `status`, `timeline` (items with `at`, `event`, `detail`). | Whether `GET /v1/shipments/{awb}` exposes sufficient evidence to disambiguate every write/fault mode in Stage B. |
+| `POST` | `/v1/shipments/{awb}/reattempt` | Tier 1 payload: `{"date": "YYYY-MM-DD", "slot": "morning\|afternoon\|evening", "note": "..."}` with `Idempotency-Key` header. Tier 3 prior observation: `status=REATTEMPT_SCHEDULED`, `next_attempt.date`, `next_attempt.slot`; appends `REATTEMPT_SCHEDULED` to `timeline`. | Tier 4 unproven: lost-response-after-commit recovery, same-key payload-conflict behavior, concurrent duplicate dispatch semantics, and key TTL/scope. |
 
 ### 2.3 IST Date & Slot Rules (`docs/tms-integration-spec.md` §6, `docs/safety-and-policy.md` §3)
 - **Timezone:** Server-side `Asia/Kolkata` (IST, UTC+05:30).
