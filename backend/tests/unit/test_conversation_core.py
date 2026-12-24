@@ -321,6 +321,59 @@ def test_positive_lookup_for_another_pincode_cannot_authorize_address_action() -
     assert decision.action_ready is False
 
 
+def test_reattempt_window_uses_ist_date_not_utc_date() -> None:
+    # 2026-12-24 20:00 UTC is already 2026-12-25 in Asia/Kolkata.
+    local_next_day = datetime(2026, 12, 24, 20, 0, tzinfo=UTC)
+    accepted = validate_reattempt(
+        date(2026, 12, 25),
+        ReattemptSlot.MORNING,
+        now=local_next_day,
+    )
+    past = validate_reattempt(
+        date(2026, 12, 24),
+        ReattemptSlot.MORNING,
+        now=local_next_day,
+    )
+    assert accepted.valid
+    assert past.code is ValidationCode.DATE_IN_PAST
+
+
+def test_cod_prepaid_requires_explicit_confirmation_and_brand_allowlist() -> None:
+    proposed = evaluate_conversation(
+        context(
+            NdrReasonCode.COD_NOT_READY.value,
+            allowed=frozenset({ActionType.PREPAID}),
+        ),
+        extraction(CustomerIntent.PREPAID_INTEREST),
+        now=NOW,
+    )
+    confirmed = evaluate_conversation(
+        context(
+            NdrReasonCode.COD_NOT_READY.value,
+            allowed=frozenset({ActionType.PREPAID}),
+            confirmation=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
+        ),
+        extraction(CustomerIntent.PREPAID_INTEREST),
+        now=NOW,
+    )
+    blocked = evaluate_conversation(
+        context(
+            NdrReasonCode.COD_NOT_READY.value,
+            confirmation=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
+        ),
+        extraction(CustomerIntent.PREPAID_INTEREST),
+        now=NOW,
+    )
+    assert proposed.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+    assert proposed.action_ready is False
+    assert confirmed.kind is DecisionKind.ACTION_READY
+    assert confirmed.proposed_action is ActionType.PREPAID
+    assert blocked.kind is DecisionKind.ESCALATE_TO_HUMAN
+    assert blocked.action_ready is False
+
+
 def test_customer_refusal_requires_one_clarification_then_confirmation() -> None:
     refusal = extraction(CustomerIntent.FIRM_REFUSAL)
     base = context(
