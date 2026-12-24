@@ -59,3 +59,16 @@ The design explicitly avoids assuming a webhook signature format, delivery ID, r
 ## 6. Next gate
 
 Obtain owner/engineering review of ADR-007 and resolve provider-dependent questions with authoritative contract evidence. After that, implement the smallest Phase 2B slice with offline fixtures and PostgreSQL tests. Keep webhook and poll workers disabled until the acceptance matrix in ADR-007 is met.
+
+
+## 7. Design-branch validation — 2026-12-24
+
+Tested branch head: `0278b36ba3e7296ae14b2cff4364b8734c0ebe4e`.
+
+- **Phase 2 TMS read-client CI:** [run 51574864858](https://github.com/Praneeth0910/RelayX/actions/runs/51574864858) — SUCCESS; compile, Ruff lint/format, 59 unit/contract tests (1 warning, 0 failures/errors), base fetch and diff check all passed.
+- **Phase 1 PostgreSQL CI:** [run 51574864816](https://github.com/Praneeth0910/RelayX/actions/runs/51574864816) — SUCCESS; fresh PostgreSQL 16 migration, idempotence, Alembic head, compile, Ruff, 67 unit/PostgreSQL tests (1 warning, 0 failures/errors), base fetch and diff check passed.
+- **Phase 0 offline regression:** [run 51574864730](https://github.com/Praneeth0910/RelayX/actions/runs/51574864730) — SUCCESS on Ubuntu and Windows. Each platform passed 4 documentation contract tests, canonical-state validator, 20 loopback-guarded proxy tests, and diff check.
+- The warnings are existing toolchain deprecations (Starlette/httpx in Python tests and GitHub Actions Node.js 20 deprecation); no test failures.
+- These checks validate repository compatibility and existing foundations only. They do not establish webhook trust, provider event identity, polling completeness, secret-manager behavior, live TMS rate compliance or PII handling against real provider payloads.
+
+**Disposition:** PR #7 is ready for design review. Phase 2B runtime implementation remains blocked pending provider/owner decisions listed in ADR-007.
