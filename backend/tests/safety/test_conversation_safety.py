@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime
 
+import pytest
 from app.domain.conversation import (
     AddressCorrectionFields,
     ConversationExtraction,
@@ -16,7 +17,6 @@ from app.services.conversations.engine import (
     DecisionKind,
     evaluate_conversation,
 )
-import pytest
 
 
 def _extraction(intent: CustomerIntent) -> ConversationExtraction:

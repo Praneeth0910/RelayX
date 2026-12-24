@@ -3,7 +3,6 @@
 import json
 
 import pytest
-
 from app.domain.conversation import ConversationExtraction, NdrReasonCode, SupportedLanguage
 from app.integrations.llm.client import (
     ConversationInterpreter,
