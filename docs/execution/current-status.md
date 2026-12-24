@@ -16,7 +16,9 @@
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
 | Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
-| Phase 2B outbox lease/recovery | IN PROGRESS — MERGED / VALIDATION FOLLOW-UP | PR #11 merged before backend CI passed formatting; PR #12 open with Ruff corrections and fresh exact-head checks pending. Not technically accepted. |\n| Phase 2B outbox lease/recovery | READY FOR OWNER REVIEW — PR #13 CI GREEN | Exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`: PostgreSQL/backend 82 passed; Phase 2 69 passed; Phase 0 Ubuntu/Windows passed. PR #13 remains open. |\n| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
+| Phase 2B outbox lease/recovery | ACCEPTED / MERGED | PR #13 merged at `225b0a770e74b963090561371b2e58c59187854a`; 82 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. Docs-only PR #14 merged at `47621e3552b594a7d50ac24efce6614d6e5840d4`. |
+
+| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
 | 300-case evaluation harness | NOT STARTED | Dataset is described; no runnable evaluator claimed |
@@ -24,7 +26,7 @@
 
 ## Repository and merge state
 
-- **Current main:** `11ae270bb7af1fe2e546041cb2571289684b260e` (PR #11 merge commit; PR #10 and earlier phases are in history).
+- **Current main:** `47621e3552b594a7d50ac24efce6614d6e5840d4` (PR #14 documentation-sync merge commit; PR #13 and all prior phases are in history).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -147,3 +149,12 @@ PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed the full che
 - Phase 0 run [51584572131](https://github.com/Praneeth0910/RelayX/actions/runs/51584572131): Ubuntu and Windows offline suites passed.
 
 The outbox lease/recovery implementation is ready for owner review. PR #13 remains open; it has not been merged. Do not enable a consumer or external side effect until the owner accepts this PR and the later consumer's idempotency/fencing contract is separately reviewed.
+
+
+## Provider-contract evidence gate — 2026-12-24
+
+The internal Phase 2B persistence and outbox lease/recovery increments are accepted, merged and CI-validated. Public Delhivery B2C documentation has been reviewed, but it does not establish all account-specific contracts required to enable the source adapters. See [Phase 2B provider-contract evidence report](phase-2b-provider-contract-evidence.md).
+
+A material interface mismatch needs owner confirmation: the repository's local TMS spec describes a CloudFront base URL, Bearer authentication and page-number NDR read feed; the public Delhivery B2C NDR page describes an asynchronous action API returning a UPL ID, while the public webhook page describes AWB-level shipment scan push. The CloudFront service may be an intentional proxy or sandbox wrapper; this must be confirmed rather than guessed.
+
+**Current disposition:** no webhook receiver, poller or secret resolver is enabled. Provider authentication, tenant binding, delivery/replay semantics, stable event identity, NDR read-source/feed and polling completeness remain BLOCKED pending account-specific documentation from the Delhivery POC. No live calls, credentials, webhook registration, customer messages or TMS writes were used.

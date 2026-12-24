@@ -165,3 +165,18 @@ The first adapter increment is implemented on `phase/2-tms-read-client` and CI-v
 - No TMS write path or synthetic shipment/provisioning action.
 
 Do not treat this offline adapter verification as provider contract verification. Open questions in Section 7 remain open until separately verified and documented.
+
+
+## 9. Public-provider-contract reconciliation — 2026-12-24
+
+The local spec above describes the RelayX integration interface used by the Phase 2A client. Its CloudFront host, Bearer authorization and page-number NDR read feed are not independently proven to be Delhivery's native public B2C API contract.
+
+Public official Delhivery references reviewed:
+- [Webhook Functionality](https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality): shipment-status scan push and document push are separate webhook configurations; the client supplies endpoint URL and authorization details; Delhivery performs technical testing before release. The public material reviewed does not specify a cryptographic signature scheme, stable event ID, replay policy, delivery retry schedule or acknowledgement contract.
+- [NDR API](https://one.delhivery.com/developer-portal/document/b2c/detail/ndr-api): an asynchronous NDR action API for RE-ATTEMPT and PICKUP_RESCHEDULE that returns a UPL/request ID, with a GET status API for that UPL ID. This is not a documented page-number NDR event feed.
+- [Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1): full API contracts and test execution are accessed through authenticated Delhivery One.
+- [API Token Generation](https://help.delhivery.com/docs/api-token-generation) and [B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq): API tokens are specific to a client/account and environment; the public NDR example uses `Authorization: Token`.
+
+These public pages are not sufficient to change RelayX's adapter. Obtain account-specific provider materials and confirm whether the CloudFront host is a RelayX wrapper, test gateway or direct integration host. Keep webhook/polling adapters disabled until the exact event schema, authorization, stable identity, replay/acknowledgement, cursor/completeness and rate-limit contracts are verified.
+
+See [Phase 2B provider-contract evidence report](execution/phase-2b-provider-contract-evidence.md).

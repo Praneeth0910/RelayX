@@ -102,3 +102,10 @@ PR #10 is the final formatting follow-up, exact head `b7a3c536ec7de3febae10c37b4
 PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1` after its exact tested head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` passed PostgreSQL/backend (78 tests), Phase 2 (69 tests), and Phase 0 Ubuntu/Windows checks.
 
 The next internal increment, on `phase/2b-outbox-lease-lifecycle`, implements database-clock lease claims, `FOR UPDATE SKIP LOCKED`, fencing-token recovery, guarded completion, retry scheduling and dead-letter handling. This remains queue-state machinery only; no downstream consumer or external side effect is enabled.
+
+
+## 12. Public provider-contract review and adapter disposition — 2026-12-24
+
+The internal Phase 2B persistence and outbox lease/recovery increments are merged and CI-validated. Public Delhivery B2C documentation has been reviewed, but does not resolve the account-specific webhook trust/replay, stable event identity, NDR read-feed/cursor or secret-resolution requirements. The public NDR API is documented as an asynchronous action API returning a UPL ID, not as the page-number read feed in the local RelayX TMS spec. The CloudFront endpoint's role remains unconfirmed.
+
+See [Phase 2B provider-contract evidence](phase-2b-provider-contract-evidence.md). No webhook receiver, poller, secret resolver or live provider call has been implemented. Keep adapters disabled until authoritative account-specific documentation is supplied and reviewed.

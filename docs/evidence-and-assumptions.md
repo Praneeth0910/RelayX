@@ -74,3 +74,25 @@ flowchart LR
 - [discovery.md](discovery.md) — open client questions
 - [tms-integration-spec.md](tms-integration-spec.md) — observed contracts and open API questions
 - [evaluation.md](evaluation.md) — dataset breakdown and acceptance tests
+
+
+## 7. Public provider documentation vs. account-specific RelayX integration contract — 2026-12-24
+
+### Publicly documented
+- Delhivery B2C Webhook Functionality describes AWB-level shipment-status scan push and separate document push. It says clients submit endpoint URL and authorization details through a webhook requirement document and the provider tests before production release. See [official webhook page](https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality).
+- Delhivery B2C NDR API describes asynchronous RE-ATTEMPT/PICKUP_RESCHEDULE action requests, returning a UPL/request ID, with a GET status lookup by UPL. This is not a paginated NDR read feed. See [official NDR API page](https://one.delhivery.com/developer-portal/document/b2c/detail/ndr-api).
+- The [Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1) directs account users to authenticated Delhivery One for detailed request/response contracts and API testing.
+- Public [API Token Generation](https://help.delhivery.com/docs/api-token-generation) and [B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq) describe client/account/environment-specific tokens. The public NDR example uses `Authorization: Token`.
+
+### RelayX local integration spec — observed, provider mapping unverified
+- Local adapter spec records CloudFront origin `https://d2fx6o52qv8n2b.cloudfront.net`, Bearer authorization and GET NDR page feed with `page`, `per_page` and `next_page`.
+- These details are grounded in the local repository contract, but the public sources reviewed do not identify the CloudFront service or prove it is the same interface as the direct Delhivery B2C public API.
+- It could be a custom proxy/sandbox wrapper. This remains a hypothesis until confirmed by the owner/account POC.
+
+### Not established by public pages reviewed
+- Webhook signature algorithm, canonical signed bytes, timestamp/nonce validation or key rotation.
+- Stable delivery/event identifier, redelivery policy, replay semantics, order guarantee, response timeout and acknowledgement behavior.
+- A stable snapshot/cursor/watermark for the page-number NDR feed.
+- Account-specific reason/status mappings, identity-critical field semantics, or trusted tenant/account secret binding.
+
+**Action:** keep source adapters disabled. Obtain the CloudFront OpenAPI and account-specific Scan Push Webhook Requirement Document, plus a provider-confirmed NDR read-feed and event-identity contract. Do not infer these from a public NDR write/action endpoint or from the local proxy spec alone.
