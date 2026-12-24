@@ -363,7 +363,7 @@ def test_expired_permit_becomes_unknown_and_is_never_redispatched(
         count = recover_expired_action_leases(
             session,
             scenario.tenant_id,
-            now=now + timedelta(seconds=16),
+            now=now + timedelta(seconds=2),
         )
         assert count == 1
 
@@ -1109,7 +1109,7 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
             controls=controls,
             global_writes_enabled=True,
             dry_run=False,
-            now=now + timedelta(seconds=2),
+            now=now + timedelta(seconds=16),
         )
         assert follow_up.status is DispatchClaimStatus.CLAIMED
         assert follow_up.lease is not None
