@@ -193,7 +193,8 @@ This follow-up is being developed on `phase/0-security-hardening`, based on the 
 
 ### Validation state
 
-- Workflow run: [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), initially observed IN_PROGRESS for commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`. Refresh the run and later runs before recording final status.
+- First workflow run: [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), tested commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`. Both Ubuntu and Windows jobs failed at the child-process output sentinel after compile succeeded; unittest discovery was not reached. The child probes themselves returned the success phrase, but the parent asserted the old phrase.
+- Fix: `62c010627f4328ad4e03417277d486ed1877ed16` updates the parent assertion to match the new child phrase. A fresh CI run must pass on the corrected code before the changes are accepted.
 - This report does not claim the new regression or sendmsg probes passed until CI completes on the final PR head.
 - A direct local clone attempt from this execution environment failed at DNS resolution for github.com; no local test result is claimed from that attempt.
 - No live TMS calls, synthetic shipments, external writes, credentials, migrations or application implementation were used.
