@@ -79,7 +79,7 @@ class Brand(Base, UUIDPrimaryKey, UpdatedAt):
         JSONB,
         nullable=False,
         default=lambda: ["en", "hi", "hinglish", "ta"],
-        server_default=text("'[\"en\",\"hi\",\"hinglish\",\"ta\"]'::jsonb"),
+        server_default=text('\'[\\"en\\",\\"hi\\",\\"hinglish\\",\\"ta\\"]\'::jsonb'),
     )
     config: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
@@ -136,16 +136,17 @@ class NdrEvent(Base, UUIDPrimaryKey, CreatedAt):
     __tablename__ = "ndr_events"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_ndr_events_tenant_id"),
+        UniqueConstraint("tenant_id", "id", "shipment_id", name="uq_ndr_events_tenant_id_shipment"),
         UniqueConstraint(
-            "tenant_id", "id", "shipment_id", name="uq_ndr_events_tenant_id_shipment"
-        ),
-        UniqueConstraint(
-            "tenant_id", "shipment_id", "dedupe_fingerprint",
+            "tenant_id",
+            "shipment_id",
+            "dedupe_fingerprint",
             name="uq_ndr_events_tenant_shipment_fingerprint",
         ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"], ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id"],
+            ["shipments.tenant_id", "shipments.id"],
             ondelete="CASCADE",
         ),
         CheckConstraint("source IN ('WEBHOOK','POLL')", name="source_valid"),
@@ -260,7 +261,9 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
             unique=True,
             postgresql_where=text("provider_message_id IS NOT NULL"),
         ),
-        Index("ix_messages_tenant_conversation_created", "tenant_id", "conversation_id", "created_at"),
+        Index(
+            "ix_messages_tenant_conversation_created", "tenant_id", "conversation_id", "created_at"
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
@@ -284,7 +287,9 @@ class ConversationOutcome(Base, UUIDPrimaryKey, CreatedAt):
             ["conversations.tenant_id", "conversations.id"],
             ondelete="CASCADE",
         ),
-        CheckConstraint("confidence IS NULL OR confidence BETWEEN 0 AND 1", name="confidence_valid"),
+        CheckConstraint(
+            "confidence IS NULL OR confidence BETWEEN 0 AND 1", name="confidence_valid"
+        ),
         Index("ix_outcomes_conversation_created", "tenant_id", "conversation_id", "created_at"),
     )
 
@@ -303,7 +308,8 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
         UniqueConstraint("tenant_id", "idempotency_key", name="uq_actions_tenant_idempotency"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"], ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id"],
+            ["shipments.tenant_id", "shipments.id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -349,16 +355,21 @@ class ActionAttempt(Base, UUIDPrimaryKey, CreatedAt):
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_action_attempts_tenant_id"),
         UniqueConstraint(
-            "tenant_id", "action_id", "attempt_no",
+            "tenant_id",
+            "action_id",
+            "attempt_no",
             name="uq_action_attempts_tenant_action_attempt_no",
         ),
         UniqueConstraint(
-            "tenant_id", "action_id", "id",
+            "tenant_id",
+            "action_id",
+            "id",
             name="uq_action_attempts_tenant_action_id",
         ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
+            ["tenant_id", "action_id"],
+            ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
         CheckConstraint("attempt_no > 0", name="attempt_no_positive"),
@@ -381,7 +392,8 @@ class ActionAttemptEvent(Base, UUIDPrimaryKey, CreatedAt):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "attempt_id"], ["action_attempts.tenant_id", "action_attempts.id"],
+            ["tenant_id", "attempt_id"],
+            ["action_attempts.tenant_id", "action_attempts.id"],
             ondelete="RESTRICT",
         ),
         CheckConstraint(
@@ -435,11 +447,13 @@ class OutboxEvent(Base, UUIDPrimaryKey, CreatedAt, UpdatedAt):
         UniqueConstraint("tenant_id", "dedupe_key", name="uq_outbox_tenant_dedupe"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
+            ["tenant_id", "action_id"],
+            ["actions.tenant_id", "actions.id"],
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "message_id"], ["messages.tenant_id", "messages.id"],
+            ["tenant_id", "message_id"],
+            ["messages.tenant_id", "messages.id"],
             ondelete="CASCADE",
         ),
         CheckConstraint(
@@ -484,7 +498,8 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "ndr_event_id"], ["ndr_events.tenant_id", "ndr_events.id"],
+            ["tenant_id", "ndr_event_id"],
+            ["ndr_events.tenant_id", "ndr_events.id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -500,7 +515,9 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
         Index("ix_timeline_tenant_shipment_occurred", "tenant_id", "shipment_id", "occurred_at"),
         Index(
             "uq_timeline_external_hash",
-            "tenant_id", "shipment_id", "external_event_hash",
+            "tenant_id",
+            "shipment_id",
+            "external_event_hash",
             unique=True,
             postgresql_where=text("external_event_hash IS NOT NULL"),
         ),
