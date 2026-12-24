@@ -395,6 +395,30 @@ def test_identity_provider_outage_is_distinguished_from_invalid_token(
         verify_operator_token(token, operator_settings(), jwks_client=OfflineJwks())
 
 
+def test_current_operator_maps_jwks_outage_to_sanitized_503(
+    monkeypatch: pytest.MonkeyPatch,
+    rsa_key: rsa.RSAPrivateKey,
+) -> None:
+    class OfflineJwks:
+        def get_signing_key_from_jwt(self, token: str) -> SimpleNamespace:
+            raise jwt.PyJWKClientConnectionError("network details must not reach the client")
+
+    monkeypatch.setattr(operator_auth, "_get_jwks_client", lambda jwks_url: OfflineJwks())
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(settings=operator_settings()))
+    )
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer",
+        credentials=make_token(rsa_key),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        get_current_operator(request, credentials)
+
+    assert exc.value.status_code == 503
+    assert "network details" not in exc.value.detail
+
+
 def test_jwks_client_has_bounded_cache_and_network_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
 
@@ -481,7 +505,10 @@ def test_existing_tenant_hs256_verifier_is_preserved_and_separate(
         SECRET.get_secret_value(),
         algorithm="HS256",
     )
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(settings=settings)),
+        headers={"X-Tenant-ID": str(uuid4())},
+    )
     credentials = HTTPAuthorizationCredentials(
         scheme="Bearer",
         credentials=tenant_token,
