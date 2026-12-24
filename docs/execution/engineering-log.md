@@ -7,10 +7,10 @@
 - Repository: `Praneeth0910/RelayX`
 - Default branch: `main`
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase branches: `phase/0-security-hardening` (merged) and `phase/1-backend-foundation` (current)
-- Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase 1: IN PROGRESS on phase/1-backend-foundation
-- Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
+- Phase branches: Phase 0 security hardening, Phase 1 backend foundation and Phase 2A read-only TMS client are merged; current work is `phase/2b-ingestion-contract-gate`.
+- Phase 1 PR #5: merged at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`.
+- Phase 2A PR #6: merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`.
+- Current status: Phase 0, Phase 1 and Phase 2A accepted/merged; Phase 2B is a proposed ingestion contract/schema gate.
 
 ## Engineering operating contract
 
@@ -313,3 +313,14 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **ADR-007:** proposed boundary separating NDR feed records from shipment Scan Push, defining identity/secret/pagination/outbox prerequisites, and keeping webhooks disabled until account-specific auth/replay contracts are confirmed.
 - **No external operations:** no live TMS calls, API keys, webhook registration, polling, NDR inserts, shipment creation, customer messaging or TMS writes.
 - **Next:** resolve the NDR id/timestamp/page semantics, secret and AWB HMAC resolver, NDR outbox ownership, checkpoint strategy and Scan Push auth/delivery contract before implementing Phase 2B runtime.
+
+
+### 2026-12-24 — Phase 2B contract gate started from Phase 2A merge
+
+- **Base main:** 4910d726f3f2b7335f4f082a02c73d4001462c48.
+- **Branch:** phase/2b-ingestion-contract-gate.
+- **Phase 2A state:** PR #6 reviewed and merged by owner; read-only TMS client accepted.
+- **Provider research:** official Delhivery One webhook/FAQ pages and API Token Generation guidance reviewed. Scan Push is a shipment scan/status feed, not an NDR reason feed. Provider states a failed scan is retried immediately; after a second failure, the scan cannot be manually re-pushed and Track API is needed to recover current status. Public docs ask the client to provide endpoint/auth details but do not publish a signature algorithm, stable event ID or replay window.
+- **Schema finding:** the existing NdrEvent stores nullable external_ndr_id plus mandatory dedupe_fingerprint/payload_hash. Identity and attempted_at semantics are not confirmed. Shipment AWB lookup requires a dedicated tenant HMAC key and resolver. Current OutboxEvent supports Action/Message ownership only; NDR insert plus downstream intent cannot currently be atomic.
+- **Decision:** ADR-007 proposes a strict separation: only validated NDR feed records create NdrEvent; Scan Push may enrich shipment timeline only after its account contract is confirmed. No receiver or poller is implemented.
+- **Next:** owner review of ADR-007, provider POC requirement document, then schema and identity work before persistent NDR ingestion.
