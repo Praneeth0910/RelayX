@@ -79,7 +79,7 @@ class Brand(Base, UUIDPrimaryKey, UpdatedAt):
         JSONB,
         nullable=False,
         default=lambda: ["en", "hi", "hinglish", "ta"],
-        server_default=text('\'[\\"en\\",\\"hi\\",\\"hinglish\\",\\"ta\\"]\'::jsonb'),
+        server_default=text('\'["en","hi","hinglish","ta"]\'::jsonb'),
     )
     config: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
