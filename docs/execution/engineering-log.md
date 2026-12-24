@@ -9,8 +9,8 @@
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
 - Phase branches: `phase/0-security-hardening` (merged), `phase/1-backend-foundation` (merged), `phase/2-tms-read-client` (merged via PR #6), and `phase/2b-ingestion-contracts` (current design preflight)
 - Phase 0 baseline PR #2 and Phase 0 hardening PR #3/#4 are merged into `main`.
-- Phase 1 PR #5 is merged; Phase 2A PR #6 is merged to `main` at `4910d726f3f2b7335f4f082a02c73d4001462c48`.
-- Current status: Phase 0/1 accepted; Phase 2A accepted/merged; Phase 2B design-only preflight in progress. Phase 2B runtime ingestion remains blocked pending provider contract and security decisions.
+- Phase 1 PR #5, Phase 2A PR #6 and Phase 2B design PR #7 are merged. PR #7 merge commit is `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`.
+- Current status: Phase 0/1 and Phase 2A accepted; Phase 2B internal durable-ingestion core is owner-authorized and under implementation on `phase/2b-durable-ingestion-core`. Provider-facing webhook/poll adapters remain gated by ADR-007.
 
 ## Engineering operating contract
 
@@ -330,3 +330,35 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Phase 0 offline regression:** [51575112289](https://github.com/Praneeth0910/RelayX/actions/runs/51575112289) — SUCCESS on Ubuntu and Windows; each passed 4 doc tests, canonical-state validation, 20 proxy tests and whitespace check.
 - This is documentation/design validation only. No webhook/polling runtime, schema migration, live TMS call, key, customer payload or write was used.
 - PR #7 remains draft for owner/engineering review. The runtime gate remains blocked under ADR-007.
+
+
+### 2026-12-24 — Phase 2B owner approval, source audit and durable ingestion core
+
+**Owner authorization and merge audit**
+- Re-audited the live GitHub repository, branch pointer, PR history, repository tree, ADR-007, migration baseline, ORM models, TMS client, route/worker placeholders, and CI workflow definitions.
+- Verified PR #5, PR #6 and PR #7 are merged. PR #7 merged at 2026-12-24 11:31:41 UTC; current main was 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7.
+- PR #7's CI families passed on its reviewed head: Phase 2 (59 tests), Phase 1/PostgreSQL (67 tests), and Phase 0 Ubuntu/Windows offline regressions. These are PR-head checks; no separate push workflow run was present for the merge commit itself.
+- The main branch is not protected. New work remains on a feature branch and is submitted through a PR; no direct main write or PR merge was performed.
+- The owner explicitly approved ADR-007 in the current conversation and authorized implementation of the internal core. This does not establish provider guarantees or authorize external side effects.
+
+**Engineering decisions**
+1. Keep provider-facing webhook and polling adapters disabled. Current provider material does not establish signed bytes/algorithm, tenant endpoint binding, replay/acknowledgement, cross-source stable event ID, or stable poll snapshot/cursor semantics.
+2. Do not reuse Phase 1 outbox_events. Its Action/Message XOR invariant is intentional; NDR ingestion receives a separate outbox.
+3. Keep Phase 1 migration 0001 and frozen schema snapshot immutable. Add forward migration 0002_phase2b_ingestion only.
+4. Store key version beside the selected NDR fingerprint. Generate tenant-domain-separated HMAC fingerprints across active key versions so rotation can overlap without reinserting an event.
+5. Store an append-only, PII-minimal ndr_ingestion_receipts entry for accepted, duplicate and conflicting source observations. Do not store raw provider payload or AWB in the receipt/outbox.
+6. Stage canonical NdrEvent, receipt and one NDR outbox row in the caller's tenant-scoped transaction. The service never commits; source acknowledgement/checkpoint advancement must wait for commit.
+7. Treat the normalized payload hash as a conflict/equality signal, not as event identity. An identity collision with different normalized fields is recorded as CONFLICT and creates no second work item.
+8. Preserve Phase 3 as the first TMS-write-capable phase. Phase 2B creates only internal durable ingestion intent.
+
+**Implemented on phase/2b-durable-ingestion-core**
+- Added the Phase 2B migration for fingerprint_key_version, ndr_ingestion_receipts and ndr_ingestion_outbox, including tenant RLS ENABLE + FORCE, tenant policies, append-only receipt trigger and table-specific grants/revokes.
+- Added ORM models and constraints for receipt dispositions, queue statuses/leases, completion time, indexes and tenant/event foreign keys.
+- Added versioned tenant-domain-separated HMAC fingerprint and normalized-payload hash helpers. Timestamp fields in normalized hashes are converted to UTC.
+- Added NdrIngestionCandidate validation and a transaction-owned record_ndr_event service with active-key overlap lookup, tenant context verification, concurrent insert recovery, duplicate/conflict classification, receipt writes and one outbox row for a newly accepted event.
+- Added model/migration/identity unit test updates and PostgreSQL integration coverage for forced RLS, duplicate/conflict classification, one-outbox behavior, tenant isolation and append-only receipt enforcement.
+
+**Not implemented / remaining gates**
+- No webhook receiver/authenticator, tenant endpoint resolver, secret manager adapter, provider ID stability assumption, raw payload quarantine, poller/checkpoint, shared rate limiter, distributed lease, downstream outbox worker, conversation, customer messaging or TMS write.
+- The fallback canonical event tuple still requires provider-confirmed stable fields. The identity helper accepts canonical bytes; it does not invent field composition.
+- CI and independent review for the implementation branch are pending. Do not call this phase accepted until PR checks pass and the owner reviews/merges the exact tested SHA.
