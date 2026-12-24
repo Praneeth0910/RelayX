@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import logging
 from email.utils import format_datetime
 
 import httpx
@@ -386,3 +387,24 @@ def test_sliding_window_limiter_releases_slots_at_window_boundary() -> None:
     limiter.acquire("tenant-key")
     limiter.acquire("tenant-key")
     assert now[0] == 5.0
+
+
+def test_httpx_request_logs_do_not_emit_awb_or_tms_credential(caplog) -> None:
+    caplog.set_level(logging.INFO, logger="httpx")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "awb": "AWB-PRIVATE-123",
+                "status": "NDR",
+                "brand": "Test Brand",
+            },
+        )
+
+    with _client(handler) as client:
+        client.get_shipment("AWB-PRIVATE-123")
+
+    assert "AWB-PRIVATE-123" not in caplog.text
+    assert API_KEY not in caplog.text
+    assert "HTTP Request:" not in caplog.text
