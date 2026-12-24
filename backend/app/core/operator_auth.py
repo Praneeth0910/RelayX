@@ -55,6 +55,8 @@ class InvalidOperatorToken(ValueError):
 
 
 _operator_bearer = HTTPBearer(auto_error=False)
+
+
 @lru_cache(maxsize=8)
 def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
     """Reuse a JWKS client with a five-minute key-set cache and bounded HTTP timeout."""
