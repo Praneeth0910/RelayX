@@ -233,7 +233,7 @@ All backend functional steps and 36 tests passed. The workflow failed only at th
 
 ## Phase 2A read-client validation — 2026-12-24
 
-**Run:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302)  
+**Run:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302)
 **Tested head:** `5a7b0571079ac27492baf9caaa2a900a1a375bc5`
 
 | Measure | Result |
