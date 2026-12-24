@@ -96,7 +96,11 @@ def _disposition(event: NdrEvent, item: NdrIngestionCandidate) -> Literal["DUPLI
         and event.external_ndr_id
         and item.external_ndr_id != event.external_ndr_id
     )
-    identity = (fingerprint or external) and event.shipment_id == item.shipment_id and ids_compatible
+    identity = (
+        (fingerprint or external)
+        and event.shipment_id == item.shipment_id
+        and ids_compatible
+    )
     return (
         "DUPLICATE"
         if identity and event.payload_hash == item.normalized_payload_hash
@@ -169,6 +173,4 @@ def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngest
         )
         session.add(outbox)
     session.flush()
-    return NdrIngestionResult(
-        event.id, receipt.id, disposition, outbox.id if outbox else None
-    )
+    return NdrIngestionResult(event.id, receipt.id, disposition, outbox.id if outbox else None)

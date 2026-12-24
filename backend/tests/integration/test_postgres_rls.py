@@ -179,6 +179,7 @@ def test_append_only_audit_events_reject_updates(
                 update(AuditEvent).where(AuditEvent.id == event_id).values(event_type="TAMPERED")
             )
 
+
 def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
     postgres_engine: Engine, tenant_pair: tuple
 ) -> None:
