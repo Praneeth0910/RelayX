@@ -3,6 +3,15 @@
 **Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
+## Latest mainline change — 2026-12-24 23:23 IST
+
+- SENTINEL PR [#40](https://github.com/Praneeth0910/RelayX/pull/40) was merged by the project owner at 2026-12-24 17:51:42 UTC. New accepted `main`: `02029fcead47221b5d50f7afd474b23d3f25ae79`.
+- Exact PR-head acceptance on `5b8eaf7624f93b70974a1ab1a21cb62d5cc69bd3`: Phase 0 offline Ubuntu/Windows passed ([#51638014026](https://github.com/Praneeth0910/RelayX/actions/runs/51638014026)); Phase 1/PostgreSQL passed **275 tests, 1 warning** ([#51638013973](https://github.com/Praneeth0910/RelayX/actions/runs/51638013973)); Phase 2/TMS passed **237 tests, 1 warning** ([#51638013949](https://github.com/Praneeth0910/RelayX/actions/runs/51638013949)). PyJWT 2.14.0 redirect/key-rotation regression, compile, Ruff lint/format, migrations/integration/TMS tests and final patch checks passed.
+- `.github/workflows/frontend-validation.yml` is now on `main`. The next handoff is for PIXEL to sync this new main, post its exact source SHA, and generate/commit the lockfile through the reviewed artifact workflow.
+- FORGE and PIXEL branches still derive from the previous main. The current compare reports FORGE 62 ahead / 64 behind and PIXEL 13 ahead / 64 behind the new main. Each agent has been instructed to inspect PR #40's changed paths and merge current main normally into its own branch; no blind rebase or force-push.
+- The SENTINEL milestone is now ACCEPTED / MERGED. Operator token verification is available as a bounded platform principal, but PR #40 does not provide IdP selection, login/token issuance, browser BFF/cookies or customer grants.
+- Orchestrator documentation PR [#41](https://github.com/Praneeth0910/RelayX/pull/41) remains draft and owner-review-only. No code or merge authority was exercised by the orchestrator.
+
 ## At a glance — latest live checkpoint 2026-12-24 23:20 IST
 
 | Workstream | Status | Latest evidence |
