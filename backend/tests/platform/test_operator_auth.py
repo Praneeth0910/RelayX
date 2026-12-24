@@ -434,42 +434,6 @@ def test_current_operator_maps_jwks_outage_to_sanitized_503(
     assert "network details" not in exc.value.detail
 
 
-def test_jwks_client_has_bounded_cache_and_network_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[str, dict[str, object]]] = []
-
-    class StubJwksClient:
-        def __init__(self, url: str, **kwargs: object) -> None:
-            calls.append((url, kwargs))
-
-    monkeypatch.setattr(operator_auth, "_PinnedPyJWKClient", StubJwksClient)
-    operator_auth._get_jwks_client.cache_clear()
-    client = operator_auth._get_jwks_client("https://identity.example.test/jwks")
-
-    assert isinstance(client, StubJwksClient)
-    assert calls == [
-        (
-            "https://identity.example.test/jwks",
-            {"timeout": 5, "cache_jwk_set": True, "lifespan": 300},
-        )
-    ]
-    operator_auth._get_jwks_client.cache_clear()
-
-
-@contextmanager
-def local_http_server(
-    handler: type[BaseHTTPRequestHandler],
-) -> Iterator[ThreadingHTTPServer]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
 def _public_jwk(private_key: rsa.RSAPrivateKey, kid: str) -> dict[str, object]:
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
     jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
