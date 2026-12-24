@@ -3,7 +3,6 @@ from datetime import date
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from app.domain.enums import ActionType
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
