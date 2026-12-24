@@ -11,9 +11,9 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "tablet", use: { ...devices["iPad Mini"] } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
+    { name: "chromium", use: { ...devices["Desktop Chrome"], browserName: "chromium" } },
+    { name: "tablet", use: { ...devices["iPad Mini"], browserName: "chromium" } },
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"], browserName: "chromium" } },
   ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1",
