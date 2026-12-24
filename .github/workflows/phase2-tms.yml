@@ -5,6 +5,7 @@ on:
     branches:
       - phase/2-tms-read-client
       - phase/3b-durable-action-dispatcher
+      - agent/**
     paths:
       - "backend/**"
       - "docs/execution/**"
@@ -55,7 +56,7 @@ jobs:
         run: ruff format --check --config backend/pyproject.toml backend
 
       - name: Run unit and TMS contract tests
-        run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract -v
+        run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract backend/tests/platform -v
 
       - name: Fetch base branch
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
