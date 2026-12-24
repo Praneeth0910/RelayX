@@ -231,3 +231,15 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - The first runs with the fetch fix ([51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728), [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041)) were on intermediate heads and failed Ruff format because the new duplicate-constraint-name test used a multi-line list comprehension. That is corrected in `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`.
 - Latest code head: `98f7bbeeed5b37e3627acaa5d24a837c1b0c0973`. New run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) was queued at last inspection.
 - Acceptance remains pending until the exact latest-head run passes compile, Ruff, fresh migration, Alembic head, all PostgreSQL tests and fetched-base diff-check. The earlier 32-test pass is partial evidence because it predates the new duplicate-name guard test.
+
+
+### 2026-12-24 — PostgreSQL end-to-end path verified; final diff-check caught status whitespace
+
+- **Run:** [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059), tested SHA `0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a`.
+- **Passed:** compile; Ruff lint; Ruff format; restricted application role bootstrap; fresh PostgreSQL 16.16 migration; Alembic current (`0001_phase1 (head)`); backend unit + PostgreSQL integration suite.
+- **Tests:** 33 passed, 1 warning, 0 failures/errors, 0.68 seconds. New duplicate-constraint-name metadata guard was included.
+- **Warning:** Starlette TestClient reports a deprecation warning for using `httpx`; it recommends `httpx2`. Test behavior passed. Track this dependency compatibility item for a later controlled update.
+- **RLS/append-only negative paths:** PostgreSQL logs show the deliberate cross-tenant Brand INSERT and append-only AuditEvent UPDATE being rejected; their tests passed.
+- **Base ref:** explicit fetch succeeded and the merge base was resolved.
+- **Final check:** FAIL only because `docs/execution/current-status.md:3` had two trailing spaces. Removed in the post-run documentation update.
+- **Disposition:** this is the first run to pass every backend/migration/test step; it is not a green workflow until the rerun on the whitespace-clean current head passes diff-check.
