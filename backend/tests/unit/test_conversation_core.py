@@ -236,7 +236,17 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
         extraction(CustomerIntent.ADDRESS_CORRECTION),
         now=NOW,
     )
-    serviceable = evaluate_conversation(
+    serviceable_proposal = evaluate_conversation(
+        replace(
+            base,
+            pincode_valid=True,
+            pincode_serviceable=True,
+            status=ConversationStatus.ACTIVE,
+        ),
+        extraction(CustomerIntent.ADDRESS_CORRECTION),
+        now=NOW,
+    )
+    confirmed = evaluate_conversation(
         replace(
             base,
             pincode_valid=True,
@@ -249,7 +259,10 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
     )
     assert pending.kind is DecisionKind.VALIDATE_PINCODE
     assert pending.action_ready is False
-    assert serviceable.kind is DecisionKind.ACTION_READY
+    assert serviceable_proposal.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+    assert serviceable_proposal.action_ready is False
+    assert confirmed.kind is DecisionKind.ACTION_READY
+    assert confirmed.action_ready is True
 
 
 def test_customer_refusal_requires_one_clarification_then_confirmation() -> None:
