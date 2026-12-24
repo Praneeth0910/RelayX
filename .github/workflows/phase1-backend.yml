@@ -32,8 +32,8 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_DB: relayx
-          POSTGRES_USER: relayx
-          POSTGRES_PASSWORD: relayx
+          POSTGRES_USER: relayx_admin
+          POSTGRES_PASSWORD: relayx_admin
         ports:
           - 5432:5432
         options: >-
@@ -47,7 +47,8 @@ jobs:
       AUTH_JWT_SECRET: test-only-signing-secret-not-for-production-0001
       AUTH_JWT_ISSUER: relayx-test
       AUTH_JWT_AUDIENCE: relayx-api-test
-      DATABASE_URL: postgresql+psycopg://relayx:relayx@127.0.0.1:5432/relayx
+      DATABASE_URL: postgresql+psycopg://relayx_app:relayx_app@127.0.0.1:5432/relayx
+      MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
       RELAYX_REQUIRE_POSTGRES_TESTS: "1"
       ENABLE_EVAL_ENDPOINTS: "false"
     steps:
@@ -64,6 +65,21 @@ jobs:
       - name: Install backend and test dependencies
         working-directory: backend
         run: python -m pip install -e ".[dev]"
+
+      - name: Create least-privilege application role
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"]) as connection:
+              connection.execute(
+                  "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
+              )
+              connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
+              connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
+          PY
 
       - name: Compile backend
         run: python -m compileall -q backend/app backend/tests
