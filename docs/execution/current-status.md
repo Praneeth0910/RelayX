@@ -22,9 +22,10 @@
 
 - **Main:** `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
 - **Working branch:** `phase/0-security-hardening`
-- **Latest code fix:** `62c010627f4328ad4e03417277d486ed1877ed16` (child audit success-sentinel correction)
-- **First GitHub Actions run:** [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619) — FAILED on both platforms because the parent expected an outdated child stdout string; compile step passed and unittest discovery was not reached.
-- **Next CI run:** required for the corrected commit; no pass is claimed yet.
+- **Latest code follow-ups:** `62c0106` (audit sentinel fix), `22ec065` (explicit sendmsg capability reporting); latest docs/CI commit is recorded by the branch head.
+- **Run 51545888619:** FAILED because of the stale child-output sentinel; tests were not reached.
+- **Run 51546327232:** 20/20 tests passed on Ubuntu and 20/20 on Windows; workflow failed only at diff-check for unnecessary whitespace in this status file. Fixed in `56f5764`.
+- **Final rerun:** pending on the latest branch head; phase acceptance waits for complete green workflow.
 - **PR:** to be opened after CI and documentation are complete.
 
 ## What Phase 0 established
