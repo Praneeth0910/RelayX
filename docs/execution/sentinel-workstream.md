@@ -1,0 +1,362 @@
+# SENTINEL — Database & Platform Engineering Workstream
+
+- **Status:** IN PROGRESS — baseline and platform-contract proposal; no runtime implementation authorized by this document.
+- **Date:** 2026-12-24
+- **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
+- **Primary workstream:** [Issue #31](https://github.com/Praneeth0910/RelayX/issues/31)
+- **PIXEL dependency:** [Issue #29 — authentication, session and runtime contract](https://github.com/Praneeth0910/RelayX/issues/29)
+- **Coordination hub:** [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
+- **Inspected base:** `d6d32874bd066d7a66e74749446e62c72959e6c2` (main, after the shared agent operating agreement was merged)
+- **Phase 3B inspected head:** `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`
+
+This document is the Sentinel-owned evidence record and proposed platform contract. It is not an accepted ADR. All items marked **PROPOSED**, **UNVERIFIED**, or **OWNER DECISION REQUIRED** remain non-binding until the project owner accepts them.
+
+---
+
+## 1. Scope, authority and evidence vocabulary
+
+SENTINEL owns PostgreSQL persistence, tenant isolation, database sessions and migrations, backend platform primitives, evaluation infrastructure, backend packaging, Docker/Compose, infrastructure, CI/CD and platform observability.
+
+SENTINEL does not own application routes, domain/service/worker/TMS/LLM behavior, or frontend implementation. In particular:
+
+- FORGE owns `backend/app/main.py`, API routes, application schemas, domain, services, workers and integrations.
+- PIXEL owns the entire `frontend/**` tree.
+- The orchestrator maintains canonical project-wide status, phase plans and engineering history.
+- The owner retains final architecture acceptance, scope authorization and merge authority.
+
+Use these evidence labels:
+
+| Label | Meaning |
+|---|---|
+| **IMPLEMENTED** | Source code or configuration exists at the inspected commit. |
+| **DOCUMENTED** | A repository document records a design or decision; this does not prove implementation. |
+| **TESTED (CI — historical)** | A recorded CI run passed for the exact SHA named in its evidence. |
+| **UNVERIFIED** | Source inspection alone does not prove the runtime guarantee. |
+| **NOT IMPLEMENTED** | The inspected main branch contains no implementation for the capability. |
+| **PROPOSED** | Candidate design for owner review; not an accepted architecture decision. |
+| **BLOCKED** | A dependency, gate or owner decision prevents safe implementation. |
+
+No Sentinel tests were executed locally during this reconnaissance. Source inspection and inspection of GitHub Actions logs are not substitutes for running the tests.
+
+## 2. Repository baseline and critical branch gate
+
+At the start of this workstream:
+
+- `main` was `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+- The shared agent operating agreement was subsequently merged by PR #33 at `d6d32874bd066d7a66e74749446e62c72959e6c2`.
+- This document branch is based on that accepted `main` head.
+- The active Phase 3B branch remains `phase/3b-durable-action-dispatcher`, head `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`.
+- The Phase 3B branch compared as seven commits ahead and zero behind the inspected pre-agreement main baseline.
+
+### Phase 3B — BLOCKED / NOT ACCEPTED
+
+The branch adds `0003_action_dispatch_runtime` and dispatcher/executor/worker changes. SENTINEL must not edit the branch, recreate its migration, copy its model changes into main, or build a competing dispatcher/outbox schema.
+
+Exact-head Actions evidence:
+
+- [Phase 2 TMS run 51622068468](https://github.com/Praneeth0910/RelayX/actions/runs/51622068468) — failed at Ruff format. The TMS contract test step was skipped.
+- [Phase 1 backend/PostgreSQL run 51622068629](https://github.com/Praneeth0910/RelayX/actions/runs/51622068629) — failed at Ruff format. Fresh migration, repeat upgrade, Alembic head verification and backend/PostgreSQL tests were skipped.
+- Both jobs passed dependency installation, compilation and Ruff lint before the format gate. The formatter reported 18 files requiring formatting and 65 already formatted.
+
+These failures do not establish that the dispatcher tests fail; those tests were not reached. They also do not establish database compatibility or successful RLS behavior. The owner/orchestrator must close this gate with corrected code and fresh exact-head CI. After acceptance and merge, SENTINEL must inspect the actual merged revision chain and model diff before any overlapping schema task.
+
+## 3. Database and tenant-isolation baseline
+
+### 3.1 Models and migration chain
+
+**IMPLEMENTED on inspected main:**
+
+- SQLAlchemy models are defined in `backend/app/db/models.py`.
+- The Alembic environment is `backend/app/db/migrations/env.py`.
+- The frozen Phase 1 schema snapshot is `backend/app/db/migrations/phase1_schema.py`; it explicitly must not be edited after the initial migration was applied.
+- Accepted migration chain:
+  - `0001_phase1` — file `0001_phase1_foundation.py`, no parent.
+  - `0002_phase2b_ingestion` — file `0002_phase2b_ingestion.py`, parent `0001_phase1`.
+- Main therefore has no accepted `0003_action_dispatch_runtime` revision.
+
+The model layer includes tenant, brand, customer reference, shipment, NDR event, conversation, message, outcome, action, attempt, dispatch permit, outbox, timeline, consent, human intervention and audit entities. Cross-tenant relationships use composite tenant-scoped foreign keys in the inspected model definitions.
+
+### 3.2 RLS policy design
+
+**IMPLEMENTED in migration source:**
+
+- Revision `0001` enables and forces row-level security on `tenants` and the listed tenant-owned tables.
+- Policies derive tenant visibility and write checks from `current_setting('relayx.tenant_id', true)`.
+- Revision `0002` adds `ndr_ingestion_receipts` and `ndr_ingestion_outbox`, and enables/forces RLS with tenant policies on both.
+- Revision `0001` installs append-only mutation guards on evidence tables and an immutable action-identity guard.
+- Revision `0002` adds tenant-consistent references, constraints and indexes for ingestion records. It restricts the receipt role grants to SELECT/INSERT and prevents deletion of the ingestion outbox through grants.
+
+### 3.3 Transaction-local tenant context
+
+**IMPLEMENTED in source:**
+
+`backend/app/db/session.py` sets tenant context using:
+
+```sql
+SELECT set_config('relayx.tenant_id', :tenant_id, true)
+```
+
+The third argument makes the setting transaction-local. The FastAPI tenant-scoped database dependency begins a transaction, sets context from the verified tenant principal, and yields the session within that transaction.
+
+**UNVERIFIED by Sentinel runtime execution:** pooled-connection reset and RLS behavior were inspected in tests but not executed locally during this pass.
+
+### 3.4 Runtime and migration roles
+
+**IMPLEMENTED in configuration/source:**
+
+- `infra/postgres/01-create-app-role.sql` creates `relayx_app` with `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT`, `NOREPLICATION` and `NOBYPASSRLS`.
+- The Compose API service receives a `DATABASE_URL` for `relayx_app`.
+- The one-shot migration service receives `MIGRATION_DATABASE_URL` using the configured administrative account.
+- The API container does not receive the migration URL through the Compose service configuration.
+
+**Partially verified in existing test source:**
+
+- `backend/tests/integration/test_migrations.py` checks required tables, that the connected application role is not superuser or RLS-bypass, and that all expected tenant tables have both RLS enabled and forced.
+- `backend/tests/integration/test_postgres_rls.py` checks cross-tenant reads and writes, missing-context fail-closed behavior, transaction-local context reset on connection reuse and append-only behavior.
+
+**UNVERIFIED by Sentinel in this pass:**
+
+- No live catalog audit was run.
+- Table ownership and the full effective privilege matrix were not independently queried.
+- PostgreSQL migration and RLS tests were not run locally.
+- The Phase 3B exact-head PostgreSQL workflow stopped before reaching those checks.
+
+The code and tests are useful evidence of the intended boundary, but a future authorized verification milestone must inspect the actual PostgreSQL catalog and grants on a disposable PostgreSQL 16 instance.
+
+## 4. Backend platform baseline
+
+### 4.1 Configuration
+
+**IMPLEMENTED:** `backend/app/core/config.py` uses Pydantic Settings and typed fields. It validates the JWT secret length, timezone and log level; secret values are represented using `SecretStr`. The root `.env.example` contains placeholders, including separate database passwords and JWT configuration. TMS writes default disabled and dry-run defaults enabled.
+
+### 4.2 Current JWT verification
+
+**IMPLEMENTED:** `backend/app/core/security.py` verifies an HTTP Bearer JWT using fixed `HS256`, configured issuer and audience, bounded leeway, and required claims `sub`, `tenant_id`, `iss`, `aud`, `iat` and `exp`. It returns a principal containing `tenant_id` and `subject`.
+
+**NOT IMPLEMENTED on main:**
+
+- Trusted identity-provider integration or operator login.
+- Token issuance, refresh, revocation or logout.
+- Browser cookie/session handling or a BFF/session exchange.
+- Customer-specific conversation access grants.
+- Operator roles and permission claims.
+- A role/permission authorization matrix.
+- CORS/allowed-origin middleware or configuration in the current application entrypoint.
+
+The existing Bearer verifier is a backend authentication primitive. It is not an approved browser session contract and must not be described as one.
+
+### 4.3 Logging and rate limiting
+
+**IMPLEMENTED:** `backend/app/core/logging.py` emits structured JSON logs, tracks request correlation, redacts common credential patterns and omits exception details from the serialized output.
+
+**NOT IMPLEMENTED:** `backend/app/core/rate_limit.py` is empty on main. TMS read-side rate limiting exists in `backend/app/integrations/tms/rate_limit.py` and is process-local. A distributed limiter has not been implemented or authorized.
+
+### 4.4 Ownership constraint for CORS and middleware
+
+The current CORS middleware is absent from `backend/app/main.py`. That file is FORGE-owned under the merged operating agreement. SENTINEL will not modify it unilaterally. Any CORS/session middleware integration must be requested and coordinated with FORGE through GitHub before implementation.
+
+## 5. Docker, infrastructure and CI
+
+### 5.1 Local runtime
+
+**IMPLEMENTED:**
+
+- `docker-compose.yml` defines PostgreSQL 16, a one-shot migration service, and an API service with a readiness health check.
+- The API uses the restricted application database URL; the migration process receives the administrative URL.
+- `backend/Dockerfile` uses Python 3.11 slim, creates a non-root `relayx` account and runs the image as that user.
+- `.env.example` contains placeholders rather than working credentials.
+- `Makefile` provides backend installation/test/lint/format and Compose/database commands.
+
+**NOT IMPLEMENTED on main:** `infra/deployment/`, `infra/docker/` and `infra/monitoring/` contain only placeholder `.gitkeep` files. There is no deployed monitoring stack, alert configuration, metrics exporter or distributed tracing configuration in those directories.
+
+### 5.2 Current workflows
+
+The workflow directory contains:
+
+- `.github/workflows/phase0-offline.yml`
+- `.github/workflows/phase1-backend.yml`
+- `.github/workflows/phase2-tms.yml`
+
+The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotence, Alembic head, backend integration and patch checks. These checks occur after the Ruff format step; a format failure skips downstream migration and test steps, as happened on the Phase 3B head.
+
+The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the read-only TMS contract and fault suite.
+
+During the initial reconnaissance, the Actions query for main at the pre-PR-33 baseline returned no recent workflow runs. I did not independently query Actions for the post-PR-33 SHA in this pass. Historical successful run IDs are recorded in project status documents; no green run is claimed for the new documentation branch until its PR checks complete.
+
+**NOT IMPLEMENTED / DEPENDENT:** frontend build/lint/type/test CI is not configured. `frontend/package.json` is empty on the inspected source baseline. PIXEL's approved direction is now Next.js App Router, React, strict TypeScript, Tailwind and the agreed test stack; exact commands must be coordinated with PIXEL before CI is changed.
+
+## 6. Evaluation and privacy baseline
+
+**IMPLEMENTED:**
+
+- `backend/app/evaluation/pilot_pack.py` performs local pilot-pack archive auditing and structured-prediction evaluation.
+- Its report is designed to contain aggregate values and safe case identifiers rather than customer turns, addresses, phone numbers, AWBs or prediction field values.
+- `backend/tests/evaluation/test_pilot_pack.py` covers private-content exclusion, duplicate conversation IDs, scoring, missing safety evidence and missing predictions.
+- Missing safety evidence is treated as failed/missing evidence, not a pass.
+
+**NOT IMPLEMENTED / DEPENDENT:**
+
+- The customer conversation engine is not implemented on main, so the 300-case runtime conversation evaluation is not yet available.
+- Evaluation API routes/runtime integration depend on FORGE; evaluation endpoints remain disabled by default.
+- No raw pilot archive or extracted customer conversation data is to be committed.
+
+## 7. PIXEL authentication, session and runtime contract
+
+This section is a **PROPOSAL** responding to [PIXEL issue #29](https://github.com/Praneeth0910/RelayX/issues/29). SENTINEL has posted a source-backed implementation inventory and owner-decision request in that issue. No identity provider or session architecture has been accepted.
+
+### 7.1 Required separation of principals
+
+Operator and customer access must be separate security principals with different authentication and authorization boundaries.
+
+- **Operator principal:** represents a staff member authenticated by a trusted operator identity system. Tenant membership, roles and permissions must be verified server-side.
+- **Customer conversation grant:** represents narrowly scoped access to one customer conversation. It must not confer tenant-wide or operator privileges.
+- **Service/integration principal:** represents a backend worker or trusted integration binding, not a browser user.
+
+A tenant ID, conversation ID, operator ID, role name or permission supplied in a browser URL/body/header is not an authority source.
+
+### 7.2 Operator browser session — candidate design
+
+**PROPOSED, requires owner acceptance:**
+
+Prefer a same-origin BFF/session boundary for browser-facing operations access. The browser should receive only a session cookie with appropriate `HttpOnly`, `Secure` and `SameSite` attributes; server-side components retain and use the trusted backend credential/session. Do not place long-lived bearer tokens or signing secrets in localStorage, sessionStorage or client JavaScript.
+
+The exact implementation choice is still open:
+
+- Same-origin BFF with server-held tokens/session; or
+- A different owner-approved server-side session exchange.
+
+Before implementation, specify login and provisioning authority, session establishment, idle/absolute expiry, refresh, logout, revocation, concurrent-session behavior, key rotation, and recovery when the identity provider is unavailable.
+
+Cookie-authenticated state-changing requests require explicit CSRF protection and strict origin validation. SameSite is defense in depth, not the only CSRF control. Prefer same-origin routing; if cross-origin access is necessary, use an explicit origin allowlist and never combine credentialed requests with wildcard origins.
+
+### 7.3 Customer conversation access — candidate design
+
+**PROPOSED, requires owner acceptance and FORGE coordination:**
+
+Use a separate high-entropy, short-lived, narrowly scoped conversation grant rather than reusing an operator session or trusting a customer-supplied tenant/conversation identifier. Candidate properties:
+
+- Grant is bound server-side to exactly one conversation and the permitted customer operations.
+- Grant material is not enumerable and is never placed in general logs or analytics.
+- Store a verifier/hash rather than reusable raw grant material where the chosen token design allows it.
+- Verify expiry, revocation, scope and conversation binding on every request.
+- Apply rate limits and anti-enumeration behavior.
+- A grant cannot read another tenant's conversation or invoke operator-only operations.
+
+The issuance channel (for example, link, OTP or another verified channel), lifetime, resend/revocation behavior and exact token construction are **OWNER DECISION REQUIRED**. Do not implement a grant or customer login until this is decided.
+
+### 7.4 Tenant binding and database boundary
+
+The authenticated server-side operator identity or resolved customer grant must determine the tenant. After verification, database requests must continue to establish transaction-local `relayx.tenant_id` context through the existing session dependency. Never accept a public tenant selector as a substitute for verified identity.
+
+Cross-tenant RLS remains a second enforcement boundary, not a replacement for API authorization. Application authorization must be checked before sensitive records are returned or mutated.
+
+### 7.5 Roles, permissions and response semantics
+
+**OWNER DECISION REQUIRED:** define a role/permission matrix for dashboard metrics, queue reads, conversation reads, customer message submission, takeover, release, intervention, brand settings and audit visibility. The current JWT principal contains no role or permission claims; do not assume a role vocabulary.
+
+**FORGE COORDINATION REQUIRED:** agree how the authenticated principal and permission decisions reach application route dependencies. SENTINEL owns the security primitives but does not own application route behavior.
+
+The API contract should distinguish unauthenticated/expired credentials from authenticated-but-forbidden operations. Customer access failures should avoid confirming whether another tenant's conversation exists. Exact status codes, response schemas and anti-enumeration behavior must be agreed with FORGE and the owner before integration.
+
+### 7.6 CORS, CSRF and frontend runtime
+
+- `backend/app/main.py` has no CORS middleware at the inspected baseline and is FORGE-owned.
+- SENTINEL can define configuration and security requirements, but FORGE must own integration of middleware in that file.
+- Allowed origins, API origin, cookie domain, TLS termination and deployment topology are **OWNER DECISION REQUIRED**.
+- Node.js version, package scripts, lockfile/package manager and CI entrypoints must follow PIXEL's selected frontend toolchain. Do not invent frontend build commands.
+- Only non-secret public runtime configuration may be exposed in frontend code. IdP secrets, JWT signing keys, database credentials and server session material remain server-only.
+
+### 7.7 Current contract status
+
+| Area | Current state |
+|---|---|
+| Backend Bearer JWT verifier | **IMPLEMENTED**; fixed HS256 and required claims |
+| Verified tenant to transaction-local RLS context | **IMPLEMENTED** in session dependency |
+| Operator login / IdP | **NOT IMPLEMENTED** |
+| Browser cookie/BFF session | **NOT IMPLEMENTED**; candidate architecture **PROPOSED** |
+| Customer conversation grant | **NOT IMPLEMENTED**; candidate boundary **PROPOSED** |
+| Roles and permissions | **NOT IMPLEMENTED** |
+| CORS / origin policy | **NOT IMPLEMENTED** |
+| CSRF policy | **NOT IMPLEMENTED** |
+| Session expiry / refresh / revocation / logout | **NOT IMPLEMENTED** |
+| Frontend Node/runtime and build CI contract | **UNVERIFIED / PIXEL DEPENDENCY** |
+
+This contract is not ready for real protected frontend integration until the owner decisions are recorded, FORGE publishes the corresponding API/auth dependency interfaces, and the accepted implementation is tested.
+
+## 8. Secret custody, encryption and deployment decisions
+
+ADR-008 remains proposed; no secret manager/KMS provider or workload identity was selected in the inspected source.
+
+The schema contains opaque secret references and encrypted/ciphertext fields, but a schema field is not proof of an operational encryption/key-custody system. SENTINEL must not introduce a plaintext fallback, hardcode a provider, or label a placeholder resolver secure.
+
+Before implementation, the owner must choose or approve:
+
+- Secret manager/KMS and workload identity model.
+- TMS API credential resolution and rotation ownership.
+- AWB encryption DEK custody, key versioning and reindex/rotation strategy.
+- Separate AWB lookup HMAC key custody and rotation.
+- NDR fingerprint keyring custody and rotation.
+- Webhook signing-key custody if provider webhook support is later authorized.
+
+These are distinct key purposes and must not be collapsed into one key. Provider-specific webhook authentication and replay semantics remain blocked by ADR-007 evidence gates.
+
+## 9. Cross-agent interfaces and dependencies
+
+### SENTINEL → FORGE
+
+Coordinate before any work requiring a new persistence/security contract:
+
+- Tenant-scoped session and transaction boundary.
+- Conversation/message/action repository interface and required fields.
+- Consent and communication-suppression persistence.
+- Human intervention owner/lease and explicit release evidence.
+- Action authorization evidence accepted by the durable dispatcher.
+- Protected payload/AWB resolver boundary.
+
+FORGE must give business reason, exact entity/field types, nullability, tenant ownership, constraints, indexes, transaction semantics, idempotency, PII/retention and tests. SENTINEL will not implement API/domain/service/worker behavior.
+
+### SENTINEL → PIXEL
+
+Issue #29 has been answered with the current implementation boundary and owner decisions. PIXEL should keep protected API integration blocked; mock/synthetic UX may proceed only under the approved PIXEL authorization and must remain visibly labelled as mock. No browser session secret may be stored in localStorage.
+
+### Phase 3B
+
+The orchestrator owns Phase 3B closeout. SENTINEL will re-inspect the accepted merge before proposing any overlapping schema or dispatcher persistence work.
+
+## 10. Proposed milestones and readiness gates
+
+1. **M0 — Reconnaissance and contract inventory:** source-backed baseline published in this document and linked issues. Complete for the inspected baseline; runtime tests remain unverified by Sentinel.
+2. **M1 — Owner authentication decisions:** select trusted operator identity/provisioning, browser session boundary, customer verification/grant issuance, role matrix, origins/TLS and runtime inputs. No implementation until decisions are recorded.
+3. **M2 — Auth/session ADR proposal:** document alternatives, trust boundaries, threat analysis, expiry/revocation, CSRF/CORS and customer anti-enumeration. Keep status PROPOSED until owner accepts.
+4. **M3 — FORGE/PIXEL contract alignment:** confirm principal/permission consumption, API status/error semantics, CORS integration owner, frontend environment contract and build scripts.
+5. **M4 — Scoped platform implementation:** only after explicit owner authorization, exact accepted-main base SHA, acceptance tests and clear file ownership. Do not overlap Phase 3B.
+6. **M5 — Verification:** exact-head CI, PostgreSQL role/RLS checks, session/CSRF/anti-enumeration tests, security review and documented NOT RUN items.
+7. **M6 — One consolidated PR:** all authorized workstream changes on one dedicated branch; owner reviews and merges.
+
+## 11. Owner decisions required
+
+1. Which trusted identity provider and operator provisioning authority should RelayX use?
+2. Does the owner approve the same-origin BFF/server-side session candidate for operator browser access, or require another session boundary?
+3. What customer verification channel should issue a scoped conversation grant, and who is the trusted issuer?
+4. What are the operator roles/permissions and which actions require elevated permission or step-up confirmation?
+5. What are the intended local/staging/production frontend and API origins, TLS termination and cookie domain?
+6. Who owns the identity provider, key rotation, session revocation and emergency access processes?
+7. Which Node.js runtime and exact build/lint/type/test commands has PIXEL selected?
+
+Until these decisions are recorded, no Sentinel code change should implement an identity provider, token issuer, browser session store, customer grant issuer, CORS middleware integration, secret manager or KMS.
+
+## 12. Initial engineering update
+
+- **Status:** IN PROGRESS — documentation-only platform contract proposal.
+- **Authorized scope:** Read-only reconnaissance and proposed auth/session/runtime work under Issues #31 and #29; no runtime implementation.
+- **Base commit:** `d6d32874bd066d7a66e74749446e62c72959e6c2`.
+- **Branch:** `agent/sentinel-31-platform-contract`.
+- **Files changed:** this Sentinel-owned document only.
+- **Database/migration changes:** none.
+- **Platform/runtime changes:** none.
+- **Tests executed by Sentinel:** NOT RUN — documentation-only.
+- **PostgreSQL results:** NOT RUN by Sentinel. Existing test source inspected; Phase 3B PostgreSQL CI did not reach tests due to the preceding format failure.
+- **CI:** pending PR exact-head checks; no green CI result is claimed.
+- **Dependencies:** owner identity/session decisions; FORGE route/principal coordination; PIXEL runtime/build choices; Phase 3B acceptance before overlapping durable-action schema work.
+- **Risks:** shipping a browser experience before the principal split and session/grant contract is accepted; confusing tenant JWT verification with end-user authentication; relying on schema shape without tested PostgreSQL or key-custody evidence.
+- **Next step:** owner review of this proposal and decisions in Section 11. SENTINEL remains blocked from corresponding runtime implementation until scoped authorization is recorded.
