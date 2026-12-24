@@ -2,7 +2,7 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** 2A — read-only TMS transport and pagination
-- **Status:** IN PROGRESS; implementation under CI verification
+- **Status:** IMPLEMENTED; CI VERIFIED; ready for owner review
 - **Branch:** phase/2-tms-read-client
 - **Base main SHA:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
 - **Authorized:** 2026-12-24 after owner confirmed Phase 1 was merged and approved the next plan
@@ -52,3 +52,16 @@ Build the read-only HTTP adapter and offline contract tests. Do not implement pe
 6. PR review records independent review and owner disposition.
 
 Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ingestion) remains blocked on webhook trust and stable event identity/redaction decisions.
+
+
+## 5. Final Phase 2A verification snapshot
+
+- **Tested head:** `5a7b0571079ac27492baf9caaa2a900a1a375bc5`.
+- **GitHub Actions:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — SUCCESS.
+- **Environment:** Ubuntu, Python 3.11.18.
+- **Commands:** dependency installation from `backend/pyproject.toml`, `python -m compileall -q backend/app backend/tests`, `ruff check --config backend/pyproject.toml backend`, `ruff format --check --config backend/pyproject.toml backend`, `python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract -v`, fetch main and `git diff --check origin/main...HEAD`.
+- **Tests:** 59 passed, 1 warning, 0 failures/errors in 0.76s.
+- **One warning:** Starlette TestClient's HTTPX deprecation recommendation to use httpx2; no tests failed. This is tracked as a separate compatibility follow-up.
+- **Additional security checks:** HTTPS-only origin validation; redirect refusal; header-only tenant credential; PII-dropping DTOs; safe errors; 2 MiB bounded streaming; HTTPX AWB/key request log suppression; 24/minute process-local per-key rate limiter.
+- **No live provider evidence:** all HTTP tests used synthetic HTTPX MockTransport fixtures. Provider schema completeness, 30 RPM compliance under real conditions, webhook authentication, event identity, tenant secret resolution and cross-process rate limiting remain unverified.
+- **Disposition:** Phase 2A read-only foundation is READY FOR OWNER REVIEW. Phase 2B remains blocked on the listed provider/security design decisions. No PR is merged and no TMS write has been performed.
