@@ -496,7 +496,8 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"], ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id"],
+            ["shipments.tenant_id", "shipments.id"],
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
@@ -510,7 +511,8 @@ class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
+            ["tenant_id", "action_id"],
+            ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
         CheckConstraint("source IN ('TMS','RELAYX')", name="source_valid"),
