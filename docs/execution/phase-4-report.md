@@ -10,9 +10,9 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). Operator/customer auth and persistence elements remain conditional; route proposals are not implemented.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Current implementation head before this report refresh: `8d5ee52b31b0ef8a374c5fe25d43ab9aacba442b`.
-- Compare at this checkpoint: 58 commits ahead / 0 behind; exact merge base is the recorded main SHA.
-- Final report update will be one documentation-only commit after this implementation head.
+- Current implementation/documentation head before this report refresh: `00cc91423dd30a9bc8d25b8c8523fe5c8949ed67`.
+- Compare at this checkpoint: 61 commits ahead / 0 behind; exact merge base is the recorded main SHA.
+- The report refresh itself will be one additional documentation-only commit.
 
 ## Implemented in the FORGE branch
 
@@ -43,6 +43,18 @@
 - `process_customer_turn` composes trusted redaction, injected interpretation, deterministic policy and localized template rendering.
 - It short-circuits STOP, already opted-out, terminal, no-reply and human-owned cases before the interpreter call.
 - It exposes an explicit entry-state transition handoff (for example, `CONTACT_PENDING → ACTIVE`) for the future persistence layer to commit atomically; it does not write to the database itself.
+
+## Cross-agent API contract review
+
+PIXEL's consumer review [#8041512696](https://github.com/Praneeth0910/RelayX/issues/28#issuecomment-8041512696) identified concurrency, timeline, metrics and persistence constraints. The FORGE API contract document on this branch now records:
+
+- `Conversation.updated_at` is informational only, not a version/CAS token. Takeover/release require an atomic tenant-scoped row lock and status/owner checks; no stale-version token is promised until an owner-approved version field exists.
+- Timeline tie ordering is frozen as ascending `occurred_at`, then source rank (TMS, customer communication, Action, human intervention, RelayX audit), source entity UUID, then event UUID. The cursor and SQL ordering must use the same tuple.
+- Dashboard metrics return `null` with an explicit `UNAVAILABLE` reason until authoritative provider receipts, resolution events, a rescue definition/cohort, effective consent resolution and other source projections exist. Local Message/Outbox/Action state must not be substituted for provider evidence.
+- Customer message idempotency and operator message delivery/consent semantics remain blocked because their persisted replay/hash and provider delivery evidence are not implemented.
+- Brand PATCH is blocked until a safe version/CAS mechanism is accepted.
+
+PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `frontend/**`.
 
 ## Review findings disposition
 
@@ -81,6 +93,7 @@
 - **Ruff / format / compileall / pytest / PostgreSQL integration:** NOT RUN on the current branch.
 - Exact implementation-head GitHub Actions query returned no push workflow runs and combined commit status returned no statuses. This is **NO CI EVIDENCE**, not a pass.
 - No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
+- Current exact-head CI status after source review: no push workflow runs and no combined statuses are available for the current agent branch. This is **NOT RUN / NO CI EVIDENCE**, not a pass.
 
 ## Next steps
 
