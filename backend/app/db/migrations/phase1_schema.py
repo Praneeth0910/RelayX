@@ -5,12 +5,6 @@ Future schema changes must be introduced through new Alembic revisions and
 must not mutate the historical schema represented by revision 0001.
 """
 
-"""Tenant-aware SQLAlchemy models for the RelayX foundation.
-
-This module defines durable domain records only. It does not implement TMS
-dispatch, message delivery, retry workers, or LLM behavior.
-"""
-
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -341,9 +335,7 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "actions"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_actions_tenant_id"),
-        UniqueConstraint(
-            "tenant_id", "id", "shipment_id", name="uq_actions_tenant_id_shipment"
-        ),
+        UniqueConstraint("tenant_id", "id", "shipment_id", name="uq_actions_tenant_id_shipment"),
         UniqueConstraint(
             "tenant_id", "id", "payload_hash", name="uq_actions_tenant_id_payload_hash"
         ),
