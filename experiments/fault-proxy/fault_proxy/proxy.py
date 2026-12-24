@@ -309,6 +309,8 @@ def _validate_origin_request(
     # Reject absolute-URI (http://..., https://...), authority-form, or asterisk-form targets.
     if not target.startswith("/") or target.startswith("//"):
         raise _HttpParseError(400, "Bad Request", "Only origin-form request targets are permitted")
+    if "#" in target:
+        raise _HttpParseError(400, "Bad Request", "Fragments are not permitted in HTTP request targets")
     if "://" in target.split("?", 1)[0]:
         raise _HttpParseError(400, "Bad Request", "Absolute-URI request targets are rejected")
     if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in target):
