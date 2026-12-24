@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event
@@ -51,6 +52,12 @@ _TEST_HMAC_SECRET = SecretStr("test-operator-idempotency-hmac-secret-32chars-min
 _TEST_JWT_SECRET = "test-only-signing-secret-not-for-production-0001"
 
 
+def _new_idempotency_key() -> str:
+    """Generate the required 256-bit CSPRNG base64url idempotency token."""
+
+    return secrets.token_urlsafe(32)
+
+
 def _make_principal(
     tenant_id: UUID,
     subject: str = "op-user-1",
@@ -94,7 +101,7 @@ def test_key_normalization_and_versioned_hmac_digest() -> None:
     with pytest.raises(InvalidIdempotencyKeyError):
         normalize_idempotency_key("short-key")
 
-    key = "op-takeover-req-0123456789abcdef"
+    key = _new_idempotency_key()
     d1 = compute_idempotency_key_digest(key, hmac_secret=_TEST_HMAC_SECRET, key_version=1)
     d2 = compute_idempotency_key_digest(key, hmac_secret=_TEST_HMAC_SECRET, key_version=2)
 
@@ -237,7 +244,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
 ) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-replay-1")
-    idem_key = f"takeover-{uuid4()}"
+    idem_key = _new_idempotency_key()
     payload = {
         "conversation_id": str(conversation_id),
         "reason": HumanTakeoverReason.LOW_CONFIDENCE.value,
@@ -346,7 +353,7 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
 ) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-concurrent-1")
-    idem_key = f"takeover-concurrent-{uuid4()}"
+    idem_key = _new_idempotency_key()
     payload = {
         "conversation_id": str(conversation_id),
         "reason": HumanTakeoverReason.LOW_CONFIDENCE.value,
@@ -404,7 +411,7 @@ def test_rollback_before_completion_allows_next_caller_to_acquire(
 ) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-rollback-1")
-    idem_key = f"takeover-rollback-{uuid4()}"
+    idem_key = _new_idempotency_key()
     payload = {"conversation_id": str(conversation_id), "reason": "rollback-test"}
 
     # Caller 1 acquires and rolls back
@@ -446,7 +453,7 @@ def test_rollback_before_completion_allows_next_caller_to_acquire(
 def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) -> None:
     tenant_a, conv_a = _seed_conversation(postgres_engine)
     tenant_b, conv_b = _seed_conversation(postgres_engine)
-    shared_key = f"shared-idem-key-{uuid4()}"
+    shared_key = _new_idempotency_key()
     payload_a = {"conversation_id": str(conv_a), "resource": "same-shape"}
     payload_b = {"conversation_id": str(conv_b), "resource": "same-shape"}
 
@@ -533,7 +540,7 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
 ) -> None:
     tenant_id, conv_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-expiry-1")
-    idem_key = f"takeover-expiry-{uuid4()}"
+    idem_key = _new_idempotency_key()
     payload = {"conversation_id": str(conv_id), "step": 1}
 
     migration_url = os.environ.get("MIGRATION_DATABASE_URL")
@@ -645,7 +652,7 @@ def test_requires_active_transaction_and_operation_permission(postgres_engine: E
                 session,
                 principal,
                 operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
-                idempotency_key=f"no-tx-{uuid4()}",
+                idempotency_key=_new_idempotency_key(),
                 request_payload=payload,
                 hmac_secret=_TEST_HMAC_SECRET,
             )
@@ -657,7 +664,7 @@ def test_requires_active_transaction_and_operation_permission(postgres_engine: E
                 session,
                 principal,
                 operation=OperatorIdempotencyOperation.CONVERSATION_RELEASE,
-                idempotency_key=f"no-release-permission-{uuid4()}",
+                idempotency_key=_new_idempotency_key(),
                 request_payload=payload,
                 hmac_secret=_TEST_HMAC_SECRET,
             )
@@ -666,7 +673,7 @@ def test_requires_active_transaction_and_operation_permission(postgres_engine: E
 def test_incomplete_reservation_cannot_commit(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-incomplete-commit")
-    key = f"incomplete-{uuid4()}"
+    key = _new_idempotency_key()
 
     with Session(postgres_engine) as session:
         session.begin()
@@ -704,7 +711,7 @@ def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
                 session,
                 principal,
                 operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
-                idempotency_key=f"rls-fail-{uuid4()}",
+                idempotency_key=_new_idempotency_key(),
                 request_payload={"x": 1},
                 hmac_secret=_TEST_HMAC_SECRET,
             )
@@ -719,7 +726,7 @@ def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
 ) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-cleanup-first")
-    idempotency_key = f"cleanup-first-{uuid4()}"
+    idempotency_key = _new_idempotency_key()
     payload = {"conversation_id": str(conversation_id), "step": 1}
     migration_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not migration_url:
