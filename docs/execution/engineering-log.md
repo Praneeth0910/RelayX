@@ -73,3 +73,14 @@
 - **Root cause:** The child process printed `all supported Python network calls blocked`, while the parent still searched for the older text `all network calls blocked`. The network guard's synthetic non-loopback probes had returned as blocked; the verification sentinel itself was inconsistent.
 - **Correction:** Commit `62c010627f4328ad4e03417277d486ed1877ed16` aligns the parent assertion with the child success text.
 - **Status:** A fresh CI run is required. The failed run is recorded as FAIL; it is not counted as a passed test run.
+
+
+### 2026-12-24 — Cross-platform test suite passed; whitespace gate caught one documentation issue
+
+- **Run:** [51546327232](https://github.com/Praneeth0910/RelayX/actions/runs/51546327232), source commit `62c010627f4328ad4e03417277d486ed1877ed16`.
+- **Ubuntu / Python 3.11.18:** compileall passed; loopback-guarded suite ran 20 tests, 0 failures/errors, 9.497 seconds; observed only `127.0.0.1` and `::1`.
+- **Windows / Python 3.11.9:** compileall passed; loopback-guarded suite ran 20 tests, 0 failures/errors, 11.686 seconds; observed only `127.0.0.1` and `::1`.
+- **Regression:** `test_rejects_and_redacts_fragment_credentials_in_request_target` passed on both platforms. Child/parent guard probes passed; on platforms exposing `sendmsg`, its explicit non-loopback destination probe is included.
+- **Overall workflow:** FAILED only at `git diff --check origin/main...HEAD` because `docs/execution/current-status.md` line 3 had trailing Markdown hard-break spaces. These were unnecessary and have been removed in commit `56f5764827a936b26bcc6c32c6e298eea5fc41c8`.
+- **Harness clarification:** noisy mock-server BrokenPipe/connection-aborted messages occurred in deliberate timeout tests; the unittest runner still concluded OK. These are expected test diagnostics, not unhandled suite failures.
+- **Next:** workflow rerun on the final code+workflow commit is pending. Do not accept the phase until the full workflow, including diff check, is green.
