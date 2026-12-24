@@ -6,7 +6,7 @@ import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, local
 from uuid import UUID, uuid4
 
 import pytest
@@ -39,7 +39,7 @@ from app.services.actions.dispatcher import (
     validate_action_dispatch_lease,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -988,17 +988,39 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
         tenant_enabled=True,
         allowed_action_types=frozenset({ActionType.REATTEMPT, ActionType.OPT_OUT}),
     )
-    start_barrier = Barrier(2)
+    # Both transactions must reach the Shipment SELECT FOR UPDATE before
+    # either is allowed to proceed. At that point each has already selected
+    # and locked a different pending outbox row with SKIP LOCKED, so the
+    # barrier forces overlap at the actual same-shipment serialization point.
+    shipment_lock_barrier = Barrier(2)
+    worker_state = local()
+
+    def pause_at_shipment_lock(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ) -> None:
+        del connection, cursor, parameters, context, executemany
+        if (
+            getattr(worker_state, "pause_at_shipment_lock", False)
+            and "from shipments" in statement.casefold()
+            and "for update" in statement.casefold()
+        ):
+            worker_state.pause_at_shipment_lock = False
+            shipment_lock_barrier.wait(timeout=15)
+
+    event.listen(postgres_engine, "before_cursor_execute", pause_at_shipment_lock)
 
     def _claim(worker_id: str):
-        # Each worker owns a separate Session/transaction and therefore a
-        # separate PostgreSQL connection while competing for the same
-        # shipment. This calls only claim_next_action; no executor or network
-        # boundary exists in this test.
+        # Each worker owns a distinct SQLAlchemy Session and PostgreSQL backend.
         with Session(postgres_engine, expire_on_commit=False) as session, session.begin():
             set_tenant_context(session, scenario.tenant_id)
-            start_barrier.wait(timeout=10)
-            return claim_next_action(
+            backend_pid = session.scalar(text("SELECT pg_backend_pid()"))
+            worker_state.pause_at_shipment_lock = True
+            claim = claim_next_action(
                 session,
                 scenario.tenant_id,
                 worker_id=worker_id,
@@ -1007,9 +1029,19 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 dry_run=False,
                 now=now,
             )
+            return backend_pid, claim
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        claims = list(executor.map(_claim, ("contention-worker-a", "contention-worker-b")))
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(_claim, ("contention-worker-a", "contention-worker-b"))
+            )
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", pause_at_shipment_lock)
+
+    backend_pids = [backend_pid for backend_pid, _ in results]
+    assert len(set(backend_pids)) == 2, "workers must use independent PostgreSQL connections"
+    claims = [claim for _, claim in results]
 
     assert sum(claim.status is DispatchClaimStatus.CLAIMED for claim in claims) == 1
     assert sum(claim.status is DispatchClaimStatus.BLOCKED_BY_CONFLICT for claim in claims) == 1
