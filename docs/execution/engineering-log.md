@@ -271,3 +271,18 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Test outcome:** 36 passed, 1 warning, 0 failures/errors; 0.70s, on PostgreSQL 16.16 / Python 3.11.18.
 - **Final diff-check:** FAIL due only to three trailing spaces: benchmarks.md line 204 and current-status.md lines 3 and 53. These were Markdown hard-break spaces, not content errors; removed in commits b13df0c and cfcbd42.
 - **Disposition:** rerun current PR head; do not count run 51567103271 as a fully green workflow until the diff check passes.
+
+
+### 2026-12-24 — Phase 1 merge verified; Phase 2A read-only TMS foundation implemented
+
+- **Phase 1 merge:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. The merge commit includes the exact reviewed PR head `620bb51ae7fe32b3c31776e51931cda842404f42`.
+- **Phase 1 post-merge verification:** push CI [51567414062](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), PR CI [51567421063](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), and Phase 0 regression CI [51567421044](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) all succeeded. Phase 1 had 36 tests, fresh PostgreSQL migration, repeat Alembic upgrade, and Alembic head verification.
+- **Merged repository audit:** the TMS client, pagination, retry, reconciliation, schemas, polling worker and webhook files were zero-byte placeholders. No functioning TMS adapter or ingestion worker was in the merged Phase 1 implementation.
+- **Phase 2 branch:** `phase/2-tms-read-client`, based directly on the Phase 1 merge commit. This first increment is read-only and uses only synthetic HTTPX MockTransport fixtures.
+- **Implementation:** HTTPS-only origin validation; explicit tenant API key as SecretStr; GET methods for NDR pages, shipment summary and pincode; Pydantic allow-listed DTOs; bounded response bytes (2 MiB default, streamed); bounded GET retries with full jitter; 429 Retry-After handling; per-key 24/minute sliding-window limiter; next_page pagination guards; sanitized errors; disabled redirects; HTTPX request-target logging suppression to prevent AWBs in INFO logs.
+- **Privacy finding:** raw HTTPX INFO request logs included the URL path and therefore an AWB. Added a logger filter and contract test proving neither AWB nor API key appears in captured request logs. The filter suppresses only `HTTP Request:` records; warnings/errors remain.
+- **Bounded-response finding:** added both declared Content-Length and streamed-byte checks. This prevents unbounded provider response bodies from being buffered before parsing.
+- **CI:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), tested head `5a7b0571079ac27492baf9caaa2a900a1a375bc5` — SUCCESS. Compile, Ruff lint/format, contract tests, base fetch and `git diff --check` all passed.
+- **Tests:** 59 passed, 1 warning, 0 failures/errors in 0.76s on Ubuntu / Python 3.11.18. The warning is the known Starlette TestClient deprecation for HTTPX; it is unrelated to TMS client behavior.
+- **Scope limitations:** no live TMS, no real API key, no webhook registration/receiver, no persistent poll/checkpoint/ingestion, no shipment/customer upsert, no distributed rate limiter, no TMS writes, no synthetic shipment, no customer messages. P0-TMS-A/B/C remain deferred/unverified.
+- **Status:** Phase 2A read-only transport and pagination are CI-verified and ready for owner review. Phase 2B persistent ingestion remains blocked on webhook authentication/event identity, trusted secret resolution, PII retention/redaction and distributed throttling decisions.
