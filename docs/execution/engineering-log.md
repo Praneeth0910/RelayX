@@ -200,3 +200,14 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - Latest branch head: d90873889ce16c2ba4edf104c82e6e23724ba667.
 - New validation runs: [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561), both queued at the time of this entry. These must be checked for final outcomes; no migration/test pass is claimed yet.
 - Phase 1 remains IN PROGRESS / NOT READY FOR REVIEW. No live TMS calls, migrations against production, external writes or customer-data fixtures were used.
+
+
+### 2026-12-24 — PostgreSQL migration naming collision found and fixed
+
+- **Run:** [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591), tested head `59688ba1651be4c1559eac8493c1f4b3c0c7a64f`.
+- **Result:** FAIL at `Migrate fresh PostgreSQL database`. Earlier gates passed: compile, Ruff lint and Ruff format. Migration-head and test steps were skipped.
+- **PostgreSQL error:** duplicate constraint name `fk_action_attempts_tenant_id_actions` in `action_attempts`. The naming convention uses the first local column and referred table; both the two-column `(tenant_id, action_id)` FK and the three-column `(tenant_id, action_id, payload_hash)` FK generated the same name.
+- **Decision:** remove the redundant two-column FK from both live ORM metadata and the frozen revision-0001 snapshot. The three-column FK still enforces tenant/action identity and additionally enforces equality of the immutable payload hash.
+- **Commits:** `019e7680edc089e204160652f861522a48164f13` (live model), `12d2ccf6debfa24427bd0d8dccc2609af57272c7` (frozen snapshot).
+- **Regression guard:** `44b05b55489cac86f4784bba1f3b15a9a3a0c282` adds a unit test that all named constraints are unique per table in both live and frozen metadata.
+- **Next:** rerun the full PostgreSQL workflow on the latest branch head. This failure does not count as a migration or test pass.
