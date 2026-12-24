@@ -7,10 +7,10 @@
 - Repository: `Praneeth0910/RelayX`
 - Default branch: `main`
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase branches: `phase/0-security-hardening` (merged) and `phase/1-backend-foundation` (current)
-- Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase 1: IN PROGRESS on phase/1-backend-foundation
-- Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
+- Phase branches: `phase/0-security-hardening` (merged), `phase/1-backend-foundation` (merged), `phase/2-tms-read-client` (merged via PR #6), and `phase/2b-ingestion-contracts` (current design preflight)
+- Phase 0 baseline PR #2 and Phase 0 hardening PR #3/#4 are merged into `main`.
+- Phase 1 PR #5 is merged; Phase 2A PR #6 is merged to `main` at `4910d726f3f2b7335f4f082a02c73d4001462c48`.
+- Current status: Phase 0/1 accepted; Phase 2A accepted/merged; Phase 2B design-only preflight in progress. Phase 2B runtime ingestion remains blocked pending provider contract and security decisions.
 
 ## Engineering operating contract
 
