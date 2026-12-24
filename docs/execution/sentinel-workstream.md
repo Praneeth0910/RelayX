@@ -452,5 +452,12 @@ A later owner decision must select the identity provider/provisioning boundary a
 - Included files: provider-neutral operator verifier, fail-closed configuration, operator-scoped RLS session, dedicated platform security tests, Compose/environment wiring, frontend validation workflow, README and this workstream documentation.
 - Test path: `backend/tests/platform/test_operator_auth.py`, owned by SENTINEL under the updated coordination agreement.
 - Dependency minimum: `PyJWT[crypto]>=2.14.0,<3`; the Phase 1 and Phase 2 workflows pin PyJWT 2.14.0 for the redirect/rotation regression slice before the broader suite.
-- Repository tests and CI: redirect/refresh tests are included; exact-head Phase 1/PostgreSQL and Phase 2 workflow results are pending. No repository test pass is claimed until GitHub Actions completes.
+- **Exact-head CI passed at `7ae9b8dcc914d3b5dd39c2ce72619f023618ec25`:**
+  - [Phase 1 backend/PostgreSQL run 51637681870](https://github.com/Praneeth0910/RelayX/actions/runs/51637681870) — PASS: minimum PyJWT 2.14.0 security regression tests, compile, Ruff lint/format, fresh PostgreSQL migration, repeat upgrade, Alembic head, full backend/PostgreSQL tests and patch whitespace; **275 passed, 1 warning**.
+  - [Phase 2 TMS run 51637681880](https://github.com/Praneeth0910/RelayX/actions/runs/51637681880) — PASS: minimum PyJWT 2.14.0 security regression tests, compile, Ruff lint/format, TMS/unit/platform tests and patch whitespace; **237 passed, 1 warning**.
+  - The explicit patched-release security step passed **2/2** local-server redirect and cache/rotation regression tests in both workflows.
+- Both workflow push triggers cover `agent/**` while preserving phase-branch filters, path filters, PR-to-main triggers and `contents: read` permissions. The Phase 1 workflow runs the full backend test tree; Phase 2 includes the platform test folder.
 - Frontend CI does not run on this Sentinel PR because it intentionally triggers only for `frontend/**` changes. The manual lockfile-artifact mode can be started after this workflow is merged; PIXEL must review and commit the resulting lockfile in its own branch.
+- FORGE's eight persistence questions were answered with source-backed current-schema semantics and explicit gaps in [Issue #30 comment 8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). No schema or migration change was required for this bounded operator-auth increment.
+
+The CI evidence above refers to the exact code head shown. The consolidated PR also carries this final evidence-record update; its pull-request-triggered checks must remain green on the resulting PR head before merge.
