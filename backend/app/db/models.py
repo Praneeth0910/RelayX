@@ -321,9 +321,7 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "actions"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_actions_tenant_id"),
-        UniqueConstraint(
-            "tenant_id", "id", "shipment_id", name="uq_actions_tenant_id_shipment"
-        ),
+        UniqueConstraint("tenant_id", "id", "shipment_id", name="uq_actions_tenant_id_shipment"),
         UniqueConstraint(
             "tenant_id", "id", "payload_hash", name="uq_actions_tenant_id_payload_hash"
         ),
