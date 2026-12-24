@@ -70,7 +70,7 @@ class AddressCorrectionFields(BaseModel):
     address_line1: str | None = Field(default=None, max_length=240)
     landmark: str | None = Field(default=None, max_length=160)
     city: str | None = Field(default=None, max_length=120)
-    pincode: str | None = Field(default=None, pattern=r"^\d{6}$")
+    pincode: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
 
     @field_validator("address_line1", "landmark", "city", mode="before")
     @classmethod
