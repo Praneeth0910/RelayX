@@ -9,8 +9,9 @@ from enum import StrEnum
 from functools import lru_cache
 from uuid import UUID
 
-import jwt
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -152,6 +153,16 @@ def verify_operator_token(
         )
         if claims["principal_type"] != "operator":
             raise ValueError("Unexpected principal type")
+        if claims["iss"] != settings.operator_jwt_issuer:
+            raise ValueError("Operator issuer must match exactly")
+        if claims["aud"] != settings.operator_jwt_audience:
+            raise ValueError("Operator audience must match exactly")
+        for timestamp_claim in ("iat", "exp", "nbf"):
+            value = claims.get(timestamp_claim)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float))
+            ):
+                raise ValueError(f"Invalid {timestamp_claim} claim")
 
         raw_subject = claims["sub"]
         if (

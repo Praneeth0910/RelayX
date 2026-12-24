@@ -1,5 +1,8 @@
 # RelayX — Phase-wise Execution Plan
 
+
+> **Current execution update — 2026-12-24:** Phase 3B durable action dispatch is **ACCEPTED / MERGED** through [PR #37](https://github.com/Praneeth0910/RelayX/pull/37), merge commit `e4af83d8b3343eac1023dfe004fdf24b9340a129`. Its exact tested head `d83f8280ef546b4c452b348c9f3103291d6c16ed` passed Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL (**220 passed**) and Phase 2/TMS (**182 passed**). Phase 4 conversation-engine/API work is now authorized for FORGE. PIXEL M1 remains in progress pending a lockfile and exact-head frontend CI. SENTINEL's bounded operator OIDC/JWKS verification is owner-authorized but still needs dedicated platform tests and exact-head CI. Customer grants/BFF and IdP selection remain outside the approved scope.
+
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
 > **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. PR #7 merged the Phase 2B preflight into main at `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`. The owner reviewed and approved ADR-007 on 2026-12-24. The internal durable-ingestion core passed exact-head CI on PR #10 head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` (78 PostgreSQL/backend tests, 69 Phase 2 tests, Phase 0 Ubuntu/Windows) and PR #10 merged into main at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. The outbox lease lifecycle is now under implementation on `phase/2b-outbox-lease-lifecycle`; provider-facing webhook/poll adapters remain disabled pending external contract evidence.
@@ -56,7 +59,7 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 | 0 | Baseline & architecture freeze | Audited repo baseline, ADR-002, TMS validation evidence, approved schema decisions | No unresolved critical reliability/security decisions |
 | 1 | Backend foundation | Runnable service, config, DB migrations, tenant isolation, health checks | Clean setup + migration + isolation tests |
 | 2 | TMS integration & event ingestion | Resilient TMS client, webhook + polling ingestion, dedupe | Contract tests and replay/recovery tests |
-| 3 | Durable action execution | Outbox workers, idempotency, retries, reconciliation, audit timeline | Fault-injection and duplicate-dispatch tests |
+| 3 | Durable action execution | Durable Action/Outbox dispatcher, idempotency, leases/fencing, reconciliation, audit timeline | **ACCEPTED / MERGED — PR #37; exact-head Phase 0/1/2 CI passed** |
 | 4 | Conversation engine | Multilingual, reason-specific NDR conversation and structured outcomes | Conversation evaluation and safety tests |
 | 5 | End-to-end orchestration | NDR-to-conversation-to-validated-action lifecycle | Full sandbox E2E with evidence |
 | 6 | Operations console | Live queue, conversation timeline, filters, takeover, metrics | Operator workflow acceptance |
@@ -717,14 +720,16 @@ PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic
 - Process/global enablement, tenant snapshot, brand allowlist, caller action allowlist and dry-run state must all agree; any absent/invalid gate fails closed.
 - Integration tests must prove a permissive caller snapshot cannot override a disabled tenant toggle or absent brand action permission.
 
-## Phase 3B — strict validation checkpoint — 2026-12-24
+## Phase 3B — durable action dispatcher accepted — 2026-12-24
 
-The durable dispatcher candidate has progressed past the original Ruff-format blocker. The hosted-runner formatting diff was applied to the 18 reported files; the temporary formatter/push diagnostic was removed and strict, read-only Ruff format checks restored.
+**Status: ACCEPTED / MERGED by the project owner.**
 
-- Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473), tested SHA `50d064124369050895543ac986ac1f36aee259f6`: **PASS**, including fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and **220 tests passed** (one warning).
-- Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested SHA `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**, including strict lint/format and **182 tests passed** (one warning).
-- Fixed the address-acknowledgement test fixture without weakening strict request/response matching, and fixed the explicit human retry guard so missing human approval is rejected.
-- Removed generated editable-install metadata from the branch; final CI workflows are read-only and do not commit formatter output.
-- No live TMS requests, actual customer messages, webhook registrations or real shipment writes were performed.
+- PR [#37](https://github.com/Praneeth0910/RelayX/pull/37) merged at 2026-12-24 17:11:45 UTC.
+- Merge commit: `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- Exact tested PR head: `d83f8280ef546b4c452b348c9f3103291d6c16ed`.
+- Phase 0 run [51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020): Ubuntu and Windows passed; 20 proxy tests per OS, 0 failures/errors; documentation validator passed.
+- Phase 1/PostgreSQL run [51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916): strict compile/lint/format, fresh migration, repeat upgrade, Alembic head, RLS and **220 tests passed, 1 warning**.
+- Phase 2/TMS run [51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017): strict compile/lint/format and **182 tests passed, 1 warning**.
+- No live TMS request, real shipment action, webhook registration or customer message was performed. Runtime writes remain disabled by default and dry-run is enabled.
 
-**Current status:** implementation and strict candidate checks are validated, but Phase 3B remains **IN PROGRESS / NOT ACCEPTED** until the single consolidated PR receives green Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS checks on the exact PR head and the owner reviews/merges it. The accepted-main dependency gate for FORGE's conversation/action implementation remains in force until that owner merge.
+**Next authorized delivery:** Phase 4 conversation engine and backend API contracts under FORGE. PIXEL M1 and SENTINEL operator-auth platform verification may progress in parallel within their respective ownership and approval boundaries.

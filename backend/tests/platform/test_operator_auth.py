@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import jwt
+import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
-import jwt
 from pydantic import SecretStr, ValidationError
-import pytest
 
 from app.core import operator_auth
 from app.core.config import Settings
@@ -186,9 +186,14 @@ def test_valid_rs256_token_produces_immutable_tenant_bound_principal(
     [
         {"iss": "https://untrusted.example.test/"},
         {"aud": "another-api"},
+        {"aud": [AUDIENCE, "another-api"]},
         {"exp": datetime.now(UTC) - timedelta(minutes=1)},
+        {"exp": "not-a-number"},
+        {"exp": True},
         {"nbf": datetime.now(UTC) + timedelta(minutes=5)},
+        {"nbf": "not-a-number"},
         {"iat": datetime.now(UTC) + timedelta(minutes=5)},
+        {"iat": "not-a-number"},
         {"principal_type": "tenant"},
         {"tenant_id": 12345},
         {"tenant_id": "not-a-uuid"},

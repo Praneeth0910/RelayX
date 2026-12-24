@@ -15,9 +15,9 @@ Before changing code, read:
 |---|---|---|
 | **FORGE** | Backend application behaviour and AI | `backend/app/api/**`, `backend/app/domain/**`, `backend/app/services/**`, `backend/app/workers/**`, `backend/app/integrations/**`, `backend/app/main.py`, `backend/app/schemas.py`; unit/contract/safety tests |
 | **PIXEL** | Customer and operations frontend | `frontend/**` |
-| **SENTINEL** | Database and platform reliability | `backend/app/db/**`, `backend/app/core/**`, `backend/app/evaluation/**`, DB/evaluation tests, backend packaging, Docker/Compose, `infra/**`, `.github/workflows/**`, platform scripts |
+| **SENTINEL** | Database and platform reliability | `backend/app/db/**`, `backend/app/core/**`, `backend/app/evaluation/**`, `backend/tests/platform/**`, DB/evaluation tests, backend packaging, Docker/Compose, `infra/**`, `.github/workflows/**`, platform scripts |
 
-Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. Shared files and ownership details are defined in the coordination agreement.
+Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. SENTINEL exclusively owns `backend/tests/platform/**` for platform authentication/security tests; FORGE retains `backend/tests/unit/**`, contract and safety tests. Shared files and ownership details are defined in the coordination agreement.
 
 ## Communication
 
@@ -49,7 +49,7 @@ Workstreams:
 
 ## Phase and safety gates
 
-The Phase 3B durable action dispatcher is not accepted. The branch `phase/3b-durable-action-dispatcher` is an orchestration-owned critical path. Do not edit it, duplicate its migration/dispatcher, or implement dependent action execution until it is accepted and merged. See the coordination agreement and Issue #32 for the latest gate.
+Phase 3B durable action dispatch is **ACCEPTED / MERGED** through [PR #37](https://github.com/Praneeth0910/RelayX/pull/37), merge commit `e4af83d8b3343eac1023dfe004fdf24b9340a129` (tested PR head `d83f8280ef546b4c452b348c9f3103291d6c16ed`). The exact PR-head Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL (220 passed) and Phase 2/TMS (182 passed) workflows are green. Do not modify merged migration `0003_action_dispatch_runtime` or recreate a competing dispatcher; future schema changes require a new revision, a documented contract and owner authorization.
 
 No live TMS writes, real shipment operations, webhook registration, or actual customer messages are authorized by these agent instructions. Use mocks, synthetic fixtures and offline contract tests.
 
@@ -66,3 +66,9 @@ Preserve ADR-002: no blind retries of ambiguous writes, no exactly-once claims, 
 - Never commit credentials, `.env`, raw customer datasets, unmasked customer data or secrets.
 
 When in doubt, stop, report the precise blocker in the workstream issue, and wait for an owner decision.
+
+## Current authorized parallel workstreams (2026-12-24)
+
+- **FORGE:** Phase 4 conversation-engine and backend-contract work is authorized from current `main` `e4af83d8b3343eac1023dfe004fdf24b9340a129`. Use the accepted Phase 3B dispatcher. Operator-auth route integration waits for SENTINEL's tested and accepted principal contract; customer access grants/BFF remain unapproved.
+- **PIXEL:** M1 frontend foundation remains active under `frontend/**`; no lockfile or exact-head frontend verification has been reported yet. No real API/auth or operational controls in M1.
+- **SENTINEL:** bounded provider-neutral OIDC/JWKS operator-token verifier is owner-authorized on #30. It is not login, an IdP selection, browser session/BFF or customer-grant implementation. Tests belong in `backend/tests/platform/**`.

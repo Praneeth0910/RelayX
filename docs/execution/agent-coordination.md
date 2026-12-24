@@ -64,6 +64,7 @@ PIXEL owns the frontend package manifest, lockfile, routes, components, client-s
 - `backend/app/db/**`
 - `backend/app/core/**`
 - `backend/app/evaluation/**`
+- `backend/tests/platform/**` (SENTINEL-owned platform authentication/security tests)
 - `backend/tests/conftest.py`
 - `backend/tests/integration/test_migrations.py`
 - `backend/tests/integration/test_postgres_rls.py`
@@ -95,7 +96,7 @@ Agents can propose changes in their workstream issue or provide a focused patch 
 ### Test ownership
 
 - FORGE: unit, contract and safety tests for application behaviour.
-- SENTINEL: shared test configuration, schema/migration/RLS and evaluation infrastructure tests.
+- SENTINEL: shared test configuration, schema/migration/RLS, platform authentication/security tests under `backend/tests/platform/**`, and evaluation infrastructure tests.
 - PIXEL: all frontend tests.
 - Mixed integration test changes require prior agreement in GitHub, with one named owner per file.
 
@@ -168,49 +169,50 @@ Important information must remain visible and durable in the repository.
 - Record why a decision was made, alternatives considered, consequences, security implications, owner acceptance and links to verification.
 - Do not copy customer datasets or raw pilot ZIP contents into GitHub.
 
-## 7. Phase 3B critical gate
+## 7. Phase 3B durable action dispatcher — ACCEPTED / MERGED
 
-At the last verified coordination baseline:
+Phase 3B was accepted by the project owner through [PR #37](https://github.com/Praneeth0910/RelayX/pull/37).
 
-- `main`: `f7a7bca355b0a6d0f783d6a831e7892cf575d654`
-- Active Phase 3B branch: `phase/3b-durable-action-dispatcher`
-- Phase 3B head: `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`
-- The exact-head Phase 1/PostgreSQL and Phase 2 TMS workflows failed at the Ruff format check. The logs reported 18 backend files requiring formatting; downstream migrations and tests were not reached in those runs.
+- Accepted main / merge commit: `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- Tested PR head: `d83f8280ef546b4c452b348c9f3103291d6c16ed`.
+- Phase 0 offline run [51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020): Ubuntu and Windows passed; 20 offline proxy tests on each OS plus documentation validation.
+- Phase 1/PostgreSQL run [51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916): strict compile/lint/format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head, RLS and patch checks passed; **220 tests passed, 1 warning**.
+- Phase 2/TMS run [51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017): strict compile/lint/format, TMS unit/contract suite and patch checks passed; **182 tests passed, 1 warning**.
+- No live TMS request, real shipment write, webhook registration or actual customer message was performed. Runtime write defaults remain disabled and dry-run remains enabled.
 
-**Disposition: BLOCKED / NOT ACCEPTED.**
-
-The Phase 3B dispatcher and migration are owned by the existing orchestration closeout. No agent may:
-- Edit that branch.
-- Create a competing dispatcher.
-- Duplicate or replace migration `0003_action_dispatch_runtime`.
-- Start action-dependent conversation implementation.
-- Assume its database integration passed.
-- Bypass the durable action interface.
-
-The orchestrator will update Issue #32 and the canonical status after inspecting fresh exact-head workflow evidence. Once Phase 3B is accepted and merged by the owner, dependent workstreams must re-read the actual merged code and contracts and start from the updated `main`.
+The merged Action/Outbox/permit/worker interface is now the only permitted TMS write-execution path. Do not edit the merged migration `0003_action_dispatch_runtime`, rewrite accepted migrations or create a competing dispatcher. Future schema evolution must use a new revision after contract review and owner authorization.
 
 ## 8. Current bounded work authorizations
 
-These are coordination boundaries, not permission to skip phase gates.
+These authorizations are deliberately limited to the named workstream and do not authorize unrelated identity, provider or production decisions.
 
-### FORGE
-- Read-only reconnaissance is complete.
-- May prepare draft API contract proposals and application persistence requirements in GitHub.
-- Must not implement conversation/action features that depend on Phase 3B until that phase is accepted and merged.
-- Must coordinate storage requirements with SENTINEL and API consumption with PIXEL.
+### FORGE — Phase 4 conversation engine and backend contracts
 
-### PIXEL
-- May implement the frontend foundation and product shell under `frontend/**`.
-- Approved direction: Next.js App Router, React, strict TypeScript, Tailwind CSS with project-owned semantic tokens, accessible primitives (use Radix only where useful), Vitest/React Testing Library and Playwright for browser journeys.
-- May use explicitly labelled synthetic/mock fixtures for UI development.
-- Must not claim real API integration or protected customer/operator access while FORGE/SENTINEL contracts are pending.
-- Real action controls must wait for the accepted dispatcher and backend authorization contracts.
+- Phase 4 implementation is authorized from current accepted main `e4af83d8b3343eac1023dfe004fdf24b9340a129`.
+- Owns conversation application logic, multilingual intent/entity extraction, prompt/response handling, deterministic policy integration, API contracts/routes, and service/worker implementation within FORGE-owned paths.
+- Must publish versioned API contracts and coordinate persistence requests with SENTINEL #30 and UI consumption with PIXEL #28.
+- Must use the accepted Phase 3B dispatcher for all operational TMS writes; no direct TMS bypass or live external operations.
+- Operator route integration must wait until SENTINEL's operator principal interface and tests are reviewed/accepted.
+- Customer-scoped conversation grants/BFF are not approved; do not expose enumerable or unscoped customer APIs. Keep such contracts PROPOSED until separately accepted.
 
-### SENTINEL
-- Read-only reconnaissance and platform contract work are authorized.
-- May work on the PIXEL #29 auth/session/runtime dependency and publish proposals for owner acceptance.
-- Must not change the unaccepted Phase 3B migration/models or implement an unapproved identity provider, token issuer, encryption/KMS provider or destructive schema change.
-- May propose independent CI/development-environment work after confirming it does not conflict with PIXEL's selected toolchain.
+### PIXEL — M1 frontend foundation
+
+- M1 remains authorized under `frontend/**`: design tokens, route shells, accessible primitives, responsive navigation, neutral empty/loading/error/pending states, frontend tooling and tests.
+- Approved stack: Next.js App Router, React, strict TypeScript, Tailwind semantic tokens, accessible primitives, Vitest/React Testing Library and Playwright.
+- No mock business records, fake metrics, simulated conversations, API calls, authentication/session, customer grants or operational action controls in M1.
+- M1 is NOT READY FOR REVIEW until a reproducible lockfile and clean `npm ci` exist and exact-head lint, typecheck, unit, browser and production build checks pass.
+- PIXEL owns the lockfile and all `frontend/**`; SENTINEL owns frontend CI under `.github/workflows/**`.
+
+### SENTINEL — bounded operator-auth platform core
+
+- The project owner explicitly authorized the provider-neutral OIDC/JWKS operator-token verifier on 2026-12-24 (verbatim approval recorded in Issue #30).
+- Authorized scope: disabled-by-default operator access-token verification against owner-configured HTTPS JWKS URL, exact issuer/audience, reviewed asymmetric algorithm allowlist, immutable tenant-bound operator principal with closed permissions, permission dependency, and transaction-local RLS database session.
+- SENTINEL owns `backend/app/core/**`, `backend/app/db/session.py`, platform configuration/Compose and `backend/tests/platform/**`.
+- Preserve the existing HS256 tenant verifier and transaction-local RLS semantics.
+- Explicit exclusions: no IdP selection or login/token issuance, no browser BFF/cookie session, no customer conversation grant issuance/revocation, no CORS changes in FORGE-owned `backend/app/main.py`, no KMS/secret-manager selection, no Phase 3B changes, and no schema/migration change in this increment.
+- Tests must use an injected fake JWKS client; no external IdP/network is used in tests. The principal/session contract must be published for FORGE and PIXEL before integration.
+
+
 
 ## 9. Product and security invariants
 
