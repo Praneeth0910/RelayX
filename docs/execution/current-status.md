@@ -1,6 +1,6 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24  
+**Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
