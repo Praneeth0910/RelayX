@@ -126,3 +126,20 @@ Run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/5156458226
 The first full PostgreSQL run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) confirmed that the fresh migration, Alembic current revision and 32 then-current tests succeeded. The workflow failed only because `origin/main` was unavailable to the whitespace check. The workflow now fetches the main branch explicitly before `git diff --check` (commit `ef50723`).
 
 That run predates the duplicate constraint name guard test. Subsequent intermediate runs failed Ruff format because the guard test's list comprehension was not formatted according to Ruff; fixed in `98f7bbe`. A fresh full run on the current head is pending and required before Phase 1 is ready for review.
+
+
+### Full backend path — first end-to-end pass, final whitespace check pending
+
+Run [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059), tested commit `0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a`:
+
+- Compile: PASS.
+- Ruff lint and format: PASS.
+- Restricted application role setup: PASS.
+- Fresh PostgreSQL 16.16 migration: PASS; revision `0001_phase1` applied.
+- Alembic current: `0001_phase1 (head)`.
+- Unit + PostgreSQL integration tests: 33 passed, 1 warning, 0 failures/errors in 0.68s.
+- The only final failure was `git diff --check` reporting two trailing spaces on line 3 of `docs/execution/current-status.md`. Those spaces have been removed.
+- The warning is the Starlette TestClient deprecation notice for `httpx`; test outcomes passed.
+- RLS negative-path server errors (cross-tenant write and append-only audit mutation) are expected and were asserted by passing tests.
+
+This is not yet a green workflow because the final diff-check failed. Rerun the whitespace-clean head before proposing the Phase 1 PR.
