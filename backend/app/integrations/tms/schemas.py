@@ -6,7 +6,7 @@ and free-form timeline details are not retained by these DTOs.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date as Date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -40,7 +40,7 @@ class TmsNdrPage(_TmsReadModel):
 
 
 class TmsNextAttempt(_TmsReadModel):
-    date: date | None = None
+    date: Date | None = None
     slot: str | None = Field(default=None, max_length=20)
 
 
