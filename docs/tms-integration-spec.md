@@ -138,3 +138,30 @@ Independent actions may coexist as durable intents according to ADR-002's confli
 - [architecture.md](architecture.md) — system context and write-back sequence
 - [domain-model.md](domain-model.md) — `ACTION`, `ACTION_ATTEMPT`, and `OUTBOX_EVENT` tables
 - [evidence-and-assumptions.md](evidence-and-assumptions.md) — what is verified vs. unproven
+
+
+## 8. Phase 2A read-only implementation status — 2026-12-24
+
+The first adapter increment is implemented on `phase/2-tms-read-client` and CI-verified using synthetic HTTPX MockTransport fixtures only.
+
+- NDR feed: GET `/v1/ndr?status=open|closed&page=N&per_page=N`; follows `next_page` with cycle/backwards-cursor and max-page protection.
+- Shipment snapshot: GET `/v1/shipments/{awb}`; AWB is path-escaped and the client response DTO deliberately omits address/timeline details.
+- Pincode result: GET `/v1/pincodes/{pincode}`; six-digit pincode validation.
+- Request contract: HTTPS origin only, explicit tenant Bearer token in the Authorization header, no embedded credentials/query/path/fragment, redirects disabled.
+- Retry contract: safe GET transport/5xx retries are bounded with jitter; 429 uses Retry-After delta/date and refuses an early retry when the server delay exceeds the local wait budget.
+- Rate limiting: 24 requests per rolling 60 seconds per API-key fingerprint by default. State is process-local and must not be treated as tenant-wide across multiple processes or replicas.
+- Resource limits: response bodies capped at 2 MiB by default, checked against Content-Length and the streamed byte count.
+- Privacy: allow-listed DTOs drop unknown customer/address/courier-remark/item/timeline fields; provider bodies and validation inputs are not included in exceptions; HTTPX INFO request-target logs are suppressed to avoid AWB leakage.
+
+**Verification:** [Phase 2A CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), tested head `5a7b0571079ac27492baf9caaa2a900a1a375bc5`: compile, Ruff, 59 tests, base fetch and diff check passed; 1 Starlette TestClient deprecation warning. No live TMS request, API key, synthetic shipment or provider-side operation was used.
+
+### Explicitly not implemented / not verified
+
+- No webhook receiver, webhook auth/signature verification, registration or replay protection.
+- No polling worker/checkpoint, persistent NDR ingestion, database projection upsert or durable deduplication.
+- No trusted resolver for `Tenant.tms_secret_ref`.
+- No stable provider event identity or fallback fingerprint contract.
+- No shared/distributed rate limiter.
+- No TMS write path or synthetic shipment/provisioning action.
+
+Do not treat this offline adapter verification as provider contract verification. Open questions in Section 7 remain open until separately verified and documented.
