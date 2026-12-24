@@ -155,3 +155,12 @@ No performance or production claim may be inferred from unit-test counts or stat
 | [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) | d908738 | Pending at record time | Pending | None |
 
 The lint/format failures are static quality-gate outcomes; they are not runtime performance data. The first clean PostgreSQL migration duration, Alembic idempotence, full test count, RLS results and health/readiness latency remain NOT-MEASURED.
+
+
+### PostgreSQL migration attempt — duplicate constraint name
+
+- Run [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591), tested head `59688ba1651be4c1559eac8493c1f4b3c0c7a64f`.
+- Static results: compile PASS, Ruff lint PASS, Ruff format PASS.
+- Fresh migration: FAIL, PostgreSQL 16 returned duplicate constraint name `fk_action_attempts_tenant_id_actions` for `action_attempts`.
+- Cause: redundant two-column and three-column foreign keys to `actions` shared a generated name. The extra two-column FK has been removed from live and frozen metadata; uniqueness is still enforced by the remaining composite FK.
+- Added pre-migration duplicate constraint name test. Migration duration, Alembic head verification, and PostgreSQL integration test counts remain NOT-MEASURED / NOT-PASSED until a clean run.
