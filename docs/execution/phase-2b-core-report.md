@@ -95,3 +95,8 @@ The next implementation branch is `phase/2b-outbox-lease-lifecycle`, based on ma
 ## 10. Follow-on outbox lease work — merge/validation exception
 
 The outbox lease lifecycle was submitted in PR #11 and merged at `11ae270bb7af1fe2e546041cb2571289684b260e`. Its backend CI stopped at Ruff format before lease-specific PostgreSQL or unit/integration tests ran. PR #12 is the open validation follow-up carrying formatter corrections; do not treat the lease lifecycle as accepted until fresh exact-head CI passes.
+
+
+## 11. Follow-on outbox lease/recovery status
+
+The follow-on lease lifecycle merged in PR #11 and formatting correction PR #12, but their backend workflows failed at Ruff formatting before the lease tests or migrations ran. PR #13 is the current validation follow-up. This does not affect the accepted/green persistence core described above; it means the outbox lease/recovery increment remains unvalidated.

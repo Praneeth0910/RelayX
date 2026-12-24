@@ -569,3 +569,10 @@ Branch: phase/2b-outbox-lease-lifecycle. Implementation CI and exact-head accept
 PR #11 merged at 12:20:23 UTC (merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`) before its backend checks passed. Compile and Ruff lint passed, but Ruff format failed in two files; the PostgreSQL migration/service tests and Phase 2 unit/contract tests were skipped. Phase 0 Ubuntu passed.
 
 PR #12 contains the formatter-only correction at head `47b330753e50b8ad49e2542bd2851a45a89a5877`. Fresh Phase 1/PostgreSQL and Phase 2 workflows 51583965224 and 51583965230 were queued. Keep the lease lifecycle IN PROGRESS until those workflows and Phase 0 Windows/Ubuntu checks pass on the exact final head.
+
+
+### Outbox lease lifecycle — merge/validation exceptions — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC, but Phase 1/PostgreSQL and Phase 2 jobs failed Ruff format after compile/lint; database and unit tests were skipped. PR #12 merged at 12:22:18 UTC and its backend jobs narrowed the formatting issue to one extra blank line before `_seed_outbox_item`, but again did not run tests or migrations. Phase 0 passed on PR #11.
+
+PR #13 is the current validation follow-up. It contains the final blank-line correction and refreshed documentation. Keep the lease lifecycle IN PROGRESS until a fresh exact-head PostgreSQL, Phase 2 and Phase 0 Ubuntu/Windows matrix passes. The merge status of PR #11/#12 is not technical acceptance.

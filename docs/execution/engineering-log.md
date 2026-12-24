@@ -422,3 +422,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - The lease service remains implemented in the PR diff, but is not technically accepted until PR #12's fresh PostgreSQL migration/RLS/lease tests, Phase 2 regression and Phase 0 cross-platform checks pass.
 - No worker loop, downstream consumer, webhook, poller, customer message, live TMS call, or TMS write is enabled.
 - Branch protection remains off; record this as a merge-control issue. No repository settings were changed.
+
+
+### 2026-12-24 — Outbox lifecycle PR #11/#12 merged with Ruff-format failures; PR #13 opened
+
+**Merge audit**
+- PR #11 merged at 12:20:23 UTC, head `21709a663c31ea80c5f259eceb9875ae3adb3991`, merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`.
+- Its Phase 1/PostgreSQL run 51583634260 and Phase 2 run 51583634267 passed compile and Ruff lint but failed Ruff format in two files. PostgreSQL migration, RLS, lease tests and Phase 2 contract tests were skipped. Phase 0 run 51583634306 passed.
+- PR #12 merged at 12:22:18 UTC, head `47b330753e50b8ad49e2542bd2851a45a89a5877`, merge commit `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`.
+- PR #12's Phase 1/PostgreSQL run 51583965224 and Phase 2 run 51583965230 again passed compile/lint but failed Ruff format in one file: an extra blank line at the top-level boundary immediately before `_seed_outbox_item`. Migration and tests were skipped.
+- This means the lease/fencing/retry/dead-letter runtime remains **unverified** despite code being merged. No test pass is inferred from the merge.
+
+**Current correction**
+- PR #13: https://github.com/Praneeth0910/RelayX/pull/13 — draft, base main at `a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`.
+- Branch: `phase/2b-outbox-lease-lifecycle`.
+- PR creation head: `79c4ea474cdd22ba424f067e14ad786a9bedcd5a`; it has the corrected test-module blank-line spacing and docs reconciliation. The follow-on engineering-log commit may change the exact head; record the fresh workflow runs for the final head before acceptance.
+- No semantic change is intended to lease, fencing, retry or dead-letter behavior.
+- The exact current branch has not yet passed Ruff format, PostgreSQL lease tests, or Phase 2; do not claim completion.
+- Branch protection remains disabled; no repository setting was changed.
+
+**Safety boundary**
+- No worker loop, downstream consumer, webhook, poller, customer message, live TMS call, or TMS write is enabled. Provider-facing adapters remain blocked by ADR-007.
