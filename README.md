@@ -12,7 +12,7 @@ The Phase 0 baseline and offline proxy/security hardening are merged. ADR-002 an
 
 ## Phase 1 backend foundation
 
-Phase 0's offline-only exit is accepted. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified. Phase 1 backend foundation is CI-verified on phase/1-backend-foundation and is being submitted for owner review.
+Phase 0's offline-only exit is accepted. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified. Phase 1 backend foundation is CI-verified on phase/1-backend-foundation and is open as [draft PR #5](https://github.com/Praneeth0910/RelayX/pull/5) for owner review.
 
 - [Phase 1 implementation report](docs/execution/phase-1-report.md)
 - [Backend setup and security boundaries](backend/README.md)
