@@ -298,3 +298,18 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Results:** compile, Ruff lint, Ruff format, all 59 unit/contract tests, base fetch and `git diff --check origin/main...HEAD` passed. 59 passed, 1 Starlette TestClient/httpx deprecation warning, 0 failures/errors in 0.71s.
 - **No external TMS:** synthetic HTTPX MockTransport only; no live requests, keys, webhooks, ingestion, writes or customer messages.
 - **Next:** open a draft PR for Phase 2A owner/independent review; do not implement Phase 2B until provider trust, stable event identity, secret resolution, PII persistence and distributed rate-limit decisions are resolved.
+
+
+### 2026-12-24 — Phase 2A merged; Phase 2B contract gate opened
+
+- **Phase 2A PR:** [#6 — add read-only TMS client and offline contract coverage](https://github.com/Praneeth0910/RelayX/pull/6).
+- **Merge commit:** 4910d726f3f2b7335f4f082a02c73d4001462c48.
+- **Reviewed PR head:** 67ad00db59b7b3a6971281017f6be0bd2504f1d9.
+- **CI on PR head:** Phase2 push 51574000688, Phase2 PR 51574002529, Phase1 PostgreSQL PR 51574002511 and Phase0 Ubuntu/Windows PR 51574002517 all succeeded.
+- **Decision:** Phase 2A read-only adapter is ACCEPTED / MERGED. ADR-006 is accepted through owner merge of PR #6.
+- **Provider evidence reviewed:** public Delhivery One Webhook Functionality, Delhivery FAQ and API Token Generation pages. Scan Push is an AWB-level shipment-status feed, separate from NDR reason feed. Public pages require endpoint/authorization setup and provider testing but do not specify a cryptographic signature algorithm, stable scan event ID, replay window or complete acknowledgement contract. The FAQ says failed scan pushes are retried immediately; if still missed, Track API is required to recover current status.
+- **Schema review:** NdrEvent has nullable external_ndr_id, mandatory dedupe_fingerprint/payload_hash and occurred_at. Shipment AWB lookup uses a keyed HMAC. OutboxEvent currently references exactly one Action or Message and cannot atomically represent an NDR ingestion event. The current schema is therefore not ready for a safe NDR poller without a reviewed migration.
+- **New branch:** phase/2b-ingestion-contract-gate, created from main 4910d726f3f2b7335f4f082a02c73d4001462c48.
+- **ADR-007:** proposed boundary separating NDR feed records from shipment Scan Push, defining identity/secret/pagination/outbox prerequisites, and keeping webhooks disabled until account-specific auth/replay contracts are confirmed.
+- **No external operations:** no live TMS calls, API keys, webhook registration, polling, NDR inserts, shipment creation, customer messaging or TMS writes.
+- **Next:** resolve the NDR id/timestamp/page semantics, secret and AWB HMAC resolver, NDR outbox ownership, checkpoint strategy and Scan Push auth/delivery contract before implementing Phase 2B runtime.
