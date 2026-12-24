@@ -21,7 +21,7 @@ db-up:
 	docker compose up -d db
 
 db-migrate:
-	$(ALEMBIC) -c backend/alembic.ini upgrade head
+	docker compose run --rm migrate
 
 api-run:
 	PYTHONPATH=backend uvicorn app.main:app --reload
