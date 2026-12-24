@@ -7,11 +7,12 @@ implements GET operations only; no TMS write can be issued through this client.
 from __future__ import annotations
 
 import random
+import time
 from collections.abc import Callable, Iterator
 from urllib.parse import quote
 
 import httpx
-from pydantic import SecretStr, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.integrations.tms.errors import (
     TmsAuthenticationError,
@@ -33,6 +34,9 @@ from app.integrations.tms.schemas import (
 )
 
 
+_DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
+
+
 class TmsClient:
     """Tenant-credential-scoped TMS reader with bounded GET retries.
 
@@ -50,7 +54,7 @@ class TmsClient:
         retry_policy: RetryPolicy | None = None,
         rate_limiter: SlidingWindowRateLimiter | None = None,
         transport: httpx.BaseTransport | None = None,
-        sleeper: Callable[[float], None] = __import__("time").sleep,
+        sleeper: Callable[[float], None] = time.sleep,
         random_uniform: Callable[[float, float], float] = random.uniform,
     ) -> None:
         parsed_url = httpx.URL(base_url)
@@ -73,7 +77,7 @@ class TmsClient:
 
         self._api_key = raw_key
         self._retry_policy = retry_policy or RetryPolicy()
-        self._rate_limiter = rate_limiter or SlidingWindowRateLimiter()
+        self._rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
         self._sleep = sleeper
         self._random_uniform = random_uniform
         self._http = httpx.Client(
@@ -221,7 +225,7 @@ class TmsClient:
         raise TmsTransportError("RetryBudgetExhausted")
 
     @staticmethod
-    def _validate(model_type: type, payload: object):
+    def _validate(model_type: type[BaseModel], payload: object) -> BaseModel:
         try:
             return model_type.model_validate(payload)
         except ValidationError:
