@@ -5,14 +5,15 @@
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28)
 - **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Active branch:** `agent/pixel-28-frontend-foundation`
-- **Accepted main base after FORGE PR #44:** `2597c08c7a4d0214d15802b0c2379740dbb1931b`
+- **Accepted main base after orchestrator PR #45:** `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34`
 - **Branch head before the PR #41 synchronization:** `9d7a294708c8db4c24a9d62662f33805d544341b`.
 - **PR #40 synchronization commit:** `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; main `02029fce...` was first parent, previous PIXEL head `c7d9fb4...` second parent.
 - **PR #41 synchronization commit:** `73ba4857cfb302286b90bd88a767baee154e612f`; main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` is first parent, previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` second parent.
 - **PR #42 synchronization commit:** `84c241110a4264036ac47287a03ee593c9362084`; main `57dec4261e16d93d4922babd9704501c7f160de1` is first parent, previous PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` second parent.
 - **PR #43 synchronization commit:** `36add9edbd2becec0f468cf53cfaa9e8e82dc64d`; main `6ee2562066352b187c0961e67444d9bc4499b250` was first parent and previous PIXEL head `8f75faafbc0fc4381eaac95532e03605004b0e6d` was second parent.
 - **PR #44 synchronization commit:** `3fcf1e1f4736dccec630ed97cc84f984165b4d64`; main `2597c08c7a4d0214d15802b0c2379740dbb1931b` is first parent and prior PIXEL head `4ead2ee123bea76d816dc37f96584ab6675b78b3` is second parent.
-- **Current branch head before this documentation refresh:** `3fcf1e1f4736dccec630ed97cc84f984165b4d64` (25 commits ahead / 0 behind main; exact merge base).
+- **PR #45 synchronization commit:** `876e381c04a3930fc9d101a0c28309636737a068`; main `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34` is first parent and prior PIXEL head `4cc086461efb0b0082f59e245e239ac12c6baa0d` is second parent.
+- **Current branch head before this documentation refresh:** `876e381c04a3930fc9d101a0c28309636737a068` (26 commits ahead / 0 behind main; exact merge base).
 
 This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
 
@@ -95,12 +96,12 @@ This is source review and test authoring only. Browser behavior, screen-reader b
 - SENTINEL PR #40 was merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`; it added the tested operator principal/platform baseline and frontend validation workflow.
 - Orchestrator PR #41 merged at `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`; PR #42 merged at `57dec4261e16d93d4922babd9704501c7f160de1`. Both changed only orchestrator-owned status/log/plan documentation.
 - SENTINEL PR #43 merged at `6ee2562066352b187c0961e67444d9bc4499b250`; it updated both frontend workflow jobs to npm 11.21.3 while retaining Node 22.16.0.
-- FORGE PR #44, `Phase 4 pure core: deterministic conversation engine`, merged at `2597c08c7a4d0214d15802b0c2379740dbb1931b`.
-- The complete PR #44 delta was reviewed: 15 changed paths, all backend conversation-core/integration/test paths plus `docs/contracts/backend-api-v1-proposal.md` and `docs/execution/phase-4-report.md`. It does not overlap `frontend/**` or this PIXEL workstream record.
-- PIXEL synchronized PR #44 with normal merge commit `3fcf1e1f4736dccec630ed97cc84f984165b4d64`, with latest main `2597c08c7a4d0214d15802b0c2379740dbb1931b` as first parent and prior PIXEL head `4ead2ee123bea76d816dc37f96584ab6675b78b3` as second parent.
-- Current compare after PR #44 sync: **25 ahead / 0 behind**, exact merge base equals main `2597c08c7a4d0214d15802b0c2379740dbb1931b`.
+- FORGE PR #44, `Phase 4 pure core: deterministic conversation engine`, merged at `2597c08c7a4d0214d15802b0c2379740dbb1931b`. Its 15 paths were backend conversation core/integration/tests and backend API/Phase 4 docs; no frontend overlap.
+- Orchestrator PR #45, `docs(orchestrator): record Phase 4 pure-core acceptance`, merged at `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34`. It changes only `docs/execution/current-status.md`, `engineering-log.md` and `phase-wise-execution-plan.md`; no PIXEL-owned path overlap.
+- PIXEL synchronized PR #44 with normal merge `3fcf1e1f4736dccec630ed97cc84f984165b4d64` and PR #45 with normal merge `876e381c04a3930fc9d101a0c28309636737a068`. In both cases main was first parent and the previous PIXEL head second parent.
+- Current compare after PR #45 sync: **26 ahead / 0 behind**, exact merge base equals main `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34`.
 - The frontend validation workflow is on main at `.github/workflows/frontend-validation.yml`; both jobs pin Node 22.16.0/npm 11.21.3.
-- Main's Phase 3B dispatcher PR #37, API shape proposal PR #38, SENTINEL platform PRs #40/#43, orchestrator docs PRs #41/#42 and FORGE pure-core PR #44 are accepted/merged. PIXEL does not call the dispatcher from M1.
+- Main's Phase 3B dispatcher PR #37, API shape proposal PR #38, SENTINEL platform PRs #40/#43, orchestrator docs PRs #41/#42/#45 and FORGE pure-core PR #44 are accepted/merged. PIXEL does not call the dispatcher from M1.
 
 ## 5. Verification state — explicit blockers
 
@@ -134,7 +135,7 @@ This is source review and test authoring only. Browser behavior, screen-reader b
 
 The initial owner-triggered candidate attempt [#51639906683](https://github.com/Praneeth0910/RelayX/actions/runs/51639906683) failed under npm 10.9.2 with an Arborist `edgesOut` error; PR #43 fixed the workflow pin and the new candidate run succeeded. Do not use `--legacy-peer-deps`, hand-create the lockfile or hand-edit resolved versions/integrity data.
 
-The verified ZIP has been downloaded to the current working session. The connected GitHub write action accepts file text but does not accept a local downloaded-file reference; therefore the artifact must be committed from the downloaded ZIP by the repository owner or an authorized local Git client. This is a file-transfer limitation, not a dependency-resolution blocker.
+The verified ZIP has been downloaded to the current working session and is available at the artifact link above. The connected GitHub write action accepts file text but does not accept a local downloaded-file reference; therefore the artifact must be committed from the downloaded ZIP by the repository owner or an authorized local Git client. This is a file-transfer limitation, not a dependency-resolution blocker.
 
 ## 6. Cross-agent dependencies checked on 2026-12-24 (latest snapshot)
 
@@ -156,7 +157,7 @@ The verified ZIP has been downloaded to the current working session. The connect
 
 ### PIXEL — issue #28
 
-- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `3fcf1e1f4736dccec630ed97cc84f984165b4d64`, **25 commits ahead / 0 behind** main `2597c08c7a4d0214d15802b0c2379740dbb1931b`.
+- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `876e381c04a3930fc9d101a0c28309636737a068`, **26 commits ahead / 0 behind** main `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34`.
 - Six Playwright cases and nine unit/component cases are authored but NOT RUN.
 - Backend Phase 1/2 workflows triggered by PIXEL documentation changes are not frontend acceptance checks.
 - No package-lock is committed; no normal frontend validation run or PIXEL PR exists. The candidate artifact is verified and awaiting transfer into the branch.

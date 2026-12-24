@@ -3,46 +3,43 @@
 **Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
-## At a glance — latest live checkpoint 2026-12-24 23:47 IST
+## At a glance — latest live checkpoint 2026-12-24 23:29 IST
 
 | Workstream | Status | Latest evidence |
 |---|---|---|
-| Phase 0 — baseline and offline hardening | ACCEPTED / MERGED | PRs #2–#4; exact Phase 0 Ubuntu/Windows regressions passed on later accepted PR heads. |
-| Phase 1 — backend foundation | ACCEPTED / MERGED | PR #5; later exact-head runs passed 220 tests (Phase 3B) and 275 tests (SENTINEL). |
-| Phase 2A/2B — TMS read client and durable ingestion | ACCEPTED / MERGED | PRs #6, #7, #10, #13; Phase 3B exact-head 182 tests and SENTINEL exact-head 237 tests passed. |
-| Phase 3A — guarded TMS write adapter | IMPLEMENTED / MERGED | PRs #24 and #26; runtime writes remain disabled by default, dry-run enabled, and policy gates fail-closed. |
-| Phase 3B — durable action dispatcher | ACCEPTED / MERGED | PR #37; exact-head Phase 0/1/2 checks passed, including 220 Phase 1 and 182 Phase 2 tests. |
+| Phase 0 — baseline and offline hardening | ACCEPTED / MERGED | PRs #2–#4; exact Phase 0 Ubuntu/Windows regression passed on Phase 3B and SENTINEL PR #40 heads. |
+| Phase 1 — backend foundation | ACCEPTED / MERGED | PR #5; Phase 3B exact-head PostgreSQL suite passed 220 tests; SENTINEL PR #40 exact head passed 275 tests. |
+| Phase 2A/2B — TMS read client and durable ingestion | ACCEPTED / MERGED | PRs #6, #7, #10, #13; Phase 3B exact-head TMS suite passed 182 tests; SENTINEL PR #40 exact head passed 237 tests. |
+| Phase 3A — guarded TMS write adapter | IMPLEMENTED / MERGED | PRs #24 and #26; writes remain disabled by default, dry-run enabled and all policy gates fail-closed. |
+| Phase 3B — durable action dispatcher | **ACCEPTED / MERGED** | PR #37; exact PR-head Phase 0/1/2 checks passed (220 Phase 1; 182 Phase 2 tests). |
 | API v1 shape proposal | OWNER-APPROVED / MERGED AS DOCUMENTATION | PR #38; route shapes/common semantics approved as a starting contract, not runtime implementation. |
-| SENTINEL — operator auth/platform security/CI | ACCEPTED / MERGED | PR #40; Phase 0 Ubuntu/Windows passed, Phase 1 275 passed/1 warning and Phase 2 237 passed/1 warning. |
-| SENTINEL — npm 11 frontend lockfile bootstrap | ACCEPTED / MERGED | PR #43; frontend workflow uses Node 22.16.0/npm 11.21.3. |
-| FORGE Phase 4 pure-core conversation engine | **ACCEPTED / MERGED** | PR #44 merged at `2597c08c7a4d0214d15802b0c2379740dbb1931b`. Exact PR head `85d5bb07...`; Phase 0/1/2 PR checks passed. Phase 1: 358 passed/1 warning; Phase 2: 315 passed/1 warning. |
-| Remaining Phase 4 API/persistence/consent/provider integration | IN PROGRESS / BLOCKED ON EXPLICIT CONTRACTS | No runtime customer/operator routes, customer grant/BFF, message idempotency/delivery receipts, effective-consent resolver or human CAS service are included in PR #44. |
-| PIXEL M1 — frontend foundation | IN PROGRESS / BLOCKED ON LOCKFILE COMMIT + FRONTEND VALIDATION | Branch `agent/pixel-28-frontend-foundation`, head `4ead2ee123bea76d816dc37f96584ab6675b78b3`. Candidate artifact generated and verified, but `frontend/package-lock.json` is not committed; normal frontend validation has not run. |
-| Phase 5 — end-to-end orchestration | NOT STARTED | Depends on integrated and accepted conversation, auth, persistence and provider contracts. |
-| Phase 6 — complete operations console | NOT STARTED AS A COMPLETE PRODUCT MILESTONE | PIXEL M1 remains a disconnected UI foundation, not live operations. |
-| Phase 7 — evaluation, security and hardening | NOT STARTED AS A COMPLETE ACCEPTANCE MILESTONE | Existing evaluation scaffolding is not the completed 300-case acceptance run. |
+| SENTINEL — operator auth/platform security/CI | **ACCEPTED / MERGED** | PR #40 merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Exact PR head `5b8eaf7624f93b70974a1ab1a21cb62d5cc69bd3`: Phase 0 Ubuntu/Windows pass; Phase 1 275 passed/1 warning; Phase 2 237 passed/1 warning. Frontend validation workflow is on main. |
+| FORGE Phase 4 — conversation engine | IN PROGRESS / NOT READY FOR REVIEW | Branch `agent/forge-27-conversation-engine`, head `612c073b9ec5032822dcc0a25a8165006949a96a`; compare to latest main is 65 ahead / 68 behind. Tests/CI remain NOT RUN in the Phase 4 report. Mainline synchronization required. |
+| PIXEL M1 — frontend foundation | IN PROGRESS / BLOCKED ON LOCKFILE + FRONTEND CI | Branch `agent/pixel-28-frontend-foundation`, head `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; compare to latest main is 15 ahead / 4 behind. Backend Phase 1/2 runs passed on this branch, but they do not validate frontend. No package lock or frontend run/artifact exists. |
+| Phase 5 — end-to-end orchestration | NOT STARTED | Depends on accepted Phase 4 plus complete auth/persistence/provider contracts. |
+| Phase 6 — operations console | NOT STARTED AS A COMPLETE PRODUCT MILESTONE | PIXEL M1 is a disconnected UI foundation; live operations are not integrated. |
+| Phase 7 — evaluation, security and hardening | NOT STARTED AS A COMPLETE ACCEPTANCE MILESTONE | Existing evaluation scaffolding is not a completed 300-case acceptance run. |
 | Phase 8 — deployment and competition readiness | NOT STARTED | Reproducible deployment, observability and end-to-end demo remain. |
-| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or used. |
+| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or used during this sprint. |
 
 ## Current coordination and dependency gates
 
-- **Current `main`:** `2597c08c7a4d0214d15802b0c2379740dbb1931b`, including SENTINEL PRs #40/#43, orchestrator docs PRs #41/#42 and FORGE PR #44. No implementation PR is currently open.
-- **SENTINEL #30:** bounded operator-token verification, platform tests, branch CI triggers, frontend workflow and npm 11.21.3 bootstrap are accepted via PRs #40 and #43. Exact PR #40 head `5b8eaf7...`: Phase 0 passed, Phase 1 [#51638013973](https://github.com/Praneeth0910/RelayX/actions/runs/51638013973) 275 passed/1 warning, Phase 2 [#51638013949](https://github.com/Praneeth0910/RelayX/actions/runs/51638013949) 237 passed/1 warning. No further SENTINEL feature scope is active.
-- **FORGE #27:** Phase 4 pure-core is ACCEPTED / MERGED through PR [#44](https://github.com/Praneeth0910/RelayX/pull/44), merge commit `2597c08...`, exact PR head `85d5bb...`. PR-triggered Phase 0 [#51641744441](https://github.com/Praneeth0910/RelayX/actions/runs/51641744441), Phase 1 [#51641744498](https://github.com/Praneeth0910/RelayX/actions/runs/51641744498) and Phase 2 [#51641744433](https://github.com/Praneeth0910/RelayX/actions/runs/51641744433) all passed. Phase 1 had 358 passed/1 warning; Phase 2 had 315 passed/1 warning. This does **not** complete all Phase 4 integration. The next increment requires separately approved customer grant/BFF and persistence/service contracts; no live provider/TMS effect.
-- **PIXEL #28:** current branch head remains `4ead2ee123bea76d816dc37f96584ab6675b78b3`. The backend Phase 1 [#51641386926](https://github.com/Praneeth0910/RelayX/actions/runs/51641386926) and Phase 2 [#51641386904](https://github.com/Praneeth0910/RelayX/actions/runs/51641386904) pass on that head; these are backend regressions, not frontend checks. `frontend/package-lock.json` remains absent from the branch.
-- **PIXEL lockfile candidate:** manual Frontend validation run [#51641516247](https://github.com/Praneeth0910/RelayX/actions/runs/51641516247) succeeded in candidate-generation mode on PIXEL source `4ead2ee...`, Node 22.16.0/npm 11.21.3. Artifact `relayx-frontend-package-lock-candidate`, ID `17790417006`, expires **2026-12-27 18:13:35 UTC**. Orchestration downloaded/inspected it: ZIP contains exactly `package-lock.json`, lockfile v3, 613 package entries, manifest dependency/engine metadata matches, SHA256 `10865338ba8dea1f225a3bbb390d18f4245d90d38015eb00178f24c27061499f`. The workflow's normal validation job was skipped by design. PIXEL must review and commit the file on its own branch; after that the owner must dispatch normal validation with `generate_lockfile=false`.
-- **M1 acceptance requirements:** one exact PIXEL head must pass npm ci, lint, typecheck, unit/component tests, production build and Playwright desktop/tablet/mobile. The candidate artifact and backend Phase 1/2 runs are not frontend acceptance.
-- **Auth/persistence gates:** PR #40's operator principal is accepted, but IdP selection/login/token issuance/browser BFF/customer grants remain unimplemented. Strict message idempotency, provider delivery receipts, effective consent suppression, human claim/release CAS and a unified timeline service remain absent or owner-gated.
-- **Safety:** no live TMS writes, shipment changes, customer messages, webhook registrations or external provider side effects were performed.
-- **Owner-requested one-hour sprint:** started 2026-12-24 23:17 IST; target checkpoint 2026-12-25 00:17 IST. This is a gate-closure sprint, not authorization to bypass roadmap gates.
+- **Current `main`:** `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`. PR #40 (SENTINEL) and PR #41 (orchestrator docs) are merged. No current implementation PR is open.
+- **SENTINEL #30:** bounded operator-token verification, platform tests, Phase 1/2 branch triggers and frontend validation workflow are accepted via PR #40. Exact tested head `5b8eaf7624f93b70974a1ab1a21cb62d5cc69bd3): Phase 0 [#51638014026](https://github.com/Praneeth0910/RelayX/actions/runs/51638014026), Phase 1 [#51638013973](https://github.com/Praneeth0910/RelayX/actions/runs/51638013973) (**275 passed, 1 warning**), Phase 2 [#51638013949](https://github.com/Praneeth0910/RelayX/actions/runs/51638013949) (**237 passed, 1 warning**) all passed. SENTINEL's implementation branch is merged; no additional platform scope is active. It has been asked to support PIXEL's lockfile artifact handoff.
+- **FORGE #27:** branch head `612c073b9ec5032822dcc0a25a8165006949a96a`. Latest compare: **65 ahead / 68 behind** main, with merge base `9a83b8d...`. The application/policy/LLM pure-core work remains in progress; the test import defect is fixed. The Phase 4 report still explicitly says tests/CI NOT RUN. FORGE must inspect PR #40/#41 path changes, synchronize current main with a normal merge, refresh the report, then run Phase 1/2 plus unit/safety tests against its exact final head.
+- **PIXEL #28:** branch head `c0f94c59b1dca9de9ed9883d4949660325c9beb8`. Latest compare: **15 ahead / 4 behind** main, merge base `02029fce...`. It contains PR #40's frontend validation workflow and has successful backend-only Phase 1 [#51638513863](https://github.com/Praneeth0910/RelayX/actions/runs/51638513863) and Phase 2 [#51638513955](https://github.com/Praneeth0910/RelayX/actions/runs/51638513955) runs. Those are not frontend validation. PIXEL must inspect and merge PR #41's orchestrator-doc changes from current main, post the new source SHA, then trigger `Frontend validation` with `source_ref=agent/pixel-28-frontend-foundation` and `generate_lockfile=true`.
+- **Frontend dispatch limitation:** this GitHub connection can read workflows, runs, jobs and artifacts but does not expose the `workflow_dispatch` trigger operation. The UI dispatch has not yet been started from this session. There is no frontend run ID or lockfile artifact ID/expiry to report. Do not claim the artifact exists until GitHub Actions shows it.
+- **M1 acceptance requirements:** PIXEL alone reviews and commits `frontend/package-lock.json`. Then clean `npm ci`, lint, typecheck, unit, production build and Playwright (desktop/tablet/mobile) must pass on one exact final PIXEL SHA. Nine authored unit cases and five browser cases are inventory only, not pass counts.
+- **Auth/persistence gates:** PR #40's operator principal is available, but there is no login/IdP/browser BFF or customer grant. Strict Message idempotency, provider delivery receipts, effective consent suppression, human claim/release CAS service and unified timeline service remain absent/owner-gated. Customer/operator behavior must not pretend these guarantees exist.
+- **Safety:** no live TMS writes, shipment changes, customer messages, webhook registrations or provider side effects were performed. Any future action must use the accepted Phase 3B dispatcher and policy controls.
+- **Owner-requested sprint:** started 2026-12-24 23:17 IST; checkpoint deadline 2026-12-25 00:17 IST. This is a gate-closure sprint, not authorization to skip phases. Phases 5–8 remain incomplete.
 
 ## Repository and merge state
 
-- **Current main:** `2597c08c7a4d0214d15802b0c2379740dbb1931b`.
-- **PR #44 — Phase 4 pure-core conversation engine:** merged by the owner at 2026-12-24 18:16:17 UTC. Merge commit `2597c08c7a4d0214d15802b0c2379740dbb1931b`; exact PR head `85d5bb07a3613d37302a5bddd2fa86d83c7b0314`; 15 FORGE-owned files. Exact PR-triggered Phase 0/1/2 all passed. No routes, migrations, external provider or live TMS/customer side effects were added.
-- **PRs #40/#43 — SENTINEL platform/security/CI:** both merged and accepted as described above.
-- **PRs #41/#42 — orchestrator status/log/roadmap:** merged; this checkpoint corrects the docs after PR #44.
-- **Owner merge authority:** the project owner retains acceptance and merge decisions for all future PRs.
+- **Current main:** `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`, including the owner-merged SENTINEL PR #40 and orchestrator documentation PR #41.
+- **PR #40 — SENTINEL operator auth, security and CI:** merged at `02029fcead47221b5d50f7afd474b23d3f25ae79` (2026-12-24 17:51:42 UTC). Exact PR-head Phase 0/1/2 runs are recorded above.
+- **PR #41 — orchestrator status/log/roadmap docs:** merged at `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` (2026-12-24 17:54:05 UTC). Its post-merge checks surfaced one documentation-only issue: an extra blank line at EOF in `docs/execution/engineering-log.md`; the next orchestrator documentation patch removes that whitespace and updates the status after both owner merges.
+- **Owner merge authority:** the project owner retains all future PR acceptance and merge decisions.
 
 ## Phase 1 delivered
 
