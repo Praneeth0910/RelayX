@@ -496,6 +496,22 @@ def test_action_pending_never_reemits_action_ready() -> None:
     assert decision.next_status is ConversationStatus.ACTION_PENDING
 
 
+def test_explicit_stop_suppresses_but_defers_tms_write_while_action_pending() -> None:
+    decision = evaluate_conversation(
+        context(
+            NdrReasonCode.CUSTOMER_NOT_REACHABLE.value,
+            allowed=frozenset({ActionType.OPT_OUT}),
+            customer_message="STOP",
+            status=ConversationStatus.ACTION_PENDING,
+        ),
+        None,
+        now=NOW,
+    )
+    assert decision.suppress_outbound
+    assert decision.action_ready is False
+    assert decision.proposed_action is None
+
+
 def test_model_opt_out_intent_suppresses_but_does_not_authorize_tms_write() -> None:
     extraction_value = extraction(CustomerIntent.OPT_OUT)
     decision = evaluate_conversation(
