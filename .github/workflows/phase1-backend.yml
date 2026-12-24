@@ -73,7 +73,8 @@ jobs:
           import os
           import psycopg
 
-          with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"]) as connection:
+          connection_url = os.environ["MIGRATION_DATABASE_URL"].replace("+psycopg", "")
+          with psycopg.connect(connection_url) as connection:
               connection.execute(
                   "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
                   "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
