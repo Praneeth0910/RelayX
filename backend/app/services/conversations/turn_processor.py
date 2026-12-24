@@ -104,6 +104,9 @@ def process_customer_turn(
     if (
         context.customer_has_replied
         and not context.explicit_confirmation_recorded
+        and not context.customer_opted_out
+        and not context.shipment_opted_out
+        and not detect_opt_out(customer_text)
         and context.status
         in {
             ConversationStatus.CONTACT_PENDING,
