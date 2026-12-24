@@ -1,37 +1,89 @@
 # Phase 4 — Conversation Engine
 
-**Status:** IN PROGRESS — first pure-core implementation slice on a FORGE-owned branch. No customer/operations API integration or provider calls are enabled yet.
+**Status:** IN PROGRESS — internal pure-core and injected-provider application slice implemented; repository tests/CI have not yet been executed on this branch. Protected route, database and real provider integration remain blocked by explicit dependencies.
 
 ## Authorization and base
 
-- Owner approval: 2026-12-24 in the FORGE conversation; implementation kickoff recorded in [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27).
-- Orchestrator authorization: [FORGE Phase 4 scope](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040737036).
+- Owner approval: 2026-12-24 in the FORGE conversation; kickoff communicated in [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27) and [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32).
+- Orchestrator authorization: [Phase 4 scope and constraints](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040737036), refined by review findings [#8041104934](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041104934) and [#8041191658](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041191658).
 - Accepted Phase 3B dispatcher: [PR #37](https://github.com/Praneeth0910/RelayX/pull/37).
-- Accepted API v1 contract proposal: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38).
+- Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). Operator/customer auth and persistence elements remain conditional; route proposals are not implemented.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
+- Current checked head at this report revision: `d4caeb5da7f95d51c1d78bc420298f94278441fc`.
+- Compare: 47 commits ahead / 0 behind; exact merge base is the recorded main SHA.
 
-## Scope
+## Implemented in the FORGE branch
 
-Implement the pure conversation application/domain layer: multilingual extraction schema, PII-minimizing provider-neutral LLM boundary, reason-specific deterministic dialogue policy, reattempt/address validation, confirmation gates, STOP suppression, one-reminder/human handoff, and synthetic unit/safety tests.
+### Domain and structured extraction
+- Strict Pydantic schemas for the five pilot NDR reasons, multilingual intent, language and script, confidence, reattempt date/slot and safe structured extraction flags.
+- Canonical language tags are `en`, `hi`, `hinglish`, `ta`; language and slot aliases are normalized before enum validation.
+- Sensitive address line, landmark, city and pincode live in a separate `AddressCorrectionFields` object. They are not members of the model-output schema and are never included in the LLM prompt.
 
-## Explicit exclusions / dependencies
+### Provider-neutral LLM boundary
+- Versioned structured extraction prompt; customer text is explicitly untrusted and cannot authorize an action, call a tool or override policy.
+- Injected `StructuredCompletionProvider` only; no provider/model is selected, no implicit SDK/network client exists, and provider output must validate against the strict schema.
+- Missing, invalid or failed provider output fails closed to human handling.
+- Exact sensitive values must come from trusted server-side records. Common detectors cover email, phone, long numeric IDs, six-digit pincodes, AWB/tracking identifiers, URLs, labelled and unlabelled address layouts, plus Hindi/Tamil patterns.
+- `RedactedText` cannot be constructed through its public initializer; the interpreter verifies a private provenance token from the trusted redactor.
+- **Limit:** this is not a complete NER/DLP system. A real external LLM provider remains disabled until an owner-accepted upstream detector and adversarial validation exist.
 
-- Customer bootstrap/read/message routes remain blocked until a narrowly scoped customer grant and anti-enumeration lifecycle are separately owner-approved.
-- Operator routes remain blocked until SENTINEL's operator principal interface and test suite are accepted/merged.
-- Message/outbox persistence semantics, consent transactions and human ownership details require SENTINEL's response in #30. No FORGE schema/migration/RLS/fixture changes.
-- No LLM provider or model is selected. The interpreter accepts an injected structured-output provider; no implicit network client exists.
-- The current redaction helper masks known server-side sensitive values and common PII patterns. It is not a complete NER/DLP system; any real external provider integration remains blocked until an approved upstream detector is integrated.
-- No live TMS calls, customer messages, synthetic shipment creation, opt-out calls or external writes. Address pincode validation is injected from the read-only TMS boundary.
-- Any operational Action must use the accepted Phase 3B dispatcher after deterministic policy validation and server-recorded customer confirmation.
+### Deterministic decision engine and policy
+- Reason-specific playbooks for `CUSTOMER_NOT_REACHABLE`, `FUTURE_DELIVERY_REQUESTED`, `ADDRESS_ISSUE`, `COD_NOT_READY`, and `CUSTOMER_REFUSED`.
+- Reattempt dates are validated in Asia/Kolkata from today through +3 days inclusive; Sundays are rejected and slots are limited to morning/afternoon/evening.
+- Address correction requires address line, landmark, city and six-digit pincode. Read-only pincode evidence is bound to the exact requested pincode; mismatched or absent evidence cannot authorize an address action.
+- Proposed operational action requires a trusted brand allowlist and a separately server-recorded confirmation. The state machine is checked so an action can become ready only from `AWAITING_CONFIRMATION`; `ACTION_PENDING` never emits a second ready intent.
+- Firm refusal is clarified once, then requires explicit confirmation and RTO allowlisting. Low confidence, prompt injection, abuse, unknown reasons and continued off-topic messages escalate.
+- One reminder and one off-topic redirect maximum.
+- STOP phrases immediately suppress future communication. A model-only `OPT_OUT` classification also suppresses communication but never authorizes a TMS write; only an explicit customer phrase plus a trusted allowlist can produce a separate opt-out action candidate.
+- Deterministic reply templates are present for English, Hindi, Hinglish and Tamil; the LLM does not generate customer-facing free-form replies.
 
-## Initial implementation checkpoint
+### Pure application composition
+- `process_customer_turn` composes trusted redaction, injected interpretation, deterministic policy and localized template rendering.
+- It short-circuits STOP, already opted-out, terminal, no-reply and human-owned cases before the interpreter call.
+- It exposes an explicit entry-state transition handoff (for example, `CONTACT_PENDING → ACTIVE`) for the future persistence layer to commit atomically; it does not write to the database itself.
 
-The initial code slice adds typed structured extraction, language/script normalization, reason-specific deterministic decisions, IST reattempt validation (today through +3 days, no Sundays), full address-field validation, fail-closed pincode serviceability, immediate communication suppression for STOP, one reminder maximum, refusal clarification, and provider-neutral structured output validation. Model output cannot self-assert confirmation, consent, operator ownership or a dispatcher permit.
+## Review findings disposition
 
-## Verification
+| Review item | Disposition |
+|---|---|
+| Address PII in LLM output schema | **FIXED** — sensitive address fields split into a separate typed server-side input; model schema rejects them. |
+| Unlabelled address and pincode redaction gaps | **MITIGATED / NOT COMPLETE DLP** — added address-layout and six-digit pincode patterns, with adversarial unit cases; production provider remains blocked pending accepted upstream detector. |
+| Publicly forgeable `RedactedText` marker | **FIXED AT APPLICATION BOUNDARY** — public initializer rejects construction; interpreter verifies private provenance. Not a sandbox against arbitrary in-process code execution. |
+| Model-classified `OPT_OUT` suppression | **FIXED** — suppresses communication; model classification alone yields no TMS action candidate/authorization. |
+| Pincode result reused for a different value | **FIXED** — successful lookup must carry the exact same normalized pincode. |
+| Duplicate action while `ACTION_PENDING` | **FIXED** — explicit in-progress decision, no second action-ready result. |
 
-- Commands: pending exact-head CI after the code and tests are committed.
-- Unit/safety tests: authored; execution pending.
-- Full PostgreSQL/integration/evaluation gates: pending; no DB or evaluator path changed in this initial slice.
-- No provider/TMS network calls were made.
+## Dependencies and explicit exclusions
+
+- **Customer routes:** blocked. No customer grant model/issuer, grant lifecycle, browser session transport or revocation contract exists. Do not expose customer conversation lookup or enumeration routes.
+- **Operator routes:** blocked. SENTINEL's operator principal implementation/test contract is on an unmerged branch and is not accepted for route use.
+- **Message persistence/idempotency:** SENTINEL confirms Message + message-linked Outbox can be atomically inserted, but strict client idempotency/payload-conflict semantics are not implemented. Do not invent a new idempotency or delivery model from FORGE paths.
+- **Provider delivery state:** not implemented. Outbox `PUBLISHED` is not proof of provider acceptance or delivery.
+- **Consent resolver/suppression worker:** not implemented. Do not claim atomic pending-message suppression or effective consent semantics that do not exist.
+- **Human claim/release CAS:** schema fields exist, but row-lock service semantics are not implemented/accepted. Do not expose takeover/release routes.
+- **Timeline and metrics:** require joins across separate TMS, message, Action/attempt, HumanIntervention and AuditEvent sources; source precedence/timestamps need SENTINEL and owner agreement.
+- FORGE has not modified SENTINEL models, migrations, RLS, session/core/platform files, shared fixtures or PIXEL frontend files. No migrations were created.
+- No real model/provider, TMS, customer messaging, shipment creation, pincode network request, webhook registration or external side effect was performed.
+- Any future operational Action must use the accepted Phase 3B dispatcher after deterministic policy validation and server-recorded customer confirmation. No direct TMS writer call exists in this slice.
+
+## Tests and verification
+
+- Authored unit coverage in:
+  - `backend/tests/unit/test_conversation_core.py`
+  - `backend/tests/unit/test_llm_boundary.py`
+  - `backend/tests/unit/test_conversation_templates.py`
+  - `backend/tests/unit/test_conversation_turn_processor.py`
+- Authored safety coverage in `backend/tests/safety/test_conversation_safety.py`.
+- Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries, refusal clarification, exact-pincode matching, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, template coverage, human takeover and duplicate action suppression.
+- **Repository test commands:** NOT RUN in this environment. Exact-head CI is required before marking this milestone ready.
+- **Ruff / format / compileall / pytest / PostgreSQL integration:** NOT RUN on the current branch.
+- No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
+
+## Next steps
+
+1. Complete local/static review and reconcile any test/format feedback.
+2. Receive PIXEL's API response-shape review and SENTINEL's accepted operator/persistence service contracts.
+3. Keep customer and operator routes blocked until their separate auth gates are accepted.
+4. Implement only persistence behavior supported by the actual SENTINEL service contracts; request owner approval before any schema/idempotency/delivery-state migration.
+5. Complete full Phase 4 unit/safety/contract/evaluation verification, then open one consolidated PR for owner review.
