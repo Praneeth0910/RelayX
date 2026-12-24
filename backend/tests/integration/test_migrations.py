@@ -150,6 +150,7 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
             app_can_delete,
             app_can_update_key,
             app_can_update_expiry,
+            app_can_update_id,
         ) = connection.execute(
             text(
                 """
@@ -164,6 +165,9 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
                     has_column_privilege(
                         'relayx_app', 'operator_request_idempotency',
                         'expires_at', 'UPDATE'
+                    ),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency', 'id', 'UPDATE'
                     )
                 """
             )
@@ -186,6 +190,25 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
                     'relayx_maintenance', 'operator_request_idempotency', 'DELETE'
                 )
                 """
+            )
+        )
+        maintenance_can_select = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', 'SELECT')"
+            )
+        )
+        maintenance_can_update_digest = connection.scalar(
+            text(
+                "SELECT has_column_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', "
+                "'idempotency_key_digest', 'UPDATE')"
+            )
+        )
+        maintenance_can_update_hash = connection.scalar(
+            text(
+                "SELECT has_column_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', 'request_hash', 'UPDATE')"
             )
         )
         maintenance_can_update_id = connection.scalar(
@@ -225,11 +248,15 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
     assert app_can_delete is False
     assert app_can_update_key is False
     assert app_can_update_expiry is True
+    assert app_can_update_id is False
     assert maintenance_can_login is False
     assert maintenance_is_superuser is False
     assert maintenance_bypasses_rls is False
+    assert maintenance_can_select is True
     assert maintenance_can_delete is True
     assert maintenance_can_update_id is True
+    assert maintenance_can_update_digest is False
+    assert maintenance_can_update_hash is False
     assert cleanup_function == ("relayx_maintenance", True)
     assert trigger_exists is True
 
