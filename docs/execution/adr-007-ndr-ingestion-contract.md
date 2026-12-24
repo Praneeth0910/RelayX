@@ -189,3 +189,18 @@ The internal lease/recovery functions were merged in PR #11 (`11ae270bb7af1fe2e5
 ## Outbox lease/recovery — exact-head validation passed
 
 PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed PostgreSQL/backend 82 tests (one warning), Phase 2 69 tests (one warning), and Phase 0 Ubuntu/Windows. PostgreSQL CI included fresh migration, repeat-upgrade, Alembic head, RLS and the new lease/recovery tests. PR #13 remains open for owner review; it has not been merged. No worker/consumer is enabled.
+
+
+## Public Delhivery documentation review — source adapters remain gated — 2026-12-24
+
+Public official documentation reviewed:
+- [B2C Webhook Functionality](https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality) describes AWB-level shipment-status scan push and document push as separate configurations. It says the client supplies endpoint URL and authorization details through a requirement document, followed by provider technical testing before production release.
+- [B2C NDR API](https://one.delhivery.com/developer-portal/document/b2c/detail/ndr-api) describes an asynchronous NDR action API that returns a UPL/request ID for RE-ATTEMPT or PICKUP_RESCHEDULE, plus a GET status lookup by that UPL ID.
+- [Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1) directs users to authenticated Delhivery One for detailed API request/response contracts and test execution.
+- [API Token Generation](https://help.delhivery.com/docs/api-token-generation) and [B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq) describe account/environment-specific API tokens. The public NDR example uses `Authorization: Token`.
+
+The public material reviewed does not specify a webhook signature algorithm, signed-byte format, timestamp/nonce replay policy, stable delivery/event ID, redelivery/acknowledgement guarantee, or stable cursor for the repository's local page-number NDR feed. The public NDR action API is not evidence for an NDR read-feed contract.
+
+The repository's `docs/tms-integration-spec.md` describes a CloudFront base URL, Bearer token and page-number NDR read feed. This may be a project-specific proxy or sandbox wrapper; the public documentation does not establish its provenance or mapping. Preserve the Phase 2A client unchanged until the owner/account POC confirms the service's identity and provides its current OpenAPI contract.
+
+**Disposition:** webhook and polling source adapters remain BLOCKED. Do not guess authentication, event identity, replay behavior, pagination completeness or secret resolution. See [provider-contract evidence report](phase-2b-provider-contract-evidence.md).
