@@ -586,3 +586,12 @@ PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed:
 - Phase 0 run 51584572131: Ubuntu and Windows passed.
 
 The lease/recovery implementation is READY FOR OWNER REVIEW on PR #13. PR #13 remains open and unmerged. Do not start a worker loop or consumer based solely on these queue primitives.
+
+
+### Phase 2B provider-contract evidence gate — 2026-12-24
+
+The internal Phase 2B durable persistence and outbox lease/recovery increments are merged and CI-validated. Public Delhivery documentation was reviewed; the evidence is recorded in [the provider-contract report](phase-2b-provider-contract-evidence.md).
+
+The public B2C webhook page describes AWB-level shipment scan push and a provider-managed setup/testing process, but the public material reviewed does not specify signature, replay, stable event ID, delivery retries or acknowledgement. The public B2C NDR page documents an asynchronous NDR action API returning a UPL ID, not the page-number NDR read feed in RelayX's local spec. The local CloudFront/Bearer/read-feed interface may be a proxy or sandbox wrapper; this is not established by public documentation.
+
+**Disposition: BLOCKED — provider-facing adapters.** Keep the existing read-only Phase 2A client unchanged. Do not implement/enable a webhook receiver or poller until the owner/account POC confirms CloudFront provenance and supplies the account-specific OpenAPI, webhook requirement document, authentication/delivery semantics, NDR read source/cursor, stable event identity and secret-management mapping. Phase 3 remains separately gated by ADR-002 and explicit owner authorization.

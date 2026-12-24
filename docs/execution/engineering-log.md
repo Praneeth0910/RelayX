@@ -454,3 +454,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - This validates the outbox lease/recovery code and its PostgreSQL integration tests at the exact tested PR head. PR #13 remains open for owner review/merge; no PR was merged by this execution.
 - PR #11/#12 remain historical merge exceptions: both merged before Ruff-format checks passed and their new tests were skipped. PR #13 is the passing follow-up.
 - No worker loop, consumer, webhook, poller, customer message, live TMS call or TMS write is enabled.
+
+
+### 2026-12-24 — Public Delhivery contract evidence review; source adapters remain blocked
+
+**Official public sources reviewed**
+- [B2C Webhook Functionality](https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality): describes shipment-status scan push and document push as separate webhook configurations. The client submits endpoint URL and authorization details through a requirement document; Delhivery tests the setup before production release. Public page does not specify signature/HMAC algorithm, raw-body signing, event ID, replay/retry, ordering or acknowledgement.
+- [B2C NDR API](https://one.delhivery.com/developer-portal/document/b2c/detail/ndr-api): describes an asynchronous NDR action API returning a UPL/request ID for RE-ATTEMPT/PICKUP_RESCHEDULE and a GET status lookup by UPL. This is an action API, not a page-number NDR read feed.
+- [Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1): detailed API contracts and test execution require authenticated Delhivery One access.
+- [API Token Generation](https://help.delhivery.com/docs/api-token-generation) and [B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq): describe client/account- and environment-specific tokens; public NDR example uses `Authorization: Token`.
+
+**Mismatch with local RelayX TMS spec**
+- Local spec records CloudFront origin `https://d2fx6o52qv8n2b.cloudfront.net`, Bearer auth, and a GET page-number NDR feed with `page`, `per_page`, `next_page`.
+- Public Delhivery materials reviewed do not establish that this CloudFront service is a direct provider endpoint, official proxy, or test harness.
+- Do not change the existing Phase 2A client, substitute the public NDR action API for the read feed, or infer a signature/identity/cursor guarantee from these pages.
+
+**Decision and follow-up**
+- Keep webhook receiver and poller disabled. Keep current candidate source POLL-only and do not accept WEBHOOK candidates before a separate trusted adapter exists.
+- Ask the account POC/owner for CloudFront endpoint provenance and latest OpenAPI contract; Scan Push Webhook Requirement Document; auth/signature and delivery/replay/ack behavior; authoritative NDR read feed and stable cursor/watermark; event identity and field semantics; secret-manager/tenant-account mapping.
+- Evidence report: `docs/execution/phase-2b-provider-contract-evidence.md`.
+- Branch: `phase/2b-provider-contract-evidence`, documentation commit `21ffcdf3c8db390a7655a9ea92ffaa4813eb4bbe`.
+- No provider credentials, live API calls, real shipments, webhook registrations, customer messages or TMS writes were used.
