@@ -537,3 +537,56 @@ The current experiment register now marks the liveness, fresh migration, migrati
 ## 2026-12-24 — PR #25 merged; final Ruff import-group correction
 
 PR #25 merged at `65ff71306e27735871a47cb1c4bc629f0a666e15`. Its CI confirmed that the earlier nine Ruff findings were reduced to two remaining `I001` import-order findings in `write_client.py` and `test_tms_write_client.py`: `pydantic` remained below the first-party imports instead of joining the third-party group. PR #26 moves those two imports into the correct third-party block and changes no behavior. Backend and TMS tests have not yet run successfully because lint exits first.
+---
+
+## 2026-12-24 — Phase 3B durable action dispatcher implementation
+
+**Base checkpoint:** `main` at `f7a7bca355b0a6d0f783d6a831e7892cf575d654`. All Phase 3B work is being accumulated on the single branch `phase/3b-durable-action-dispatcher`; no intermediate PRs are being opened.
+
+**Schema changes prepared:** new Alembic revision `0003_action_dispatch_runtime` adds an optimistic action version; binds `ActionDispatchPermit` to a specific `OutboxEvent` and the action version it authorized; adds a same-action composite foreign key; and enforces one permit per outbox item. The original Phase 1 baseline and Phase 2B migration remain immutable.
+
+**Runtime implementation prepared:**
+- Atomic action + outbox enqueue with same-key/same-payload deduplication and conflicting key reuse rejection.
+- Shipment-level row locking and the ADR-002 conflict matrix before dispatch.
+- `FOR UPDATE SKIP LOCKED` outbox claim with a database-time lease, monotonic action fence, durable STARTED attempt and one-shot permit.
+- The claim transaction commits before the injected executor runs; no database transaction is held across network I/O.
+- Result recording appends response/transport/reconciliation evidence first, then compares tenant, action/outbox identity, owner, fence, lease expiry and action version before changing current projections.
+- Stale workers may append evidence but cannot overwrite newer action/outbox state.
+- Expired permits are never reissued automatically. An unresolved external outcome becomes `UNKNOWN_OUTCOME`; absent endpoint-specific correlated evidence, it is routed to `HUMAN_REVIEW`.
+- Manual retry requires explicit operator approval plus fresh, exact, endpoint-specific proof of non-application and retry safety. The original idempotency key, canonical payload hash and ciphertext remain unchanged.
+- TMS execution is isolated behind an injected executor and the existing guarded `TmsWriteClient`; runtime/global, tenant and action-type gates remain fail-closed.
+- Prepaid dispatch requires a protected payment-link sink. A TMS acknowledgement followed by payment-link persistence failure is recorded as acknowledged-but-human-review, not falsely described as an unknown provider result.
+
+**Tests prepared:** PostgreSQL integration coverage for commit-before-executor, disabled/dry-run behavior, expired permit handling, stale worker fencing, same-key manual retry and duplicate intent semantics; unit tests for the ADR-002 action conflict matrix and lifecycle transitions; schema/migration contract checks.
+
+**Not yet verified:** exact-branch Ruff, formatter, Alembic upgrade, PostgreSQL integration tests, and full backend/TMS contract suite. No live TMS call or production credential is used by this phase.
+### Additional Phase 3B hardening
+
+- Action-intent creation takes a transaction-scoped advisory lock over tenant ID plus idempotency key before checking for an existing row. This serializes concurrent inserts for a key even when the Action row does not yet exist; the database unique constraint remains the integrity backstop.
+- Outcome recording and lease reaping now use the same row-lock order: OutboxEvent, Action, then ActionAttempt.
+- The reaper consumes response, transport and reconciliation-result evidence, preserving an explicit HUMAN_REVIEW result rather than downgrading it to an unknown transport outcome.
+- Audit events were added for unexpected pending actions with prior attempts, retry attempts blocked for missing proof, and expired permits missing required attempt/permit evidence.
+- Additional database tests cover shipment-level in-flight blocking and per-shipment opt-out deduplication with different request keys.
+- Offline executor tests cover payload-hash validation and prepaid payment-link sink failures.
+
+### Phase 3B database policy gates
+
+The dispatcher does not trust a permissive caller-supplied WriteControlSnapshot by itself. New action intent creation checks the shipment brand's persisted allowed_actions; claim and pre-send preflight re-read the brand allowlist and require Tenant.config.tms_writes_enabled to be literal true, in addition to process/global enablement, dry-run off, tenant snapshot and caller action allowlist. The test fixture opts its synthetic tenant in explicitly; default empty tenant config remains disabled.
+
+---
+
+## 2026-12-24 — Phase 3B validation closeout and strict CI restoration
+
+The Phase 3B branch `phase/3b-durable-action-dispatcher` was brought through its first full backend/PostgreSQL and TMS test execution. The initial push had failed at Ruff format before tests. A temporary hosted-runner diagnostic was used to capture Ruff's exact formatting diff and expose downstream tests; no local formatter output was fabricated.
+
+**Test defects fixed:**
+- The address acknowledgement test had asked for line1 `99 Private Street` but returned `99 Private Street, Secret Landmark`. The validator correctly rejected that mismatched acknowledgement. The fixture now returns the exact requested line1, and the assertion that the returned private address is absent from the acknowledgement representation remains. The strict validator was not weakened.
+- The human-approved-retry handler treated a missing human approval as a same-state HUMAN_REVIEW result. The explicit HUMAN_APPROVED_RETRY event now passes safe-to-retry evidence to the canonical state machine; if human approval is absent, the transition guard raises `InvalidActionTransition` as required.
+
+**Formatting and workflow hygiene:** Ruff formatted the 18 files reported by the formatter. The hosted runner initially committed generated editable-install metadata under `backend/relayx_backend.egg-info/**`; those five generated files were removed. The temporary formatter/push step was removed from both backend workflows, and strict formatter checks plus read-only workflow contents permissions were restored.
+
+**Strict CI evidence:**
+- Phase 1/PostgreSQL [run 51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473), tested commit `50d064124369050895543ac986ac1f36aee259f6`: strict Ruff lint/format, compile, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and patch checks all passed; **220 tests passed, one non-blocking Starlette deprecation warning**.
+- Phase 2 TMS [run 51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested commit `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: strict Ruff lint/format, compile, TMS contract/unit tests and patch check passed; **182 tests passed, one non-blocking Starlette deprecation warning**.
+
+The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. They do not replace the final PR-head matrix. The consolidated PR must rerun Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS on one exact head before the phase is considered ready for owner review. No live TMS operations or customer messages were performed.

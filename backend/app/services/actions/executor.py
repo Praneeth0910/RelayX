@@ -1,0 +1,234 @@
+"""Typed adapter from durable Action records to the guarded TMS writer.
+
+Secret resolution, payload decryption, AWB decryption and payment-link storage
+are injected boundaries. No secret or raw address is logged or persisted in a
+redacted ActionAttemptEvent.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import Protocol
+from uuid import UUID
+
+from pydantic import SecretStr
+
+from app.domain.enums import ActionStatus, ActionType
+from app.integrations.tms.write_client import (
+    AddressCorrectionWriteRequest,
+    ReattemptWriteRequest,
+    RtoWriteRequest,
+    TmsWriteClient,
+)
+from app.services.actions.dispatcher import (
+    ActionDispatchLease,
+    ActionExecutionResult,
+    ActionPreparationError,
+)
+from app.services.actions.write_controls import WriteControlSnapshot
+
+
+class PayloadDecryptor(Protocol):
+    def __call__(self, tenant_id: UUID, key_ref: str, ciphertext: bytes) -> bytes: ...
+
+
+class AwbResolver(Protocol):
+    def __call__(
+        self,
+        tenant_id: UUID,
+        shipment_id: UUID,
+        awb_ciphertext: bytes,
+        lookup_hmac: bytes,
+    ) -> str: ...
+
+
+class WriterFactory(Protocol):
+    def __call__(self, tenant_id: UUID) -> AbstractContextManager[TmsWriteClient]: ...
+
+
+class ControlsResolver(Protocol):
+    def __call__(self, tenant_id: UUID, action_type: ActionType) -> WriteControlSnapshot: ...
+
+
+PaymentLinkSink = Callable[[UUID, UUID, SecretStr], str]
+
+
+class TmsActionExecutor:
+    """Decrypt, validate, and execute one logical action exactly once."""
+
+    def __init__(
+        self,
+        *,
+        payload_decryptor: PayloadDecryptor,
+        awb_resolver: AwbResolver,
+        writer_factory: WriterFactory,
+        controls_resolver: ControlsResolver,
+        payment_link_sink: PaymentLinkSink | None = None,
+    ) -> None:
+        self._decrypt_payload = payload_decryptor
+        self._resolve_awb = awb_resolver
+        self._writer_factory = writer_factory
+        self._resolve_controls = controls_resolver
+        self._payment_link_sink = payment_link_sink
+
+    def __call__(self, lease: ActionDispatchLease) -> ActionExecutionResult:
+        try:
+            raw_payload = self._decrypt_payload(
+                lease.tenant_id,
+                lease.payload_key_ref,
+                lease.payload_ciphertext,
+            )
+        except Exception:
+            raise ActionPreparationError("action payload could not be decrypted") from None
+
+        if not isinstance(raw_payload, bytes):
+            raise ActionPreparationError("payload decryptor must return bytes")
+        expected_hash = hashlib.sha256(raw_payload).hexdigest().encode("ascii")
+        if expected_hash != lease.payload_hash:
+            raise ActionPreparationError("decrypted payload hash does not match immutable action")
+
+        try:
+            payload = json.loads(raw_payload)
+        except (UnicodeDecodeError, ValueError):
+            raise ActionPreparationError("decrypted action payload is not valid JSON") from None
+        if not isinstance(payload, dict):
+            raise ActionPreparationError("decrypted action payload must be a JSON object")
+
+        try:
+            awb = self._resolve_awb(
+                lease.tenant_id,
+                lease.shipment_id,
+                lease.awb_ciphertext,
+                lease.awb_lookup_hmac,
+            )
+        except Exception:
+            raise ActionPreparationError("shipment identifier could not be resolved") from None
+        if not isinstance(awb, str) or not awb.strip():
+            raise ActionPreparationError("shipment identifier is unavailable")
+
+        try:
+            controls = self._resolve_controls(lease.tenant_id, lease.action_type)
+            writer_context = self._writer_factory(lease.tenant_id)
+        except Exception:
+            raise ActionPreparationError("tenant TMS writer or controls are unavailable") from None
+        evidence: dict[str, object] = {
+            "provider_acknowledged": True,
+            "provider_status": None,
+        }
+        with writer_context as writer:
+            if lease.action_type is ActionType.REATTEMPT:
+                try:
+                    request = ReattemptWriteRequest.model_validate(payload)
+                except Exception:
+                    raise ActionPreparationError("reattempt payload is invalid") from None
+                ack = writer.schedule_reattempt(
+                    awb=awb,
+                    request=request,
+                    idempotency_key=lease.idempotency_key,
+                    controls=controls,
+                )
+                evidence.update(
+                    {
+                        "provider_status": ack.status,
+                        "next_attempt_date": (
+                            ack.next_attempt.date.isoformat()
+                            if ack.next_attempt and ack.next_attempt.date
+                            else None
+                        ),
+                        "next_attempt_slot": (ack.next_attempt.slot if ack.next_attempt else None),
+                    }
+                )
+            elif lease.action_type is ActionType.ADDRESS_CORRECTION:
+                try:
+                    request = AddressCorrectionWriteRequest.model_validate(payload)
+                except Exception:
+                    raise ActionPreparationError("address-correction payload is invalid") from None
+                ack = writer.correct_address(
+                    awb=awb,
+                    request=request,
+                    idempotency_key=lease.idempotency_key,
+                    controls=controls,
+                )
+                evidence["address_update_acknowledged"] = ack.address_update_acknowledged
+            elif lease.action_type is ActionType.PREPAID:
+                if payload:
+                    raise ActionPreparationError("prepaid action payload must be an empty object")
+                if self._payment_link_sink is None:
+                    raise ActionPreparationError(
+                        "prepaid dispatch requires a protected payment-link sink"
+                    )
+                ack = writer.convert_to_prepaid(
+                    awb=awb,
+                    idempotency_key=lease.idempotency_key,
+                    controls=controls,
+                )
+                evidence["payment_mode"] = ack.payment_mode
+                if ack.payment_link is None:
+                    raise ActionPreparationError(
+                        "prepaid acknowledgement did not contain a payment link"
+                    )
+                try:
+                    payment_ref = self._payment_link_sink(
+                        lease.tenant_id,
+                        lease.action_id,
+                        ack.payment_link,
+                    )
+                except Exception:
+                    return ActionExecutionResult(
+                        status=ActionStatus.HUMAN_REVIEW,
+                        provider_acknowledged=True,
+                        response_hash=ack.response_sha256.encode("ascii"),
+                        evidence_redacted={
+                            "payment_mode": ack.payment_mode,
+                            "response_sha256": ack.response_sha256,
+                            "reason_code": "PAYMENT_LINK_PERSISTENCE_FAILED",
+                        },
+                    )
+                if not payment_ref or len(payment_ref) > 240:
+                    return ActionExecutionResult(
+                        status=ActionStatus.HUMAN_REVIEW,
+                        provider_acknowledged=True,
+                        response_hash=ack.response_sha256.encode("ascii"),
+                        evidence_redacted={
+                            "payment_mode": ack.payment_mode,
+                            "response_sha256": ack.response_sha256,
+                            "reason_code": "PAYMENT_LINK_REFERENCE_INVALID",
+                        },
+                    )
+                evidence["payment_link_ref"] = payment_ref
+            elif lease.action_type is ActionType.RTO:
+                try:
+                    request = RtoWriteRequest.model_validate(payload)
+                except Exception:
+                    raise ActionPreparationError("RTO payload is invalid") from None
+                ack = writer.confirm_rto(
+                    awb=awb,
+                    request=request,
+                    idempotency_key=lease.idempotency_key,
+                    controls=controls,
+                )
+                evidence["provider_status"] = ack.status
+            elif lease.action_type is ActionType.OPT_OUT:
+                if payload:
+                    raise ActionPreparationError("opt-out action payload must be an empty object")
+                ack = writer.record_opt_out(
+                    awb=awb,
+                    idempotency_key=lease.idempotency_key,
+                    controls=controls,
+                )
+                evidence["provider_status"] = ack.status
+                evidence["opted_out"] = ack.opted_out
+            else:
+                raise ActionPreparationError("unsupported action type")
+
+        response_hash = ack.response_sha256.encode("ascii")
+        evidence["response_sha256"] = ack.response_sha256
+        return ActionExecutionResult(
+            status=ActionStatus.ACCEPTED,
+            provider_acknowledged=True,
+            response_hash=response_hash,
+            evidence_redacted=evidence,
+        )

@@ -663,3 +663,68 @@ PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The adapter is impl
 ## Phase 3A CI cleanup — PR #26
 
 PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic` with third-party imports in the TMS write adapter and its contract test. No business behavior changes. Full backend/PostgreSQL and contract test validation remains pending until CI passes on PR #26's exact head.
+---
+
+## Phase 3B — durable action dispatcher (single-branch implementation)
+
+**Branch:** `phase/3b-durable-action-dispatcher` (based on `f7a7bca355b0a6d0f783d6a831e7892cf575d654`). All related runtime, migration, tests and diary updates belong on this branch; one consolidated PR is opened only after self-review and CI.
+
+### Schema and identity
+- Add `actions.version` with SQLAlchemy optimistic version checking.
+- Add `action_dispatch_permits.outbox_id` and `action_version`.
+- Bind the permit to the exact same-tenant, same-action outbox row through a composite FK.
+- Enforce one permit per `(tenant_id, outbox_id)` and retain action/fence uniqueness.
+- Do not edit frozen migrations 0001 or 0002; use revision 0003.
+
+### Durable runtime
+- `enqueue_action_intent`: action + TMS outbox in one caller-owned transaction; idempotency key reuse only for the same shipment, conversation, action type and payload hash.
+- `claim_next_action`: write controls, shipment row lock, action conflict check, SKIP LOCKED outbox claim, STARTED attempt, fence and permit in one short transaction.
+- Commit the claim before the executor call.
+- `record_action_outcome`: append attempt event; compare permit, outbox lease owner/expiry/fence, action version and immutable identity before updating projections.
+- `recover_expired_action_leases`: never reissue an expired permit; use attempt-correlated evidence if present, otherwise retain UNKNOWN_OUTCOME.
+- `authorize_same_key_retry`: human approval plus exact, fresh, endpoint-specific proof; reuse original idempotency key and payload.
+
+### Worker and provider boundary
+- The worker makes exactly one executor invocation after claim commit; no write retry loop.
+- The TMS executor decrypts the canonical payload and AWB through injected trusted boundaries, verifies the payload hash, validates action-specific schemas and calls the separate guarded writer.
+- Prepaid requires an injected protected payment-link sink; no link goes into logs or redacted JSON.
+- The existing read-only `TmsClient` remains read-only.
+
+### Recovery and non-goals
+- No provider-specific automatic reconciliation is claimed where correlation/freshness is absent; route unresolved outcomes to human review.
+- No exactly-once external execution claim.
+- No live provider request, API credential resolution, scheduler deployment or frontend work in Phase 3B.
+
+### Acceptance gate
+- Ruff lint and formatting pass.
+- Migration 0003 upgrades a fresh PostgreSQL 16 database and reports the expected head.
+- Full backend unit + PostgreSQL integration suite passes.
+- TMS contract and offline proxy suites pass.
+- Tests prove commit-before-executor, no dispatch when disabled, same-shipment conflict serialization, permit uniqueness, stale-result fencing, expired-permit non-redispatch and human-approved same-key retry.
+- Engineering diary and evidence register reflect exact CI result before opening the one consolidated PR.
+### Phase 3B additional acceptance checks
+
+- Same tenant/idempotency-key concurrent intent creation serializes even before an Action row exists; changed logical actions on the same key are rejected.
+- Conflicting or unresolved actions on one shipment block dispatch; opt-out deduplication is scoped to one shipment.
+- Result recording and lease reaping use the same row-lock order.
+- All recovery-driven state changes (missing permit/attempt evidence, retry proof missing, prior attempt found without retry authorization) produce audit records.
+- Executor verifies decrypted canonical payload hash before provider call; prepaid requires a protected payment-link sink and keeps the payment link out of logs/evidence.
+
+### Phase 3B policy-gate acceptance
+
+- New Action intent creation must reject action types absent from the shipment brand's persisted allowed_actions.
+- Live claim and immediate pre-send preflight must require Tenant.config.tms_writes_enabled is literally true and re-read the current shipment brand allowlist.
+- Process/global enablement, tenant snapshot, brand allowlist, caller action allowlist and dry-run state must all agree; any absent/invalid gate fails closed.
+- Integration tests must prove a permissive caller snapshot cannot override a disabled tenant toggle or absent brand action permission.
+
+## Phase 3B — strict validation checkpoint — 2026-12-24
+
+The durable dispatcher candidate has progressed past the original Ruff-format blocker. The hosted-runner formatting diff was applied to the 18 reported files; the temporary formatter/push diagnostic was removed and strict, read-only Ruff format checks restored.
+
+- Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473), tested SHA `50d064124369050895543ac986ac1f36aee259f6`: **PASS**, including fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and **220 tests passed** (one warning).
+- Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918), tested SHA `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**, including strict lint/format and **182 tests passed** (one warning).
+- Fixed the address-acknowledgement test fixture without weakening strict request/response matching, and fixed the explicit human retry guard so missing human approval is rejected.
+- Removed generated editable-install metadata from the branch; final CI workflows are read-only and do not commit formatter output.
+- No live TMS requests, actual customer messages, webhook registrations or real shipment writes were performed.
+
+**Current status:** implementation and strict candidate checks are validated, but Phase 3B remains **IN PROGRESS / NOT ACCEPTED** until the single consolidated PR receives green Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS checks on the exact PR head and the owner reviews/merges it. The accepted-main dependency gate for FORGE's conversation/action implementation remains in force until that owner merge.

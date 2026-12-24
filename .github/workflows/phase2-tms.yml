@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase/2-tms-read-client
+      - phase/3b-durable-action-dispatcher
     paths:
       - "backend/**"
       - "docs/execution/**"

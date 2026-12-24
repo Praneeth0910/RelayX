@@ -201,3 +201,20 @@ Safety and transport:
 
 This is an HTTP adapter only. It does not claim database-backed dispatch, one-shot permit enforcement, worker fencing, same-shipment serialization or live provider behavior. Those belong to the next durable-dispatch slice.
 **Merge and CI note:** PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`. The initial exact-head CI run passed both offline proxy jobs (Ubuntu and Windows) but the backend/PostgreSQL and TMS contract workflows stopped at Ruff import lint before running tests. PR #25 carries import-only cleanup; full test validation remains pending.
+## Phase 3B dispatch integration — 2026-12-24
+
+The Phase 3B branch adds the database-backed Action dispatcher and worker around the existing separate `TmsWriteClient`. The worker claims one action, commits its permit/attempt/lease, invokes the executor once, then records the result in a separate transaction. It never loops or automatically retries an external write. Runtime, tenant and action allowlist controls remain required; default writes remain disabled.
+
+Provider-specific reconciliation remains conservative. The local shipment projection does not provide established fresh correlation for every write operation, so ambiguous outcomes are not cleared by a simple GET comparison. They remain `UNKNOWN_OUTCOME` and move to human review until sufficient evidence exists.
+
+## Phase 3B pre-send guard — 2026-12-24
+
+The worker now performs a short tenant-scoped preflight transaction after claim commit and immediately before invoking the existing guarded writer. It checks that the exact one-shot permit, Action version, attempt, outbox identity, worker owner, fence and lease expiry still match. A stale or expired lease returns STALE_PERMIT without entering the executor.
+
+This check is not an external fence. The TMS does not accept RelayX fence tokens, so a process paused after the preflight may still resume between the check and the HTTP request. The design does not claim exactly-once effects; it continues to route ambiguous outcomes to human review unless fresh endpoint-specific proof supports a same-key retry.
+
+The one-in-flight-per-shipment network rule is enforced independently of the action conflict matrix. An unresolved RTO or delivery outcome does not block the independent opt-out operation, but an action already in DISPATCHING prevents any second write until its request path ends.
+
+### Phase 3B database-backed write policy
+
+In addition to the global environment setting and runtime snapshot, Phase 3B reads the current tenant and shipment-brand policy from PostgreSQL. `Tenant.config.tms_writes_enabled` must be the literal boolean `true`; the shipment's `Brand.allowed_actions` must include the requested ActionType. These are checked at Action creation and again at dispatch/pre-send validation. Missing configuration fails closed.

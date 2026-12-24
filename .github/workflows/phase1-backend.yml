@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase/1-backend-foundation
+      - phase/3b-durable-action-dispatcher
     paths:
       - "backend/**"
       - "docs/execution/**"

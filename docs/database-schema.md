@@ -316,3 +316,34 @@ The outbox lease/recovery implementation and PostgreSQL integration tests passed
 - [Phase 0 51584572131](https://github.com/Praneeth0910/RelayX/actions/runs/51584572131): Ubuntu and Windows passed.
 
 PR #13 is open for owner review/merge. The code is internal queue-state management only. A worker consumer, webhook or poller is not enabled.
+
+## Phase 3B schema delta — migration 0003_action_dispatch_runtime
+
+The frozen Phase 1 schema and Phase 2B ingestion migration remain unchanged. Migration `0003_action_dispatch_runtime` adds the minimum runtime links needed for action dispatch:
+
+- `actions.version integer NOT NULL DEFAULT 1 CHECK (version > 0)`; SQLAlchemy uses it as an optimistic version column so each projection update invalidates a previously issued lease version.
+- `outbox_events` gets a composite unique key `(tenant_id,id,action_id)` in addition to `(tenant_id,id)` so an action permit can reference the exact action-owned outbox item.
+- `action_dispatch_permits.outbox_id` and `action_version` bind each new permit to the specific outbox row and Action version it authorized.
+- A composite FK `(tenant_id,outbox_id,action_id)` binds the permit to the same tenant and same Action as the referenced OutboxEvent.
+- Unique `(tenant_id,outbox_id)` prevents a second permit from being minted for the same outbox item. Existing nullable permit rows remain compatible; new dispatcher code always supplies an outbox ID.
+
+The claim transaction commits the `DISPATCHING` action projection, outbox lease/fence, STARTED ActionAttempt, and ActionDispatchPermit together. The network request happens only after commit. Outcome transactions append attempt evidence and conditionally update the current projection only if owner, fence, lease expiry, permit identity and action version still match.
+### Phase 3B additional runtime invariants
+
+- Transaction-scoped advisory lock serializes same-tenant idempotency-key creation before row insertion.
+- Action status projection updates use SQLAlchemy optimistic version checking.
+- Permit/result/reaper lock order is OutboxEvent → Action → ActionAttempt.
+- Missing/invalid dispatch proof and missing endpoint-specific retry proof are audited and cannot silently dispatch.
+
+### Pre-send lease validation and conflict semantics
+
+- Before invoking an external TMS executor, the worker opens a short tenant-scoped transaction and checks the exact outbox lease owner/fence/expiry, attempt, permit/outbox/action binding, Action status, optimistic version and update timestamp.
+- The check uses the same lock order as result recording and lease recovery. If it fails, a reconciliation marker is appended and the executor is not called.
+- This is a local stale-work guard, not external revocation: the TMS does not accept RelayX fencing tokens, and there remains a check-to-send race if a worker is paused after validation.
+- Shipment serialization applies to active network I/O; unresolved business outcomes are gated by the separate ADR-002 action conflict matrix. Opt-out remains independent of unresolved RTO/delivery outcomes.
+
+### Tenant and brand gates used by the dispatcher
+
+- The tenant JSONB config key `tms_writes_enabled` is the database-side tenant kill switch. Only the literal JSON boolean `true` enables it; missing or malformed values remain disabled.
+- `brands.allowed_actions` is enforced at Action intent creation and re-read at claim and pre-send validation.
+- Live dispatch requires global process enablement, tenant DB enablement, tenant snapshot enablement, the brand allowlist, the caller action allowlist and dry-run disabled.

@@ -1,0 +1,168 @@
+"""Offline unit tests for the durable Action-to-TMS executor boundary."""
+
+import hashlib
+from contextlib import nullcontext
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from app.domain.enums import ActionStatus, ActionType
+from app.integrations.tms.write_client import TmsWriteAcknowledgement
+from app.services.actions.dispatcher import (
+    ActionDispatchLease,
+    ActionPreparationError,
+)
+from app.services.actions.executor import TmsActionExecutor
+from app.services.actions.write_controls import WriteControlSnapshot
+from pydantic import SecretStr
+
+
+def make_lease(action_type: ActionType, raw_payload: bytes) -> ActionDispatchLease:
+    now = datetime.now(UTC)
+    return ActionDispatchLease(
+        tenant_id=uuid4(),
+        outbox_id=uuid4(),
+        action_id=uuid4(),
+        shipment_id=uuid4(),
+        action_type=action_type,
+        idempotency_key="stable-action-key-1",
+        payload_hash=hashlib.sha256(raw_payload).hexdigest().encode("ascii"),
+        payload_ciphertext=b"encrypted-payload",
+        payload_key_ref="kms://tenant-key-v1",
+        awb_ciphertext=b"encrypted-awb",
+        awb_lookup_hmac=b"h" * 64,
+        authorization_evidence_redacted={"policy_version": "test"},
+        attempt_id=uuid4(),
+        permit_id=uuid4(),
+        attempt_no=1,
+        worker_id="unit-test-worker",
+        fencing_token=1,
+        action_version=2,
+        action_updated_at=now,
+        lease_expires_at=now + timedelta(seconds=30),
+    )
+
+
+PAYLOAD = b'{"date":"2026-12-26","slot":"afternoon"}'
+
+
+def make_executor(
+    writer,
+    raw_payload: bytes = PAYLOAD,
+    payload_sink=None,
+) -> TmsActionExecutor:
+    return TmsActionExecutor(
+        payload_decryptor=lambda tenant_id, key_ref, ciphertext: raw_payload,
+        awb_resolver=lambda tenant_id, shipment_id, ciphertext, lookup_hmac: "AWB-TEST-1",
+        writer_factory=lambda tenant_id: nullcontext(writer),
+        controls_resolver=lambda tenant_id, action_type: WriteControlSnapshot(
+            global_enabled=True,
+            dry_run=False,
+            tenant_enabled=True,
+            allowed_action_types=frozenset({action_type}),
+        ),
+        payment_link_sink=payload_sink,
+    )
+
+
+def test_reattempt_executor_verifies_hash_and_sends_typed_request() -> None:
+    captured: dict[str, object] = {}
+
+    def schedule_reattempt(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            status="REATTEMPT_SCHEDULED",
+            next_attempt=SimpleNamespace(
+                date=date(2026, 12, 26),
+                slot="afternoon",
+            ),
+            response_sha256="a" * 64,
+        )
+
+    writer = SimpleNamespace(schedule_reattempt=schedule_reattempt)
+    executor = make_executor(writer)
+    result = executor(make_lease(ActionType.REATTEMPT, PAYLOAD))
+
+    assert result.status is ActionStatus.ACCEPTED
+    assert result.provider_acknowledged is True
+    assert result.response_hash == b"a" * 64
+    assert captured["awb"] == "AWB-TEST-1"
+    assert captured["idempotency_key"] == "stable-action-key-1"
+    assert captured["request"].date == date(2026, 12, 26)
+    assert captured["request"].slot == "afternoon"
+
+
+def test_payload_hash_mismatch_fails_before_writer_method() -> None:
+    calls = 0
+
+    def schedule_reattempt(**kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace()
+
+    writer = SimpleNamespace(schedule_reattempt=schedule_reattempt)
+    executor = make_executor(writer)
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    bad_lease = replace(lease, payload_hash=b"x" * 64)
+
+    with pytest.raises(ActionPreparationError, match="payload hash"):
+        executor(bad_lease)
+    assert calls == 0
+
+
+def test_prepaid_requires_protected_payment_link_sink_before_provider_call() -> None:
+    calls = 0
+
+    def convert_to_prepaid(**kwargs):
+        nonlocal calls
+        calls += 1
+        return TmsWriteAcknowledgement(
+            action_type=ActionType.PREPAID,
+            status=None,
+            next_attempt=None,
+            payment_mode="PREPAID_PENDING",
+            payment_link=SecretStr("https://pay.example.test/private-token"),
+            opted_out=None,
+            address_update_acknowledged=False,
+            response_sha256="b" * 64,
+        )
+
+    writer = SimpleNamespace(convert_to_prepaid=convert_to_prepaid)
+    executor = make_executor(writer, raw_payload=b"{}", payload_sink=None)
+    lease = make_lease(ActionType.PREPAID, b"{}")
+
+    with pytest.raises(ActionPreparationError, match="protected payment-link sink"):
+        executor(lease)
+    assert calls == 0
+
+
+def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> None:
+    payment_link = SecretStr("https://pay.example.test/private-token")
+
+    def convert_to_prepaid(**kwargs):
+        return TmsWriteAcknowledgement(
+            action_type=ActionType.PREPAID,
+            status=None,
+            next_attempt=None,
+            payment_mode="PREPAID_PENDING",
+            payment_link=payment_link,
+            opted_out=None,
+            address_update_acknowledged=False,
+            response_sha256="c" * 64,
+        )
+
+    def failing_sink(tenant_id, action_id, secret_link):
+        assert secret_link.get_secret_value() == payment_link.get_secret_value()
+        raise RuntimeError("protected store unavailable")
+
+    writer = SimpleNamespace(convert_to_prepaid=convert_to_prepaid)
+    executor = make_executor(writer, raw_payload=b"{}", payload_sink=failing_sink)
+    result = executor(make_lease(ActionType.PREPAID, b"{}"))
+
+    assert result.status is ActionStatus.HUMAN_REVIEW
+    assert result.provider_acknowledged is True
+    assert result.response_hash == b"c" * 64
+    assert result.evidence_redacted["reason_code"] == "PAYMENT_LINK_PERSISTENCE_FAILED"
+    assert payment_link.get_secret_value() not in repr(result)

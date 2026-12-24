@@ -1,4 +1,5 @@
 """Tests for conservative TMS recovery classification."""
+
 import pytest
 from app.domain.enums import ActionStatus
 from app.services.actions.recovery import (
@@ -41,24 +42,33 @@ def test_http_response_classification_is_conservative(
     definitive_rejection: bool,
     expected: RecoveryEvent,
 ) -> None:
-    assert classify_http_response(
-        status_code,
-        response_valid=response_valid,
-        definitive_rejection=definitive_rejection,
-    ) is expected
+    assert (
+        classify_http_response(
+            status_code,
+            response_valid=response_valid,
+            definitive_rejection=definitive_rejection,
+        )
+        is expected
+    )
 
 
 def test_429_requires_explicit_no_effect_and_retry_safety() -> None:
-    assert classify_http_response(
-        429,
-        endpoint_proves_no_effect=True,
-        endpoint_retry_safe=True,
-    ) is RecoveryEvent.PROVEN_NOT_APPLIED
-    assert classify_http_response(
-        429,
-        endpoint_proves_no_effect=True,
-        endpoint_retry_safe=False,
-    ) is RecoveryEvent.AMBIGUOUS_PROVIDER_RESULT
+    assert (
+        classify_http_response(
+            429,
+            endpoint_proves_no_effect=True,
+            endpoint_retry_safe=True,
+        )
+        is RecoveryEvent.PROVEN_NOT_APPLIED
+    )
+    assert (
+        classify_http_response(
+            429,
+            endpoint_proves_no_effect=True,
+            endpoint_retry_safe=False,
+        )
+        is RecoveryEvent.AMBIGUOUS_PROVIDER_RESULT
+    )
 
 
 def test_transport_failure_is_always_ambiguous() -> None:
@@ -66,31 +76,23 @@ def test_transport_failure_is_always_ambiguous() -> None:
 
 
 def test_ambiguous_result_moves_to_unknown_outcome() -> None:
-    decision = decide_recovery(
-        ActionStatus.DISPATCHING, RecoveryEvent.AMBIGUOUS_PROVIDER_RESULT
-    )
+    decision = decide_recovery(ActionStatus.DISPATCHING, RecoveryEvent.AMBIGUOUS_PROVIDER_RESULT)
     assert decision.status is ActionStatus.UNKNOWN_OUTCOME
     assert not decision.requires_human_review
 
 
 def test_unknown_outcome_must_enter_reconciliation() -> None:
-    decision = decide_recovery(
-        ActionStatus.UNKNOWN_OUTCOME, RecoveryEvent.RECONCILIATION_STARTED
-    )
+    decision = decide_recovery(ActionStatus.UNKNOWN_OUTCOME, RecoveryEvent.RECONCILIATION_STARTED)
     assert decision.status is ActionStatus.RECONCILING
 
 
 def test_positive_reconciliation_accepts_action() -> None:
-    decision = decide_recovery(
-        ActionStatus.RECONCILING, RecoveryEvent.RECONCILIATION_CONFIRMED
-    )
+    decision = decide_recovery(ActionStatus.RECONCILING, RecoveryEvent.RECONCILIATION_CONFIRMED)
     assert decision.status is ActionStatus.ACCEPTED
 
 
 def test_inconclusive_reconciliation_requires_human_review() -> None:
-    decision = decide_recovery(
-        ActionStatus.RECONCILING, RecoveryEvent.RECONCILIATION_INCONCLUSIVE
-    )
+    decision = decide_recovery(ActionStatus.RECONCILING, RecoveryEvent.RECONCILIATION_INCONCLUSIVE)
     assert decision.status is ActionStatus.HUMAN_REVIEW
     assert decision.requires_human_review
 
@@ -99,9 +101,7 @@ def test_proven_no_effect_without_safe_retry_goes_to_human_review() -> None:
     decision = decide_recovery(
         ActionStatus.DISPATCHING,
         RecoveryEvent.PROVEN_NOT_APPLIED,
-        context=RecoveryContext(
-            evidence=ActionTransitionEvidence(no_effect_proven=True)
-        ),
+        context=RecoveryContext(evidence=ActionTransitionEvidence(no_effect_proven=True)),
     )
     assert decision.status is ActionStatus.HUMAN_REVIEW
     assert decision.requires_human_review

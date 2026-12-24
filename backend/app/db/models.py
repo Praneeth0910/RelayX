@@ -452,6 +452,7 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
             "status IN (" + ",".join(f"'{status}'" for status in ACTION_STATUSES) + ")",
             name="status_valid",
         ),
+        CheckConstraint("version > 0", name="version_positive"),
         Index("ix_actions_tenant_status_created", "tenant_id", "status", "created_at"),
         Index("ix_actions_tenant_shipment_created", "tenant_id", "shipment_id", "created_at"),
     )
@@ -474,6 +475,9 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     last_error_class: Mapped[str | None] = mapped_column(String(80))
     tms_response_redacted: Mapped[dict | None] = mapped_column(JSONB)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class ActionAttempt(Base, UUIDPrimaryKey, CreatedAt):
@@ -548,7 +552,19 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
         UniqueConstraint(
             "tenant_id", "action_id", "fencing_token", name="uq_dispatch_permits_fence"
         ),
+        UniqueConstraint("tenant_id", "outbox_id", name="uq_dispatch_permits_outbox"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "outbox_id", "action_id"],
+            [
+                "outbox_events.tenant_id",
+                "outbox_events.id",
+                "outbox_events.action_id",
+            ],
+            name="fk_action_dispatch_permits_tenant_outbox_action",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("action_version > 0", name="action_version_positive"),
         ForeignKeyConstraint(
             ["tenant_id", "action_id"],
             ["actions.tenant_id", "actions.id"],
@@ -565,6 +581,10 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     action_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     attempt_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    outbox_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    action_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
@@ -572,6 +592,8 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
 class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "outbox_events"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_outbox_events_tenant_id"),
+        UniqueConstraint("tenant_id", "id", "action_id", name="uq_outbox_events_tenant_id_action"),
         UniqueConstraint("tenant_id", "dedupe_key", name="uq_outbox_tenant_dedupe"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(

@@ -18,9 +18,9 @@
 | Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
 | Phase 2B outbox lease/recovery | ACCEPTED / MERGED | PR #13 merged at `225b0a770e74b963090561371b2e58c59187854a`; 82 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. Docs-only PR #14 merged at `47621e3552b594a7d50ac24efce6614d6e5840d4`. |
 
-| Phase 3A guarded TMS write adapter | IMPLEMENTED / MERGED | PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`; separate five-endpoint adapter, no live writes or dispatcher. PR #25 carries import-order CI cleanup. |
+| Phase 3A guarded TMS write adapter | IMPLEMENTED / MERGED; CI FOLLOW-UP | PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904`; separate five-endpoint adapter, no live writes. PR #26 merged at `f7a7bca355b0a6d0f783d6a831e7892cf575d654`. Exact PR #26 checks still report two Ruff I001 import findings; backend/TMS tests have not reached execution. The Phase 3B branch carries the corrected import order. |
 | Conversation/action lifecycle rules | IMPLEMENTED / MERGED | PR #23 merged at `945c937d4e673a9a131de94cd785de7d076b98e7`; pure state guards, recovery registry and write controls. CI check results were not surfaced at merge time. |
-| Phase 3B durable action dispatcher | NOT STARTED | Existing Action/Attempt/Permit/Outbox schema and pure guards; SQL transaction/worker/reconciliation wiring remains pending |
+| Phase 3B durable action dispatcher | IN PROGRESS | Branch `phase/3b-durable-action-dispatcher` from `f7a7bca`; migration 0003, action/outbox version binding, durable claim/permit/result/reaper services, worker/executor and PostgreSQL tests are being implemented. No live TMS writes. CI not yet run on this branch. |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
 | 300-case evaluation harness | IN PROGRESS | Pilot pack v1.1 local ZIP auditor + structured-prediction evaluator added; 300-case runtime evaluation awaits conversation engine |
@@ -249,3 +249,41 @@ PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904` from tested head `91
 ## PR #26 follow-up — final third-party import grouping
 
 PR #25's second CI run narrowed the remaining backend Ruff failures to two `I001` findings: `pydantic` was still placed after RelayX first-party imports in the TMS writer and its contract test. PR #26 moves those imports into the third-party block. The correction changes no behavior. Exact-head CI for PR #26 is the acceptance gate.
+## Phase 3B implementation checkpoint — 2026-12-24
+
+- **Base:** `main` at `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+- **Single phase branch:** `phase/3b-durable-action-dispatcher`.
+- **Schema:** new Alembic revision `0003_action_dispatch_runtime` adds optimistic `actions.version`, binds a dispatch permit to its exact outbox row and action version, and adds unique/composite constraints for one permit per outbox item and same-action linkage.
+- **Runtime:** action intent/outbox atomic enqueue, idempotency-key deduplication, accepted ADR-002 conflict matrix, shipment-level serialization, `FOR UPDATE SKIP LOCKED` claim, STARTED attempt + one-shot permit, commit-before-network worker, fenced outcome persistence, expired-permit recovery, and explicit human-authorized same-key retry.
+- **Safety:** the existing TMS read client remains GET-only; the separate writer still requires runtime/global, tenant and action allowlist gates. No live network write is enabled or exercised by integration tests.
+- **Reconciliation limitation:** the current local read contract does not establish fresh correlated lookup evidence for every action. Expired ambiguous writes therefore become `UNKNOWN_OUTCOME` and are routed to `HUMAN_REVIEW`; no blind retry is implemented.
+- **Validation:** PostgreSQL integration tests and model/migration contract tests have been added. They have not yet run on this branch; do not treat the phase as validated until exact-head CI is green.
+
+## Phase 3A CI follow-up
+
+On PR #26 head `ea9262f1fb0f8992aff68a80a768a44e14f93ea9`, Ubuntu and Windows offline proxy jobs passed. Backend/PostgreSQL and TMS contract jobs failed at two Ruff `I001` import-order findings in `write_client.py` and `test_tms_write_client.py`, before test execution. The import-order correction is included in the Phase 3B branch so the consolidated PR can restore the lint gate.
+## Phase 3B test expansion — 2026-12-24
+
+Additional tests cover the ADR-002 database conflict gate (an unresolved shipment action blocks a second dispatch), opt-out deduplication per shipment, immutable payload-hash verification before TMS calls, and the prepaid protected payment-link sink. The implementation also serializes same-key Action creation with a transaction-scoped advisory lock and applies consistent outbox/action/attempt row-lock ordering for result recording and lease reaping.
+
+## Phase 3B policy gates — 2026-12-24
+
+Live dispatch now requires agreement from every policy layer: process/global writes enabled, dry-run disabled, the tenant JSONB flag `tms_writes_enabled` literally set to true, the shipment brand's `allowed_actions` list containing the ActionType, and the trusted caller snapshot allowing that same type. The brand allowlist is checked at intent creation and re-read during dispatch/preflight. Empty/default tenant configuration fails closed.
+
+Tests cover tenant and brand database controls overriding an otherwise permissive caller snapshot. The pre-closeout validation state above is superseded by the strict validation checkpoint below.
+
+## Phase 3B strict CI validation checkpoint — 2026-12-24
+
+**Disposition:** Implementation and strict backend validation passed on the Phase 3B candidate. The phase is **READY FOR EXACT PR-HEAD VALIDATION / OWNER REVIEW**, not ACCEPTED or merged.
+
+- Branch: `phase/3b-durable-action-dispatcher`.
+- Base: `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
+- Current branch head at this documentation update: `861b0674b5959299470f52c68412022eab8da5d6`.
+- Strict Phase 1/PostgreSQL run [51631045473](https://github.com/Praneeth0910/RelayX/actions/runs/51631045473) on `50d064124369050895543ac986ac1f36aee259f6`: **PASS**. Compile, Ruff lint, strict Ruff format, fresh PostgreSQL 16 migration, repeat upgrade, Alembic head and patch whitespace all passed; **220 backend/PostgreSQL tests passed, one Starlette deprecation warning**.
+- Strict Phase 2 TMS run [51631061918](https://github.com/Praneeth0910/RelayX/actions/runs/51631061918) on `88c18369f02fbf6c7e4f83bac12d647fa4e69a6d`: **PASS**. Compile, Ruff lint, strict Ruff format, TMS/unit contract suite and patch whitespace all passed; **182 tests passed, one Starlette deprecation warning**.
+- Ruff formatter correction was committed by the hosted runner as `b19cb92418df88836dea43c96ec6c7973a07ceaa`. The temporary diagnostic/auto-format workflow changes were subsequently removed. Final Phase 1 and Phase 2 workflows use read-only contents permissions and strict `ruff format --check`; no workflow is allowed to mutate source during validation.
+- Two test failures discovered when the original format gate was temporarily made diagnostic were corrected without weakening safety: the address acknowledgement fixture now returns the exact requested line1 while retaining the assertion that acknowledgement objects do not retain returned PII; the explicit human-retry event now reaches the canonical transition guard, which rejects missing human approval instead of treating it as a same-state HUMAN_REVIEW no-op.
+- Generated `backend/relayx_backend.egg-info/**` files created by editable installation on the formatter runner were removed from the branch. They are build artifacts, not source.
+- No live TMS request, customer message, real shipment action, webhook registration or provider credential was used. Runtime write defaults remain disabled and dry-run remains enabled.
+
+**Remaining gate:** Open one consolidated draft PR and require Phase 0 Ubuntu/Windows, Phase 1/PostgreSQL and Phase 2 TMS workflows to pass on the exact PR head after all documentation and cleanup commits. Owner review and merge are still required; do not label Phase 3B ACCEPTED until then.
