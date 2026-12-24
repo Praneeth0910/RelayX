@@ -207,3 +207,15 @@ This follow-up is being developed on `phase/0-security-hardening`, based on the 
 - Owner accepts/revises ADR-002 and explicitly accepts deferred provider risks if A/B/C stay unrun.
 
 Phase 0 remains **IN PROGRESS / BLOCKED FOR ACCEPTANCE**. Phase 1 has not started. See [current-status.md](current-status.md), [engineering-log.md](engineering-log.md), [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [ADR-003](adr-003-offline-harness-network-boundaries.md).
+
+### Cross-platform run evidence — 2026-12-24
+
+GitHub Actions run [51546327232](https://github.com/Praneeth0910/RelayX/actions/runs/51546327232), source SHA `62c010627f4328ad4e03417277d486ed1877ed16`:
+
+- Ubuntu / Python 3.11.18: compileall passed; 20 tests, 0 failures/errors, 9.497s; observed `127.0.0.1` and `::1` only.
+- Windows / Python 3.11.9: compileall passed; 20 tests, 0 failures/errors, 11.686s; observed `127.0.0.1` and `::1` only.
+- The fragment credential regression passed on both platforms. Parent/child network probes completed successfully. Deliberate timeout tests emitted mock-server BrokenPipe diagnostics; suite conclusion was OK.
+- The overall workflow then failed at `git diff --check` due to two trailing spaces on line 3 of this report's status register file (`docs/execution/current-status.md`). The formatting was removed in commit `56f5764827a936b26bcc6c32c6e298eea5fc41c8`.
+- Latest network audit now prints whether `sendmsg` is enabled or unavailable on a platform; see commit `22ec065964367c6147436675a1b26d8b45e0d017`.
+
+A final run on the corrected current head is still required; the previous test-step pass does not make the workflow green because the whitespace check failed.
