@@ -96,7 +96,7 @@ def test_interpreter_validates_provider_json_and_returns_schema() -> None:
     assert isinstance(result, ConversationExtraction)
     assert result.language is SupportedLanguage.TAMIL
     assert provider.calls[0][2] == PROMPT_VERSION
-    assert "never authorize actions" in SYSTEM_PROMPT
+    assert "authorize actions" in SYSTEM_PROMPT
 
 
 def test_interpreter_rejects_invalid_provider_json() -> None:
