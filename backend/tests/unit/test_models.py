@@ -16,6 +16,8 @@ def test_metadata_contains_the_phase1_domain_tables() -> None:
         "customer_references",
         "shipments",
         "ndr_events",
+        "ndr_ingestion_receipts",
+        "ndr_ingestion_outbox",
         "conversations",
         "messages",
         "conversation_outcomes",
@@ -127,3 +129,16 @@ def test_conversation_terminal_timestamp_and_outbox_lease_constraints_exist() ->
     assert any(
         "LEASED" in str(sqltext) and "lease_owner" in str(sqltext) for sqltext in outbox_checks
     )
+
+
+def test_phase2b_ingestion_models_have_explicit_constraints() -> None:
+    from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
+
+    ndr_checks = [c.sqltext for c in NdrEvent.__table__.constraints if isinstance(c, CheckConstraint)]
+    assert any("fingerprint_key_version" in str(c) for c in ndr_checks)
+    receipt_checks = [c.sqltext for c in NdrIngestionReceipt.__table__.constraints if isinstance(c, CheckConstraint)]
+    assert any("DUPLICATE" in str(c) for c in receipt_checks)
+    assert any("octet_length" in str(c) for c in receipt_checks)
+    outbox_checks = [c.sqltext for c in NdrIngestionOutbox.__table__.constraints if isinstance(c, CheckConstraint)]
+    assert any("LEASED" in str(c) and "lease_owner" in str(c) for c in outbox_checks)
+    assert any("COMPLETED" in str(c) and "completed_at" in str(c) for c in outbox_checks)

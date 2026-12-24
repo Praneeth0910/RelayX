@@ -157,6 +157,7 @@ class NdrEvent(Base, UUIDPrimaryKey, CreatedAt):
         ),
         CheckConstraint("source IN ('WEBHOOK','POLL')", name="source_valid"),
         CheckConstraint("attempt_no IS NULL OR attempt_no >= 0", name="attempt_no_nonnegative"),
+        CheckConstraint("fingerprint_key_version > 0", name="fingerprint_key_version_positive"),
         Index(
             "uq_ndr_events_tenant_external_id",
             "tenant_id",
@@ -171,6 +172,7 @@ class NdrEvent(Base, UUIDPrimaryKey, CreatedAt):
     shipment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     external_ndr_id: Mapped[str | None] = mapped_column(String(160))
     dedupe_fingerprint: Mapped[bytes] = mapped_column(LargeBinary(64), nullable=False)
+    fingerprint_key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     reason_code: Mapped[str] = mapped_column(String(80), nullable=False)
     courier_remark_redacted: Mapped[str | None] = mapped_column(Text)
     attempt_no: Mapped[int | None] = mapped_column(Integer)
@@ -178,6 +180,53 @@ class NdrEvent(Base, UUIDPrimaryKey, CreatedAt):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False)
     payload_hash: Mapped[bytes] = mapped_column(LargeBinary(64), nullable=False)
+
+
+class NdrIngestionReceipt(Base, UUIDPrimaryKey, CreatedAt):
+    """Append-only source observation receipt with no raw provider payload."""
+
+    __tablename__ = "ndr_ingestion_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["tenant_id", "ndr_event_id"], ["ndr_events.tenant_id", "ndr_events.id"], ondelete="RESTRICT"),
+        CheckConstraint("source IN ('WEBHOOK','POLL')", name="source_valid"),
+        CheckConstraint("disposition IN ('ACCEPTED','DUPLICATE','CONFLICT')", name="disposition_valid"),
+        CheckConstraint("octet_length(normalized_payload_hash) = 32", name="normalized_payload_hash_sha256"),
+        Index("ix_ndr_ingestion_receipts_tenant_event_created", "tenant_id", "ndr_event_id", "created_at"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    ndr_event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    disposition: Mapped[str] = mapped_column(String(16), nullable=False)
+    normalized_payload_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+
+
+class NdrIngestionOutbox(Base, UUIDPrimaryKey, UpdatedAt):
+    """Internal work item that references a canonical NDR event only."""
+
+    __tablename__ = "ndr_ingestion_outbox"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "ndr_event_id", "event_type", name="uq_ndr_ingestion_outbox_event_type"),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["tenant_id", "ndr_event_id"], ["ndr_events.tenant_id", "ndr_events.id"], ondelete="RESTRICT"),
+        CheckConstraint("event_type = 'NDR_INGESTED'", name="event_type_valid"),
+        CheckConstraint("status IN ('PENDING','LEASED','COMPLETED','DEAD_LETTER','CANCELLED')", name="status_valid"),
+        CheckConstraint("attempts >= 0 AND fencing_token >= 0", name="counters_nonnegative"),
+        CheckConstraint("(status = 'LEASED' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL) OR (status <> 'LEASED' AND lease_owner IS NULL AND lease_expires_at IS NULL)", name="lease_fields_match_status"),
+        CheckConstraint("(status = 'COMPLETED' AND completed_at IS NOT NULL) OR (status <> 'COMPLETED' AND completed_at IS NULL)", name="completed_at_matches_status"),
+        Index("ix_ndr_ingestion_outbox_claim", "status", "available_at", "created_at"),
+        Index("ix_ndr_ingestion_outbox_tenant_lease", "tenant_id", "lease_expires_at"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    ndr_event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False, server_default=text("'NDR_INGESTED'"))
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'PENDING'"))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(String(160))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
 
 CONVERSATION_ACTIVE_STATUSES = (
