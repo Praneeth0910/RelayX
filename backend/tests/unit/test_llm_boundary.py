@@ -124,3 +124,21 @@ def test_prompt_payload_contains_no_known_pii() -> None:
     assert "Ravi" not in prompt
     assert "Main Road" not in prompt
     assert "9876543210" not in prompt
+
+
+def test_external_extraction_schema_rejects_sensitive_address_fields() -> None:
+    with pytest.raises(ValidationError):
+        ConversationExtraction.model_validate(
+            {
+                "language": "en",
+                "script": "LATIN",
+                "intent": "ADDRESS_CORRECTION",
+                "confidence": 0.95,
+                "fields": {
+                    "address_line1": "12 Main Road",
+                    "landmark": "Near temple",
+                    "city": "Chennai",
+                    "pincode": "600001",
+                },
+            }
+        )
