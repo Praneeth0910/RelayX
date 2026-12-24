@@ -1,8 +1,8 @@
 # RelayX — Phase 1 Backend Foundation Report
 
 - **Phase:** 1 — Backend foundation
-- **Status:** IMPLEMENTED; CI VERIFIED; DRAFT PR FOR OWNER REVIEW
-- **Branch:** `phase/1-backend-foundation`
+- **Status:** IMPLEMENTED; CI VERIFIED; MERGED TO MAIN; OWNER MERGED PR #5
+- **Branch:** `phase/1-backend-foundation` (merged)
 - **Base main SHA:** `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`
 - **Authorized:** 2026-12-24, after owner acceptance of ADR-002 and ADR-004
 - **Live TMS:** Not used; A/B/C explicitly deferred
