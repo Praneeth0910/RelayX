@@ -30,6 +30,11 @@
 - **Latest branch head:** 3b58b10db55234590c6267668d998f756d952838 (documentation-only changes after the tested code head).
 - **CI:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — success on the exact tested code head.
 - **PR:** a draft Phase 1 review PR is being opened; it is not merged.
+- **Draft PR:** [#5 — Phase 1 secure PostgreSQL backend foundation](https://github.com/Praneeth0910/RelayX/pull/5), open and unmerged.
+- **Latest PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
+- **Push CI:** [51567414062](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062) — success.
+- **PR CI:** [51567421063](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063) — success.
+- **Phase 0 regression:** [51567421044](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) — success, Ubuntu + Windows.
 - **No Phase 1 database migration or application code has been merged into main.**
 
 ## Phase 1 implementation scope
