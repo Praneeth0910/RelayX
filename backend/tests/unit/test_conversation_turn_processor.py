@@ -11,7 +11,6 @@ from app.services.conversations.engine import (
 )
 from app.services.conversations.turn_processor import process_customer_turn
 
-
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 
 

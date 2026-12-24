@@ -1,9 +1,8 @@
 """Deterministic multilingual reply templates; no model-generated free text is sent."""
 
-from types import MappingProxyType
-
 from app.domain.conversation import SupportedLanguage
 from app.services.conversations.engine import ReplyTemplate
+from types import MappingProxyType
 
 
 _TRANSLATIONS = {

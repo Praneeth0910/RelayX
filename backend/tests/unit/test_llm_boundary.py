@@ -3,7 +3,6 @@
 import json
 
 import pytest
-from pydantic import ValidationError
 
 from app.domain.conversation import ConversationExtraction, NdrReasonCode, SupportedLanguage
 from app.integrations.llm.client import (
@@ -17,6 +16,7 @@ from app.integrations.llm.redaction import (
     is_redacted_text,
     redact_customer_text,
 )
+from pydantic import ValidationError
 
 
 class FakeProvider:

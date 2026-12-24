@@ -1,10 +1,9 @@
 """Coverage tests for the deterministic multilingual response catalogue."""
 
-import pytest
-
 from app.domain.conversation import SupportedLanguage
 from app.services.conversations.engine import ReplyTemplate
 from app.services.conversations.templates import TEMPLATES, render_reply
+import pytest
 
 
 def test_every_reply_template_exists_for_each_supported_language() -> None:
