@@ -41,6 +41,7 @@ class DecisionKind(StrEnum):
     AWAIT_CUSTOMER_CONFIRMATION = "AWAIT_CUSTOMER_CONFIRMATION"
     VALIDATE_PINCODE = "VALIDATE_PINCODE"
     ACTION_READY = "ACTION_READY"
+    ACTION_IN_PROGRESS = "ACTION_IN_PROGRESS"
     SEND_SINGLE_REMINDER = "SEND_SINGLE_REMINDER"
     CLOSE_POLITELY = "CLOSE_POLITELY"
     SAFE_REDIRECT = "SAFE_REDIRECT"
@@ -283,6 +284,13 @@ def evaluate_conversation(
             DecisionKind.PAUSE_FOR_HUMAN,
             status=context.status,
             reason="human queue/ownership pauses automated replies, reminders and new bot actions",
+        )
+
+    if context.status is ConversationStatus.ACTION_PENDING:
+        return _decision(
+            DecisionKind.ACTION_IN_PROGRESS,
+            status=ConversationStatus.ACTION_PENDING,
+            reason="an operational action is already pending; do not create another intent",
         )
 
     try:
