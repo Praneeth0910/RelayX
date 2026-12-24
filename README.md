@@ -8,22 +8,22 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-The Phase 0 baseline and offline proxy/security hardening are merged. ADR-002 and ADR-004 are owner-approved. The Phase 1 backend foundation is implemented and PostgreSQL CI-verified on the separate phase/1-backend-foundation branch; it is awaiting review and is not merged to main.
+Phase 0 is accepted via its offline-only exit, and Phase 1 is merged to `main` through [PR #5](https://github.com/Praneeth0910/RelayX/pull/5) at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. Phase 2A is in progress on `phase/2-tms-read-client`: a read-only TMS adapter and offline contract suite. Its latest completed green CI is [run 51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) on `0d34e9334f851997bc581bbf2266254df3ab4d85`; additional streamed response-size hardening is being verified on the branch.
 
 ## Phase 1 backend foundation
 
-Phase 0's offline-only exit is accepted. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified. Phase 1 backend foundation is CI-verified on phase/1-backend-foundation and is being submitted for owner review.
+Phase 1's backend foundation is merged to `main` via PR #5. The reviewed implementation passed 36 backend/PostgreSQL tests, a fresh PostgreSQL 16 migration, repeated Alembic upgrade, head verification, Ruff lint/format and diff checks. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred and unverified.
 
 - [Phase 1 implementation report](docs/execution/phase-1-report.md)
 - [Backend setup and security boundaries](backend/README.md)
 - [Accepted backend technology decision](docs/execution/adr-005-backend-foundation-technology.md)
 
-The API uses a restricted PostgreSQL role with RLS; migrations run through a separate privileged role. The latest tested head passed 36 backend/PostgreSQL tests, a fresh migration, repeated migration idempotence and Alembic-head verification. Phase 1 does not make live TMS calls or dispatch actions.
+The API uses a restricted PostgreSQL role with RLS; migrations run through a separate privileged role. The Phase 1 evidence is recorded in [the Phase 1 report](docs/execution/phase-1-report.md). It does not make live TMS calls or dispatch actions.
 
 ## Evidence baseline
 
 - **Pilot pack v1.1**: client brief, kickoff transcript, 2,000 NDR events (5 reason codes, 10 brands), and 300 labelled conversations (`en`, `hinglish`, `hi`, `ta`).
-- **TMS sandbox**: verified interactively for tenant creation, paginated NDR reads, shipment retrieval, pincode lookup, and all 5 write endpoints.
+- **TMS sandbox evidence**: prior interactive observations are documented in [the evidence register](docs/evidence-and-assumptions.md). Provider idempotency/concurrency experiments A/B/C remain deferred and unverified; Phase 2A has not made live TMS requests or writes.
 - See [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) for what is verified, observed, or still unproven.
 
 ## System at a glance
@@ -77,6 +77,8 @@ Every document below includes the relevant Mermaid diagrams and full design deta
 | [docs/repository-structure.md](docs/repository-structure.md) | Repo layout, module ownership & hygiene | Module dependency boundaries |
 | [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
 | [docs/execution/current-status.md](docs/execution/current-status.md) | Current phase, branches, blockers & acceptance gates | Status snapshot |
+| [docs/execution/phase-2-report.md](docs/execution/phase-2-report.md) | Phase 2A read-only TMS transport, offline tests and limitations | TMS client boundary |
+| [docs/execution/adr-006-read-only-tms-client.md](docs/execution/adr-006-read-only-tms-client.md) | Proposed read-only TMS adapter boundary | Trust and transport controls |
 | [docs/execution/adr-004-canonical-conversation-states.md](docs/execution/adr-004-canonical-conversation-states.md) | Canonical conversation lifecycle states and active-index invariant | State vocabulary & transitions |
 
 ## Security notice
