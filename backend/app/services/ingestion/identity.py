@@ -51,7 +51,7 @@ def build_ndr_fingerprints(
             raise TypeError("key material must be bytes, str, or SecretStr")
         if not key:
             raise ValueError("fingerprint keys must not be empty")
-        domain = b"relayx:ndr-event-fingerprint:v1\\x00" + version.to_bytes(4, "big") + b"\\x00"
+        domain = b"relayx:ndr-event-fingerprint:v1\x00" + version.to_bytes(4, "big") + b"\x00"
         results.append(VersionedFingerprint(version, hmac.new(key, domain + canonical_identity, hashlib.sha256).digest()))
     return NdrFingerprintSet(primary_key_version, tuple(results))
 
