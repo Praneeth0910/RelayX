@@ -10,8 +10,9 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). Operator/customer auth and persistence elements remain conditional; route proposals are not implemented.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- Current checked head at this report revision: `d4caeb5da7f95d51c1d78bc420298f94278441fc`.
-- Compare: 47 commits ahead / 0 behind; exact merge base is the recorded main SHA.
+- Current implementation head before this report refresh: `8d5ee52b31b0ef8a374c5fe25d43ab9aacba442b`.
+- Compare at this checkpoint: 58 commits ahead / 0 behind; exact merge base is the recorded main SHA.
+- Final report update will be one documentation-only commit after this implementation head.
 
 ## Implemented in the FORGE branch
 
@@ -75,9 +76,10 @@
   - `backend/tests/unit/test_conversation_templates.py`
   - `backend/tests/unit/test_conversation_turn_processor.py`
 - Authored safety coverage in `backend/tests/safety/test_conversation_safety.py`.
-- Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries, refusal clarification, exact-pincode matching, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, template coverage, human takeover and duplicate action suppression.
-- **Repository test commands:** NOT RUN in this environment. Exact-head CI is required before marking this milestone ready.
+- Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries (including UTC-to-IST date rollover), refusal clarification, COD/prepaid confirmation, exact-pincode matching and mismatch rejection, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, localized template coverage, human takeover, duplicate action suppression and skipping the LLM when an action is already pending.
+- **Repository test commands:** NOT RUN in this environment. The tests are authored but no passing result is claimed.
 - **Ruff / format / compileall / pytest / PostgreSQL integration:** NOT RUN on the current branch.
+- Exact implementation-head GitHub Actions query returned no push workflow runs and combined commit status returned no statuses. This is **NO CI EVIDENCE**, not a pass.
 - No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
 
 ## Next steps
