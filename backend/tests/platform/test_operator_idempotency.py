@@ -13,7 +13,6 @@ from app.core.config import Settings, get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.core.operator_idempotency import (
     InvalidIdempotencyKeyError,
-    OperatorIdempotencyConflictError,
     OperatorIdempotencyError,
     OperatorIdempotencyOperation,
     OperatorIdempotencyOutcome,
@@ -244,7 +243,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
             request_payload=payload,
             hmac_secret=_TEST_HMAC_SECRET,
         )
-        assert decision1.outcome == OperatorIdempotencyOutcome.ACQUIRED
+        assert decision1.outcome == OperatorIdempotencyOutcome.NEW
         assert decision1.reservation is not None
 
         result = takeover_conversation(
@@ -261,7 +260,6 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
                 "operation": OperatorIdempotencyOperation.CONVERSATION_TAKEOVER.value,
                 "conversation_id": str(result.conversation_id),
                 "human_owned": True,
-                "human_owner_id": result.human_owner_id,
                 "status": result.status.value,
             },
         )
@@ -285,7 +283,6 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
             "operation": "conversation:takeover",
             "conversation_id": str(conversation_id),
             "human_owned": True,
-            "human_owner_id": "op-replay-1",
             "status": ConversationStatus.HUMAN_ACTIVE.value,
         }
 
@@ -322,15 +319,16 @@ def test_same_key_different_payload_raises_conflict(postgres_engine: Engine) -> 
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
-        with pytest.raises(OperatorIdempotencyConflictError):
-            begin_operator_idempotency(
-                session,
-                principal,
-                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
-                idempotency_key=idem_key,
-                request_payload={"conversation_id": str(conversation_id), "reason": "reason-B"},
-                hmac_secret=_TEST_HMAC_SECRET,
-            )
+        conflict = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=idem_key,
+            request_payload={"conversation_id": str(conversation_id), "reason": "reason-B"},
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert conflict.outcome == OperatorIdempotencyOutcome.PAYLOAD_CONFLICT
+        assert conflict.response_status_code == 409
 
 
 def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
@@ -379,7 +377,7 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda _: _worker(), range(2)))
 
-    assert sorted(o.value for o in outcomes) == ["ACQUIRED", "REPLAY"]
+    assert sorted(o.value for o in outcomes) == ["NEW", "REPLAY"]
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
@@ -439,7 +437,8 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
     tenant_a, conv_a = _seed_conversation(postgres_engine)
     tenant_b, conv_b = _seed_conversation(postgres_engine)
     shared_key = f"shared-idem-key-{uuid4()}"
-    payload = {"resource": "same-shape"}
+    payload_a = {"conversation_id": str(conv_a), "resource": "same-shape"}
+    payload_b = {"conversation_id": str(conv_b), "resource": "same-shape"}
 
     p_a1 = _make_principal(tenant_a, "op-shared")
     p_b1 = _make_principal(tenant_b, "op-shared")
@@ -453,7 +452,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             p_a1,
             operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
             idempotency_key=shared_key,
-            request_payload=payload,
+            request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
         assert d.outcome == OperatorIdempotencyOutcome.ACQUIRED
@@ -470,7 +469,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             p_b1,
             operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
             idempotency_key=shared_key,
-            request_payload=payload,
+            request_payload=payload_b,
             hmac_secret=_TEST_HMAC_SECRET,
         )
         assert d_b.outcome == OperatorIdempotencyOutcome.ACQUIRED
@@ -485,7 +484,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             p_a2,
             operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
             idempotency_key=shared_key,
-            request_payload=payload,
+            request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
         assert d_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
@@ -498,7 +497,7 @@ def test_cross_tenant_operator_and_operation_isolation(postgres_engine: Engine) 
             p_a1,
             operation=OperatorIdempotencyOperation.CONVERSATION_RELEASE,
             idempotency_key=shared_key,
-            request_payload=payload,
+            request_payload=payload_a,
             hmac_secret=_TEST_HMAC_SECRET,
         )
         assert d_other_op.outcome == OperatorIdempotencyOutcome.ACQUIRED
@@ -510,74 +509,91 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
     tenant_id, conv_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-expiry-1")
     idem_key = f"takeover-expiry-{uuid4()}"
-    t0 = datetime.now(UTC)
+    payload = {"conversation_id": str(conv_id), "step": 1}
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
-        d1 = begin_operator_idempotency(
+        first = begin_operator_idempotency(
             session,
             principal,
             operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
             idempotency_key=idem_key,
-            request_payload={"conversation_id": str(conv_id), "step": 1},
+            request_payload=payload,
             hmac_secret=_TEST_HMAC_SECRET,
-            ttl=timedelta(seconds=10),
-            now=t0,
         )
-        assert d1.reservation is not None
+        assert first.reservation is not None
         complete_operator_idempotency(
             session,
-            d1.reservation,
+            first.reservation,
             status_code=200,
             projection={"conversation_id": str(conv_id)},
-            now=t0,
         )
 
-        # Runtime role (relayx_app) must NOT have DELETE privilege
-        with pytest.raises((ProgrammingError, DBAPIError)):
-            session.execute(
-                delete(OperatorRequestIdempotency).where(
-                    OperatorRequestIdempotency.id == d1.reservation.record_id
+    # The application role has no DELETE privilege on this table.
+    with Session(postgres_engine) as session:
+        with session.begin():
+            set_tenant_context(session, tenant_id)
+            with pytest.raises((ProgrammingError, DBAPIError)):
+                session.execute(
+                    delete(OperatorRequestIdempotency).where(
+                        OperatorRequestIdempotency.id == first.reservation.record_id
+                    )
                 )
-            )
+            session.rollback()
 
-    # Reuse after expiry succeeds via UPDATE without DELETE
-    t_expired = t0 + timedelta(seconds=20)
+    # Expiry is forced with PostgreSQL time; the application may reuse the
+    # locked slot via UPDATE but cannot delete the record.
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
-        d2 = begin_operator_idempotency(
+        session.execute(
+            update(OperatorRequestIdempotency)
+            .where(OperatorRequestIdempotency.id == first.reservation.record_id)
+            .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        reused = begin_operator_idempotency(
             session,
             principal,
             operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
             idempotency_key=idem_key,
             request_payload={"conversation_id": str(conv_id), "step": 2},
             hmac_secret=_TEST_HMAC_SECRET,
-            ttl=timedelta(seconds=30),
-            now=t_expired,
         )
-        assert d2.outcome == OperatorIdempotencyOutcome.ACQUIRED
-        assert d2.reservation is not None
+        assert reused.outcome == OperatorIdempotencyOutcome.NEW
+        assert reused.reservation is not None
         complete_operator_idempotency(
             session,
-            d2.reservation,
+            reused.reservation,
             status_code=200,
             projection={"conversation_id": str(conv_id)},
-            now=t_expired,
         )
 
-    # If MIGRATION_DATABASE_URL is configured, verify privileged cleanup deletes expired rows
-    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if migration_url:
-        admin_engine = build_engine(migration_url)
-        try:
-            with Session(admin_engine) as admin_session, admin_session.begin():
-                deleted = cleanup_expired_operator_idempotency(
-                    admin_session, now=t_expired + timedelta(seconds=60)
-                )
-                assert deleted >= 1
-        finally:
-            admin_engine.dispose()
+    # Expire it again and prove cleanup is bounded to the transaction's tenant.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        session.execute(
+            update(OperatorRequestIdempotency)
+            .where(OperatorRequestIdempotency.id == first.reservation.record_id)
+            .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+        )
 
+    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if not migration_url:
+        if os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1":
+            pytest.fail("MIGRATION_DATABASE_URL is required for maintenance-role cleanup tests")
+        pytest.skip("MIGRATION_DATABASE_URL is not configured for maintenance-role cleanup")
+
+    admin_engine = build_engine(migration_url)
+    try:
+        with Session(admin_engine) as admin_session, admin_session.begin():
+            admin_session.execute(text("SET LOCAL ROLE relayx_maintenance"))
+            set_tenant_context(admin_session, tenant_id)
+            deleted = cleanup_expired_operator_idempotency(admin_session, limit=10)
+            assert deleted == 1
+    finally:
+        admin_engine.dispose()
 
 def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
     tenant_id, _ = _seed_conversation(postgres_engine)
