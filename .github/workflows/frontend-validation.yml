@@ -48,12 +48,12 @@ jobs:
         with:
           node-version: "22.16.0"
 
-      - name: Pin npm 10.9.2
+      - name: Pin npm 11.21.3 (peer-resolution fix)
         run: |
-          npm install --global npm@10.9.2
+          npm install --global npm@11.21.3
           node --version
           npm --version
-          test "$(npm --version)" = "10.9.2"
+          test "$(npm --version)" = "11.21.3"
 
       - name: Generate lockfile without running package scripts
         working-directory: frontend
@@ -85,13 +85,13 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Pin npm 10.9.2
+      - name: Pin npm 11.21.3 (peer-resolution fix)
         run: |
-          npm install --global npm@10.9.2
+          npm install --global npm@11.21.3
           node --version
           npm --version
           test "$(node --version)" = "v22.16.0"
-          test "$(npm --version)" = "10.9.2"
+          test "$(npm --version)" = "11.21.3"
 
       - name: Require committed lockfile
         working-directory: frontend
