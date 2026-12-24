@@ -1,6 +1,6 @@
 # Phase 4 — Conversation Engine
 
-**Status:** IN PROGRESS — internal pure-core and injected-provider application slice implemented; repository tests/CI have not yet been executed on this branch. Protected route, database and real provider integration remain blocked by explicit dependencies.
+**Status:** PURE-CORE SLICE VERIFIED — exact-head Phase 1 and Phase 2 CI passed on source commit `ed573af5bb957a480d4799b83c7a149c1ba94a4c` (358 and 315 tests respectively). Phase 4 remains **IN PROGRESS / NOT READY FOR REVIEW** for route, persistence, effective-consent and real-provider integration because those dependencies remain blocked by explicit owner/platform decisions.
 
 ## Authorization and base
 
@@ -10,9 +10,10 @@
 - Owner-approved API v1 route shape: [PR #38](https://github.com/Praneeth0910/RelayX/pull/38). SENTINEL's operator-token verifier and immutable principal are now accepted on `main` via [PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Customer grant/session transport and persistence behaviors remain conditional; no customer or operator routes are implemented in this pure-core milestone.
 - Base at implementation kickoff: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - Branch: `agent/forge-27-conversation-engine`.
-- FORGE source head before this documentation reconciliation: `50227f83496b0686d30f2e776b5eb91120870c10`.
-- At that head, comparison against current `main` (`02029fcead47221b5d50f7afd474b23d3f25ae79`) was 63 commits ahead / 64 behind, with merge base `9a83b8d870e9811de9384ff94cb523c7c235d6d3`. The divergence is due to SENTINEL PR #40 landing on `main`; the 15 FORGE-changed paths do not overlap the 12 paths changed by PR #40.
-- The branch has not yet been synchronized with the new main head. No rebase/merge was attempted because this execution environment lacks a repository checkout and the GitHub Git Trees API needed to construct a safe merge tree. The resulting documentation commit SHA is published in FORGE issue #27; no application source changed in this reconciliation.
+- Latest accepted `main` at this checkpoint: `6ee2562066352b187c0961e67444d9bc4499b250`.
+- FORGE was synchronized to that exact main head by normal two-parent merge commit `12f5819a938d810aebd10dfbe48922edcdc33836`, preserving the tested FORGE head `ed573af5bb957a480d4799b83c7a149c1ba94a4c` as first parent and current main as second parent. No rebase, cherry-pick or force push was used.
+- After synchronization, comparison is **74 commits ahead / 0 behind**, merge base exactly `6ee2562066352b187c0961e67444d9bc4499b250`. The FORGE diff remains exactly the 15 paths listed in this report; the latest mainline change was only `.github/workflows/frontend-validation.yml` and did not overlap FORGE-owned files.
+- The source tests below ran on `ed573af5bb957a480d4799b83c7a149c1ba94a4c`. The merge added only the disjoint accepted mainline workflow change; this report-only update is being followed by another exact-head CI pass so the final branch tip has its own evidence.
 
 ## Implemented in the FORGE branch
 
@@ -89,20 +90,18 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
   - `backend/tests/unit/test_conversation_turn_processor.py`
 - Authored safety coverage in `backend/tests/safety/test_conversation_safety.py`.
 - Coverage includes language/script aliases, multilingual STOP, state transitions, IST reattempt boundaries (including UTC-to-IST date rollover), refusal clarification, COD/prepaid confirmation, exact-pincode matching and mismatch rejection, address PII separation, prompt-injection and self-confirmation rejection, redaction provenance, provider-output validation, localized template coverage, human takeover, duplicate action suppression and skipping the LLM when an action is already pending.
-- **Source revision for this verification checkpoint:** `50227f83496b0686d30f2e776b5eb91120870c10`; at this source head, comparison with current main `02029fcead47221b5d50f7afd474b23d3f25ae79` was 63 ahead / 64 behind (merge base `9a83b8d870e9811de9384ff94cb523c7c235d6d3`).
-- **Local runner preflight:** Python 3.13.5, pytest 9.0.2 and Pydantic 2.13.5 are present, but this execution environment has no RelayX checkout. `git ls-remote https://github.com/Praneeth0910/RelayX.git refs/heads/agent/forge-27-conversation-engine` failed with `Could not resolve host: github.com`; repository sources therefore could not be staged for local execution.
-- **Exact unit + safety suite:** NOT RUN — no test count or pass is claimed. Pytest being installed is not test evidence.
-- **Ruff check/format:** NOT RUN — Ruff is not installed in the runner and package retrieval is unavailable while DNS is failing.
-- **compileall:** NOT RUN — no local checkout/source tree is available to compile.
-- **PostgreSQL/integration:** NOT RUN — outside this pure-core checkpoint and no local repository/DB runner is available.
-- **GitHub Actions:** the exact source SHA has no push workflow runs and no combined commit statuses. PR #40 has now added the `agent/**` triggers to Phase 1/2 workflows on `main`, but those workflow updates are not yet present on the diverged FORGE branch. This is **NO CI EVIDENCE**, not a pass.
-- **Engineering decision:** do not add a temporary FORGE-owned CI workflow or change shared CI/platform files to bypass the missing runner. Synchronize with accepted `main` before using the owner-approved agent CI, then rerun the exact-head checks.
-- No Phase 4 PR has been opened. One consolidated PR will be opened only after the full authorized acceptance matrix and exact-head checks pass.
+- **Verified source revision:** `ed573af5bb957a480d4799b83c7a149c1ba94a4c`; all Phase 1 and Phase 2 workflow evidence below is tied to this exact SHA.
+- **Phase 1 backend/PostgreSQL:** [workflow #51640725060](https://github.com/Praneeth0910/RelayX/actions/runs/51640725060) — **success**. PyJWT minimum-version preflight: 2 passed; `compileall`, Ruff lint, Ruff format, fresh PostgreSQL migration, migration idempotence and migration-head checks passed; full command `python -m pytest -c backend/pyproject.toml backend/tests -v`: **358 passed, 1 warning**; `git diff --check origin/main...HEAD` passed.
+- **Phase 2 TMS/unit/contract/platform:** [workflow #51640725078](https://github.com/Praneeth0910/RelayX/actions/runs/51640725078) — **success**. PyJWT minimum-version preflight: 2 passed; `compileall`, Ruff lint, Ruff format and patch whitespace passed; command `python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract backend/tests/platform -v`: **315 passed, 1 warning**.
+- **Warnings:** both pytest runs reported the same upstream `StarletteDeprecationWarning` from `fastapi.testclient` about using `httpx` with `starlette.testclient`; tests passed. The GitHub Actions cleanup also emitted a Node `punycode` deprecation warning, separate from pytest.
+- **No failing tests** on the verified source SHA. These counts are from the accepted CI environment (Python 3.11 / PostgreSQL 16 for Phase 1), not local execution.
+- **Final-main synchronization:** merge commit `12f5819a938d810aebd10dfbe48922edcdc33836` contains the exact tested source as first parent plus latest accepted main `6ee2562066352b187c0961e67444d9bc4499b250` as second parent. Because the main delta was workflow-only, application/test source in the checked tree is unchanged. A new pair of final-head CI runs is still required after this report update.
+- **Scope limit:** no customer/operator routes, schema migrations, durable message/idempotency service, effective-consent resolver, provider delivery receipts, human claim/release service or live provider/TMS integration were added. No customer message or shipment write was performed.
+- No Phase 4 PR has been opened. One consolidated PR remains gated on final exact-head CI and owner/platform acceptance of the deferred dependencies.
 
 ## Next steps
 
-1. Complete local/static review and reconcile any test/format feedback.
-2. Keep the branch synchronization with PR #40's accepted mainline changes explicit; the current API/LLM pure-core source has not yet been tested on the new mainline.
-3. Keep customer routes blocked on the missing grant/session/revocation contract. Keep operator routes out of this pure-core milestone even though the verifier/principal primitive is now accepted on main.
-4. Implement only persistence behavior supported by the actual SENTINEL service contracts; request owner approval before any schema/idempotency/delivery-state migration.
-5. Complete full Phase 4 unit/safety/contract/evaluation verification, then open one consolidated PR for owner review.
+1. Run Phase 1 and Phase 2 on the final report-updated branch head; record those exact-head run IDs and counts.
+2. Keep customer routes blocked on the missing grant/session/revocation contract. Keep operator route integration deferred even though the verifier/principal primitive is accepted on main.
+3. Implement persistence only after SENTINEL service contracts and explicit owner authorization; do not invent idempotency, consent, delivery or CAS semantics.
+4. Once the pure-core slice and contract boundaries are reviewed, open one consolidated Phase 4 PR for owner review; do not split work into intermediate PRs.
