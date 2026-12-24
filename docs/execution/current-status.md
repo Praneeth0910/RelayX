@@ -15,7 +15,7 @@
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
-| Phase 2B durable NDR ingestion core | IN PROGRESS — MERGED / VALIDATION FOLLOW-UP | PR #8 and PR #9 merged; PR #8 backend jobs stopped at Ruff lint and PR #9 jobs stopped at Ruff format. PR #10 carries the final formatting patch; exact-head CI is pending. Not yet technically accepted. |
+| Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; exact tested head passed 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows. |
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
@@ -24,7 +24,7 @@
 
 ## Repository and merge state
 
-- **Current main:** `ef784a2977d4c4f2067729e6038fe17db2b43ee0` (PR #9 merge commit; PR #8 and PR #7 are in history).
+- **Current main:** `f3ee0d4db03171a6b8e996939e0ae45e50a465e1` (PR #10 merge commit; PR #8/#9 and prior phases are in history).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -112,3 +112,10 @@ PR #5, #6, #7, #8 and #9 are all merged. Current main is `ef784a2977d4c4f2067729
 PR #10 contains the last formatting correction at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Its fresh Phase 1/PostgreSQL run `51580744544` and Phase 2 run `51580744554` were queued at this update. Do not label the Phase 2B core accepted until both workflows finish green on the exact reviewed head. The repository has no required-branch-check protection currently.
 
 Current candidate ingress is POLL-only. Webhook and polling source adapters, secret resolution, trusted tenant endpoint binding, stable provider event identity, polling completeness, shared rate limiting, customer messaging and TMS write paths remain gated.
+
+
+## Phase 2B persistence core accepted — 2026-12-24
+
+PR #10 was merged by the owner at 12:10:25 UTC. Current main is `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. The exact tested PR head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` passed PostgreSQL/backend 78 tests, Phase 2 69 tests, and Phase 0 Ubuntu/Windows workflows. PostgreSQL migration from fresh state, repeat-upgrade, Alembic head, RLS, compile, Ruff and patch checks all passed.
+
+The next slice is in progress on `phase/2b-outbox-lease-lifecycle`: internal NDR outbox claim/lease/fencing/completion/retry/dead-letter operations with PostgreSQL locking and recovery tests. No consumer or external side effect is enabled.

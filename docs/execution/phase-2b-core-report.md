@@ -2,13 +2,13 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** 2B internal durable persistence core
-- **Status:** CORE MERGED VIA PR #8/#9; FINAL FORMAT VALIDATION PR #10 OPEN
+- **Status:** CORE ACCEPTED / MERGED VIA PR #10
 - **Authorization:** Owner reviewed ADR-007 and explicitly approved Phase 2B implementation on 2026-12-24
 - **Base main SHA:** 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7
 - **Branch:** phase/2b-durable-ingestion-core
 - **PR #8 merge:** `5e559456e6ec00a554a82a7d8517841ad55bc949` (11:51:40 UTC; tested head `bb05b0d61a0be5163f836f424cc78b637d140b00`)
 - **PR #9 merge:** `ef784a2977d4c4f2067729e6038fe17db2b43ee0` (12:00:26 UTC; tested head `2a575daaacaf8be7468302d7d121f8ffc12d1a79`)
-- **PR #10 validation follow-up:** open/draft; exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`
+- **PR #10 validation follow-up:** merged at 12:10:25 UTC, merge commit `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; tested head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038`
 
 ## 1. Repository audit and merge verification
 
@@ -85,3 +85,8 @@ PR #8 merged at 11:51:40 UTC. Its backend jobs stopped at Ruff lint import-order
 PR #10 is the required final validation follow-up, exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Run IDs 51580744544 (Phase 1/PostgreSQL) and 51580744554 (Phase 2) were queued. Replace this pending statement only after fetching exact conclusions and job steps. If either fails, fix on a fresh PR head and repeat the gate.
 
 The persistence service only accepts POLL candidates at present. Webhook source records remain a future schema capability, not an enabled runtime input. Provider authentication, trusted tenant binding, replay/acknowledgement and stable polling completeness remain unresolved.
+
+
+## 9. Next internal increment: outbox leases and recovery
+
+The next implementation branch is `phase/2b-outbox-lease-lifecycle`, based on main at f3ee0d4db03171a6b8e996939e0ae45e50a465e1. It adds internal claim/lease/fencing/completion/retry/dead-letter services and PostgreSQL tests. This is not a worker loop or downstream consumer. No side effects are triggered. See [Phase 2B outbox lease lifecycle report](phase-2b-outbox-lease-report.md).

@@ -383,3 +383,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 **Scope boundary**
 - Persistence candidate remains POLL-only. Webhook records are not accepted by the service until provider authentication, endpoint-to-tenant binding, replay and acknowledgement are implemented and tested.
 - No provider calls, secrets, real shipment/customer records, webhook registration, customer messaging or TMS writes have occurred.
+
+
+### 2026-12-24 — PR #10 merged; Phase 2B core accepted
+
+- GitHub confirms PR #10 merged at 12:10:25 UTC. Main merge commit: `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`.
+- PR #10 tested head: `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038`.
+- PostgreSQL/backend run 51581797798 passed fresh PostgreSQL 16 migration, repeat-upgrade, Alembic head, compile, Ruff lint/format and 78 tests (one non-blocking deprecation warning).
+- Phase 2 run 51581797844 passed 69 tests (one warning).
+- Phase 0 run 51581797799 passed Ubuntu and Windows offline checks.
+- Phase 2B internal persistence core is accepted/merged. This does not enable provider-facing adapters.
+
+### 2026-12-24 — Outbox lease lifecycle implementation
+
+- Work branch: `phase/2b-outbox-lease-lifecycle`, based on current main after PR #10 merge.
+- Branch brought forward with merge commit `2f76fb7b3d4d1771c806378b38955c76dee33185`; current docs/code head after the first sync: `87ac08cd92b90e1497a4eb30647cf01449ade3aa`.
+- Implemented tenant-scoped `FOR UPDATE SKIP LOCKED` claims, database-clock lease expiry, attempt and fencing-token increments, and reclaim of expired leases.
+- Completion checks row status, owner, fencing token and expiry before marking COMPLETED and clearing lease fields.
+- Retry only proceeds for explicitly retryable failures, using capped deterministic exponential backoff; non-retryable or exhausted items become DEAD_LETTER. No error text/provider payload is persisted.
+- All operations require a caller-owned active transaction and transaction-local tenant RLS context. The service never commits.
+- PostgreSQL integration tests cover skip-locked concurrency, no premature re-claim, expiry/reclaim, stale-token rejection, completion, retry timing, max attempts, dead-letter and tenant mismatch.
+- No worker loop, downstream consumer, webhook, poller, customer messaging, or TMS write is included. CI on the final branch head remains pending.

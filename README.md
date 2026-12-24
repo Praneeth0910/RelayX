@@ -12,13 +12,14 @@ Phase 0 and Phase 1 are accepted and merged. Phase 1 established the FastAPI bac
 
 **Phase 2A — read-only TMS transport is accepted and merged** in [PR #6](https://github.com/Praneeth0910/RelayX/pull/6), merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48`. Merge-triggered Phase 2, Phase 1 and Phase 0 workflows passed; the Phase 2 contract suite reports 59 passing tests, one non-blocking warning, and no failures in [run 51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688).
 
-**Phase 2B internal durable-ingestion core** was merged through [PR #8](https://github.com/Praneeth0910/RelayX/pull/8) at `5e559456e6ec00a554a82a7d8517841ad55bc949`. Its first backend CI attempt compiled but stopped at Ruff import-order checks before the new tests/migrations ran. [PR #9](https://github.com/Praneeth0910/RelayX/pull/9) merged the import-order/RLS assertion updates, but its exact head still failed Ruff formatting. [PR #10](https://github.com/Praneeth0910/RelayX/pull/10) carries the remaining formatter corrections; fresh checks are queued on `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Treat the core as merged but **not yet technically accepted** until PR #10's PostgreSQL and Phase 2 checks pass. Provider-facing webhook and polling adapters remain disabled pending their separate trust/completeness gates.
+**Phase 2B internal durable-ingestion core** is merged into `main` through PRs [#8](https://github.com/Praneeth0910/RelayX/pull/8), [#9](https://github.com/Praneeth0910/RelayX/pull/9) and [#10](https://github.com/Praneeth0910/RelayX/pull/10). PR #10 merged on 24 Dec 2026 at 12:10:25 UTC; current main merge commit: `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. Its tested head passed PostgreSQL/backend **78 tests**, Phase 2 **69 tests**, and Phase 0 Ubuntu/Windows CI. The next internal increment—fenced NDR outbox leases and retry/dead-letter recovery—is being built on `phase/2b-outbox-lease-lifecycle`. Provider-facing webhook and polling adapters remain disabled pending their separate trust/completeness gates.
 
 - [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
 - [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
 - [ADR-006 — read-only TMS boundary](docs/execution/adr-006-read-only-tms-client.md)
 - [Phase 2B preflight report](docs/execution/phase-2b-preflight-report.md)
 - [Phase 2B durable ingestion core report](docs/execution/phase-2b-core-report.md)
+- [Phase 2B outbox lease lifecycle report](docs/execution/phase-2b-outbox-lease-report.md)
 - [ADR-007 — accepted core contract and gated provider adapters](docs/execution/adr-007-ndr-ingestion-contract.md)
 - [Backend setup and security boundaries](backend/README.md)
 
