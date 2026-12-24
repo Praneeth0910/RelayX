@@ -11,49 +11,63 @@
 | ADR-001 domain model | Accepted design decision | One active conversation per NDR event |
 | Phase-wise execution process | Merged | PR #1 |
 | Phase 0 baseline / ADR-002 proposal | Merged to main | PR #2; merge SHA `d9a4c38652d4b804f89a67f8e8c801ede96d362f` |
-| Phase 0 follow-up security hardening | In progress | Branch `phase/0-security-hardening` |
-| Backend implementation | Not started | Source files remain scaffolds |
-| Database migrations | Not started | Schema is a design draft |
-| Frontend implementation | Not started | Frontend files remain scaffolds |
+| Phase 0 offline proxy/security hardening | Merged and CI verified | PR #3; merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd` |
+| ADR-002 durable action execution | Proposed; owner review required | `docs/execution/adr-002-durable-action-execution.md` |
+| ADR-004 conversation state vocabulary | Proposed; owner review required | `docs/execution/adr-004-canonical-conversation-states.md` |
+| Backend implementation | Not started | Backend source files remain scaffolds |
+| Database migrations | Not started | Physical schema remains a design draft |
+| Frontend implementation | Not started | Frontend source files remain scaffolds |
 | Evaluation harness / 300-case corpus | Not started | Dataset described in docs, not present as runnable repo data |
-| Live TMS validation A/B/C | Blocked | No live experiment authorization/credential evidence in this workstream |
+| Live TMS validation A/B/C | Blocked / unverified | No live test authorization or credentials used in this workstream |
 
-## Current branch and review
+## Current repository state
 
-- **Main:** `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- **Working branch:** `phase/0-security-hardening`
-- **Latest code follow-ups:** `62c0106` (audit sentinel fix), `22ec065` (explicit sendmsg capability reporting); latest docs/CI commit is recorded by the branch head.
-- **Run 51545888619:** FAILED because of the stale child-output sentinel; tests were not reached.
-- **Run 51546327232:** 20/20 tests passed on Ubuntu and 20/20 on Windows; workflow failed only at diff-check for unnecessary whitespace in this status file. Fixed in `56f5764`.
-- **Final rerun:** pending on the latest branch head; phase acceptance waits for complete green workflow.
-- **PR:** to be opened after CI and documentation are complete.
+- **Main after PR #3:** `0abee682f8ee6fe763881a37920fd12dad16f0bd`.
+- **Merged PR:** [#3 — Phase 0 proxy hardening and canonical conversation state contract](https://github.com/Praneeth0910/RelayX/pull/3).
+- **PR #3 tested head:** `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`.
+- **Push CI:** [51547936155](https://github.com/Praneeth0910/RelayX/actions/runs/51547936155) — Ubuntu and Windows succeeded.
+- **PR CI:** [51547940083](https://github.com/Praneeth0910/RelayX/actions/runs/51547940083) — Ubuntu and Windows succeeded.
+- The Phase 0 security-hardening branch was merged with squash; its changes are now in `main`.
 
-## What Phase 0 established
+## What is complete
 
-- Baseline audit found 56 tracked backend/frontend/evaluation/root script source/config/test files were zero-byte placeholders at the time of inspection.
-- Experiment harness reconciliation separated the offline proxy subset from live TMS utilities.
-- ADR-002 proposed durable action intent, stable idempotency identity, pre-I/O attempt recording, one-shot dispatch permits, worker fencing, action conflict serialization, endpoint-specific reconciliation and STOP/operational-action separation.
-- Prior agent-reported offline validation: 44 tests / 64 subtests, lint of 26 Python + 8 PowerShell files, targeted 135-file secret scan with zero non-placeholder matches. These are not current-branch CI results.
+- Repository and experiment-harness baseline was documented.
+- ADR-002 conservative durable-action proposal was published; it is not yet accepted.
+- Proxy now rejects fragment-bearing request targets and redacts their contents in evidence.
+- Proxy redaction tests cover synthetic query/header/fragment credential canaries.
+- Python offline network audit checks DNS, bind, connect, connect_ex, sendto and sendmsg where available, including instrumented child Python processes.
+- Python guard limitations are explicitly documented; it is not an OS-level sandbox.
+- Canonical conversation statuses are aligned across the schema draft, workflow, diagrams and Ops Console.
+- ADR-004 defines nine non-terminal and three terminal conversation states; Action uncertainty remains a separate lifecycle.
+- A documentation contract validator and unit tests catch schema/workflow status drift.
+- Cross-platform CI is in place for compile, documentation tests, status validation, offline proxy tests and whitespace checks.
+- Engineering log, experiment registry, benchmark register, current status and Phase 0 report are maintained.
 
-## Current Phase 0 follow-up
+## Final PR #3 verification snapshot
 
-- Reject and redact fragment-bearing request targets.
-- Guard `socket.sendmsg` where the platform supports it.
-- Add reproducible parent/child probes and cross-platform CI.
-- Maintain engineering log, ADR-003, experiment registry and benchmark register.
-- Obtain independent review and resolve the remaining state-vocabulary/schema decision.
+At tested head `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`, on both Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9:
 
-## Phase gate
+- Compileall: PASS.
+- Documentation contract tests: 4/4 passed.
+- Direct conversation status validator: PASS (9 active / 3 terminal).
+- Offline proxy/network-audit tests: 20/20 passed.
+- Observed network hosts: `127.0.0.1`, `::1` only.
+- `sendmsg`: enabled and tested on Ubuntu; unavailable on Windows.
+- `git diff --check origin/main...HEAD`: PASS.
+- Proxy test runtime: 9.997s Ubuntu; 12.198s Windows.
 
-Phase 0 is **not yet accepted**. Do not start Phase 1 until:
-1. CI passes on supported platforms.
-2. Fragment and `sendmsg` findings are independently reviewed.
-3. The conversation-state vocabulary/schema gap is resolved in docs.
-4. The owner accepts or revises ADR-002 and explicitly accepts any deferred provider risks.
+These are offline correctness tests. They are not application performance benchmarks, live TMS sandbox evidence, staging evidence, or production results.
 
-No live TMS experiment, migration, backend application feature or Phase 1 task is claimed as complete.
+## Phase 0 acceptance gate — still open
 
+Phase 0 baseline and offline hardening work are merged, but Phase 0 as a whole is **not accepted** until the owner:
 
-## Canonical conversation status contract
+1. Reviews and accepts or revises ADR-002 (durable action execution).
+2. Reviews and accepts or revises ADR-004 (canonical conversation states).
+3. Decides whether TMS experiments A/B/C remain deferred with documented provider risks, or separately authorizes each required sandbox experiment and synthetic shipment provisioning. Experiment A's retry after an ambiguous result needs its own explicit authorization.
 
-Proposed ADR-004 defines nine active states (`NDR_RECEIVED`, `CONTACT_PENDING`, `ACTIVE`, `REMINDER_SENT`, `NEEDS_CLARIFICATION`, `AWAITING_CONFIRMATION`, `ACTION_PENDING`, `HUMAN_QUEUE`, `HUMAN_ACTIVE`) and three terminal states (`RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`). Action uncertainty (`UNKNOWN_OUTCOME`, `RECONCILING`) remains separate. Automated consistency checks are in `scripts/validate_docs.py` and `scripts/tests/test_validate_docs.py`; the CI runs have passed on Ubuntu and Windows (see engineering log and benchmark register).
+No live TMS call, synthetic shipment, customer message, payment operation, migration, or application implementation was performed in PR #3.
+
+## Next phase
+
+**Phase 1 — Backend foundation is NOT STARTED.** It must not begin until the Phase 0 architecture/ADR acceptance gate is recorded. The Phase 1 branch must be created from the latest accepted `main`, with a fresh phase report, test evidence, and PR.

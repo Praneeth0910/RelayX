@@ -8,7 +8,7 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-Pre-implementation design baseline. Phase 0 baseline and ADR-002 proposal are merged; the Phase 0 proxy hardening follow-up is in progress on `phase/0-security-hardening`. The repository still contains scaffolded application directories; product application code has not started.
+Pre-implementation design baseline. Phase 0 baseline and the verified offline proxy/security hardening are merged. ADR-002 and ADR-004 remain proposed for owner review; no application implementation or migrations have started.
 
 ## Evidence baseline
 
