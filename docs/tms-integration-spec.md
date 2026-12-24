@@ -162,7 +162,7 @@ The first adapter increment is implemented on `phase/2-tms-read-client` and CI-v
 - No trusted resolver for `Tenant.tms_secret_ref`.
 - No stable provider event identity or fallback fingerprint contract.
 - No shared/distributed rate limiter.
-- No TMS write path or synthetic shipment/provisioning action.
+- Phase 3A now adds a separate guarded write HTTP adapter on a feature branch; there is still no database dispatcher/worker and no live TMS write. Synthetic shipment/provisioning remains out of scope.
 
 Do not treat this offline adapter verification as provider contract verification. Open questions in Section 7 remain open until separately verified and documented.
 
@@ -180,3 +180,23 @@ Public official Delhivery references reviewed:
 These public pages are not sufficient to change RelayX's adapter. Obtain account-specific provider materials and confirm whether the CloudFront host is a RelayX wrapper, test gateway or direct integration host. Keep webhook/polling adapters disabled until the exact event schema, authorization, stable identity, replay/acknowledgement, cursor/completeness and rate-limit contracts are verified.
 
 See [Phase 2B provider-contract evidence report](execution/phase-2b-provider-contract-evidence.md).
+
+## 10. Phase 3A guarded write-adapter implementation — 2026-12-24
+
+The `feat/guarded-tms-write-adapter` branch adds a separate `TmsWriteClient`; the existing read-only `TmsClient` remains GET-only.
+
+Implemented adapter surface, based on the supplied local contract:
+- `schedule_reattempt`: requires the returned `REATTEMPT_SCHEDULED` status and exact requested date/slot.
+- `correct_address`: requires the returned address object to match every requested address field; the acknowledgement retains only a boolean and response digest, not the returned address.
+- `convert_to_prepaid`: requires `PREPAID_PENDING`; the payment link is held as `SecretStr`. This is not proof of payment.
+- `confirm_rto`: requires `RTO_CONFIRMED`.
+- `record_opt_out`: requires `opted_out=true`; shipment status remains a separate dimension.
+
+Safety and transport:
+- Every method requires an idempotency key and a trusted write-control snapshot. Runtime writes default off and dry-run defaults on; tenant enablement and action-type allowlisting are independently required.
+- The writer makes one POST attempt and never retries. 3xx, 408/409/425/429 without proven no-effect, 5xx, transport errors, malformed/oversized responses and unverified success payloads become unknown outcomes for reconciliation.
+- Definitive rejection is limited to the adapter's explicit status classification; response bodies are not included in exceptions.
+- Read and write clients share the same process-local 24 requests / 60 seconds per API-key fingerprint budget.
+- Offline MockTransport tests exercise request paths, payloads, idempotency headers, response validation, PII handling, no-retry behavior and fail-closed defaults.
+
+This is an HTTP adapter only. It does not claim database-backed dispatch, one-shot permit enforcement, worker fencing, same-shipment serialization or live provider behavior. Those belong to the next durable-dispatch slice.

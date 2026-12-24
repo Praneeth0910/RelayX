@@ -1,7 +1,8 @@
-"""Read-only TMS integration boundary.
+"""TMS integration boundary: read transport and separately guarded writes.
 
-Only this package may make HTTP requests to the external TMS. Write methods are
-intentionally absent until Phase 3 action execution is approved and implemented.
+Only this package may make HTTP requests to the external TMS. The read client
+remains GET-only; shipment-changing operations use TmsWriteClient and fail
+closed unless global, tenant, and action-type controls all permit dispatch.
 """
 
 from app.integrations.tms.client import TmsClient
@@ -15,8 +16,14 @@ from app.integrations.tms.errors import (
     TmsRequestError,
     TmsServerError,
     TmsTransportError,
+    TmsWriteError,
+    TmsWriteOutcomeUnknown,
+    TmsWriteRejected,
 )
-from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
+from app.integrations.tms.rate_limit import (
+    DEFAULT_TMS_RATE_LIMITER,
+    SlidingWindowRateLimiter,
+)
 from app.integrations.tms.retry import RetryPolicy
 from app.integrations.tms.schemas import (
     TmsNdrPage,
@@ -24,9 +31,20 @@ from app.integrations.tms.schemas import (
     TmsPincodeResult,
     TmsShipmentSnapshot,
 )
+from app.integrations.tms.write_client import (
+    AddressCorrectionWriteRequest,
+    ReattemptWriteRequest,
+    RtoWriteRequest,
+    TmsWriteAcknowledgement,
+    TmsWriteClient,
+)
 
 __all__ = [
+    "AddressCorrectionWriteRequest",
+    "DEFAULT_TMS_RATE_LIMITER",
+    "ReattemptWriteRequest",
     "RetryPolicy",
+    "RtoWriteRequest",
     "SlidingWindowRateLimiter",
     "TmsAuthenticationError",
     "TmsClient",
@@ -42,4 +60,9 @@ __all__ = [
     "TmsServerError",
     "TmsShipmentSnapshot",
     "TmsTransportError",
+    "TmsWriteAcknowledgement",
+    "TmsWriteClient",
+    "TmsWriteError",
+    "TmsWriteOutcomeUnknown",
+    "TmsWriteRejected",
 ]

@@ -1,4 +1,4 @@
-"""Sanitized error taxonomy for the read-only TMS integration."""
+"""Sanitized error taxonomy for the TMS integration boundary."""
 
 from __future__ import annotations
 
@@ -63,3 +63,23 @@ class TmsRateLimitError(TmsError):
             f"; retry after {retry_after_seconds:g}s" if retry_after_seconds is not None else ""
         )
         super().__init__(f"TMS rate limit exceeded{suffix}")
+
+
+class TmsWriteError(TmsError):
+    """Base class for sanitized TMS write failures."""
+
+
+class TmsWriteRejected(TmsWriteError):
+    """A provider response that the endpoint contract classifies as definitive rejection."""
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        super().__init__(f"TMS write rejected (HTTP {status_code})")
+
+
+class TmsWriteOutcomeUnknown(TmsWriteError):
+    """The provider may have applied the write; reconciliation is required."""
+
+    def __init__(self, failure_class: str) -> None:
+        self.failure_class = failure_class
+        super().__init__(f"TMS write outcome unknown ({failure_class})")
