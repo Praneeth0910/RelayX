@@ -5,9 +5,9 @@ The RelayX web application is a single Next.js App Router application for the cu
 ## Runtime
 
 - Node.js 22.13 or newer within the Node 22 line
-- npm 10.8 or newer
+- npm 11.21.3 or newer within the npm 11 line
 - The frontend package is isolated in this directory.
-- The repository pins npm 10.9.2 through the package manager field; use Node 22.16.0 in CI.
+- The repository pins npm 11.21.3 through the package manager field; use Node 22.16.0 and npm 11.21.3 in CI.
 
 ## Local development
 
@@ -22,9 +22,9 @@ The operations shell is available at /dashboard; the customer-facing foundation 
 
 This milestone is intentionally a **non-connected preview**. It does not authenticate operators or customers, fetch operational records, or call backend APIs. The preview notice is deliberate and must remain until the separately approved runtime contracts are implemented.
 
-Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install.
+Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The package requires npm `>=11.21.3 <12`; `packageManager` pins the exact npm release to 11.21.3.
 
-The `Frontend validation` workflow is now available on `main` after SENTINEL PR #40. To generate the M1 candidate, dispatch that workflow from `main` with:
+The `Frontend validation` workflow is now available on `main` after SENTINEL PR #40 and its npm bootstrap correction in PR #43 (merged at `6ee2562066352b187c0961e67444d9bc4499b250`). It pins Node 22.16.0 and npm 11.21.3 in both jobs. The initial candidate attempt [#51639906683](https://github.com/Praneeth0910/RelayX/actions/runs/51639906683) failed in npm 10.9.2's Arborist resolver before artifact upload; no artifact was produced. The npm 11.21.3 fix was selected to avoid that resolver failure. Do not use `--legacy-peer-deps`. To generate the M1 candidate, dispatch the corrected workflow from `main` with:
 - `source_ref=agent/pixel-28-frontend-foundation`
 - `generate_lockfile=true`
 
