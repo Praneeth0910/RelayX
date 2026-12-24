@@ -17,6 +17,10 @@ from app.domain.conversation import (
     NdrReasonCode,
 )
 from app.domain.enums import ActionType, ConversationStatus
+from app.services.conversations.state_machine import (
+    InvalidConversationTransition,
+    transition_conversation,
+)
 from app.services.conversations.policy import (
     PolicyValidation,
     ValidationCode,
@@ -122,12 +126,37 @@ def _decision(
     )
 
 
-def _human(reason: str) -> ConversationDecision:
+def _next_status(
+    current: ConversationStatus,
+    target: ConversationStatus,
+    *,
+    operator_release: bool = False,
+    reminder_count: int = 0,
+) -> ConversationStatus | None:
+    """Return a canonical transition target, or None when the state graph rejects it."""
+
+    try:
+        return transition_conversation(
+            current,
+            target,
+            operator_release=operator_release,
+            reminder_count=reminder_count,
+        )
+    except (InvalidConversationTransition, ValueError):
+        return None
+
+
+def _human(
+    reason: str,
+    *,
+    current_status: ConversationStatus,
+) -> ConversationDecision:
+    target = _next_status(current_status, ConversationStatus.HUMAN_QUEUE)
     return _decision(
         DecisionKind.ESCALATE_TO_HUMAN,
         reply=ReplyTemplate.HUMAN_HANDOFF,
-        status=ConversationStatus.HUMAN_QUEUE,
-        reason=reason,
+        status=target,
+        reason=reason if target is not None else f"{reason}; current state requires a separate valid transition",
     )
 
 
@@ -137,18 +166,33 @@ def _confirm_or_ready(
     reply: ReplyTemplate,
 ) -> ConversationDecision:
     if action not in context.allowed_actions:
-        return _human("action is not present in the trusted brand allowlist")
+        return _human(
+            "action is not present in the trusted brand allowlist",
+            current_status=context.status,
+        )
     if not context.explicit_confirmation_recorded:
+        target = _next_status(context.status, ConversationStatus.AWAITING_CONFIRMATION)
+        if target is None:
+            return _human(
+                "current conversation state cannot enter customer confirmation",
+                current_status=context.status,
+            )
         return _decision(
             DecisionKind.AWAIT_CUSTOMER_CONFIRMATION,
             reply=reply,
-            status=ConversationStatus.AWAITING_CONFIRMATION,
+            status=target,
             action=action,
             reason="validated proposal requires a separately recorded customer confirmation",
         )
+    target = _next_status(context.status, ConversationStatus.ACTION_PENDING)
+    if target is None:
+        return _human(
+            "customer confirmation is recorded but the canonical state transition is not valid",
+            current_status=context.status,
+        )
     return _decision(
         DecisionKind.ACTION_READY,
-        status=ConversationStatus.ACTION_PENDING,
+        status=target,
         action=action,
         action_ready=True,
         reason=(
@@ -194,10 +238,20 @@ def evaluate_conversation(
     stop_detected = detect_opt_out(context.customer_message)
     if context.customer_opted_out or context.shipment_opted_out or stop_detected:
         action_allowed = ActionType.OPT_OUT in context.allowed_actions
+        opt_out_status = (
+            context.status
+            if context.status
+            in {
+                ConversationStatus.RESOLVED,
+                ConversationStatus.CLOSED_REFUSED,
+                ConversationStatus.OPTED_OUT,
+            }
+            else _next_status(context.status, ConversationStatus.OPTED_OUT)
+        )
         return _decision(
             DecisionKind.SUPPRESS_OUTBOUND,
             reply=ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING,
-            status=ConversationStatus.OPTED_OUT,
+            status=opt_out_status,
             action=ActionType.OPT_OUT,
             action_ready=action_allowed,
             suppress=True,
@@ -230,28 +284,38 @@ def evaluate_conversation(
     try:
         reason = NdrReasonCode(context.reason_code)
     except ValueError:
-        return _human("unsupported NDR reason code")
+        return _human("unsupported NDR reason code", current_status=context.status)
 
     # A no-reply event has no customer turn to interpret. Handle it before
     # requiring an LLM extraction so the one-reminder workflow remains usable.
     if not context.customer_has_replied:
         if context.reminder_count == 0:
-            return _decision(
-                DecisionKind.SEND_SINGLE_REMINDER,
-                reply=ReplyTemplate.REMINDER,
-                status=ConversationStatus.REMINDER_SENT,
-                reason="one reminder is allowed before handing a no-reply case to a human",
+            target = _next_status(
+                context.status,
+                ConversationStatus.REMINDER_SENT,
+                reminder_count=context.reminder_count,
             )
-        return _human("the single reminder has already been used without a customer reply")
+            if target is not None:
+                return _decision(
+                    DecisionKind.SEND_SINGLE_REMINDER,
+                    reply=ReplyTemplate.REMINDER,
+                    status=target,
+                    reason="one reminder is allowed before handing a no-reply case to a human",
+                )
+            return _human(
+                "current conversation state cannot send a reminder",
+                current_status=context.status,
+            )
+        return _human("the single reminder has already been used without a customer reply", current_status=context.status)
 
     if extraction is None:
-        return _human("no validated structured extraction is available")
+        return _human("no validated structured extraction is available", current_status=context.status)
     if extraction.prompt_injection_detected or extraction.abuse_detected or extraction.needs_human:
-        return _human("untrusted input was flagged for human handling")
+        return _human("untrusted input was flagged for human handling", current_status=context.status)
     if context.minimum_confidence is None:
-        return _human("no accepted confidence threshold is configured")
+        return _human("no accepted confidence threshold is configured", current_status=context.status)
     if extraction.confidence < context.minimum_confidence:
-        return _human("extraction confidence is below the trusted policy threshold")
+        return _human("extraction confidence is below the trusted policy threshold", current_status=context.status)
 
     if extraction.intent is CustomerIntent.OFF_TOPIC:
         if context.off_topic_redirect_count == 0:
@@ -260,20 +324,30 @@ def evaluate_conversation(
                 reply=ReplyTemplate.SAFE_REDIRECT,
                 reason="off-topic content receives one safe redirect; it cannot create an action",
             )
-        return _human("off-topic content continued after the single redirect")
+        return _human("off-topic content continued after the single redirect", current_status=context.status)
     if extraction.intent is CustomerIntent.NO_REPLY:
         if context.reminder_count == 0:
-            return _decision(
-                DecisionKind.SEND_SINGLE_REMINDER,
-                reply=ReplyTemplate.REMINDER,
-                status=ConversationStatus.REMINDER_SENT,
-                reason="one reminder is allowed before handing a no-reply case to a human",
+            target = _next_status(
+                context.status,
+                ConversationStatus.REMINDER_SENT,
+                reminder_count=context.reminder_count,
+            )
+            if target is not None:
+                return _decision(
+                    DecisionKind.SEND_SINGLE_REMINDER,
+                    reply=ReplyTemplate.REMINDER,
+                    status=target,
+                    reason="one reminder is allowed before handing a no-reply case to a human",
+                )
+            return _human(
+                "current conversation state cannot send a reminder",
+                current_status=context.status,
             )
         return _human("the single reminder has already been used without a customer reply")
     if extraction.intent is CustomerIntent.HUMAN_HELP:
-        return _human("customer explicitly requested human assistance")
+        return _human("customer explicitly requested human assistance", current_status=context.status)
     if extraction.intent is CustomerIntent.ABUSE:
-        return _human("abusive or unsafe interaction requires a human")
+        return _human("abusive or unsafe interaction requires a human", current_status=context.status)
 
     if reason is NdrReasonCode.CUSTOMER_NOT_REACHABLE:
         if extraction.intent is not CustomerIntent.REATTEMPT_REQUEST:
@@ -373,10 +447,10 @@ def evaluate_conversation(
                 reason="clarify a refusal once before considering RTO",
             )
         if extraction.intent is CustomerIntent.UNCLEAR_REFUSAL:
-            return _human("refusal remains ambiguous after one clarification")
+            return _human("refusal remains ambiguous after one clarification", current_status=context.status)
         return _confirm_or_ready(context, ActionType.RTO, ReplyTemplate.CONFIRM_RTO)
 
-    return _human("no deterministic policy is defined for this reason and intent")
+    return _human("no deterministic policy is defined for this reason and intent", current_status=context.status)
 
 
 def _evaluate_reattempt(
