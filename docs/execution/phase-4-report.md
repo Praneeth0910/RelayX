@@ -75,7 +75,7 @@ PIXEL confirmed the M1 UI should stay disconnected; FORGE has not changed `front
 - **Message persistence/idempotency:** SENTINEL confirms Message + message-linked Outbox can be atomically inserted, but strict client idempotency/payload-conflict semantics are not implemented. Do not invent a new idempotency or delivery model from FORGE paths.
 - **Provider delivery state:** not implemented. Outbox `PUBLISHED` is not proof of provider acceptance or delivery.
 - **Consent resolver/suppression worker:** not implemented. Do not claim atomic pending-message suppression or effective consent semantics that do not exist.
-- **Human claim/release CAS:** schema fields exist, but row-lock service semantics are not implemented/accepted. Do not expose takeover/release routes.
+- **Human ownership:** FORGE has an in-branch row-lock service plus action-dispatch guards on `agent/forge-27-human-ownership-service` (not yet merged at this checkpoint). This is row-lock serialization, not optimistic CAS; `updated_at` remains informational. HTTP takeover/release routes remain blocked until persisted idempotency-key/payload-hash replay/conflict semantics are approved and implemented.
 - **Timeline and metrics:** require joins across separate TMS, message, Action/attempt, HumanIntervention and AuditEvent sources; source precedence/timestamps need SENTINEL and owner agreement.
 - FORGE has not modified SENTINEL models, migrations, RLS, session/core/platform files, shared fixtures or PIXEL frontend files. No migrations were created.
 - No real model/provider, TMS, customer messaging, shipment creation, pincode network request, webhook registration or external side effect was performed.
