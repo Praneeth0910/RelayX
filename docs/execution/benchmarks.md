@@ -266,3 +266,21 @@ The single warning is Starlette TestClient's existing HTTPX deprecation notice. 
 - Unit + contract tests: 59 passed, 1 warning, 0 failures/errors in 0.71s.
 - Base fetch and `git diff --check origin/main...HEAD`: PASS.
 - Full workflow: [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) SUCCESS.
+
+
+### Phase 2A merge verification — PR #6
+
+- PR #6 merged to main at 4910d726f3f2b7335f4f082a02c73d4001462c48.
+- Reviewed PR head: 67ad00db59b7b3a6971281017f6be0bd2504f1d9.
+- Phase2 push workflow 51574000688: PASS.
+- Phase2 PR workflow 51574002529: PASS.
+- Phase1 PostgreSQL PR workflow 51574002511: PASS.
+- Phase0 offline regression on Ubuntu and Windows 51574002517: PASS.
+- Phase 2A contract suite had previously passed 59 tests, 1 warning, 0 failures/errors; the four merge-head workflows also completed successfully.
+- No provider latency, real throughput, webhook delivery, distributed throttling or live NDR ingestion measurements exist.
+
+### Phase 2B contract facts — not performance measurements
+
+- Delhivery public FAQ documents a 50-AWB request size and 750 requests per 5 minutes for the Tracking API only. Do not apply this limit to the separate NDR feed without its account-specific rate contract.
+- Public Scan Push documentation describes status notifications, not NDR reason events; failed pushes may be retried once and missed scans require Track API recovery.
+- Event identity, replay semantics, webhook cryptographic authentication, NDR id stability, timestamp semantics, page snapshot guarantees and secret resolution remain NOT-MEASURED / UNVERIFIED.
