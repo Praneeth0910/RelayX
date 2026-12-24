@@ -15,9 +15,10 @@ def engine() -> Engine:
             connection.execute(text("SELECT 1"))
     except Exception as exc:
         value.dispose()
-        if get_settings().app_env == "test" and __import__("os").environ.get(
-            "RELAYX_REQUIRE_POSTGRES_TESTS"
-        ) == "1":
+        if (
+            get_settings().app_env == "test"
+            and __import__("os").environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1"
+        ):
             pytest.fail(f"PostgreSQL migration checks are required but DB is unavailable: {exc}")
         pytest.skip(f"PostgreSQL migration database unavailable: {exc}")
     yield value
@@ -48,7 +49,6 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "audit_events",
     }
     assert expected.issubset(tables)
-
 
 
 def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
