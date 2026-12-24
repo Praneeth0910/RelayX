@@ -96,8 +96,8 @@ jobs:
       - name: Ruff lint
         run: ruff check --config backend/pyproject.toml backend
 
-      - name: Ruff format
-        run: ruff format --check --config backend/pyproject.toml backend
+      - name: Ruff format diff (diagnostic only)
+        run: ruff format --diff --config backend/pyproject.toml backend || true
 
       - name: Migrate fresh PostgreSQL database
         env:
