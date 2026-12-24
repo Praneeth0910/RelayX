@@ -12,7 +12,7 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
@@ -40,7 +40,6 @@ _ALLOWED_PROJECTION_KEYS = frozenset(
         "conversation_id",
         "status",
         "human_owned",
-        "human_owner_id",
         "outcome",
     }
 )
@@ -67,10 +66,6 @@ class OperatorIdempotencyError(ValueError):
 
 class InvalidIdempotencyKeyError(OperatorIdempotencyError):
     """Raised when the caller supplies a missing, short, or malformed key."""
-
-
-class OperatorIdempotencyConflictError(OperatorIdempotencyError):
-    """Raised when an active idempotency key is reused with a different payload."""
 
 
 class OperatorIdempotencyStateError(OperatorIdempotencyError):
@@ -162,7 +157,10 @@ def compute_canonical_request_hash(
         ensure_ascii=False,
         allow_nan=False,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).digest()
+    encoded = canonical.encode("utf-8")
+    if len(encoded) > 65_536:
+        raise OperatorIdempotencyError("Canonical request payload exceeds 64 KiB")
+    return hashlib.sha256(encoded).digest()
 
 
 def sanitize_replay_projection(
@@ -242,6 +240,8 @@ def begin_operator_idempotency(
 
     if ttl <= timedelta(0):
         raise OperatorIdempotencyError("ttl must be positive")
+    if not isinstance(operation, OperatorIdempotencyOperation):
+        raise OperatorIdempotencyError("Unsupported idempotency operation")
     subject = principal.subject.strip()
     if not subject:
         raise OperatorIdempotencyStateError("Verified principal subject cannot be empty")
@@ -348,6 +348,7 @@ def begin_operator_idempotency(
             update(OperatorRequestIdempotency)
             .where(OperatorRequestIdempotency.id == existing.id)
             .values(
+                conversation_id=conversation_id,
                 key_version=key_version,
                 request_hash=request_hash,
                 status="IN_PROGRESS",
@@ -401,7 +402,7 @@ def complete_operator_idempotency(
     status_code: int,
     projection: Mapping[str, Any],
     response_version: int = DEFAULT_RESPONSE_VERSION,
- ) -> None:
+) -> None:
     """Persist the allowlisted replay projection for an active reservation."""
 
     if status_code not in {200, 409}:
