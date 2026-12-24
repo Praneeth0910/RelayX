@@ -196,12 +196,16 @@ def upgrade() -> None:
         $relayx$
         """
     )
+    # Ownership transfer requires CREATE on the schema. Grant it only during
+    # this migration transaction, then revoke it immediately.
+    op.execute("GRANT CREATE ON SCHEMA public TO relayx_maintenance")
     op.execute(
         """
         ALTER FUNCTION public.relayx_purge_operator_request_idempotency(integer)
         OWNER TO relayx_maintenance
         """
     )
+    op.execute("REVOKE CREATE ON SCHEMA public FROM relayx_maintenance")
     op.execute(
         """
         REVOKE ALL ON FUNCTION
