@@ -1,3 +1,12 @@
+"""Best-effort Python-level network guard for offline test runs.
+
+This monkeypatches selected standard-library socket APIs. It is useful for
+catching accidental network calls in the test suite, including instrumented
+Python child processes, but it is NOT an OS-level security boundary. Native
+extensions, saved references, alternate runtimes, or un-instrumented processes
+may bypass it. Never use this module as the sole control for live credentials.
+"""
+
 from __future__ import annotations
 
 import ipaddress
