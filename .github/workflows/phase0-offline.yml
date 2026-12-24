@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase/0-security-hardening
+      - phase/3b-durable-action-dispatcher
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"

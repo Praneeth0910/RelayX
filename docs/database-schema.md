@@ -334,3 +334,16 @@ The claim transaction commits the `DISPATCHING` action projection, outbox lease/
 - Action status projection updates use SQLAlchemy optimistic version checking.
 - Permit/result/reaper lock order is OutboxEvent → Action → ActionAttempt.
 - Missing/invalid dispatch proof and missing endpoint-specific retry proof are audited and cannot silently dispatch.
+
+### Pre-send lease validation and conflict semantics
+
+- Before invoking an external TMS executor, the worker opens a short tenant-scoped transaction and checks the exact outbox lease owner/fence/expiry, attempt, permit/outbox/action binding, Action status, optimistic version and update timestamp.
+- The check uses the same lock order as result recording and lease recovery. If it fails, a reconciliation marker is appended and the executor is not called.
+- This is a local stale-work guard, not external revocation: the TMS does not accept RelayX fencing tokens, and there remains a check-to-send race if a worker is paused after validation.
+- Shipment serialization applies to active network I/O; unresolved business outcomes are gated by the separate ADR-002 action conflict matrix. Opt-out remains independent of unresolved RTO/delivery outcomes.
+
+### Tenant and brand gates used by the dispatcher
+
+- The tenant JSONB config key `tms_writes_enabled` is the database-side tenant kill switch. Only the literal JSON boolean `true` enables it; missing or malformed values remain disabled.
+- `brands.allowed_actions` is enforced at Action intent creation and re-read at claim and pre-send validation.
+- Live dispatch requires global process enablement, tenant DB enablement, tenant snapshot enablement, the brand allowlist, the caller action allowlist and dry-run disabled.

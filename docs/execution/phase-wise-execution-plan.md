@@ -709,3 +709,10 @@ PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic
 - Result recording and lease reaping use the same row-lock order.
 - All recovery-driven state changes (missing permit/attempt evidence, retry proof missing, prior attempt found without retry authorization) produce audit records.
 - Executor verifies decrypted canonical payload hash before provider call; prepaid requires a protected payment-link sink and keeps the payment link out of logs/evidence.
+
+### Phase 3B policy-gate acceptance
+
+- New Action intent creation must reject action types absent from the shipment brand's persisted allowed_actions.
+- Live claim and immediate pre-send preflight must require Tenant.config.tms_writes_enabled is literally true and re-read the current shipment brand allowlist.
+- Process/global enablement, tenant snapshot, brand allowlist, caller action allowlist and dry-run state must all agree; any absent/invalid gate fails closed.
+- Integration tests must prove a permissive caller snapshot cannot override a disabled tenant toggle or absent brand action permission.

@@ -151,3 +151,10 @@ Current code response: canonical transition guards, conservative recovery classi
 - Consistent row-lock ordering for outcome recording and expired-lease reaping.
 - Audit events for recovery paths that change an Action state.
 - Executor payload-hash validation before provider call and protected prepaid-link persistence behavior.
+
+### Phase 3B additional fail-closed policy evidence
+
+- The shipment brand's persisted allowed_actions list is checked when creating a new Action intent and rechecked at dispatch.
+- The tenant JSONB key tms_writes_enabled must be the literal boolean true; missing, null, string values, and false all disable network dispatch.
+- A caller-provided permissive snapshot cannot override tenant or brand database controls.
+- The existing global environment toggle and dry-run default remain additional required gates.

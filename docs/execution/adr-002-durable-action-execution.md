@@ -129,3 +129,10 @@ Implementation is being accumulated on `phase/3b-durable-action-dispatcher` from
 - The dispatcher and lease reaper share the lock order OutboxEvent → Action → ActionAttempt. Result evidence is appended only after action/attempt/permit/outbox identities have been checked under those locks.
 - A pending Action with an unexpected prior STARTED attempt becomes UNKNOWN_OUTCOME; a retry lacking persisted fresh endpoint proof and human approval becomes HUMAN_REVIEW; both paths are audited.
 - Missing attempt/permit evidence on an expired lease is audited and routed to human review rather than creating another permit.
+
+### Phase 3B live-write authorization gates
+
+- Intent creation checks that the shipment's tenant-scoped Brand row allowlists the proposed ActionType.
+- Claim and pre-send validation independently re-read the Brand allowlist and require Tenant.config.tms_writes_enabled to be literal true.
+- A permissive caller snapshot is not sufficient: process/global enablement, tenant database toggle, tenant snapshot, brand allowlist, action allowlist, and dry-run state must all authorize the write.
+- The database tenant flag defaults to disabled because a missing key or non-boolean value is not true.

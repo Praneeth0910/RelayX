@@ -8,8 +8,8 @@ provides endpoint-specific evidence.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -24,8 +24,10 @@ from app.db.models import (
     ActionAttemptEvent,
     ActionDispatchPermit,
     AuditEvent,
+    Brand,
     OutboxEvent,
     Shipment,
+    Tenant,
 )
 from app.domain.enums import ActionStatus, ActionType
 from app.services.actions.conflicts import actions_conflict, is_action_effect_active
@@ -200,6 +202,41 @@ def _require_transaction_tenant(session: Session, tenant_id: UUID) -> None:
         raise PermissionError("action dispatch tenant differs from transaction RLS context")
 
 
+
+
+def _brand_allowed_actions(
+    session: Session,
+    tenant_id: UUID,
+    brand_id: UUID,
+) -> frozenset[ActionType]:
+    """Read the current tenant-scoped brand allowlist; malformed values fail closed."""
+    brand = session.scalar(
+        select(Brand).where(
+            Brand.tenant_id == tenant_id,
+            Brand.id == brand_id,
+        )
+    )
+    if brand is None or not isinstance(brand.allowed_actions, list):
+        return frozenset()
+    allowed: set[ActionType] = set()
+    for value in brand.allowed_actions:
+        try:
+            allowed.add(ActionType(value))
+        except (TypeError, ValueError):
+            continue
+    return frozenset(allowed)
+
+
+def _tenant_write_enabled(session: Session, tenant_id: UUID) -> bool:
+    """Tenant write toggle defaults to false and accepts only a literal boolean."""
+    tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id))
+    return (
+        tenant is not None
+        and isinstance(tenant.config, dict)
+        and tenant.config.get("tms_writes_enabled") is True
+    )
+
+
 def _resolve_now(session: Session, supplied: datetime | None) -> datetime:
     value = supplied if supplied is not None else session.scalar(select(func.clock_timestamp()))
     if (
@@ -339,6 +376,10 @@ def enqueue_action_intent(
     )
     if shipment is None:
         raise ActionIntentError("shipment does not exist for this tenant")
+    if action_type not in _brand_allowed_actions(
+        session, action.tenant_id, shipment.brand_id
+    ):
+        raise ActionIntentError("action type is not allowlisted for this shipment brand")
 
     if action_type is ActionType.OPT_OUT:
         existing = session.scalar(
@@ -555,8 +596,13 @@ def claim_next_action(
     effective_controls = WriteControlSnapshot(
         global_enabled=global_writes_enabled and controls.global_enabled,
         dry_run=dry_run or controls.dry_run,
-        tenant_enabled=controls.tenant_enabled,
-        allowed_action_types=controls.allowed_action_types,
+        tenant_enabled=(
+            controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)
+        ),
+        allowed_action_types=(
+            controls.allowed_action_types
+            & _brand_allowed_actions(session, tenant_id, shipment.brand_id)
+        ),
     )
     decision = evaluate_write_controls(action_type, effective_controls)
     if decision.mode is not WriteMode.LIVE:
@@ -568,16 +614,26 @@ def claim_next_action(
     for other in shipment_actions:
         if other.id == action.id:
             continue
+        # One provider write may be in flight per shipment, regardless of
+        # whether the business intents otherwise conflict.
+        if other.status == ActionStatus.DISPATCHING.value:
+            outbox.available_at = current_time + CONFLICT_RECHECK_DELAY
+            return ActionDispatchClaim(
+                DispatchClaimStatus.BLOCKED_BY_CONFLICT,
+                reason="another action is currently in flight for this shipment",
+            )
+        if not is_action_effect_active(other.action_type, other.status):
+            continue
+        # Unknown effects block only actions in the ADR-002 conflict matrix.
+        # Opt-out remains independent; it must not wait for an RTO outcome.
+        if not actions_conflict(other.action_type, action_type):
+            continue
         if other.status in ACTIVE_UNKNOWN_STATUSES:
             outbox.available_at = current_time + CONFLICT_RECHECK_DELAY
             return ActionDispatchClaim(
                 DispatchClaimStatus.BLOCKED_BY_CONFLICT,
-                reason="another shipment action is in flight or unresolved",
+                reason="a conflicting shipment action is unresolved",
             )
-        if not is_action_effect_active(other.action_type, other.status):
-            continue
-        if not actions_conflict(other.action_type, action_type):
-            continue
         is_older_pending = (
             other.status in {
                 ActionStatus.PENDING.value,
@@ -765,6 +821,129 @@ def claim_next_action(
             lease_expires_at=lease_expiry,
         ),
     )
+
+
+
+
+def validate_action_dispatch_lease(
+    session: Session,
+    tenant_id: UUID,
+    lease: ActionDispatchLease,
+    *,
+    controls: WriteControlSnapshot,
+    global_writes_enabled: bool,
+    dry_run: bool,
+    now: datetime | None = None,
+) -> bool:
+    """Revalidate the one-shot permit and live controls immediately before I/O.
+
+    This narrows but cannot eliminate a process pause after the final check:
+    the external TMS does not accept RelayX fencing tokens.
+    """
+    _require_transaction_tenant(session, tenant_id)
+    current_time = _resolve_now(session, now)
+    if lease.tenant_id != tenant_id:
+        raise PermissionError("dispatch lease tenant mismatch")
+
+    # Lock order matches result recording and lease recovery.
+    outbox = session.scalar(
+        select(OutboxEvent)
+        .where(
+            OutboxEvent.tenant_id == tenant_id,
+            OutboxEvent.id == lease.outbox_id,
+            OutboxEvent.action_id == lease.action_id,
+        )
+        .with_for_update()
+    )
+    action = session.scalar(
+        select(Action)
+        .where(
+            Action.tenant_id == tenant_id,
+            Action.id == lease.action_id,
+            Action.shipment_id == lease.shipment_id,
+        )
+        .with_for_update()
+    )
+    attempt = session.scalar(
+        select(ActionAttempt)
+        .where(
+            ActionAttempt.tenant_id == tenant_id,
+            ActionAttempt.id == lease.attempt_id,
+            ActionAttempt.action_id == lease.action_id,
+            ActionAttempt.worker_id == lease.worker_id,
+            ActionAttempt.fencing_token == lease.fencing_token,
+            ActionAttempt.payload_hash == lease.payload_hash,
+        )
+        .with_for_update()
+    )
+    permit = session.scalar(
+        select(ActionDispatchPermit).where(
+            ActionDispatchPermit.tenant_id == tenant_id,
+            ActionDispatchPermit.id == lease.permit_id,
+            ActionDispatchPermit.action_id == lease.action_id,
+            ActionDispatchPermit.attempt_id == lease.attempt_id,
+            ActionDispatchPermit.outbox_id == lease.outbox_id,
+            ActionDispatchPermit.action_version == lease.action_version,
+            ActionDispatchPermit.fencing_token == lease.fencing_token,
+        )
+    )
+    if outbox is None or action is None or attempt is None or permit is None:
+        return False
+
+    shipment = session.scalar(
+        select(Shipment).where(
+            Shipment.tenant_id == tenant_id,
+            Shipment.id == lease.shipment_id,
+        )
+    )
+    effective_controls = WriteControlSnapshot(
+        global_enabled=global_writes_enabled and controls.global_enabled,
+        dry_run=dry_run or controls.dry_run,
+        tenant_enabled=(
+            controls.tenant_enabled and _tenant_write_enabled(session, tenant_id)
+        ),
+        allowed_action_types=(
+            controls.allowed_action_types
+            & (
+                _brand_allowed_actions(session, tenant_id, shipment.brand_id)
+                if shipment is not None
+                else frozenset()
+            )
+        ),
+    )
+    controls_allow_dispatch = (
+        evaluate_write_controls(lease.action_type, effective_controls).mode
+        is WriteMode.LIVE
+    )
+    permit_is_current = (
+        controls_allow_dispatch
+        and outbox.status == "LEASED"
+        and outbox.lease_owner == lease.worker_id
+        and outbox.fencing_token == lease.fencing_token
+        and outbox.lease_expires_at == lease.lease_expires_at
+        and outbox.lease_expires_at is not None
+        and outbox.lease_expires_at > current_time
+        and action.status == ActionStatus.DISPATCHING.value
+        and action.version == lease.action_version
+        and action.updated_at == lease.action_updated_at
+    )
+    if not permit_is_current:
+        session.add(
+            ActionAttemptEvent(
+                tenant_id=tenant_id,
+                attempt_id=lease.attempt_id,
+                event_type="RECONCILIATION_STARTED",
+                evidence_redacted={
+                    "reason_code": (
+                        "WRITE_CONTROLS_REVOKED_BEFORE_EXECUTOR"
+                        if not controls_allow_dispatch
+                        else "STALE_PERMIT_BLOCKED_BEFORE_EXECUTOR"
+                    )
+                },
+            )
+        )
+        session.flush()
+    return permit_is_current
 
 
 def record_action_outcome(
@@ -1095,7 +1274,11 @@ def recover_expired_action_leases(
                 action.last_error_class = "EXPIRED_LEASE_WITHOUT_RESULT"
 
         elif (
-            action.status == ActionStatus.DISPATCHING.value
+            action.status in {
+                ActionStatus.DISPATCHING.value,
+                ActionStatus.PENDING.value,
+                ActionStatus.RETRY_SCHEDULED.value,
+            }
             and action.version != permit.action_version
         ):
             transition_action(action.status, ActionStatus.HUMAN_REVIEW)
@@ -1158,17 +1341,22 @@ def authorize_same_key_retry(
     """
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
+    if not isinstance(operator_id, str):
+        raise TypeError("operator_id must be a string")
     operator = operator_id.strip()
     if not operator or len(operator) > 160:
         raise ValueError("operator_id must contain 1 to 160 characters")
+    if not isinstance(proof, ReconciliationProof):
+        raise TypeError("proof must be a ReconciliationProof")
     if not (
-        proof.provider_no_effect
-        and proof.endpoint_retry_safe
-        and proof.same_idempotency_key
-        and proof.same_payload
-        and proof.event_fresh
-        and proof.exact_match
-        and proof.human_approved
+        proof.provider_no_effect is True
+        and proof.endpoint_retry_safe is True
+        and proof.same_idempotency_key is True
+        and proof.same_payload is True
+        and proof.event_fresh is True
+        and proof.exact_match is True
+        and proof.human_approved is True
+        and isinstance(proof.evidence_source, str)
         and proof.evidence_source.strip()
     ):
         raise ActionIntentError("retry proof is incomplete or not human-approved")

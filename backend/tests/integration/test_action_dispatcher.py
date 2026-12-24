@@ -38,6 +38,7 @@ from app.services.actions.dispatcher import (
     enqueue_action_intent,
     record_action_outcome,
     recover_expired_action_leases,
+    validate_action_dispatch_lease,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
 
@@ -89,6 +90,7 @@ def scenario(postgres_engine: Engine) -> ActionScenario:
                     id=tenant_id,
                     name=f"dispatcher-test-{tenant_id}",
                     tms_secret_ref="secret://test-only-placeholder",
+                    config={"tms_writes_enabled": True},
                 )
             )
             session.flush()
@@ -97,7 +99,11 @@ def scenario(postgres_engine: Engine) -> ActionScenario:
                     id=brand_id,
                     tenant_id=tenant_id,
                     name=f"dispatcher-brand-{brand_id}",
-                    allowed_actions=[ActionType.REATTEMPT.value],
+                    allowed_actions=[
+                        ActionType.REATTEMPT.value,
+                        ActionType.RTO.value,
+                        ActionType.OPT_OUT.value,
+                    ],
                     supported_languages=["en"],
                     config={},
                 )
@@ -652,3 +658,283 @@ def test_opt_out_intents_deduplicate_per_shipment_even_with_new_keys(
         assert second_result.deduplicated is True
         assert second_result.action_id == first_result.action_id
         assert second_result.outbox_id == first_result.outbox_id
+
+
+
+def test_expired_permit_is_rejected_before_executor_boundary(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="slow-start-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        assert claim.lease is not None
+        lease = claim.lease
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        current = validate_action_dispatch_lease(
+            session,
+            scenario.tenant_id,
+            lease,
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            now=now + timedelta(seconds=2),
+        )
+        assert current is False
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        events = list(
+            session.scalars(
+                select(ActionAttemptEvent).where(
+                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                    ActionAttemptEvent.attempt_id == lease.attempt_id,
+                )
+            ).all()
+        )
+        assert any(
+            event.event_type == "RECONCILIATION_STARTED"
+            and event.evidence_redacted.get("reason_code")
+            == "STALE_PERMIT_BLOCKED_BEFORE_EXECUTOR"
+            for event in events
+        )
+
+
+@pytest.mark.parametrize(
+    ("other_status", "expected_status"),
+    [
+        ("UNKNOWN_OUTCOME", DispatchClaimStatus.CLAIMED),
+        ("HUMAN_REVIEW", DispatchClaimStatus.CLAIMED),
+        ("DISPATCHING", DispatchClaimStatus.BLOCKED_BY_CONFLICT),
+    ],
+)
+def test_opt_out_is_independent_of_unresolved_actions_but_not_concurrent_writes(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    other_status: str,
+    expected_status: DispatchClaimStatus,
+) -> None:
+    now = datetime.now(UTC)
+    optout_id = uuid4()
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        original = session.get(Action, scenario.action_id)
+        original_outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert original is not None and original_outbox is not None
+        original.status = ActionStatus.CANCELLED.value
+        original_outbox.status = "CANCELLED"
+        original_outbox.lease_owner = None
+        original_outbox.lease_expires_at = None
+
+        unresolved = Action(
+            id=uuid4(),
+            tenant_id=scenario.tenant_id,
+            shipment_id=scenario.shipment_id,
+            conversation_id=scenario.conversation_id,
+            action_type=ActionType.RTO.value,
+            idempotency_key=f"unresolved-rto-{uuid4()}",
+            payload_hash=hashlib.sha256(b'{"reason":"customer-refused"}').hexdigest().encode("ascii"),
+            payload_ciphertext=b"encrypted-unresolved-rto",
+            payload_key_ref="kms://test-key-ref",
+            authorization_evidence_redacted={"policy_passed": True},
+            authorized_by="synthetic-operator",
+            policy_version="test-policy-v1",
+            status=other_status,
+        )
+        session.add(unresolved)
+        session.flush()
+
+        optout = Action(
+            id=optout_id,
+            tenant_id=scenario.tenant_id,
+            shipment_id=scenario.shipment_id,
+            conversation_id=scenario.conversation_id,
+            action_type=ActionType.OPT_OUT.value,
+            idempotency_key=f"optout-{uuid4()}",
+            payload_hash=hashlib.sha256(b"{}").hexdigest().encode("ascii"),
+            payload_ciphertext=b"encrypted-optout",
+            payload_key_ref="kms://test-key-ref",
+            authorization_evidence_redacted={"scope": "SHIPMENT", "explicit_stop": True},
+            authorized_by="synthetic-operator",
+            policy_version="test-policy-v1",
+            status=ActionStatus.PENDING.value,
+        )
+        enqueue_action_intent(session, optout, now=now)
+
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.OPT_OUT}),
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="opt-out-worker",
+            controls=controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            now=now,
+        )
+        assert claim.status is expected_status
+        if expected_status is DispatchClaimStatus.CLAIMED:
+            assert claim.lease is not None
+            assert claim.lease.action_id == optout_id
+        else:
+            assert claim.lease is None
+
+
+
+def test_worker_skips_executor_when_permit_preflight_fails(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.workers import process_outbox
+
+    monkeypatch.setattr(
+        process_outbox,
+        "validate_action_dispatch_lease",
+        lambda session, tenant_id, lease, *, controls, global_writes_enabled, dry_run, now=None: False,
+    )
+    called = False
+
+    def executor(lease):
+        nonlocal called
+        called = True
+        raise AssertionError("executor must not run after permit preflight fails")
+
+    result = process_outbox.dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="stale-permit-worker",
+        controls=live_controls,
+        executor=executor,
+        global_writes_enabled=True,
+        dry_run=False,
+    )
+
+    assert result.status == "STALE_PERMIT"
+    assert result.action_id == scenario.action_id
+    assert called is False
+
+
+
+def test_tenant_database_toggle_is_required_even_with_enabled_snapshot(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    from app.workers.process_outbox import dispatch_next_action
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        tenant = session.get(Tenant, scenario.tenant_id)
+        assert tenant is not None
+        tenant.config = {"tms_writes_enabled": False}
+
+    called = False
+
+    def executor(lease):
+        nonlocal called
+        called = True
+        raise AssertionError("tenant-level kill switch must block executor")
+
+    result = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="tenant-disabled-worker",
+        controls=live_controls,
+        executor=executor,
+        global_writes_enabled=True,
+        dry_run=False,
+    )
+    assert result.status == DispatchClaimStatus.WRITES_DISABLED.value
+    assert called is False
+
+
+def test_brand_database_allowlist_is_required_even_with_enabled_snapshot(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    from app.workers.process_outbox import dispatch_next_action
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        shipment = session.get(Shipment, scenario.shipment_id)
+        assert shipment is not None
+        brand = session.get(Brand, shipment.brand_id)
+        assert brand is not None
+        brand.allowed_actions = []
+
+    called = False
+
+    def executor(lease):
+        nonlocal called
+        called = True
+        raise AssertionError("brand allowlist must block executor")
+
+    result = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="brand-blocked-worker",
+        controls=live_controls,
+        executor=executor,
+        global_writes_enabled=True,
+        dry_run=False,
+    )
+    assert result.status == DispatchClaimStatus.WRITES_DISABLED.value
+    assert called is False
+
+
+
+def test_action_intent_is_rejected_when_brand_disallows_action_type(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    action = Action(
+        id=uuid4(),
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type=ActionType.REATTEMPT.value,
+        idempotency_key=f"brand-denied-{uuid4()}",
+        payload_hash=hashlib.sha256(b'{"date":"2026-12-26","slot":"afternoon"}').hexdigest().encode("ascii"),
+        payload_ciphertext=b"encrypted-brand-denied-action",
+        payload_key_ref="kms://test-key-ref",
+        authorization_evidence_redacted={"policy_passed": True},
+        authorized_by="synthetic-operator",
+        policy_version="test-policy-v1",
+        status=ActionStatus.PENDING.value,
+    )
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        shipment = session.get(Shipment, scenario.shipment_id)
+        assert shipment is not None
+        brand = session.get(Brand, shipment.brand_id)
+        assert brand is not None
+        brand.allowed_actions = [ActionType.OPT_OUT.value]
+
+        with pytest.raises(ActionIntentError, match="not allowlisted"):
+            enqueue_action_intent(session, action)
+
+        assert _count(session, Action, scenario.tenant_id) == 1
+        assert _count(session, OutboxEvent, scenario.tenant_id) == 1

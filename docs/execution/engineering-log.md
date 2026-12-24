@@ -568,3 +568,7 @@ PR #25 merged at `65ff71306e27735871a47cb1c4bc629f0a666e15`. Its CI confirmed th
 - Audit events were added for unexpected pending actions with prior attempts, retry attempts blocked for missing proof, and expired permits missing required attempt/permit evidence.
 - Additional database tests cover shipment-level in-flight blocking and per-shipment opt-out deduplication with different request keys.
 - Offline executor tests cover payload-hash validation and prepaid payment-link sink failures.
+
+### Phase 3B database policy gates
+
+The dispatcher does not trust a permissive caller-supplied WriteControlSnapshot by itself. New action intent creation checks the shipment brand's persisted allowed_actions; claim and pre-send preflight re-read the brand allowlist and require Tenant.config.tms_writes_enabled to be literal true, in addition to process/global enablement, dry-run off, tenant snapshot and caller action allowlist. The test fixture opts its synthetic tenant in explicitly; default empty tenant config remains disabled.

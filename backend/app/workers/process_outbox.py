@@ -24,6 +24,7 @@ from app.services.actions.dispatcher import (
     ActionPreparationError,
     claim_next_action,
     record_action_outcome,
+    validate_action_dispatch_lease,
 )
 from app.services.actions.write_controls import (
     WriteControlSnapshot,
@@ -72,6 +73,25 @@ def dispatch_next_action(
         )
 
     lease = claim.lease
+    with session_factory() as session:
+        with session.begin():
+            set_tenant_context(session, tenant_id)
+            permit_is_current = validate_action_dispatch_lease(
+                session,
+                tenant_id,
+                lease,
+                controls=controls,
+                global_writes_enabled=global_writes_enabled,
+                dry_run=dry_run,
+                now=now,
+            )
+    if not permit_is_current:
+        return ActionDispatchRun(
+            status="STALE_PERMIT",
+            action_id=lease.action_id,
+            reason="lease, action version or live write controls changed before executor invocation",
+        )
+
     try:
         result = executor(lease)
         if not isinstance(result, ActionExecutionResult):
