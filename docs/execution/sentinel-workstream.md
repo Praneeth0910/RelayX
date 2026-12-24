@@ -380,11 +380,17 @@ The approval authorizes the first provider-neutral operator-authentication platf
 
 Operator token verification is disabled unless all three values are configured together:
 
-- `OPERATOR_JWKS_URL` (HTTPS only).
-- `OPERATOR_JWT_ISSUER`.
-- `OPERATOR_JWT_AUDIENCE`.
+- `OPERATOR_JWKS_URL` — an owner-configured HTTPS JWKS URL with no userinfo, query string or fragment.
+- `OPERATOR_JWT_ISSUER` — exact expected `iss`.
+- `OPERATOR_JWT_AUDIENCE` — exact expected `aud`; a string must match exactly (an array containing the configured audience plus additional audiences is rejected).
 
-The algorithm allowlist defaults to `RS256` and permits only `RS256` and `ES256`. No provider hostname, client ID, secret, tenant or signing key is hardcoded. The API validates tokens only; login and token issuance remain external. JWKS retrieval is bounded by a five-second connection timeout and the PyJWT JWKS client's bounded cache/unknown-key refresh behavior. An unavailable JWKS endpoint returns a service-unavailable response; invalid signatures, claims, key IDs and permissions are rejected.
+The algorithm allowlist defaults to `RS256` and permits only `RS256` and `ES256`. No provider hostname, client ID, secret, tenant or signing key is hardcoded. The API validates tokens only; login and token issuance remain external.
+
+The unverified JWT header is inspected only to reject unsupported algorithms, require a non-empty `kid` no longer than 256 characters, and reject token-controlled key discovery metadata (`jku`, `x5u`, embedded `jwk`, and unsupported `crit`). The verifier always retrieves keys from the configured JWKS URL. The selected key must match the token algorithm: RS256 requires an RSA public key of at least 2048 bits; ES256 requires P-256.
+
+The JWKS client uses a five-second network timeout and a five-minute JWKS-set cache. PyJWT retries the JWKS fetch once when a `kid` is absent from the cached set; if it remains unknown, the token is rejected. The cache is per API process and per configured URL, so a rotation should publish overlapping keys for at least the cache interval and allow all instances to refresh. The permission is always checked against signed claims, not browser input.
+
+The verifier requires numeric `iat` and `exp`, validates `nbf` when present, applies the existing bounded clock leeway, and rejects malformed claims, unknown/duplicate permissions, invalid signatures, issuer/audience mismatch, or a principal type other than `operator`. JWKS network unavailability returns a sanitized service-unavailable response; invalid tokens return a generic 401.
 
 ### 13.3 Operator principal contract
 
@@ -396,8 +402,8 @@ Verified tokens must carry:
 | `sub` | Non-empty operator subject |
 | `tenant_id` | Valid UUID, signed by the configured issuer |
 | `iss` | Exact configured issuer |
-| `aud` | Must include the configured API audience |
-| `iat`, `exp` | Required; bounded clock leeway; PyJWT validates `nbf` if present |
+| `aud` | Exact configured audience string; additional audiences are rejected |
+| `iat`, `exp` | Required numeric timestamps; bounded clock leeway; numeric `nbf` is validated if present |
 | `permissions` | JSON array of unique, known permission strings |
 
 Initial permission vocabulary in code (subject to owner/FORGE review before route integration):
@@ -416,7 +422,7 @@ The trusted identity provider must map its own users/groups/roles to these permi
 
 ### 13.4 Ownership and integration boundary
 
-SENTINEL owns `backend/app/core/operator_auth.py`, `backend/app/core/config.py`, `backend/app/db/session.py`, `.env.example`, Compose platform environment wiring, and backend platform documentation. FORGE retains all API routes and `backend/app/main.py`; each operator route must use `require_operator_permission(...)` and use `get_operator_session` for tenant-scoped DB access. PIXEL retains `frontend/**`; its BFF must keep browser sessions server-side and obtain/use short-lived operator access tokens without browser localStorage bearer storage.
+SENTINEL owns `backend/app/core/operator_auth.py`, `backend/app/core/config.py`, `backend/app/db/session.py`, `backend/tests/platform/**`, `.env.example`, Compose platform environment wiring, `.github/workflows/**`, and backend platform documentation. FORGE retains all API routes and `backend/app/main.py`; each operator route must use `require_operator_permission(...)` and use `get_operator_session` for tenant-scoped DB access. PIXEL retains `frontend/**`; its BFF must keep browser sessions server-side and obtain/use short-lived operator access tokens without browser localStorage bearer storage. SENTINEL's frontend workflow uses only the declared PIXEL package scripts and does not modify frontend-owned files.
 
 ### 13.5 Explicit exclusions and follow-on gates
 
@@ -434,8 +440,9 @@ A later owner decision must select the identity provider/provisioning boundary a
 
 ### 13.6 Branch and verification status
 
-- Branch: `agent/sentinel-30-operator-auth-core`.
-- Base SHA: `39412674357e74922ce6537c6e134345977698b0`.
-- Runtime files are being changed only within SENTINEL-owned paths.
-- Unit-test path ownership for `backend/tests/unit/test_operator_auth.py` has been requested from orchestration because the shared agreement assigns `backend/tests/unit/**` to FORGE. No test file will be added until that ownership is recorded.
-- No application tests or CI results are claimed for this active branch yet.
+- Active branch: `agent/sentinel-30-platform-security-ci`.
+- Base SHA: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
+- Included files: provider-neutral operator verifier, fail-closed configuration, operator-scoped RLS session, dedicated platform security tests, Compose/environment wiring, frontend validation workflow, README and this workstream documentation.
+- Test path: `backend/tests/platform/test_operator_auth.py`, owned by SENTINEL under the updated coordination agreement.
+- Tests and CI: awaiting exact-head workflow verification; no repository test pass is claimed yet.
+- Frontend CI does not run on this Sentinel PR because it intentionally triggers only for `frontend/**` changes. The manual lockfile-artifact mode can be started after this workflow is merged; PIXEL must review and commit the resulting lockfile in its own branch.
