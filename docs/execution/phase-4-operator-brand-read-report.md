@@ -1,6 +1,6 @@
 # Phase 4 increment — read-only operator brand API
 
-**Status:** READY FOR REVIEW — two tenant-scoped operator brand GET routes are implemented and their exact-head Phase 1/PostgreSQL and Phase 2 CI checks pass. This is a bounded Phase 4 application increment; it does not mark Phase 4 as a whole complete.
+**Status:** **ACCEPTED / MERGED** via [PR #48](https://github.com/Praneeth0910/RelayX/pull/48). Two tenant-scoped operator brand GET routes are implemented and exact-head Phase 0/1/2 checks passed. This is a bounded Phase 4 application increment; it does not mark Phase 4 as a whole complete.
 
 ## Authorization and baseline
 
