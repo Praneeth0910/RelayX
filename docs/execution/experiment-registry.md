@@ -114,7 +114,7 @@ On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build a
 | P1-CI-007 | [51562956688](https://github.com/Praneeth0910/RelayX/actions/runs/51562956688), [51562963556](https://github.com/Praneeth0910/RelayX/actions/runs/51562963556), [51562970965](https://github.com/Praneeth0910/RelayX/actions/runs/51562970965), [51562979022](https://github.com/Praneeth0910/RelayX/actions/runs/51562979022) | Initial schema snapshot heads | Same | FAIL — compile | Duplicate module docstring invalidated placement of future import; fixed in 8346db1. |
 | P1-CI-008 | [51563098225](https://github.com/Praneeth0910/RelayX/actions/runs/51563098225) | 8a46e7c | Same | FAIL — compile | Same frozen-snapshot syntax error; corrected afterward. |
 | P1-CI-009 | [51563107555](https://github.com/Praneeth0910/RelayX/actions/runs/51563107555), [51563115677](https://github.com/Praneeth0910/RelayX/actions/runs/51563115677) | 8346db1 / 3f5bdc2 | Same | FAIL — Ruff lint | Import ordering in Alembic env and migration immutability test; corrected in 6fcbb73 and 44d2398. |
-| P1-CI-010 | [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Same | Status pending at last inspection | Run predates the final import-test commit 44d2398; rerun current branch head. |
+| P1-CI-010 | [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Same | FAIL — Ruff lint (I001) | The test import block had not yet been updated; corrected in 44d2398. |
 
 ## Phase 1 experiments — current disposition
 
@@ -133,3 +133,7 @@ On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build a
 | P1-MOD-001 | Composite ORM integrity constraints | PENDING | Timeline same-shipment FKs, ActionAttempt payload-hash FK, Consent source/message/customer FKs, conversation close and Outbox lease constraints pass metadata and PostgreSQL tests |
 
 No Phase 1 experiment is counted as passed until the current exact branch head has a green workflow and its test logs are recorded. No live TMS experiment is included in Phase 1.
+
+
+| P1-CI-011 | [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127) | 44d2398773ebc90ab4aad49c469fa2410bceced6 | Same | FAIL — Ruff format | Compile and Ruff lint passed; formatter requested a one-line Path return and a compact generator assertion. Fixed in d7bd8f7 and d908738. Migration and tests were skipped. |
+| P1-CI-012 | [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) push and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) PR | d90873889ce16c2ba4edf104c82e6e23724ba667 | Same | QUEUED at last observation | Verify compile, lint, format, migration, migration head and PostgreSQL tests on this exact latest head. |
