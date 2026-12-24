@@ -7,7 +7,6 @@ from email.utils import format_datetime
 
 import httpx
 import pytest
-
 from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import (
     TmsAuthenticationError,
