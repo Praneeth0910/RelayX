@@ -1,6 +1,6 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24  
+**Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
@@ -48,7 +48,7 @@ Phase 1 did **not** implement TMS HTTP integration, webhook or polling ingestion
 
 ## Phase 2A — read-only TMS foundation
 
-**Branch:** phase/2-tms-read-client  
+**Branch:** phase/2-tms-read-client
 **Base:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
 
 Implemented on the branch:
