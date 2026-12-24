@@ -176,3 +176,33 @@ No GitHub CI workflows or check runs were present for this phase at the time of 
 - [ ] Resolve the conversation-state vocabulary mismatch and approve the schema direction before migrations.
 
 **Recommendation: BLOCKED.** The remediation is submitted for owner review, but Phase 0 is not accepted. The owner must review ADR-002, decide whether the residual provider evidence/concurrency risks are acceptable without live A/B/C evidence, resolve the remaining state-vocabulary gap, and authorize any follow-on phase explicitly. Do not start Phase 1 or perform live TMS experiments from this report.
+
+
+## 8. Security-hardening follow-up — 2026-12-24
+
+This follow-up is being developed on `phase/0-security-hardening`, based on the merged Phase 0 baseline commit `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+
+### Changes made
+
+- `experiments/fault-proxy/fault_proxy/redaction.py`: fragment contents are replaced with `#***REDACTED***` in both normal and fallback URL parsing paths.
+- `experiments/fault-proxy/fault_proxy/proxy.py`: origin-form request targets containing `#` are rejected with HTTP 400 before upstream forwarding.
+- `experiments/fault-proxy/fault_proxy/network_guard.py`: `socket.sendmsg` explicit destinations are checked for loopback where that API exists.
+- `experiments/fault-proxy/audit_network.py`: parent and child Python probes include `sendmsg` where available; output clarifies that this is a Python-level guard, not an OS sandbox.
+- `experiments/fault-proxy/tests/test_proxy.py`: synthetic fragment-credential regression asserts redaction, rejection, no upstream forwarding, no proof creation and no canary in logs.
+- `.github/workflows/phase0-offline.yml`: cross-platform Ubuntu/Windows Python 3.11 CI runs compileall, the loopback-guarded offline suite and diff whitespace checks.
+
+### Validation state
+
+- Workflow run: [51545888619](https://github.com/Praneeth0910/RelayX/actions/runs/51545888619), initially observed IN_PROGRESS for commit `c0a7e3c95f201d88828cccf5819ab2065acb9a6a`. Refresh the run and later runs before recording final status.
+- This report does not claim the new regression or sendmsg probes passed until CI completes on the final PR head.
+- A direct local clone attempt from this execution environment failed at DNS resolution for github.com; no local test result is claimed from that attempt.
+- No live TMS calls, synthetic shipments, external writes, credentials, migrations or application implementation were used.
+
+### Remaining Phase 0 gate
+
+- Confirm green CI on Ubuntu and Windows at the exact PR head.
+- Obtain an independent review of fragment handling and sendmsg guard.
+- Resolve the conversation-state vocabulary mismatch between the partial unique active-conversation index and workflow state machine.
+- Owner accepts/revises ADR-002 and explicitly accepts deferred provider risks if A/B/C stay unrun.
+
+Phase 0 remains **IN PROGRESS / BLOCKED FOR ACCEPTANCE**. Phase 1 has not started. See [current-status.md](current-status.md), [engineering-log.md](engineering-log.md), [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [ADR-003](adr-003-offline-harness-network-boundaries.md).
