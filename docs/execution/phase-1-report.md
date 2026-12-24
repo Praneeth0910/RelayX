@@ -63,3 +63,29 @@ No benchmark result is claimed until commands run on an identified commit.
 ## Work log
 
 Initial branch created from the latest `main` on 2026-12-24. Implementation and verification entries are appended as work proceeds.
+
+
+## 7. Implementation progress — 2026-12-24
+
+### Committed foundation
+
+- Python project metadata and dependency pins.
+- Pydantic settings with a mandatory 32-character minimum JWT secret, issuer/audience validation, timezone validation and TMS rate-limit ceiling.
+- FastAPI app factory, request-ID propagation, JSON logs and credential redaction.
+- Liveness and PostgreSQL readiness endpoints.
+- Fixed-algorithm HS256 tenant JWT verification; no tenant header override or token-issuance endpoint.
+- Transaction-scoped RLS context through transaction-local set_config('relayx.tenant_id', ..., true).
+- SQLAlchemy domain models for the Phase 1 schema, including canonical conversation states, immutable Action identity fields, STARTED attempts, append-only attempt events, one-shot permits and leased outbox structures.
+- Alembic baseline with FORCE RLS policies, append-only triggers and an immutable Action-identity trigger.
+- Docker Compose with separate privileged migrations and restricted API runtime roles.
+- Unit tests and PostgreSQL integration tests for configuration, JWT, logging, health, schema and RLS.
+
+### Verification state
+
+- Initial CI run 51557046818 failed at Ruff import-order checks. Compile succeeded; migration and test steps were not reached. This is recorded as a failed attempt, not a pass.
+- Import-order fixes and the restricted database role split are committed. A fresh CI run on the newest branch head is required for migration/test evidence.
+- No migration, application behavior, tenant isolation or benchmark is considered verified until CI reports a successful run against the final branch head.
+
+### Security boundary
+
+Postgres bootstrap/migration credentials are separated from the app runtime connection. The API process receives relayx_app, which must have neither superuser nor BYPASSRLS privileges. CI asserts those flags and exercises RLS against PostgreSQL 16. SQLite is not accepted as RLS evidence.
