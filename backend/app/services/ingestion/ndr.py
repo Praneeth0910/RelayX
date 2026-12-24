@@ -1,4 +1,5 @@
 """Transactional persistence for already-authenticated, normalized NDR events."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,12 +7,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
 
 
 class VersionedNdrFingerprint(BaseModel):
@@ -22,6 +22,7 @@ class VersionedNdrFingerprint(BaseModel):
 
 class NdrIngestionCandidate(BaseModel):
     """Provider adapter supplies only verified tenant and PII-minimal fields."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
     tenant_id: UUID
     shipment_id: UUID
@@ -77,32 +78,54 @@ class NdrIdentityConflict(RuntimeError):
 
 
 def _matches(session: Session, item: NdrIngestionCandidate) -> list[NdrEvent]:
-    predicates = [NdrEvent.dedupe_fingerprint.in_([x.digest for x in item.fingerprints])]
+    predicates = [
+        NdrEvent.dedupe_fingerprint.in_([x.digest for x in item.fingerprints])
+    ]
     if item.external_ndr_id:
         predicates.append(NdrEvent.external_ndr_id == item.external_ndr_id)
-    return list(session.scalars(select(NdrEvent).where(
-        NdrEvent.tenant_id == item.tenant_id, or_(*predicates)
-    )).all())
+    return list(
+        session.scalars(
+            select(NdrEvent).where(
+                NdrEvent.tenant_id == item.tenant_id, or_(*predicates)
+            )
+        ).all()
+    )
 
 
-def _disposition(event: NdrEvent, item: NdrIngestionCandidate) -> Literal["DUPLICATE", "CONFLICT"]:
+def _disposition(
+    event: NdrEvent, item: NdrIngestionCandidate
+) -> Literal["DUPLICATE", "CONFLICT"]:
     fingerprint = event.dedupe_fingerprint in {x.digest for x in item.fingerprints}
-    external = bool(item.external_ndr_id and event.external_ndr_id == item.external_ndr_id)
+    external = bool(
+        item.external_ndr_id and event.external_ndr_id == item.external_ndr_id
+    )
     ids_compatible = not (
-        item.external_ndr_id and event.external_ndr_id
+        item.external_ndr_id
+        and event.external_ndr_id
         and item.external_ndr_id != event.external_ndr_id
     )
-    identity = (fingerprint or external) and event.shipment_id == item.shipment_id and ids_compatible
-    return "DUPLICATE" if identity and event.payload_hash == item.normalized_payload_hash else "CONFLICT"
+    identity = (
+        (fingerprint or external)
+        and event.shipment_id == item.shipment_id
+        and ids_compatible
+    )
+    return (
+        "DUPLICATE"
+        if identity and event.payload_hash == item.normalized_payload_hash
+        else "CONFLICT"
+    )
 
 
-def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngestionResult:
+def record_ndr_event(
+    session: Session, item: NdrIngestionCandidate
+) -> NdrIngestionResult:
     """Stage event, immutable receipt, and one outbox row; never commits."""
+
     if not session.in_transaction():
         raise RuntimeError("active caller transaction required")
-    tenant = session.execute(text(
-        "SELECT NULLIF(current_setting('relayx.tenant_id', true), '')"
-    )).scalar_one_or_none()
+    tenant = session.execute(
+        text("SELECT NULLIF(current_setting('relayx.tenant_id', true), '')")
+    ).scalar_one_or_none()
     if tenant != str(item.tenant_id):
         raise PermissionError("tenant differs from RLS transaction context")
     session.flush()
@@ -114,13 +137,23 @@ def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngest
         event = matches[0]
         disposition = _disposition(event, item)
     else:
-        primary = next(x for x in item.fingerprints if x.key_version == item.primary_fingerprint_key_version)
+        primary = next(
+            x
+            for x in item.fingerprints
+            if x.key_version == item.primary_fingerprint_key_version
+        )
         event = NdrEvent(
-            tenant_id=item.tenant_id, shipment_id=item.shipment_id,
-            external_ndr_id=item.external_ndr_id, dedupe_fingerprint=primary.digest,
-            fingerprint_key_version=primary.key_version, reason_code=item.reason_code,
-            attempt_no=item.attempt_no, attempted_at=item.attempted_at,
-            occurred_at=item.occurred_at, source=item.source, payload_hash=item.normalized_payload_hash,
+            tenant_id=item.tenant_id,
+            shipment_id=item.shipment_id,
+            external_ndr_id=item.external_ndr_id,
+            dedupe_fingerprint=primary.digest,
+            fingerprint_key_version=primary.key_version,
+            reason_code=item.reason_code,
+            attempt_no=item.attempt_no,
+            attempted_at=item.attempted_at,
+            occurred_at=item.occurred_at,
+            source=item.source,
+            payload_hash=item.normalized_payload_hash,
         )
         try:
             with session.begin_nested():
@@ -134,15 +167,22 @@ def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngest
             event = matches[0]
             disposition = _disposition(event, item)
     receipt = NdrIngestionReceipt(
-        tenant_id=item.tenant_id, ndr_event_id=event.id, source=item.source,
-        disposition=disposition, normalized_payload_hash=item.normalized_payload_hash,
+        tenant_id=item.tenant_id,
+        ndr_event_id=event.id,
+        source=item.source,
+        disposition=disposition,
+        normalized_payload_hash=item.normalized_payload_hash,
     )
     session.add(receipt)
     if disposition == "ACCEPTED":
         outbox = NdrIngestionOutbox(
-            tenant_id=item.tenant_id, ndr_event_id=event.id,
-            event_type="NDR_INGESTED", status="PENDING",
+            tenant_id=item.tenant_id,
+            ndr_event_id=event.id,
+            event_type="NDR_INGESTED",
+            status="PENDING",
         )
         session.add(outbox)
     session.flush()
-    return NdrIngestionResult(event.id, receipt.id, disposition, outbox.id if outbox else None)
+    return NdrIngestionResult(
+        event.id, receipt.id, disposition, outbox.id if outbox else None
+    )
