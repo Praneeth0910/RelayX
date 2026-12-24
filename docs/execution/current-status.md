@@ -1,76 +1,84 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-24  
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
 
 | Workstream | Status | Evidence |
 |---|---|---|
-| Product discovery and architecture | Documented | Existing `docs/*.md` |
-| ADR-001 domain model | Accepted design decision | One active conversation per NDR event |
-| Phase-wise execution process | Merged | PR #1 |
-| Phase 0 baseline / ADR-002 proposal | Merged to main | PR #2; merge SHA `d9a4c38652d4b804f89a67f8e8c801ede96d362f` |
-| Phase 0 offline proxy/security hardening | Merged and CI verified | PR #3; merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd` |
-| ADR-002 durable action execution | Accepted 2026-12-24 | `docs/execution/adr-002-durable-action-execution.md`; A/B/C provider experiments deferred/unverified |
-| ADR-004 conversation state vocabulary | Accepted 2026-12-24 | `docs/execution/adr-004-canonical-conversation-states.md` |
-| Backend implementation | Phase 1 in progress | Branch `phase/1-backend-foundation`; foundation implementation underway |
-| Database migrations | Phase 1 in progress | Initial Alembic baseline being implemented and verified |
-| Frontend implementation | Not started | Frontend source files remain scaffolds |
-| Evaluation harness / 300-case corpus | Not started | Dataset described in docs, not present as runnable repo data |
-| Live TMS validation A/B/C | Blocked / unverified | No live test authorization or credentials used in this workstream |
+| Phase 0 baseline and offline hardening | Accepted via offline-only exit | PR #3 and PR #4 merged to main |
+| ADR-002 — durable action execution | Accepted 2026-12-24 | Provider experiments A/B/C deferred; safeguards mandatory |
+| ADR-004 — canonical conversation states | Accepted 2026-12-24 | Nine active and three terminal states; contract tests merged |
+| ADR-005 — backend technology and tenant boundary | Accepted for Phase 1 | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1, psycopg 3, Alembic, PostgreSQL RLS |
+| Phase 1 backend foundation | In progress | Branch phase/1-backend-foundation |
+| Initial PostgreSQL migration | In progress; not verified | Frozen schema snapshot created; PostgreSQL CI still being repaired |
+| Backend unit / RLS tests | In progress; latest full run not green | Prior runs exposed issues; none counted as a full pass |
+| Frontend | Not started | Scaffold only |
+| Conversation engine / LLM | Not started | No runtime conversation implementation |
+| TMS integration / action dispatch | Not started | Explicitly excluded from Phase 1 |
+| 300-case evaluation harness | Not started | Dataset described in documents; no runnable evaluator claimed |
+| Live TMS validation A/B/C | Deferred / unverified | No live TMS calls or writes used in Phase 1 |
 
-## Current repository state
+## Repository and branch
 
-- **Main after PR #4:** `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
-- **Phase 1 branch:** `phase/1-backend-foundation`, created from that exact `main` snapshot.
-- **Merged PR:** [#3 — Phase 0 proxy hardening and canonical conversation state contract](https://github.com/Praneeth0910/RelayX/pull/3).
-- **PR #3 tested head:** `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`.
-- **Push CI:** [51547936155](https://github.com/Praneeth0910/RelayX/actions/runs/51547936155) — Ubuntu and Windows succeeded.
-- **PR CI:** [51547940083](https://github.com/Praneeth0910/RelayX/actions/runs/51547940083) — Ubuntu and Windows succeeded.
-- The Phase 0 security-hardening branch was merged with squash; its changes are now in `main`.
+- **Main base for Phase 1:** ce3798fc761cce5a46e14a0ddb3012be12cd9f13.
+- **Working branch:** phase/1-backend-foundation.
+- **Work is not merged:** Phase 1 has no PR yet. Do not treat the branch as accepted.
+- **Phase 1 report:** [phase-1-report.md](phase-1-report.md).
+- **Technology decision:** [ADR-005](adr-005-backend-foundation-technology.md).
+- **Accepted execution contract:** [ADR-002](adr-002-durable-action-execution.md).
+- **Accepted conversation lifecycle:** [ADR-004](adr-004-canonical-conversation-states.md).
 
-## What is complete
+## Implemented on the Phase 1 branch (not yet fully verified)
 
-- Repository and experiment-harness baseline was documented.
-- ADR-002 conservative durable-action proposal was published; it is not yet accepted.
-- Proxy now rejects fragment-bearing request targets and redacts their contents in evidence.
-- Proxy redaction tests cover synthetic query/header/fragment credential canaries.
-- Python offline network audit checks DNS, bind, connect, connect_ex, sendto and sendmsg where available, including instrumented child Python processes.
-- Python guard limitations are explicitly documented; it is not an OS-level sandbox.
-- Canonical conversation statuses are aligned across the schema draft, workflow, diagrams and Ops Console.
-- ADR-004 defines nine non-terminal and three terminal conversation states; Action uncertainty remains a separate lifecycle.
-- A documentation contract validator and unit tests catch schema/workflow status drift.
-- Cross-platform CI is in place for compile, documentation tests, status validation, offline proxy tests and whitespace checks.
-- Engineering log, experiment registry, benchmark register, current status and Phase 0 report are maintained.
+- Python backend package metadata and dependency configuration.
+- FastAPI app factory, typed Pydantic settings and startup validation.
+- Fixed-algorithm HS256 JWT verification with issuer/audience checks; no caller-selected tenant header and no token-issuance endpoint.
+- Request ID handling, JSON logging and credential/sensitive request-data redaction.
+- PostgreSQL SQLAlchemy models and tenant-scoped transaction context through transaction-local set_config('relayx.tenant_id', ..., true).
+- Liveness and database-readiness endpoints plus tenant-scoped self-inspection.
+- PostgreSQL RLS policies with ENABLE + FORCE, a restricted runtime relayx_app role, and a separate privileged migration role.
+- Initial Alembic baseline with append-only triggers, immutable Action identity guard and durable Action/Attempt/Permit/Outbox structures.
+- Docker Compose, environment example, Makefile and CI.
+- Frozen schema snapshot backend/app/db/migrations/phase1_schema.py; revision 0001 imports this snapshot instead of mutable live ORM metadata.
+- Tests for migration immutability, tenant isolation, request/logging/auth and ORM constraint contracts.
 
-## Final PR #3 verification snapshot
+These are branch contents. The migration, PostgreSQL RLS behavior and test suite are **not accepted as working** until CI passes on the reviewed final head.
 
-At tested head `727d2d9c6d13820f6d31b08238fe2cd78b4c777f`, on both Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9:
+## Current verification state
 
-- Compileall: PASS.
-- Documentation contract tests: 4/4 passed.
-- Direct conversation status validator: PASS (9 active / 3 terminal).
-- Offline proxy/network-audit tests: 20/20 passed.
-- Observed network hosts: `127.0.0.1`, `::1` only.
-- `sendmsg`: enabled and tested on Ubuntu; unavailable on Windows.
-- `git diff --check origin/main...HEAD`: PASS.
-- Proxy test runtime: 9.997s Ubuntu; 12.198s Windows.
+Recent CI has repeatedly exposed real issues. Failed runs remain recorded in the engineering log and experiment registry; they are not hidden or counted as passes.
 
-These are offline correctness tests. They are not application performance benchmarks, live TMS sandbox evidence, staging evidence, or production results.
+- The last completed failures include Ruff import/format errors and a Python compilation error in the first version of the frozen migration snapshot.
+- The snapshot syntax and identified import-order issues have since been corrected in later commits.
+- A new workflow was triggered for the import-order correction; the latest branch head advanced after that trigger. A fresh run against the exact latest head is required.
+- PostgreSQL migration, migration-head idempotence, the expanded unit suite and RLS tests are still pending a green run on the latest head.
 
-## Phase 0 disposition — accepted offline-only exit
+## Phase 0 provider-risk disposition
 
-The owner approved ADR-002 and ADR-004 on 2026-12-24 and explicitly deferred TMS experiments A/B/C for the initial build. Provider idempotency, payload-conflict and concurrency semantics remain UNVERIFIED. The residual-risk decision is recorded in ADR-002 and the Phase 0 report. No live TMS write is authorized by this decision.
+The owner explicitly deferred P0-TMS-A/B/C for the initial build. The following remain UNVERIFIED: provider idempotency scope/TTL, changed-payload conflict handling, concurrent duplicate behavior, retryable status codes and correlation/freshness of reconciliation evidence.
 
-## Phase 1 — Backend foundation
+Mandatory controls from ADR-002:
+1. At most one TMS write in flight per shipment.
+2. Persist immutable action identity and exact protected payload.
+3. Persist a STARTED attempt and one-shot dispatch permit before any network I/O.
+4. Ambiguous writes become UNKNOWN_OUTCOME and require reconciliation or HUMAN_REVIEW.
+5. Never blindly retry an ambiguous write or mint a new idempotency key for the same logical action.
 
-**Authorized and in progress.** Branch: `phase/1-backend-foundation`, based on main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
+No Phase 1 test may contact the TMS sandbox or perform any TMS write.
 
-Phase 1 is implementing configuration, logging/request correlation, PostgreSQL access, versioned migrations, tenant JWT context + database RLS, health/readiness, setup files and automated tests. See [phase-1-report.md](phase-1-report.md).
+## Phase 1 acceptance gate — open
 
-No live TMS calls, synthetic shipments or customer data are used in Phase 1.
+Phase 1 is not ready for review until all of the following pass on one identified branch head:
 
-## Next phase
+1. Clean dependency install, compile, Ruff lint and Ruff format.
+2. Fresh PostgreSQL 16 database migrates from empty state to Alembic head.
+3. Re-running Alembic upgrade leaves the database at the same head with no errors.
+4. Unit and PostgreSQL integration tests pass, including RLS cross-tenant read/write and connection-pool context reset.
+5. Runtime role is verified NOSUPERUSER and NOBYPASSRLS; the app does not connect as the database bootstrap/migration administrator.
+6. Sensitive-data canary tests pass.
+7. Phase 1 report, engineering log, experiment registry and benchmark register contain the exact SHA, commands, outcomes, counts, durations and limitations.
+8. Independent review is recorded and a PR is opened for owner review.
 
-**Phase 1 — Backend foundation is NOT STARTED.** It must not begin until the Phase 0 architecture/ADR acceptance gate is recorded. The Phase 1 branch must be created from the latest accepted `main`, with a fresh phase report, test evidence, and PR.
+Phase 2 must not start until you review and accept Phase 1. No migrations or code from this branch have been merged into main.
