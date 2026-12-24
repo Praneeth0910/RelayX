@@ -4,7 +4,7 @@
 - **Branch:** `phase/0-baseline-architecture-freeze`
 - **Base commit:** `10182b56951804779bcc4bb9d4e9a63ebaab9474` (merged PR #1 on `origin/main`)
 - **Initial report commit:** `eab7183fb51cf3177243e66529e0e1bee794d460`
-- **Pull request:** Draft PR publication status and link are recorded in the remediation verification below.
+- **Pull request:** Draft PR was not created: GitHub MCP has no create operation, the attached GitHub page requires sign-in, and `gh` is unavailable. The branch is pushed; [open the exact compare view to create the draft PR](https://github.com/Praneeth0910/RelayX/compare/main...phase/0-baseline-architecture-freeze?expand=1).
 - **Owner authorization:** “authorize Phase 0 reconnaissance and offline validation only”
 - **Scope boundary:** No production implementation, no TMS network calls or writes, and no synthetic shipment creation.
 
@@ -102,6 +102,8 @@ The harness wrapper itself prints `Harness verification passed cleanly (zero liv
 
 The Phase 0 branch contains the fault-proxy sources and regression tests; the rest of the offline scripts test suite remains isolated on the experiment branch. The full-suite candidate was a detached worktree at experiment source commit `da71c96c36ba02819b52195f991b5b8bfc9f2906`, overlaid with the four remediation files from this branch: `fault_proxy/redaction.py`, `tests/test_proxy.py`, `fault_proxy/network_guard.py`, and `audit_network.py`. No live scripts were invoked.
 
+The tested remediation source revision is [`aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea`](https://github.com/Praneeth0910/RelayX/commit/aa05e3c43e0bcb8bd6e2d1152e1d3518d157f9ea), pushed to [the Phase 0 branch](https://github.com/Praneeth0910/RelayX/tree/phase/0-baseline-architecture-freeze).
+
 | Exact invocation | Result |
 |---|---|
 | `python experiments\fault-proxy\audit_network.py` from the Phase 0 branch | Exit `0`; **19 tests**, 0 failures/errors; synthetic parent/child probes reject non-loopback DNS and socket operations; observed only `127.0.0.1` and `::1`. |
@@ -122,6 +124,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $candidate 'exper
 python (Join-Path $candidate 'experiments\fault-proxy\audit_network.py') --experiments-root (Join-Path $candidate 'experiments')
 git worktree remove --force $candidate
 ```
+
+One earlier execution of `verify-harness.ps1` exited `1` when the existing Windows multiprocess rate-limiter test encountered a transient `PermissionError` writing its lock file. No code changed; the identical command passed on immediate rerun with the results above.
 
 ## 4. ADR-002 recommendation
 
