@@ -114,6 +114,11 @@ def test_script_detection_preserves_supported_scripts(value, expected) -> None:
         "संदेश मत भेजो",
         "message mat karo",
         "band karo",
+        "ab message mat bhejo",
+        "ab msg mat bhejna",
+        "message bhejna band karo",
+        "எனக்கு செய்தி அனுப்ப வேண்டாம்",
+        "செய்தி அனுப்புவதை நிறுத்துங்கள்",
         "செய்தி அனுப்பாதீர்கள்",
         "இனி செய்தி அனுப்ப வேண்டாம்",
     ],
@@ -403,3 +408,38 @@ def test_structured_extraction_rejects_unknown_fields_and_bad_pincode() -> None:
         )
     with pytest.raises(ValidationError):
         AddressCorrectionFields(pincode="1234")
+
+
+def test_extraction_normalizes_language_and_slot_aliases() -> None:
+    value = ConversationExtraction.model_validate(
+        {
+            "language": "Tamil",
+            "script": "TAMIL",
+            "intent": "REATTEMPT_REQUEST",
+            "confidence": 0.9,
+            "fields": {
+                "reattempt_date": "2026-12-26",
+                "reattempt_slot": "AFTERNOON",
+                "preferred_language": "Hindi",
+            },
+        }
+    )
+    assert value.language is SupportedLanguage.TAMIL
+    assert value.fields.reattempt_slot is ReattemptSlot.AFTERNOON
+    assert value.fields.preferred_language is SupportedLanguage.HINDI
+
+
+def test_action_pending_never_reemits_action_ready() -> None:
+    decision = evaluate_conversation(
+        context(
+            NdrReasonCode.FUTURE_DELIVERY_REQUESTED.value,
+            allowed=frozenset({ActionType.REATTEMPT}),
+            confirmation=True,
+            status=ConversationStatus.ACTION_PENDING,
+        ),
+        extraction(CustomerIntent.REATTEMPT_REQUEST),
+        now=NOW,
+    )
+    assert decision.kind is DecisionKind.ACTION_IN_PROGRESS
+    assert decision.action_ready is False
+    assert decision.next_status is ConversationStatus.ACTION_PENDING
