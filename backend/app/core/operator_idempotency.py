@@ -197,9 +197,7 @@ def sanitize_replay_projection(
     if "human_owned" in clean and not isinstance(clean["human_owned"], bool):
         raise OperatorIdempotencyError("Replay projection human_owned must be boolean")
     for key in ("status", "outcome"):
-        if key in clean and (
-            not isinstance(clean[key], str) or len(clean[key]) > 80
-        ):
+        if key in clean and (not isinstance(clean[key], str) or len(clean[key]) > 80):
             raise OperatorIdempotencyError(f"Replay projection {key} must be a bounded string")
     clean["schema_version"] = response_version
     try:
@@ -272,7 +270,9 @@ def begin_operator_idempotency(
         else OperatorPermission.CONVERSATION_RELEASE
     )
     if required_permission not in principal.permissions:
-        raise OperatorIdempotencyStateError("Operator principal lacks permission for this operation")
+        raise OperatorIdempotencyStateError(
+            "Operator principal lacks permission for this operation"
+        )
     raw_conversation_id = request_payload.get("conversation_id")
     if not isinstance(raw_conversation_id, str):
         raise OperatorIdempotencyError("request_payload must include conversation_id")
