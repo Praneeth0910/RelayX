@@ -237,13 +237,20 @@ class TmsClient:
                             declared_length = int(content_length)
                         except ValueError:
                             declared_length = None
-                        if declared_length is not None and declared_length > self._max_response_bytes:
-                            raise TmsProtocolError("TMS response exceeded the configured size limit")
+                        if (
+                            declared_length is not None
+                            and declared_length > self._max_response_bytes
+                        ):
+                            raise TmsProtocolError(
+                                "TMS response exceeded the configured size limit"
+                            )
 
                     body = bytearray()
                     for chunk in response.iter_bytes():
                         if len(body) + len(chunk) > self._max_response_bytes:
-                            raise TmsProtocolError("TMS response exceeded the configured size limit")
+                            raise TmsProtocolError(
+                                "TMS response exceeded the configured size limit"
+                            )
                         body.extend(chunk)
             except httpx.RequestError as exc:
                 if attempt_index + 1 >= policy.max_attempts:
