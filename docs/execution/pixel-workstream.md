@@ -10,7 +10,7 @@
 - **PR #40 synchronization commit:** `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; main `02029fce...` was first parent, previous PIXEL head `c7d9fb4...` second parent.
 - **PR #41 synchronization commit:** `73ba4857cfb302286b90bd88a767baee154e612f`; main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` is first parent, previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` second parent.
 - **PR #42 synchronization commit:** `84c241110a4264036ac47287a03ee593c9362084`; main `57dec4261e16d93d4922babd9704501c7f160de1` is first parent, previous PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` second parent.
-- **Current branch head before this record refresh:** `84c241110a4264036ac47287a03ee593c9362084` (19 commits ahead / 0 behind main; exact merge base).
+- **Current branch head before this record refresh:** `b9f295444e844ddf9dfd9a9dcc573655aba8e650` (20 commits ahead / 0 behind main; exact merge base).
 
 This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
 
@@ -137,17 +137,23 @@ The hosted candidate run is now the only immediate dependency: the workflow exis
 
 ### FORGE — issue #27
 
-- Active branch observed: `agent/forge-27-conversation-engine`, latest checked head `8d44a6efcf249387b917e05e387bc22917ce5339`. Against current main `57dec4261e16d93d4922babd9704501c7f160de1`, compare is **66 ahead / 5 behind**, merge base `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`. FORGE still needs to merge PR #42's three orchestrator docs normally before its final CI head.
-- Address PII boundary, redaction provenance, model-classified OPT_OUT suppression and exact-pincode binding corrections are reflected in the branch. The previously missing Pydantic `ValidationError` test import is present.
-- Exact-head Phase 1 [run #51639099218](https://github.com/Praneeth0910/RelayX/actions/runs/51639099218) and Phase 2 [run #51639099223](https://github.com/Praneeth0910/RelayX/actions/runs/51639099223) both failed at Ruff before the full unit/safety/TMS suites ran. The recorded diagnostics are 10 Ruff errors: I001 import-order findings in seven files, one unused `ReplyTemplate` import (F401), and two undefined `ExtractedFields` references (F821). No Phase 4 test counts or pass are claimed. The orchestrator has received the exact list in [#27 comment #8041856039](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041856039).
+- Active branch observed: `agent/forge-27-conversation-engine`, latest checked head `1106437941d318eebc1c934e71712b6c62707951`. Against current main `57dec4261e16d93d4922babd9704501c7f160de1`, compare is **67 ahead / 5 behind**, merge base `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`. FORGE still needs to merge PR #42's three orchestrator docs normally before its final CI head.
+- Address PII boundary, redaction provenance, model-classified OPT_OUT suppression and exact-pincode binding corrections are reflected in the branch. The previously missing Pydantic `ValidationError` import is no longer reported by Ruff.
+- Latest exact-head Phase 1 [run #51639663297](https://github.com/Praneeth0910/RelayX/actions/runs/51639663297) and Phase 2 [run #51639663219](https://github.com/Praneeth0910/RelayX/actions/runs/51639663219) both fail at Ruff before the full unit/safety/PostgreSQL/TMS suites run. The 10 previous findings have narrowed to **five I001 import-order errors** in:
+  - `backend/app/services/conversations/templates.py`
+  - `backend/tests/safety/test_conversation_safety.py`
+  - `backend/tests/unit/test_conversation_core.py`
+  - `backend/tests/unit/test_conversation_templates.py`
+  - `backend/tests/unit/test_llm_boundary.py`
+  The previous F401/F821 findings are no longer reported. PIXEL posted the updated finding in [#27 comment #8042033010](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8042033010). No Phase 4 test counts or pass are claimed; no Forge PR is open.
 - FORGE's bounded Phase 4 remains pure-core. Customer/operator routes, migrations, live providers, customer messages and TMS writes remain gated. The API proposal records `updated_at` as informational, row-lock claim/release semantics, stable timeline ordering and unavailable metrics until authoritative evidence exists.
 
 ### PIXEL — issue #28
 
-- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `84c241110a4264036ac47287a03ee593c9362084`, **19 commits ahead / 0 behind** main `57dec4261e16d93d4922babd9704501c7f160de1`.
-- Six Playwright cases are authored, including customer/operations navigation isolation and document-level overflow checks. They are not yet executed.
-- The README contains the workflow-dispatch inputs and artifact review sequence.
-- No package-lock, hosted candidate artifact, frontend CI run or PIXEL PR exists.
+- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `b9f295444e844ddf9dfd9a9dcc573655aba8e650`, **20 commits ahead / 0 behind** main `57dec4261e16d93d4922babd9704501c7f160de1`.
+- Backend Phase 1 [run #51639616403](https://github.com/Praneeth0910/RelayX/actions/runs/51639616403) and Phase 2 [run #51639616371](https://github.com/Praneeth0910/RelayX/actions/runs/51639616371) completed successfully on this exact PIXEL SHA. These were backend workflows triggered by changes under docs/execution; they are not frontend acceptance checks.
+- Six Playwright cases and nine unit/component cases are authored, including customer/operations navigation isolation and document-level overflow checks. They remain NOT RUN.
+- The README contains the workflow-dispatch inputs and artifact review sequence. No package-lock, hosted candidate artifact, frontend validation run or PIXEL PR exists.
 
 ## 7. PIXEL consumer review of the API v1 shape
 
