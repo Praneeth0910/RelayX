@@ -24,7 +24,7 @@
 
 ## Repository and merge state
 
-- **Current main:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
+- **Current main:** 013c600637d5358affe3b3bb0e68d672abf4c657 (includes five documentation-only follow-up commits after Phase 1 merge).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -75,6 +75,7 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 ## Current Phase 2A verification
 
 - **Tested code head:** 5a7b0571079ac27492baf9caaa2a900a1a375bc5.
+- **CI:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — 59 passed, 1 warning; compile/Ruff/diff-check all PASS.
 - **CI:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — SUCCESS.
 - Compile, Ruff lint, Ruff format and full-history diff-check: PASS.
 - Contract + backend unit tests: 59 passed, 1 warning, 0 failures/errors in 0.76s.
