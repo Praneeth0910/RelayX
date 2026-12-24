@@ -81,6 +81,8 @@ def test_turn_processor_short_circuits_stop_before_model_call() -> None:
     assert not result.interpreter_used
     assert result.decision.kind is DecisionKind.SUPPRESS_OUTBOUND
     assert result.decision.suppress_outbound
+    assert result.state_transition_from is None
+    assert result.state_transition_to is None
 
 
 def test_turn_processor_short_circuits_human_owned_conversation() -> None:
@@ -112,3 +114,17 @@ def test_turn_processor_fails_closed_when_provider_output_is_invalid() -> None:
     assert result.extraction is None
     assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
     assert result.decision.action_ready is False
+
+
+def test_inbound_reply_exposes_canonical_entry_transition_for_persistence() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(status=ConversationStatus.CONTACT_PENDING),
+        "நாளை டெலிவரி செய்ய முடியுமா?",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="ta",
+        now=NOW,
+    )
+    assert result.state_transition_from is ConversationStatus.CONTACT_PENDING
+    assert result.state_transition_to is ConversationStatus.ACTIVE
+    assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
