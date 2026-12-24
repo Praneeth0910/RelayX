@@ -47,3 +47,23 @@ test("customer shell provides keyboard skip navigation", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator("#customer-main")).toBeFocused();
 });
+
+test("customer and operations navigation stay isolated without viewport overflow", async ({ page }) => {
+  await page.goto("/chat");
+  await expect(page.locator('a[href="/dashboard"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/queue"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/settings/brands"]')).toHaveCount(0);
+
+  const customerOverflowsViewport = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(customerOverflowsViewport).toBe(false);
+
+  await page.goto("/dashboard");
+  await expect(page.locator('a[href="/chat"]')).toHaveCount(0);
+
+  const operationsOverflowsViewport = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(operationsOverflowsViewport).toBe(false);
+});

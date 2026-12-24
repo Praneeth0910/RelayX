@@ -22,7 +22,13 @@ The operations shell is available at /dashboard; the customer-facing foundation 
 
 This milestone is intentionally a **non-connected preview**. It does not authenticate operators or customers, fetch operational records, or call backend APIs. The preview notice is deliberate and must remain until the separately approved runtime contracts are implemented.
 
-Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The M1 branch is still waiting for its hosted-runner lockfile candidate; do not hand-create or hand-edit the lockfile.
+Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install.
+
+The `Frontend validation` workflow is now available on `main` after SENTINEL PR #40. To generate the M1 candidate, dispatch that workflow from `main` with:
+- `source_ref=agent/pixel-28-frontend-foundation`
+- `generate_lockfile=true`
+
+The run uploads `relayx-frontend-package-lock-candidate` for three days. Review the artifact ZIP and generated `frontend/package-lock.json`, then commit the file on the PIXEL branch. The candidate workflow does not run the validation job. Do not hand-create or hand-edit the lockfile.
 
 ## Quality checks
 
