@@ -15,7 +15,7 @@
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
-| Phase 2B ingestion contract preflight | IN PROGRESS — DESIGN ONLY | Branch `phase/2b-ingestion-contracts`; ADR-007 proposed; runtime remains blocked on provider evidence and owner decisions |
+| Phase 2B durable NDR ingestion core | IN PROGRESS — IMPLEMENTATION / PR REVIEW | Owner approved ADR-007 after PR #7 merge; branch `phase/2b-durable-ingestion-core`; migration, versioned tenant-scoped fingerprints, append-only receipts and NDR outbox implemented; PR #8 CI/review pending |
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
@@ -24,14 +24,16 @@
 
 ## Repository and merge state
 
-- **Current main:** `4910d726f3f2b7335f4f082a02c73d4001462c48` (PR #6 merge commit).
+- **Current main:** `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7` (PR #7 merge commit; PR #6 remains its first parent).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
 - **Phase 1 verification:** [Phase 1 push CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), [PR CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), [Phase 0 regression CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) — all succeeded.
 - **Phase 2A PR:** [#6](https://github.com/Praneeth0910/RelayX/pull/6) merged on 2026-12-24. Merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48` is the main ref and has PR head `67ad00db59b7b3a6971281017f6be0bd2504f1d9` as second parent.
 - **Merge-triggered validation:** Phase 2 push [51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688), Phase 2 PR [51574002529](https://github.com/Praneeth0910/RelayX/actions/runs/51574002529), Phase 1 PR [51574002511](https://github.com/Praneeth0910/RelayX/actions/runs/51574002511), and Phase 0 PR [51574002517](https://github.com/Praneeth0910/RelayX/actions/runs/51574002517) all succeeded. The Phase 2 contract job ran 59 tests with one warning and zero failures.
-- **Current work branch:** `phase/2b-ingestion-contracts`, branched from the Phase 2A merge commit. This branch contains design/preflight documentation only; no runtime ingestion code.
+- **Phase 2B design PR:** [#7](https://github.com/Praneeth0910/RelayX/pull/7) merged on 2026-12-24 at 11:31:41 UTC; merge commit `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`.
+- **Current implementation branch:** `phase/2b-durable-ingestion-core`, based on that merge commit; code commit before the documentation refresh was `c36b9960e9ae07baae026ccdbb54bcf9b8720b2a`.
+- **Implementation PR:** PR #8 will carry the durable core, docs and evidence; its final head/CI status will be added after validation.
 
 ## Phase 1 delivered
 
@@ -64,7 +66,7 @@ Implemented on the branch:
 
 No live TMS request, key, synthetic shipment, webhook registration, database ingestion or write is used.
 
-## Known blockers before Phase 2B ingestion
+## Provider-facing gates before enabling webhook and polling adapters
 
 1. Webhook authentication/signature mechanism, tenant binding, event ID and replay semantics are not established.
 2. Tenant.tms_secret_ref exists, but a trusted secret resolver/KMS interface is not implemented.
@@ -83,14 +85,15 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 - Security contracts: HTTPS-only origin, no URL credentials/path/query/fragment, redirects disabled, explicit Bearer header, bounded 2 MiB response body, PII-dropping DTOs, sanitized errors, HTTPX AWB/key log suppression.
 - Runtime guarantees not established: provider schema completeness, real TMS rate behavior, multi-process rate coordination, webhook authentication and stable event identity. No live TMS call was made.
 
-**Phase 2A disposition: ACCEPTED / MERGED by owner PR #6.** Phase 2B design preflight is in progress on `phase/2b-ingestion-contracts`; runtime ingestion remains blocked on provider/owner gates documented in ADR-007.
+**Phase 2A disposition: ACCEPTED / MERGED by owner PR #6.** PR #7 merged the Phase 2B design preflight. The owner subsequently approved ADR-007 and authorized the internal Phase 2B persistence core. Provider-facing ingress remains gated by the unresolved items below.
 
-## Phase 2B design preflight
+## Phase 2B implementation and source-adapter gates
 
-- Proposed contract: [ADR-007](adr-007-ndr-ingestion-contract.md).
-- Preflight findings: [Phase 2B report](phase-2b-preflight-report.md).
-- Key issues: webhook trust and tenant binding are unverified; `ndr_id` stability and fallback identity semantics are unverified; tenant secret resolver is absent; `outbox_events` cannot represent NDR ingestion under its current action/message XOR constraint; page-number pagination has no proven snapshot/watermark semantics; rate limiting is process-local.
-- Phase 2B implementation, migration, webhook enablement and poller scheduling remain blocked until these are resolved or a bounded residual risk is explicitly approved. No live TMS calls or writes are authorized by this design branch.
+- Accepted contract: [ADR-007](adr-007-ndr-ingestion-contract.md); preflight evidence: [Phase 2B report](phase-2b-preflight-report.md); implementation details: [Phase 2B core report](phase-2b-core-report.md).
+- PR #7 is merged into main. Owner approval authorizes the internal persistence slice only.
+- PR #8 adds a fingerprint-key version, append-only receipt ledger, dedicated NDR ingestion outbox, RLS policies, least-privilege grants, identity helpers and transaction-owned persistence service. The existing action/message outbox is unchanged.
+- Webhook authentication/tenant binding/replay; provider ndr_id stability; trusted secret resolution; raw-payload/PII retention; polling snapshot/completeness; and cross-process rate limiting remain gates before provider-facing adapters can be enabled.
+- No webhook route, poller, live TMS call, API credential, customer message or TMS write is introduced by this implementation slice.
 
 ## Phase 3+ dependencies
 

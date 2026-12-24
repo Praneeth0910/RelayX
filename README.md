@@ -12,16 +12,17 @@ Phase 0 and Phase 1 are accepted and merged. Phase 1 established the FastAPI bac
 
 **Phase 2A — read-only TMS transport is accepted and merged** in [PR #6](https://github.com/Praneeth0910/RelayX/pull/6), merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48`. Merge-triggered Phase 2, Phase 1 and Phase 0 workflows passed; the Phase 2 contract suite reports 59 passing tests, one non-blocking warning, and no failures in [run 51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688).
 
-**Phase 2B — webhook trust and persistent NDR ingestion** has started with a design preflight on `phase/2b-ingestion-contracts`. Runtime ingestion remains blocked while provider authentication, event identity, tenant-secret resolution, PII retention, polling completeness and distributed rate limiting are unverified. No webhook route or poller is enabled.
+**Phase 2B — durable NDR ingestion core** is owner-approved and under implementation on `phase/2b-durable-ingestion-core`, following review of ADR-007 and merge of design PR #7 at `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`. The first slice adds versioned tenant-scoped fingerprints, append-only source receipts, a dedicated NDR ingestion outbox, RLS, and a transaction-owned persistence service. Provider-facing webhook and polling adapters remain disabled until their authentication, trusted tenant binding, replay, identity, retention, polling-completeness and distributed-throttling contracts are verified.
 
 - [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
 - [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
 - [ADR-006 — read-only TMS boundary](docs/execution/adr-006-read-only-tms-client.md)
 - [Phase 2B preflight report](docs/execution/phase-2b-preflight-report.md)
-- [ADR-007 — proposed ingestion trust/identity contract](docs/execution/adr-007-ndr-ingestion-contract.md)
+- [Phase 2B durable ingestion core report](docs/execution/phase-2b-core-report.md)
+- [ADR-007 — accepted core contract and gated provider adapters](docs/execution/adr-007-ndr-ingestion-contract.md)
 - [Backend setup and security boundaries](backend/README.md)
 
-Phase 1's restricted PostgreSQL runtime role and separate migration role remain the persistence boundary. TMS provider experiments A/B/C remain deferred and unverified under ADR-002. Phase 2B is design-only until provider contracts and owner decisions satisfy ADR-007.
+Phase 1's restricted PostgreSQL runtime role and separate migration role remain the persistence boundary. TMS provider experiments A/B/C remain deferred and unverified under ADR-002. Phase 2B core implementation does not imply live TMS access, webhook registration, polling activation, customer messaging, or TMS writes.
 
 ## Evidence baseline
 

@@ -1,18 +1,18 @@
 # ADR-007 — Webhook Trust, NDR Event Identity, and Durable Ingestion
 
-- **Status:** PROPOSED — Phase 2B design preflight only; not accepted for runtime implementation
+- **Status:** ACCEPTED FOR INTERNAL PHASE 2B CORE — provider-facing webhook/poll adapters remain gated
 - **Date:** 2026-12-24
 - **Related:** ADR-002, ADR-004, ADR-005, ADR-006, `docs/tms-integration-spec.md`, `docs/database-schema.md`
 
 ## Context
 
-PR #6 merged the read-only TMS transport and offline contract suite. It provides GET-only NDR page, shipment snapshot, and pincode methods with bounded retries, pagination guards, a process-local per-key limiter, PII-minimal DTOs, and a bounded response body. It does not implement webhooks, persistent polling, secret resolution, or event ingestion.
+PR #6 merged the read-only TMS transport and offline contract suite. PR #7 merged the reviewed Phase 2B design preflight into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. On 2026-12-24, the owner explicitly approved this contract and authorized implementation of the internal durable-ingestion core. It provides GET-only NDR page, shipment snapshot, and pincode methods with bounded retries, pagination guards, a process-local per-key limiter, PII-minimal DTOs, and a bounded response body. It does not implement webhooks, persistent polling, secret resolution, or event ingestion.
 
 The Phase 1 schema already contains `ndr_events`, including nullable `external_ndr_id`, a non-null `dedupe_fingerprint`, source, payload hash, and a tenant/shipment/fingerprint uniqueness constraint. It also contains `outbox_events`, but that table intentionally requires exactly one of `action_id` or `message_id`. It is therefore not a valid ingestion queue for an NDR event.
 
 The provider documentation currently establishes a page-number feed and describes a webhook endpoint, but it does not establish signature/authentication details, a stable webhook event ID, stable ordering/snapshot semantics for pagination, or replay/acknowledgement behavior. Those must not be invented.
 
-## Proposed decisions
+## Accepted core decisions and provider-specific gates
 
 ### 1. One normalized ingestion boundary
 
@@ -109,9 +109,9 @@ flowchart TD
     E --> O[Downstream ingestion worker]
 ```
 
-The diagram is a proposed design. It does not claim that a provider authenticator, cursor, tenant resolver, quarantine vault, or worker exists.
+The diagram shows the target flow. PR #8 implements only the tenant-scoped persistence transaction and its event/receipt/outbox writes. It does not implement the provider authenticator, cursor, tenant resolver, quarantine vault, source acknowledgement, webhook route, or downstream worker.
 
-## Required provider/owner answers before runtime implementation
+## Required provider/owner answers before enabling webhook or polling adapters
 
 | Gate | Evidence required | Current state |
 |---|---|---|
@@ -124,7 +124,7 @@ The diagram is a proposed design. It does not claim that a provider authenticato
 | PII retention | Approved allow-list, AWB lookup/encryption path, courier-remark handling, quarantine TTL | PROPOSED |
 | Poll completeness | Snapshot/cursor/watermark or owner-accepted bounded overlap/reconciliation contract | UNVERIFIED |
 | Shared throttling | Multi-process coordinator and single-poller lease design | NOT IMPLEMENTED |
-| Atomic queueing | New ingestion outbox schema, tenant RLS, grants, transaction/replay tests | NOT IMPLEMENTED |
+| Atomic queueing | New ingestion outbox schema, tenant RLS, grants, transaction/replay tests | IMPLEMENTED IN PR #8 — CI pending |
 
 ## Acceptance tests required
 
@@ -137,9 +137,17 @@ The diagram is a proposed design. It does not claim that a provider authenticato
 - Pagination mutation/snapshot tests demonstrate the stated completeness bound. If the provider offers no stable cursor, the residual loss risk is quantified and explicitly accepted before enabling polling.
 - Multi-process shared rate-limit tests demonstrate that total requests across workers stay below the per-key provider ceiling.
 
+## Owner authorization and implementation scope — 2026-12-24
+
+The owner reviewed ADR-007 and explicitly authorized Phase 2B implementation. The authorization covers the internal durable-ingestion core: version-aware tenant-scoped identity helpers, an append-only observation receipt ledger, a dedicated NDR ingestion outbox, tenant RLS and least-privilege grants, and a transaction-owned persistence service. This implementation is isolated on phase/2b-durable-ingestion-core and submitted as PR #8.
+
+The authorization does not establish any provider-specific fact in the unanswered-gates table. Provider adapters must remain disabled until their external contract and security evidence are supplied and tested. The persistence service may only be called after a trusted adapter authenticates the source, resolves tenant binding, normalizes allow-listed fields, and matches the shipment. The caller owns transaction commit; source acknowledgement or poll checkpoint advancement must happen only after commit.
+
 ## Consequences and gate
 
-- Phase 2B implementation is **BLOCKED** until provider-dependent gates are evidenced or the owner explicitly accepts a bounded residual risk in writing.
-- This ADR authorizes design and offline contract preparation only. It does not authorize live TMS calls, webhook registration, synthetic shipment creation, production credentials, customer messages, or TMS writes.
+- **Internal core:** authorized and implemented in PR #8; acceptance depends on PostgreSQL migration, RLS, idempotency, conflict, append-only receipt, unit and CI checks.
+- **Webhook adapter:** BLOCKED pending provider authentication/signature, replay/acknowledgement and trusted endpoint-to-tenant evidence. No public route is exposed.
+- **Polling adapter:** BLOCKED pending a provider-backed stable cursor/snapshot or a measured, owner-accepted completeness bound; shared per-key rate limiting and a single-poller lease are also required.
+- **Secret resolution and PII retention:** remain open provider/security gates. No plaintext secrets or raw payload storage are introduced by the core.
+- This ADR does not authorize live TMS calls, webhook registration, synthetic shipment creation, production credentials, customer messages, or TMS writes.
 - Phase 3 remains the first write-capable phase and must satisfy ADR-002.
-- Review this proposal with the owner and update the decisions/unknowns before writing the Phase 2B migration or enabling either ingestion source.

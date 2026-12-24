@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. Phase 2B design preflight is now in progress on `phase/2b-ingestion-contracts`. Runtime ingestion remains blocked pending the contract and security gates in ADR-007.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2A — read-only TMS transport was accepted and merged through PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`; merge-triggered Phase 2/1/0 CI passed. PR #7 merged the Phase 2B preflight into main at `12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7`. The owner reviewed and approved ADR-007 on 2026-12-24. The internal durable-ingestion core is in progress on `phase/2b-durable-ingestion-core`; provider-facing webhook/poll adapters remain disabled pending external contract evidence.
 
 ## 1. Execution model
 
@@ -47,7 +47,7 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 - Owner accepted ADR-002 and ADR-004 on 2026-12-24. Provider experiments A/B/C are explicitly deferred for the initial build; their guarantees remain unverified and must not be assumed.
 - Keep one TMS write in flight per shipment; never blindly retry ambiguous outcomes; keep same-key retry disabled until provider semantics are verified. Any future Experiment A retry requires separate scoped authorization.
 - Phase 1 now implements the durable Action/Attempt/Permit/Outbox schema and tenant RLS baseline. Runtime dispatch remains Phase 3.
-- Phase 2 must keep the first TMS client read-only. Webhook authentication/event identity, secret resolution, PII-safe field retention, stable NDR deduplication identity and distributed rate limiting remain open before persistent ingestion or multi-replica polling.
+- Phase 2 must keep the first TMS client read-only. Webhook authentication/event identity, secret resolution, provider-confirmed identity fields, PII retention, polling completeness and distributed rate limiting remain open before provider-facing ingress or multi-replica polling. The approved internal persistence core is being implemented as a separate fail-closed layer.
 
 ## 3. Phase overview
 
@@ -170,18 +170,21 @@ Phase 2 is staged so the provider transport contract is verified offline before 
 - Per-key sliding-window tests demonstrate isolation and rolling expiry; documentation states that the limiter is process-local.
 - No TMS write method, webhook side effect or live provider call is used.
 
-### Phase 2B — Webhook trust and persistent NDR ingestion (blocked pending contract decisions)
+### Phase 2B — Durable NDR ingestion core and gated source adapters (IN PROGRESS)
 
-Do not begin this stage until the owner/engineering review resolves:
+The owner approved ADR-007 after reviewing and merging the design preflight. The internal persistence core is authorized. Provider-facing ingress remains a separate gate. Do not enable webhook or polling adapters until the owner/engineering review resolves:
 - Webhook authentication/signature, tenant binding, event ID and replay/acknowledgement semantics.
 - Trusted resolution of Tenant.tms_secret_ref from a secret manager/KMS; no plaintext credential storage.
 - Stable provider event identity and fallback dedupe fingerprint composition where ndr_id is missing/unstable.
 - Field-level raw payload handling, courier-remark redaction, AWB/customer reference encryption and retention.
-- Atomic persistence of NdrEvent + ingestion/conversation outbox intent under a tenant-scoped database transaction.
+- Atomic persistence of NdrEvent + append-only ingestion receipt + dedicated NDR ingestion outbox intent under a tenant-scoped database transaction.
 - Durable polling checkpoint/overlap strategy and interaction with webhook duplicates.
 - Shared distributed per-key rate limiting before multi-process polling.
 
 **Deliverables**
+- Version-aware tenant-scoped event identity helpers; an append-only receipt ledger; dedicated NDR ingestion outbox; tenant RLS and least-privilege grants.
+- A transaction-owned persistence service with accepted/duplicate/conflict classification and no internal commit/acknowledgement.
+- Forward migration, PostgreSQL RLS/idempotency tests, unit/model tests and Phase 2B core report.
 - Verified webhook receiver and authentication/replay tests, if provider contract supports them.
 - Polling worker with persisted checkpoint and bounded overlap.
 - Canonical normalizer/dedupe service and database repositories.
@@ -196,7 +199,7 @@ Do not begin this stage until the owner/engineering review resolves:
 - Ingestion and outbox intent are atomic; restart/checkpoint recovery is tested.
 - No customer messaging or TMS writes occur in Phase 2.
 
-**Gate:** Phase 2A accepted by owner merge of PR #6 on 2026-12-24. Phase 2B has a separate design/contract gate; Phase 3 remains the first write-capable phase and must implement ADR-002 before any TMS mutation is enabled.
+**Gate:** Phase 2A accepted by owner merge of PR #6. Phase 2B design PR #7 merged and ADR-007 approved by the owner on 2026-12-24. The internal core is under review in PR #8; provider-facing adapters remain gated by authoritative provider/security evidence. Phase 3 remains the first write-capable phase and must implement ADR-002 before any TMS mutation is enabled.
 
 ## Phase 3 — Durable TMS action execution
 
@@ -519,4 +522,15 @@ Phase 2A implementation on `phase/2-tms-read-client` passed CI run [51571877302]
 - The design proposes one canonical webhook/poll ingestion boundary, trusted tenant binding before RLS context, separate inbound webhook and outbound TMS secrets, provider-confirmed event identity with versioned HMAC fallback, PII-minimized event storage, a dedicated NDR ingestion outbox, provider-backed polling completeness, and shared per-key rate limiting.
 - Critical finding: the existing `outbox_events` table requires exactly one action or message reference and is not an ingestion queue. Reuse would violate its invariant.
 - Critical finding: page-number pagination with `next_page` is not proof of a stable snapshot/cursor. A mutable feed can skip events during a scan.
-- **Disposition:** design only. Webhook and polling workers remain empty/disabled. No model, migration, route, provider request, credential, shipment, or customer data change was made. Phase 2B runtime implementation remains BLOCKED until provider/owner gates in ADR-007 are resolved.
+- **Historical disposition:** the preflight branch was design-only and its CI did not validate runtime ingestion. PR #7 was subsequently merged and the owner approved ADR-007. Implementation now proceeds in PR #8 for the internal persistence core; provider-facing webhook and polling workers remain empty/disabled until their separate gates are resolved.
+
+
+### Phase 2B owner authorization and core implementation — 2026-12-24
+
+- PR #7 merged into main at 12f176949e3420c8e4b6f3b78cfbd3e129a3c0b7. The owner reviewed ADR-007 and explicitly authorized the Phase 2B internal persistence core.
+- Implementation branch: phase/2b-durable-ingestion-core, based on the PR #7 merge commit. PR #8 contains the implementation and tests.
+- Internal core: versioned tenant-domain-separated HMAC identity with active-key comparison; canonical normalized payload hash; NdrIngestionReceipt; dedicated NdrIngestionOutbox; migration 0002; forced tenant RLS; append-only receipt trigger; least-privilege grants; transaction-owned persistence service.
+- Existing outbox_events remains unchanged because its action/message XOR constraint is deliberate.
+- Scope excludes provider authentication, trusted endpoint/tenant resolver, secret manager, webhook route, polling worker/checkpoint, shared throttle, raw payload/quarantine, customer messages and TMS writes.
+- Provider event-ID stability, fallback canonical fields and polling completeness remain unverified. No event canonicalization tuple is declared provider-confirmed by this implementation.
+- CI and review evidence must be recorded against the exact final PR head; do not mark Phase 2B accepted until owner review/merge.
