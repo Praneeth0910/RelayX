@@ -664,3 +664,14 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **PIXEL M1:** PR #53 owner-merged to main at `23f0dd62339830c5e1715e91110f51ea21c67e16`. Post-merge main validation [#51650084739](https://github.com/Praneeth0910/RelayX/actions/runs/51650084739) passed with Node 22.16.0/npm 11.21.3, npm ci, 0 vulnerabilities, lint, typecheck, 9 unit tests, production build and 18 Playwright tests. Owner acceptance includes frontend-design skill files and root skills lock as a one-time exception; it does not generally reassign those paths to PIXEL.
 - **SENTINEL:** the operator-request idempotency store remains owner-authorized but unimplemented. Branch remains at `c82b36dbdf98a58f1397789f03dd75751f8e813f`, zero implementation commits and 50 behind main. This remains the critical dependency before FORGE can expose takeover/release HTTP routes.
 - **Roadmap:** Phases 0–3 accepted; Phase 4 partially accepted/in progress; PIXEL M1 accepted as a disconnected UI foundation only; full operations console, end-to-end orchestration, 300-case evaluation and deployment/demo phases remain incomplete. No live TMS/customer/provider effects.
+
+### 2026-12-25 00:54 IST — SENTINEL operator-request idempotency baseline synchronized and green; feature remains unimplemented
+
+- **Current main / branch:** `ba7938ad2c54d9d888c7e42b04503ac850713d52`. Existing branch `agent/sentinel-30-operator-request-idempotency` is identical to main (0 ahead / 0 behind / no changed files).
+- **Baseline Phase 1:** [#51651263304](https://github.com/Praneeth0910/RelayX/actions/runs/51651263304) — SUCCESS on exact SHA `ba7938ad2c54d9d888c7e42b04503ac850713d52`.
+- **Baseline Phase 2:** [#51651263386](https://github.com/Praneeth0910/RelayX/actions/runs/51651263386) — SUCCESS on exact SHA `ba7938ad2c54d9d888c7e42b04503ac850713d52`.
+- These are baseline regression runs only; no request-idempotency model, migration, service or feature tests are committed.
+- **Design review:** initial schema/replay proposal is #30 comment #8043754747. Follow-up review #8043833055 covers key entropy/digest, same-session caller-owned transaction semantics, PostgreSQL unique-conflict behavior, typed replay/conflict outcomes, versioned safe response projection, RLS/default grants and TTL-race tests.
+- **Next acceptance gate:** first implementation commit on the same branch; then PostgreSQL exact replay, changed-payload conflict, concurrent duplicate, rollback, tenant/operator/operation isolation, expiry/cleanup and RLS tests, followed by exact-head Phase 0/1/2.
+- No takeover/release HTTP handlers, customer-message idempotency, consent, provider delivery or external side effects are included in this authorized increment.
+
