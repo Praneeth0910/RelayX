@@ -130,12 +130,12 @@ flowchart LR
 |---|---|
 | **Rate limiting** | Global per-API-key token bucket / sliding window in Redis. Safe target **24 req/min**, hard ceiling **30 req/min**. |
 | **HTTP 429** | Honor `Retry-After` header globally across API and workers. |
-| **Transient 5xx / network errors** | Bounded exponential backoff with full jitter for reads and safe write retries. |
+| **Transient 5xx / network errors** | Reads may use bounded exponential backoff with full jitter. Ambiguous writes enter `UNKNOWN_OUTCOME`; retry only when endpoint-specific evidence proves no effect and provider retry semantics are established. |
 | **Validation 4xx** | Never retry automatically (except 429); surface actionable error or escalate to ops. |
 | **Pagination durability** | Persist `page`/`next_page` checkpoint; resume safely and deduplicate overlapping records. |
 | **Write atomicity** | Commit `Action` + `OutboxEvent` in a single PostgreSQL transaction. |
 | **Idempotency** | Same logical action always reuses the same `Idempotency-Key` and immutable `payload_hash`. |
-| **Lost response / timeout** | Transition to `UNKNOWN_OUTCOME` → `RECONCILING` via `GET /v1/shipments/{awb}` and timeline before deciding to retry or escalate. Never invent success or mint a new key. |
+| **Lost response / timeout** | Transition to `UNKNOWN_OUTCOME` → `RECONCILING` using fresh, correlated, endpoint-specific evidence before deciding to escalate. An unchanged/stale projection does not prove no effect. Never invent success or mint a new key. |
 | **Circuit breaking** | Slow polling and pause non-critical writes during sustained TMS outages; keep consent suppression active. |
 
 ## 6. Evaluation endpoints

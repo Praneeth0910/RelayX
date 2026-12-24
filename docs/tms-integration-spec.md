@@ -83,14 +83,14 @@ stateDiagram-v2
     PENDING --> DISPATCHING: worker claims outbox job
     DISPATCHING --> ACCEPTED: TMS 2xx accepted
     DISPATCHING --> REJECTED: TMS 4xx validation / business error
-    DISPATCHING --> RETRY_SCHEDULED: TMS 429 / transient 5xx
-    DISPATCHING --> UNKNOWN_OUTCOME: network timeout / connection reset
+    DISPATCHING --> RETRY_SCHEDULED: endpoint contract proves request was not applied
+    DISPATCHING --> UNKNOWN_OUTCOME: timeout / reset / malformed response / ambiguous 429 or 5xx
     RETRY_SCHEDULED --> DISPATCHING: backoff elapsed (same Idempotency-Key)
     RETRY_SCHEDULED --> HUMAN_REVIEW: retry budget exhausted
     UNKNOWN_OUTCOME --> RECONCILING: reconciliation job queries TMS state
-    RECONCILING --> ACCEPTED: TMS state reflects write
-    RECONCILING --> RETRY_SCHEDULED: TMS state unchanged; safe to retry
-    RECONCILING --> HUMAN_REVIEW: state mismatch or max reconcile attempts
+    RECONCILING --> ACCEPTED: endpoint-specific positive evidence
+    RECONCILING --> RETRY_SCHEDULED: authoritative evidence proves no effect and retry is contractually safe
+    RECONCILING --> HUMAN_REVIEW: evidence incomplete, conflicting, stale, or uncorrelated
     REJECTED --> HUMAN_REVIEW: requires ops intervention
     ACCEPTED --> [*]
     HUMAN_REVIEW --> [*]
@@ -101,10 +101,16 @@ stateDiagram-v2
 | Condition | Behavior |
 |---|---|
 | `GET` network error / `5xx` | Retry with bounded exponential backoff + full jitter. |
-| `429 Too Many Requests` | Wait at least `Retry-After`, coordinated via Redis shared limiter across all processes. |
-| Write `5xx` / timeout | Treat outcome as `UNKNOWN_OUTCOME`. Inspect `GET /v1/shipments/{awb}` and `timeline` before retrying. Always reuse the **exact same `Idempotency-Key` and payload**. |
+| `429 Too Many Requests` | Respect `Retry-After` for rate limiting, but retry a write only if its endpoint contract proves the request was not applied. Otherwise set `UNKNOWN_OUTCOME`. |
+| Write `5xx` / timeout / connection reset / malformed response | Treat as `UNKNOWN_OUTCOME`; inspect authoritative, fresh shipment state and correlated timeline evidence. An unchanged projection is not proof of non-commit. Retry only when endpoint-specific evidence proves no effect and provider retry semantics are established; reuse the exact same key and payload. |
 | Write `4xx` (except `429`) | Non-retryable validation/business error → `REJECTED` → `HUMAN_REVIEW`. |
-| Conflicting action while pending | Blocked by invariant until the pending/unknown action resolves or is reconciled. |
+| Conflicting action while pending | Enforce the action-specific single-flight matrix in [ADR-002](execution/adr-002-durable-action-execution.md); an unknown conflict remains held through human review until a known disposition is recorded. |
+
+### Endpoint evidence and serialization
+
+The five write operations do not share one generic reconciliation rule. [ADR-002's endpoint-specific evidence table](execution/adr-002-durable-action-execution.md#endpoint-specific-positive-reconciliation-evidence) defines the positive evidence, known coverage gaps, and human-review conditions for reattempt, address correction, prepaid conversion, RTO, and opt-out. The currently observed shipment GET/timeline contract does not establish correlation and freshness for every write, so an unavailable correlation field is an evidence gap, not permission to infer success or retry.
+
+Independent actions may coexist as durable intents according to ADR-002's conflict matrix. Same-shipment concurrent TMS writes remain disabled until provider concurrency behavior is established. STOP is a communication-consent change plus a separate TMS opt-out action; it does not cancel a separately authorized operational action.
 
 ## 6. Pagination & reattempt policy
 

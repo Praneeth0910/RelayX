@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "relayx-fault-proxy"
+version = "0.1.0"
+description = "From-scratch localhost-only fault-injection HTTP proxy for RelayX TMS sandbox validation"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["fault_proxy*"]
