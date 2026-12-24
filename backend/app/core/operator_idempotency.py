@@ -140,7 +140,9 @@ def compute_idempotency_key_digest(
     normalized = normalize_idempotency_key(raw_key)
     secret_bytes = _secret_bytes(hmac_secret)
     domain_prefix = f"relayx:op-idempotency:v{key_version}:".encode("ascii")
-    return hmac.new(secret_bytes, domain_prefix + normalized.encode("utf-8"), hashlib.sha256).digest()
+    return hmac.new(
+        secret_bytes, domain_prefix + normalized.encode("utf-8"), hashlib.sha256
+    ).digest()
 
 
 def compute_canonical_request_hash(

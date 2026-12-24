@@ -73,13 +73,9 @@ class Settings(BaseSettings):
 
     @field_validator("operator_idempotency_hmac_secret")
     @classmethod
-    def validate_operator_idempotency_hmac_secret(
-        cls, value: SecretStr | None
-    ) -> SecretStr | None:
+    def validate_operator_idempotency_hmac_secret(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
-            raise ValueError(
-                "OPERATOR_IDEMPOTENCY_HMAC_SECRET must contain at least 32 characters"
-            )
+            raise ValueError("OPERATOR_IDEMPOTENCY_HMAC_SECRET must contain at least 32 characters")
         return value
 
     @model_validator(mode="after")
@@ -89,9 +85,7 @@ class Settings(BaseSettings):
             and self.operator_idempotency_hmac_secret.get_secret_value()
             == self.auth_jwt_secret.get_secret_value()
         ):
-            raise ValueError(
-                "OPERATOR_IDEMPOTENCY_HMAC_SECRET must not reuse AUTH_JWT_SECRET"
-            )
+            raise ValueError("OPERATOR_IDEMPOTENCY_HMAC_SECRET must not reuse AUTH_JWT_SECRET")
         configured = (
             self.operator_jwks_url is not None,
             self.operator_jwt_issuer is not None,
