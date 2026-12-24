@@ -1,11 +1,11 @@
 """Database schema and migration invariants."""
 
-from sqlalchemy import inspect, text
-from sqlalchemy.engine import Engine
 import pytest
 
 from app.core.config import get_settings
 from app.db.session import build_engine
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import Engine
 
 
 @pytest.fixture(scope="module")
