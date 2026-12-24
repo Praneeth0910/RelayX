@@ -88,7 +88,5 @@ def normalized_payload_hash(
         "occurred_at": occurred_at.astimezone(UTC).isoformat(),
         "external_ndr_id": external_ndr_id,
     }
-    raw = json.dumps(
-        fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode()
+    raw = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     return hashlib.sha256(raw).digest()

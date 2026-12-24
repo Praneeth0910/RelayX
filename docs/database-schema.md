@@ -274,6 +274,13 @@ The initial Alembic migration is a frozen baseline once merged. Future schema ch
 
 ## 9. Phase 2B physical schema implementation status — 2026-12-24
 
-The Phase 2B forward migration is authored in PR #8 as 0002_phase2b_ingestion, after frozen baseline 0001_phase1. It adds the NDR fingerprint key version, receipt ledger and dedicated NDR ingestion outbox. It applies forced tenant RLS, reuses the existing append-only database trigger for receipts, and tightens table grants for the restricted application role.
+The Phase 2B forward migration 0002_phase2b_ingestion merged in PR #8, after frozen baseline 0001_phase1. It adds the NDR fingerprint key version, receipt ledger and dedicated NDR ingestion outbox. It applies forced tenant RLS, reuses the existing append-only database trigger for receipts, and tightens table grants for the restricted application role.
 
 The migration is not considered accepted/applied until the PR's fresh PostgreSQL migration, repeat-upgrade, Alembic-head, RLS, idempotency and receipt immutability CI checks pass on the exact reviewed commit. Provider-facing ingress remains disabled.
+
+
+## 10. Phase 2B merge and technical-acceptance gate — 2026-12-24
+
+Migration 0002 and its model changes are present on main through PR #8. However, PR #8 backend CI failed at Ruff lint before migration execution. PR #9 passed lint but failed Ruff format before migration execution. PR #10 carries the remaining formatting corrections at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; exact-head PostgreSQL migration, idempotence, Alembic head, RLS, duplicate/conflict and append-only receipt checks are pending. Do not describe the Phase 2B schema as validated/applied until these succeed.
+
+Provider-facing webhook/poll adapters remain disabled independently of the schema work.

@@ -32,7 +32,7 @@ def upgrade() -> None:
         ),
     )
     op.create_check_constraint(
-        "ck_ndr_events_fingerprint_key_version_positive",
+        op.f("ck_ndr_events_fingerprint_key_version_positive"),
         "ndr_events",
         "fingerprint_key_version > 0",
     )
@@ -59,20 +59,20 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "ndr_event_id"],
             ["ndr_events.tenant_id", "ndr_events.id"],
-            name="fk_ndr_ingestion_receipts_event_tenant",
+            name="fk_ndr_ingestion_receipts_tenant_id_ndr_events",
             ondelete="RESTRICT",
         ),
         sa.CheckConstraint(
             "source IN ('WEBHOOK','POLL')",
-            name="ck_ndr_ingestion_receipts_source_valid",
+            name="source_valid",
         ),
         sa.CheckConstraint(
             "disposition IN ('ACCEPTED','DUPLICATE','CONFLICT')",
-            name="ck_ndr_ingestion_receipts_disposition_valid",
+            name="disposition_valid",
         ),
         sa.CheckConstraint(
             "octet_length(normalized_payload_hash) = 32",
-            name="ck_ndr_ingestion_receipts_normalized_payload_hash_sha256",
+            name="normalized_payload_hash_sha256",
         ),
     )
     op.create_index(
@@ -97,9 +97,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("'PENDING'"),
         ),
-        sa.Column(
-            "attempts", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column(
             "available_at",
             sa.DateTime(timezone=True),
@@ -142,30 +140,30 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "ndr_event_id"],
             ["ndr_events.tenant_id", "ndr_events.id"],
-            name="fk_ndr_ingestion_outbox_event_tenant",
+            name="fk_ndr_ingestion_outbox_tenant_id_ndr_events",
             ondelete="RESTRICT",
         ),
         sa.CheckConstraint(
             "event_type = 'NDR_INGESTED'",
-            name="ck_ndr_ingestion_outbox_event_type_valid",
+            name="event_type_valid",
         ),
         sa.CheckConstraint(
             "status IN ('PENDING','LEASED','COMPLETED','DEAD_LETTER','CANCELLED')",
-            name="ck_ndr_ingestion_outbox_status_valid",
+            name="status_valid",
         ),
         sa.CheckConstraint(
             "attempts >= 0 AND fencing_token >= 0",
-            name="ck_ndr_ingestion_outbox_counters_nonnegative",
+            name="counters_nonnegative",
         ),
         sa.CheckConstraint(
             "(status = 'LEASED' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL) "
             "OR (status <> 'LEASED' AND lease_owner IS NULL AND lease_expires_at IS NULL)",
-            name="ck_ndr_ingestion_outbox_lease_fields_match_status",
+            name="lease_fields_match_status",
         ),
         sa.CheckConstraint(
             "(status = 'COMPLETED' AND completed_at IS NOT NULL) "
             "OR (status <> 'COMPLETED' AND completed_at IS NULL)",
-            name="ck_ndr_ingestion_outbox_completed_at_matches_status",
+            name="completed_at_matches_status",
         ),
     )
     op.create_index(
@@ -194,13 +192,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS relayx_append_only_guard ON ndr_ingestion_receipts"
-    )
+    op.execute("DROP TRIGGER IF EXISTS relayx_append_only_guard ON ndr_ingestion_receipts")
     op.drop_table("ndr_ingestion_outbox")
     op.drop_table("ndr_ingestion_receipts")
     op.drop_constraint(
-        "ck_ndr_events_fingerprint_key_version_positive",
+        op.f("ck_ndr_events_fingerprint_key_version_positive"),
         "ndr_events",
         type_="check",
     )

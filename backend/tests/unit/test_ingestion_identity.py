@@ -41,9 +41,7 @@ def test_fingerprint_versions_support_rotation() -> None:
 )
 def test_bad_fingerprint_inputs_fail_closed(identity, keys, version) -> None:
     with pytest.raises((ValueError, TypeError)):
-        build_ndr_fingerprints(
-            uuid4(), identity, keys=keys, primary_key_version=version
-        )
+        build_ndr_fingerprints(uuid4(), identity, keys=keys, primary_key_version=version)
 
 
 def test_payload_hash_is_deterministic() -> None:
@@ -59,18 +57,14 @@ def test_payload_hash_is_deterministic() -> None:
 
 def test_external_ndr_id_requires_verified_contract() -> None:
     tenant_id = uuid4()
-    fp = build_ndr_fingerprints(
-        tenant_id, b"identity", keys={1: "secret"}, primary_key_version=1
-    )
+    fp = build_ndr_fingerprints(tenant_id, b"identity", keys={1: "secret"}, primary_key_version=1)
     payload = {
         "tenant_id": tenant_id,
         "shipment_id": uuid4(),
         "source": "POLL",
         "reason_code": "NDR",
         "occurred_at": datetime.now(UTC),
-        "fingerprints": [
-            {"key_version": 1, "digest": fp.fingerprints[0].digest}
-        ],
+        "fingerprints": [{"key_version": 1, "digest": fp.fingerprints[0].digest}],
         "primary_fingerprint_key_version": 1,
         "normalized_payload_hash": b"h" * 32,
         "external_ndr_id": "external-1",
