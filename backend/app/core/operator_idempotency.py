@@ -18,7 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -249,7 +249,7 @@ def begin_operator_idempotency(
             status="IN_PROGRESS",
             response_version=None,
             response_status_code=None,
-            response_projection=None,
+            response_projection=null(),
             expires_at=expires_at,
             created_at=current_time,
             completed_at=None,
