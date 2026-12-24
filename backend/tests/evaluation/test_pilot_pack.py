@@ -5,9 +5,8 @@ import json
 import zipfile
 from pathlib import Path
 
-from app.evaluation.pilot_pack import PilotPackError, audit_pilot_pack, evaluate_predictions
-
 import pytest
+from app.evaluation.pilot_pack import PilotPackError, audit_pilot_pack, evaluate_predictions
 
 
 def _address_case() -> dict:
