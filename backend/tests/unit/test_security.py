@@ -103,7 +103,6 @@ def test_invalid_tenant_uuid_is_rejected(settings: Settings) -> None:
     assert exc.value.status_code == 401
 
 
-
 def test_unsigned_tenant_header_cannot_override_signed_tenant_claim(settings: Settings) -> None:
     signed_tenant = uuid4()
     attacker_tenant = uuid4()
