@@ -54,3 +54,11 @@ Do not infer business performance from the 300 labelled examples or the offline 
 4. Capture warm-up, sample count, run repetitions and hardware/runtime.
 5. Include failed and skipped runs; never report only the best run.
 6. Do not set numerical acceptance thresholds after seeing the results. Define them before the relevant benchmark phase.
+
+
+## Documentation consistency benchmark
+
+- **Checks added:** 4 stdlib unit tests plus a direct validator invocation.
+- **Contract dimensions:** 12 canonical conversation statuses; 9 non-terminal/active states; 3 terminal states; 2 explicit human ownership transitions; separation of Action `UNKNOWN_OUTCOME`/`RECONCILING` from conversation state.
+- **Measured result:** pending GitHub Actions run on current branch after ADR-004 alignment. No pass is claimed until CI reports the validator tests and full workflow green.
+- **Performance relevance:** this is a correctness/consistency guard, not an application performance benchmark.
