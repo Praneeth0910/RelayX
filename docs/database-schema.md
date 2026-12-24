@@ -221,3 +221,17 @@ Use the [ADR-002 action conflict matrix](execution/adr-002-durable-action-execut
 ## 7. Implementation gate
 
 Do not generate Alembic migrations until the open decisions above are reviewed and the action lifecycle and consent model are approved. The schema is a design baseline, not proof that constraints have been deployed.
+
+
+## 8. Owner-approved Phase 1 mapping baseline — 2026-12-24
+
+The owner accepted ADR-002 and ADR-004 on 2026-12-24 and authorized the first versioned migration. The Phase 1 physical implementation keeps the original domain tables and adds the durable-execution structures required by ADR-002:
+
+- `action_attempts` is the durable attempt identity with a `STARTED` record written before network I/O; append-only `action_attempt_events` store responses, transport failures and reconciliation evidence.
+- `action_dispatch_permits` records the one-shot dispatch permit committed with an attempt and fence before network I/O.
+- `actions` store a protected/ciphertext canonical payload reference, immutable hash and operational authorization evidence; payload/identity fields are immutable after creation.
+- `outbox_events` explicitly references exactly one TMS action or outbound message and stores owner, lease expiry and fencing token. Expired leases do not by themselves authorize redispatch.
+- `shipment_timeline_events`, `consent_records`, `human_interventions` and `audit_events` are append-only where their business meaning requires history.
+- PostgreSQL RLS is enabled and forced on tenant-owned tables, including `tenants`; each request transaction sets tenant context with transaction-local `set_config` after verifying a signed JWT. Unscoped access returns no tenant-owned rows.
+
+The initial Alembic migration is a frozen baseline once merged. Future schema changes require new revisions; do not edit an applied migration. This Phase 1 foundation does not yet dispatch TMS actions, issue tenant credentials, encrypt payloads in application code, or implement an external identity provider. The runtime requires the deployment to provision a strong JWT signing secret and trusted tenant tokens. Live TMS experiments A/B/C remain deferred; no provider guarantee is inferred from this migration.
