@@ -261,3 +261,10 @@ The final branch head at the time of the run was `a0a5bfdd1c83f7abcbacdded98b34f
 Each run passed on Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9. Each platform: compileall PASS; documentation contract tests 4/4; direct validator PASS (9 active / 3 terminal conversation statuses); offline proxy/audit tests 20/20; loopback-only hosts observed; diff-check PASS. Ubuntu exercised `sendmsg`; Windows reported the API unavailable. Proxy suite durations were 9.997s Ubuntu and 12.198s Windows. Documentation unit tests completed in 0.001s and 0.005s respectively.
 
 This is offline design/harness validation, not app runtime, TMS sandbox, staging or production evidence. ADR-002 and ADR-004 remain Proposed for owner review; Phase 0 is not accepted and Phase 1 is not started.
+
+
+## 9. Merge record — 2026-12-24
+
+The offline proxy/security and conversation-status consistency remediation was merged in [PR #3](https://github.com/Praneeth0910/RelayX/pull/3) using squash commit `0abee682f8ee6fe763881a37920fd12dad16f0bd`. The merged branch head had been verified at `727d2d9c6d13820f6d31b08238fe2cd78b4c777f` by successful push and PR workflows [51547936155](https://github.com/Praneeth0910/RelayX/actions/runs/51547936155) and [51547940083](https://github.com/Praneeth0910/RelayX/actions/runs/51547940083), both green on Ubuntu and Windows.
+
+**Subtask disposition:** Phase 0 offline proxy/security hardening is complete and merged. The overall Phase 0 is not accepted: ADR-002 and ADR-004 remain Proposed for owner review, and provider-specific TMS A/B/C semantics remain unverified/deferred pending explicit authorization. No application implementation, database migration, synthetic shipment or live TMS operation was performed. Phase 1 remains NOT STARTED.
