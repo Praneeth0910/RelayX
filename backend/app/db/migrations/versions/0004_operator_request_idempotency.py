@@ -144,7 +144,7 @@ def upgrade() -> None:
     op.execute(f"REVOKE ALL PRIVILEGES ON TABLE {_TABLE_NAME} FROM relayx_app")
     op.execute(f"GRANT SELECT, INSERT ON TABLE {_TABLE_NAME} TO relayx_app")
     op.execute(
-        f"GRANT UPDATE (key_version, request_hash, status, response_version, "
+        f"GRANT UPDATE (conversation_id, key_version, request_hash, status, response_version, "
         f"response_status_code, response_projection, expires_at, created_at, completed_at) "
         f"ON TABLE {_TABLE_NAME} TO relayx_app"
     )
@@ -215,9 +215,48 @@ def upgrade() -> None:
         TO relayx_maintenance
         """
     )
+    op.execute(
+        """
+        CREATE FUNCTION public.relayx_require_completed_operator_request()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        SET search_path = pg_catalog, public
+        AS $relayx$
+        BEGIN
+            IF EXISTS (
+                SELECT 1
+                FROM public.operator_request_idempotency
+                WHERE id = NEW.id
+                  AND status = 'IN_PROGRESS'
+            ) THEN
+                RAISE EXCEPTION
+                    'operator idempotency reservation must complete before transaction commit'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NULL;
+        END
+        $relayx$
+        """
+    )
+    op.execute(
+        """
+        CREATE CONSTRAINT TRIGGER ck_operator_request_must_complete
+        AFTER INSERT OR UPDATE ON public.operator_request_idempotency
+        DEFERRABLE INITIALLY DEFERRED
+        FOR EACH ROW
+        EXECUTE FUNCTION public.relayx_require_completed_operator_request()
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute(
+        "DROP TRIGGER IF EXISTS ck_operator_request_must_complete "
+        "ON public.operator_request_idempotency"
+    )
+    op.execute(
+        "DROP FUNCTION IF EXISTS public.relayx_require_completed_operator_request()"
+    )
     op.execute(
         "DROP FUNCTION IF EXISTS public.relayx_purge_operator_request_idempotency(integer)"
     )
