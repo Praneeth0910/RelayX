@@ -11,7 +11,11 @@ from app.integrations.llm.client import (
     LLMNotConfigured,
 )
 from app.integrations.llm.prompt_assets import PROMPT_VERSION, SYSTEM_PROMPT
-from app.integrations.llm.redaction import RedactedText, redact_customer_text
+from app.integrations.llm.redaction import (
+    RedactedText,
+    is_redacted_text,
+    redact_customer_text,
+)
 
 
 class FakeProvider:
@@ -59,9 +63,26 @@ def test_redactor_masks_common_introduced_name_and_address_patterns() -> None:
     assert "12 Main Road, Chennai" not in safe.value
 
 
-def test_redacted_text_marker_rejects_detectable_residual_pii() -> None:
-    with pytest.raises(ValueError, match="PII pattern"):
+def test_redactor_masks_unlabelled_address_pincode_and_mixed_tamil_english() -> None:
+    raw = (
+        "Delivery to 12 Main Road, Chennai 600001; "
+        "வீடு 14, ராஜாஜி தெரு, சென்னை 600001. "
+        "Please call 9876543210."
+    )
+    safe = redact_customer_text(raw)
+    assert "Main Road" not in safe.value
+    assert "ராஜாஜி" not in safe.value
+    assert "600001" not in safe.value
+    assert "9876543210" not in safe.value
+
+
+def test_redacted_text_provenance_cannot_be_forged_with_public_constructor() -> None:
+    with pytest.raises(TypeError, match="redact_customer_text"):
         RedactedText("Call me at 9876543210", replacements=0)
+
+    safe = redact_customer_text("Please reschedule my delivery.")
+    assert is_redacted_text(safe)
+    assert not is_redacted_text("Please reschedule my delivery.")
 
 
 def test_interpreter_requires_explicitly_injected_provider() -> None:
