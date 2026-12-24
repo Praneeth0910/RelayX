@@ -32,7 +32,6 @@ from app.services.conversations.policy import (
 )
 from pydantic import ValidationError
 
-
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 
 
