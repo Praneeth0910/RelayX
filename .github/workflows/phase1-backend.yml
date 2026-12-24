@@ -17,6 +17,8 @@ on:
       - main
     paths:
       - "backend/**"
+      - "docs/execution/**"
+      - "docs/database-schema.md"
       - "docker-compose.yml"
       - "Makefile"
       - ".env.example"
@@ -106,6 +108,9 @@ jobs:
 
       - name: Run backend unit and PostgreSQL integration tests
         run: python -m pytest -c backend/pyproject.toml backend/tests -v
+
+      - name: Fetch base branch for patch checks
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 
       - name: Fetch base branch for patch checks
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
