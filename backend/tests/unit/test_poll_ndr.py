@@ -74,7 +74,8 @@ def test_poll_sweeps_pages_and_counts_callback_dispositions() -> None:
 
 def test_each_poll_restarts_at_page_one_for_webhook_gap_recovery() -> None:
     client = FakeTmsClient({1: _page(1, [_record("NDR-1")], None)})
-    callback = lambda record: "DUPLICATE"
+    def callback(record: TmsNdrRecord) -> str:
+        return "DUPLICATE"
 
     first = poll_ndr_feed(client, ingest_record=callback)
     second = poll_ndr_feed(client, ingest_record=callback)
