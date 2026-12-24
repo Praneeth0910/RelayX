@@ -12,6 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from app.domain.conversation import (
+    AddressCorrectionFields,
     ConversationExtraction,
     CustomerIntent,
     NdrReasonCode,
@@ -86,6 +87,7 @@ class ConversationContext:
     allowed_actions: frozenset[ActionType] = field(default_factory=frozenset)
     pincode_valid: bool | None = None
     pincode_serviceable: bool | None = None
+    address_fields: AddressCorrectionFields | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +237,9 @@ def evaluate_conversation(
     if context.minimum_confidence is not None and not 0.0 <= context.minimum_confidence <= 1.0:
         raise ValueError("minimum_confidence must be between zero and one")
 
-    stop_detected = detect_opt_out(context.customer_message)
+    stop_detected = detect_opt_out(context.customer_message) or (
+        extraction is not None and extraction.intent is CustomerIntent.OPT_OUT
+    )
     if context.customer_opted_out or context.shipment_opted_out or stop_detected:
         action_allowed = ActionType.OPT_OUT in context.allowed_actions
         opt_out_status = (
@@ -343,7 +347,10 @@ def evaluate_conversation(
                 "current conversation state cannot send a reminder",
                 current_status=context.status,
             )
-        return _human("the single reminder has already been used without a customer reply")
+        return _human(
+            "the single reminder has already been used without a customer reply",
+            current_status=context.status,
+        )
     if extraction.intent is CustomerIntent.HUMAN_HELP:
         return _human("customer explicitly requested human assistance", current_status=context.status)
     if extraction.intent is CustomerIntent.ABUSE:
@@ -378,7 +385,7 @@ def evaluate_conversation(
                 missing=("address_line1", "landmark", "city", "pincode"),
                 reason="collect the full required address tuple",
             )
-        address = validate_address_fields(extraction.fields)
+        address = validate_address_fields(context.address_fields)
         if not address.valid:
             return _decision(
                 DecisionKind.ASK_CLARIFICATION,
