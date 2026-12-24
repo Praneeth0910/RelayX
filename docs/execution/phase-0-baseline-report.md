@@ -3,6 +3,8 @@
 - **Status:** Ready for owner review; recommendation **BLOCKED**
 - **Branch:** `phase/0-baseline-architecture-freeze`
 - **Base commit:** `10182b56951804779bcc4bb9d4e9a63ebaab9474` (merged PR #1 on `origin/main`)
+- **Initial report commit:** `eab7183fb51cf3177243e66529e0e1bee794d460`
+- **Pull request:** Not created from this session: GitHub MCP access is read-only, `gh` is unavailable, and the browser is signed out. [Compare branch with main](https://github.com/Praneeth0910/RelayX/compare/main...phase/0-baseline-architecture-freeze) to open the draft PR.
 - **Owner authorization:** “authorize Phase 0 reconnaissance and offline validation only”
 - **Scope boundary:** No production implementation, no TMS network calls or writes, and no synthetic shipment creation.
 
