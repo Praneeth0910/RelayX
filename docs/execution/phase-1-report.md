@@ -101,3 +101,8 @@ Postgres bootstrap/migration credentials are separated from the app runtime conn
 - Run 51563415127 on SHA 44d2398 passed compile and Ruff lint but failed Ruff format on two new test files. Fixes are in d7bd8f7 and d908738.
 - Runs 51564011286 and 51564005561 were queued for latest head d90873889ce16c2ba4edf104c82e6e23724ba667. Do not claim success until both the latest relevant run and all required DB/test steps complete.
 - P1-DB-001/002, tenant authentication, RLS, pool reset, log canary and readiness experiments are not yet PASSED. No live TMS or customer operations occurred.
+
+
+### 2026-12-24 — PostgreSQL naming convention correction
+
+Run [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) on `59688ba1651be4c1559eac8493c1f4b3c0c7a64f` passed compilation, Ruff lint and formatting. Fresh PostgreSQL migration failed because two `ActionAttempt` foreign keys to `actions` received the same generated name. The two-column FK was redundant: the retained three-column FK `(tenant_id, action_id, payload_hash)` guarantees tenant/action identity and parent payload-hash equality. Removed the redundant constraint from both live ORM metadata and the frozen schema snapshot, then added a metadata unit test to reject duplicate named constraints before migration. The subsequent run on the latest head is required; no migration or integration tests have passed yet.
