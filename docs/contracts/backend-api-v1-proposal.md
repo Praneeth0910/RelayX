@@ -5,10 +5,10 @@
 - **Owner:** FORGE (application/API semantics).
 - **Consumer review:** PIXEL.
 - **Platform/security review:** SENTINEL.
-- **Current accepted base:** `e4af83d8b3343eac1023dfe004fdf24b9340a129` (Phase 3B PR #37 merge).
+- **Current main head:** `02029fcead47221b5d50f7afd474b23d3f25ae79` (SENTINEL PR #40 merge; includes operator-token verifier and shared agent CI updates).
 - **Related:** [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32), [ADR-004](../execution/adr-004-canonical-conversation-states.md).
 
-> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not implementation or deployment. No customer conversation or operations API is claimed to exist on `main`. Operator permission names remain conditional on SENTINEL's tested/accepted operator principal contract. Customer grant issuance, lifetime, revocation and browser transport remain blocked pending a separate owner decision. Persistence behaviors remain limited to what SENTINEL has verified in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773).
+> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not implementation or deployment. No customer conversation or operations API is claimed to exist on `main`. The operator-token verifier, immutable `OperatorPrincipal`, closed permission enum and tenant-scoped session primitive are now accepted on `main` via [SENTINEL PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`; FORGE route integration remains unimplemented and is deferred from this pure-core milestone. Customer grant issuance, lifetime, revocation and browser transport remain blocked pending a separate owner decision. Persistence behaviors remain limited to what SENTINEL has verified in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773) and the human ownership lock-order clarification in [#27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
 
 ## 1. Goals and boundaries
 
@@ -26,7 +26,7 @@ Phase 3B PR #37 is accepted and merged. Any future operational action must use t
 ### Out of scope for this proposal
 
 - Customer grant issuance, OTP/link verification, grant revocation channel and browser session/cookie transport. SENTINEL's workstream leaves these as owner decisions.
-- Operator IdP selection, token issuance, browser BFF/session and CORS deployment details. The operator principal proposal is still subject to SENTINEL/owner review.
+- Operator IdP selection, token issuance, browser BFF/session and CORS deployment details. PR #40 implements token verification/principal validation only; it does not provide these user-facing flows.
 - Direct TMS action-submission routes, action policy implementation and Phase 5 orchestration. These require a separately authorized implementation slice.
 - WebSocket/SSE/live event transport. Initial reads may use explicit refresh/polling; no reconnect protocol is invented here.
 - Evaluation APIs as a production integration path. Evaluation hooks remain feature-flagged and separately authenticated.
@@ -45,7 +45,7 @@ Phase 3B PR #37 is accepted and merged. Any future operational action must use t
 
 ### 2.1 Proposed principal boundaries
 
-**Operator principal — PROPOSED, subject to SENTINEL/owner acceptance**
+**Operator principal — ACCEPTED PLATFORM PRIMITIVE; ROUTE INTEGRATION DEFERRED**
 
 The application route dependency should consume a verified immutable operator principal with:
 - `principal_type = "operator"`;
@@ -57,7 +57,7 @@ The application route dependency should consume a verified immutable operator pr
 Candidate permissions (from SENTINEL's #30 coordination thread):
 `dashboard:read`, `queue:read`, `conversation:read`, `message:send`, `conversation:takeover`, `conversation:release`, `brand:read`, `brand:write`, `audit:read`.
 
-Unknown permission claims fail closed. A client-supplied operator ID, role, permission or tenant ID is never trusted. This interface is not accepted/merged as a runtime security contract yet.
+Unknown permission claims fail closed. A client-supplied operator ID, role, permission or tenant ID is never trusted. The matching verifier and immutable principal are implemented and merged on `main` via PR #40. This does not mean an API route, browser login, BFF session, or production identity provider has been implemented.
 
 **Customer conversation grant — PROPOSED, owner decision required**
 
@@ -410,7 +410,7 @@ Proposed `202` response:
 - Body: `{"reason":"CUSTOMER_REQUEST"}`. No client version token is currently supported.
 - Proposed allowed reason codes: `CUSTOMER_REQUEST`, `NO_REPLY`, `LOW_CONFIDENCE`, `REPEATED_TMS_FAILURE`, `COMPLAINT_OR_ABUSE`, `COMPLEX_CASE`, `OTHER`.
 - Preconditions: non-terminal conversation; current status is eligible for `HUMAN_QUEUE` → `HUMAN_ACTIVE` (or already in `HUMAN_QUEUE`); no different operator currently owns the case.
-- Required transaction when implemented: lock the tenant-scoped conversation; validate the current state and that no other operator owns the case; set `human_owner_id` from the verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically. The row lock serializes concurrent claims; stale-client version detection is not promised. **The current repository has no accepted claim/release service; this endpoint remains blocked until SENTINEL supplies and tests that service contract and the operator principal is accepted.**
+- Required transaction when implemented: lock the tenant-scoped conversation; validate the current state and that no other operator owns the case; set `human_owner_id` from the verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically. The row lock serializes concurrent claims; stale-client version detection is not promised. **SENTINEL confirmed the row-lock order and transaction contract in [FORGE #27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232): lock Conversation before HumanIntervention, validate status/owner while locked, and commit Conversation + HumanIntervention + AuditEvent once. No claim/release service exists yet; this endpoint remains blocked until FORGE implements and tests it in a separately authorized increment. The operator principal itself is accepted via PR #40.**
 - Response `200` returns the authoritative conversation status, owner reference and informational `updated_at`. A same-key replay returns that result.
 - Another active owner, stale state, or terminal conversation returns `409` with a safe conflict code. The client must refresh after a conflict; no stale-version token is implied.
 
@@ -433,7 +433,7 @@ Proposed `200` response:
 - Requires `Idempotency-Key`.
 - Body: `{"reason":"OPERATOR_RELEASED"}`. No client version token is currently supported.
 - Preconditions: conversation is `HUMAN_ACTIVE` and owned by the current operator; no unresolved or conflicting in-flight Action requires human review; the conversation is not terminal/opted out.
-- Required transaction when implemented: lock the conversation, verify it is still `HUMAN_ACTIVE` and owned by the authenticated operator, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition. **This endpoint remains blocked until the human claim/release service and operator principal are implemented, tested and accepted.**
+- Required transaction when implemented: lock the conversation, verify it is still `HUMAN_ACTIVE` and owned by the authenticated operator, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition. **This endpoint remains blocked until the human claim/release service is implemented and tested in a separately authorized increment. The operator principal is now accepted via PR #40.**
 - If an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, do not resume automation; return `409 ACTION_REQUIRES_HUMAN_REVIEW`.
 - Response `200` returns the authoritative new status and informational `updated_at`. A release is never inferred from session expiry or a UI navigation event.
 
@@ -567,14 +567,14 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 | Route families, request/response shapes and common API semantics | **OWNER-APPROVED CONTRACT BASELINE** (approval in FORGE #27 comment #8040975618); still not implemented |
 | Customer conversation grant, issuer, lifetime and revocation | **BLOCKED / SEPARATE OWNER DECISION REQUIRED**; no customer grant model exists |
 | Customer browser transport/session/BFF | **BLOCKED / NOT SELECTED** |
-| Operator principal and permission vocabulary | **CONDITIONAL** on SENTINEL's tested/accepted operator principal implementation; operator routes remain blocked |
+| Operator principal and permission vocabulary | **ACCEPTED ON MAIN via PR #40**; FORGE route integration remains unimplemented and is deferred from this pure-core milestone |
 | Message + processing Outbox atomic insert | **SUPPORTED BY CURRENT SCHEMA**; strict client idempotency, canonical request hash and changed-payload conflict behavior are **NOT IMPLEMENTED** |
 | Provider message accepted/delivered/failed/suppressed states | **NOT IMPLEMENTED**; Outbox `PUBLISHED` is not provider acceptance |
 | Effective consent resolver and pending-message suppression worker | **NOT IMPLEMENTED**; do not infer opt-in when no record exists |
-| Human takeover/release service and stale-version CAS | **NOT IMPLEMENTED**; row-lock service contract remains to be implemented/accepted |
+| Human takeover/release service and stale-version CAS | **NOT IMPLEMENTED**; SENTINEL confirmed the tenant-scoped Conversation → HumanIntervention lock order and transactional invariant in #27 comment #8041652232; no explicit optimistic version/CAS token exists |
 | Timeline and metric projection | **NOT IMPLEMENTED**; source tie order is proposed in §5.4; metric values remain unavailable until authoritative provider receipts, resolution events and owner-approved cohort/rescue definitions exist |
 | Conversation/brand optimistic concurrency token | **NOT IMPLEMENTED**; `updated_at` is informational only; no accepted version/CAS field exists |
-| Operator message submission / takeover / release | **BLOCKED** on accepted principal, idempotency, consent/delivery and tested human ownership services |
+| Operator message submission / takeover / release | **BLOCKED** on message idempotency, effective consent/delivery and a tested human ownership service; the operator principal is now accepted on main via PR #40 |
 | Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
 | Customer/operations API implementation | **NOT IMPLEMENTED** on main |
 | FORGE Phase 4 conversation engine | **IN PROGRESS** on `agent/forge-27-conversation-engine`; not yet merged |
@@ -585,7 +585,7 @@ Persistence statuses above reflect SENTINEL's repository-backed assessment in [#
 ## 10. Review and handoff status
 
 1. **Owner/orchestrator:** route families and common semantics are approved as the v1 baseline. Further owner decisions are still required for the customer grant/session lifecycle and any schema changes for message idempotency/delivery events. Runtime endpoints must not be labelled implemented until code and exact-head tests exist.
-2. **SENTINEL #30:** the current schema/persistence assessment is recorded in comment #8041273773. SENTINEL must publish/accept concrete service contracts before FORGE relies on any unimplemented transaction, consent, CAS or operator-auth behavior.
+2. **SENTINEL #30:** the current schema/persistence assessment is recorded in comment #8041273773. The operator verifier/principal and permission vocabulary are accepted on main via PR #40. SENTINEL's human ownership lock-order recommendation is recorded in #27 comment #8041652232; FORGE still needs to implement/test the claim/release service in a separately authorized increment. Consent and delivery services remain unimplemented.
 3. **PIXEL #28:** review request/response fields, message semantics, timeline source labels/order, masked fields, queue filters/pagination and metric denominator/window. Keep all surfaces disconnected until the corresponding runtime endpoints and authentication contracts are implemented.
 
 The approved API shape is the baseline for Phase 4 implementation; conditional security and persistence behavior remains explicitly blocked.
