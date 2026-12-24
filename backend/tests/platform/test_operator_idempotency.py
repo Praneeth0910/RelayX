@@ -628,7 +628,10 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
             session.execute(
                 update(OperatorRequestIdempotency)
                 .where(OperatorRequestIdempotency.id == first.reservation.record_id)
-                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+                .values(
+                    created_at=func.clock_timestamp() - text("INTERVAL '2 seconds'"),
+                    expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"),
+                )
             )
 
         with Session(admin_engine) as cleanup_session, cleanup_session.begin():
@@ -764,7 +767,10 @@ def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
             session.execute(
                 update(OperatorRequestIdempotency)
                 .where(OperatorRequestIdempotency.id == initial.reservation.record_id)
-                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+                .values(
+                    created_at=func.clock_timestamp() - text("INTERVAL '2 seconds'"),
+                    expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"),
+                )
             )
 
         def waiting_request() -> OperatorIdempotencyOutcome:
