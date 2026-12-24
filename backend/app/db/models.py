@@ -443,6 +443,7 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+# UpdatedAt already supplies created_at; do not inherit CreatedAt twice.
 class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     __tablename__ = "outbox_events"
     __table_args__ = (
