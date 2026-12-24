@@ -138,6 +138,7 @@ def process_customer_turn(
         in {
             ConversationStatus.HUMAN_QUEUE,
             ConversationStatus.HUMAN_ACTIVE,
+            ConversationStatus.ACTION_PENDING,
             ConversationStatus.RESOLVED,
             ConversationStatus.CLOSED_REFUSED,
             ConversationStatus.OPTED_OUT,
