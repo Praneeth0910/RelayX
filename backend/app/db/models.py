@@ -353,6 +353,10 @@ class ActionAttempt(Base, UUIDPrimaryKey, CreatedAt):
             "tenant_id", "action_id", "attempt_no",
             name="uq_action_attempts_tenant_action_attempt_no",
         ),
+        UniqueConstraint(
+            "tenant_id", "action_id", "id",
+            name="uq_action_attempts_tenant_action_id",
+        ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
@@ -413,8 +417,8 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "attempt_id"],
-            ["action_attempts.tenant_id", "action_attempts.id"],
+            ["tenant_id", "action_id", "attempt_id"],
+            ["action_attempts.tenant_id", "action_attempts.action_id", "action_attempts.id"],
             ondelete="RESTRICT",
         ),
         CheckConstraint("fencing_token > 0", name="fencing_token_positive"),
