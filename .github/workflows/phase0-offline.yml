@@ -6,12 +6,18 @@ on:
       - phase/0-security-hardening
     paths:
       - "experiments/fault-proxy/**"
+      - "docs/**"
+      - "scripts/**"
+      - "README.md"
       - ".github/workflows/phase0-offline.yml"
   pull_request:
     branches:
       - main
     paths:
       - "experiments/fault-proxy/**"
+      - "docs/**"
+      - "scripts/**"
+      - "README.md"
       - ".github/workflows/phase0-offline.yml"
 
 permissions:
@@ -41,10 +47,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Compile proxy package
-        run: python -m compileall -q experiments/fault-proxy
+      - name: Compile offline tools and documentation validator
+        run: python -m compileall -q experiments/fault-proxy scripts
 
-      - name: Run loopback-guarded offline test suite
+      - name: Test documentation contract validator
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Validate canonical conversation status documentation
+        run: python scripts/validate_docs.py
+
+      - name: Run loopback-guarded offline proxy suite
         run: python experiments/fault-proxy/audit_network.py
 
       - name: Check patch whitespace
