@@ -21,12 +21,12 @@
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
-| 300-case evaluation harness | NOT STARTED | Dataset is described; no runnable evaluator claimed |
+| 300-case evaluation harness | IN PROGRESS | Pilot pack v1.1 local ZIP auditor + structured-prediction evaluator added; 300-case runtime evaluation awaits conversation engine |
 | Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation authorized or used in Phase 2A |
 
 ## Repository and merge state
 
-- **Current main:** `47621e3552b594a7d50ac24efce6614d6e5840d4` (PR #14 documentation-sync merge commit; PR #13 and all prior phases are in history).
+- **Current main at start of pilot-pack evaluation work:** `cc1a488025b6319ff76fc67db3806c88aec13d22` (PR #15 provider-contract evidence merge commit).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
@@ -158,3 +158,10 @@ The internal Phase 2B persistence and outbox lease/recovery increments are accep
 A material interface mismatch needs owner confirmation: the repository's local TMS spec describes a CloudFront base URL, Bearer authentication and page-number NDR read feed; the public Delhivery B2C NDR page describes an asynchronous action API returning a UPL ID, while the public webhook page describes AWB-level shipment scan push. The CloudFront service may be an intentional proxy or sandbox wrapper; this must be confirmed rather than guessed.
 
 **Current disposition:** no webhook receiver, poller or secret resolver is enabled. Provider authentication, tenant binding, delivery/replay semantics, stable event identity, NDR read-source/feed and polling completeness remain BLOCKED pending account-specific documentation from the Delhivery POC. No live calls, credentials, webhook registration, customer messages or TMS writes were used.
+
+
+## Supplied Dellivery pilot pack v1.1 — evaluation work started
+
+The supplied ZIP is now the working source for the hackathon contract and data. It contains 2,000 NDR records and 300 labelled customer conversations. The local auditor validates unique NDR IDs/AWBs and conversation IDs, required fields, all nine gold outcome classes, and the 11 cases with an intentionally invalid pincode that must be rejected before the corrected address is written.
+
+The raw ZIP and extracted customer turns are not committed. The evaluator emits aggregate distributions and case IDs/failure codes only. Provider-specific behaviour is grounded in the supplied brief, kickoff transcript and existing repository sandbox observations; unresolved webhook semantics are not a reason to block polling-based development because the kickoff explicitly warns that webhook deliveries can be dropped.
