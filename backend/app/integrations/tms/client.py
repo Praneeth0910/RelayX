@@ -6,6 +6,7 @@ implements GET operations only; no TMS write can be issued through this client.
 
 from __future__ import annotations
 
+import logging
 import random
 import time
 from collections.abc import Callable, Iterator
@@ -32,6 +33,23 @@ from app.integrations.tms.schemas import (
     TmsShipmentSnapshot,
 )
 from pydantic import BaseModel, SecretStr, ValidationError
+
+class _HttpxRequestTargetFilter(logging.Filter):
+    """Prevent HTTPX INFO logs from emitting shipment identifiers in request paths."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        return not message.startswith("HTTP Request:")
+
+
+def _suppress_httpx_request_target_logs() -> None:
+    logger = logging.getLogger("httpx")
+    if not any(isinstance(item, _HttpxRequestTargetFilter) for item in logger.filters):
+        logger.addFilter(_HttpxRequestTargetFilter())
+
 
 _DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
 
@@ -78,6 +96,7 @@ class TmsClient:
             raise ValueError("TMS API key must not be empty")
 
         self._api_key = SecretStr(raw_key)
+        _suppress_httpx_request_target_logs()
         self._retry_policy = retry_policy or RetryPolicy()
         self._rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
         self._sleep = sleeper
