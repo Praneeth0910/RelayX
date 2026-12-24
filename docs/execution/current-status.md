@@ -1,6 +1,6 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-24  
+**Last updated:** 2026-12-24
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## At a glance
@@ -50,7 +50,7 @@ This is backend foundation only. It does not implement TMS access, customer mess
 
 ## Final Phase 1 verification
 
-**Tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c  
+**Tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c
 **GitHub Actions:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)
 
 - Environment: Ubuntu 26.04, Python 3.11.18, PostgreSQL 16.16.
