@@ -24,6 +24,7 @@ class TenantSelfResponse(BaseModel):
     name: str
     created_at: datetime
 
+
 class OperatorBrandRead(BaseModel):
     """Allowlisted operator-facing brand fields; never expose arbitrary config."""
 

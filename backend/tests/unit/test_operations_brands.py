@@ -69,9 +69,7 @@ def _operator(tenant_id, permissions=None):
         tenant_id=tenant_id,
         subject="operator-subject-1",
         permissions=frozenset(
-            permissions
-            if permissions is not None
-            else {OperatorPermission.BRAND_READ}
+            permissions if permissions is not None else {OperatorPermission.BRAND_READ}
         ),
         expires_at=datetime(2027, 1, 1, tzinfo=UTC),
         issuer="https://identity.example.test",
