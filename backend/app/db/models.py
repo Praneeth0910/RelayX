@@ -198,7 +198,8 @@ class Conversation(Base, UUIDPrimaryKey, UpdatedAt):
         ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"], ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id"],
+            ["shipments.tenant_id", "shipments.id"],
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
@@ -424,7 +425,8 @@ class ActionDispatchPermit(Base, UUIDPrimaryKey, CreatedAt):
         ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            ["tenant_id", "action_id"], ["actions.tenant_id", "actions.id"],
+            ["tenant_id", "action_id"],
+            ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -559,11 +561,17 @@ class ConsentRecord(Base, UUIDPrimaryKey, CreatedAt):
         ),
         Index(
             "ix_consent_customer_effective",
-            "tenant_id", "customer_reference_id", "channel", "effective_at",
+            "tenant_id",
+            "customer_reference_id",
+            "channel",
+            "effective_at",
         ),
         Index(
             "ix_consent_shipment_effective",
-            "tenant_id", "shipment_id", "channel", "effective_at",
+            "tenant_id",
+            "shipment_id",
+            "channel",
+            "effective_at",
         ),
     )
 
@@ -606,7 +614,10 @@ class AuditEvent(Base, UUIDPrimaryKey, CreatedAt):
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         Index(
             "ix_audit_events_entity",
-            "tenant_id", "entity_type", "entity_id", "created_at",
+            "tenant_id",
+            "entity_type",
+            "entity_id",
+            "created_at",
         ),
         Index("ix_audit_events_tenant_created", "tenant_id", "created_at"),
     )
