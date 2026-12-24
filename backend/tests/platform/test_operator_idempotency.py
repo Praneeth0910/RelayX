@@ -532,90 +532,98 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
     idem_key = f"takeover-expiry-{uuid4()}"
     payload = {"conversation_id": str(conv_id), "step": 1}
 
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, tenant_id)
-        first = begin_operator_idempotency(
-            session,
-            principal,
-            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
-            idempotency_key=idem_key,
-            request_payload=payload,
-            hmac_secret=_TEST_HMAC_SECRET,
-        )
-        assert first.reservation is not None
-        complete_operator_idempotency(
-            session,
-            first.reservation,
-            status_code=200,
-            projection={"conversation_id": str(conv_id)},
-        )
-
-    # The application role has no DELETE privilege on this table.
-    with Session(postgres_engine) as session:
-        with session.begin():
-            set_tenant_context(session, tenant_id)
-            with pytest.raises((ProgrammingError, DBAPIError)):
-                session.execute(
-                    delete(OperatorRequestIdempotency).where(
-                        OperatorRequestIdempotency.id == first.reservation.record_id
-                    )
-                )
-            session.rollback()
-
-    # Expiry is forced with PostgreSQL time; the application may reuse the
-    # locked slot via UPDATE but cannot delete the record.
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, tenant_id)
-        session.execute(
-            update(OperatorRequestIdempotency)
-            .where(OperatorRequestIdempotency.id == first.reservation.record_id)
-            .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
-        )
-
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, tenant_id)
-        reused = begin_operator_idempotency(
-            session,
-            principal,
-            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
-            idempotency_key=idem_key,
-            request_payload={"conversation_id": str(conv_id), "step": 2},
-            hmac_secret=_TEST_HMAC_SECRET,
-        )
-        assert reused.outcome == OperatorIdempotencyOutcome.NEW
-        assert reused.reservation is not None
-        complete_operator_idempotency(
-            session,
-            reused.reservation,
-            status_code=200,
-            projection={"conversation_id": str(conv_id)},
-        )
-
-    # Expire it again and prove cleanup is bounded to the transaction's tenant.
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, tenant_id)
-        session.execute(
-            update(OperatorRequestIdempotency)
-            .where(OperatorRequestIdempotency.id == first.reservation.record_id)
-            .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
-        )
-
     migration_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not migration_url:
         if os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1":
             pytest.fail("MIGRATION_DATABASE_URL is required for maintenance-role cleanup tests")
         pytest.skip("MIGRATION_DATABASE_URL is not configured for maintenance-role cleanup")
-
     admin_engine = build_engine(migration_url)
+
     try:
-        with Session(admin_engine) as admin_session, admin_session.begin():
-            admin_session.execute(text("SET LOCAL ROLE relayx_maintenance"))
-            set_tenant_context(admin_session, tenant_id)
-            deleted = cleanup_expired_operator_idempotency(admin_session, limit=10)
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            first = begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=idem_key,
+                request_payload=payload,
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+            assert first.reservation is not None
+            complete_operator_idempotency(
+                session,
+                first.reservation,
+                status_code=200,
+                projection={"conversation_id": str(conv_id)},
+            )
+
+        # The application role cannot directly delete idempotency records.
+        with Session(postgres_engine) as session:
+            with session.begin():
+                set_tenant_context(session, tenant_id)
+                with pytest.raises((ProgrammingError, DBAPIError)):
+                    session.execute(
+                        delete(OperatorRequestIdempotency).where(
+                            OperatorRequestIdempotency.id == first.reservation.record_id
+                        )
+                    )
+                session.rollback()
+
+        # Force expiration using PostgreSQL time, then reserve the same key.
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            session.execute(
+                update(OperatorRequestIdempotency)
+                .where(OperatorRequestIdempotency.id == first.reservation.record_id)
+                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+            )
+
+        # Hold the app row lock after renewal while cleanup runs on a separate
+        # maintenance Session. SKIP LOCKED must leave this renewed row intact.
+        with Session(postgres_engine) as app_session, app_session.begin():
+            set_tenant_context(app_session, tenant_id)
+            reused = begin_operator_idempotency(
+                app_session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=idem_key,
+                request_payload={"conversation_id": str(conv_id), "step": 2},
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+            assert reused.outcome == OperatorIdempotencyOutcome.NEW
+            assert reused.reservation is not None
+
+            with Session(admin_engine) as cleanup_session, cleanup_session.begin():
+                cleanup_session.execute(text("SET LOCAL ROLE relayx_maintenance"))
+                set_tenant_context(cleanup_session, tenant_id)
+                skipped_locked = cleanup_expired_operator_idempotency(cleanup_session, limit=10)
+                assert skipped_locked == 0
+
+            complete_operator_idempotency(
+                app_session,
+                reused.reservation,
+                status_code=200,
+                projection={"conversation_id": str(conv_id)},
+            )
+
+        # Once the row is explicitly expired again and unlocked, the same
+        # tenant-scoped maintenance path may purge it.
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            session.execute(
+                update(OperatorRequestIdempotency)
+                .where(OperatorRequestIdempotency.id == first.reservation.record_id)
+                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+            )
+
+        with Session(admin_engine) as cleanup_session, cleanup_session.begin():
+            cleanup_session.execute(text("SET LOCAL ROLE relayx_maintenance"))
+            set_tenant_context(cleanup_session, tenant_id)
+            deleted = cleanup_expired_operator_idempotency(cleanup_session, limit=10)
             assert deleted == 1
     finally:
         admin_engine.dispose()
-
 
 def test_requires_active_transaction_and_operation_permission(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
