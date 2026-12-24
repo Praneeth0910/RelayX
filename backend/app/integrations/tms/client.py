@@ -32,8 +32,6 @@ from app.integrations.tms.schemas import (
     TmsShipmentSnapshot,
 )
 from pydantic import BaseModel, SecretStr, ValidationError
-
-
 _DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
 
 
