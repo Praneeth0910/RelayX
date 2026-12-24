@@ -201,7 +201,7 @@ The lint/format failures are static quality-gate outcomes; they are not runtime 
 
 ### Final Phase 1 backend foundation verification — 2026-12-24
 
-**Run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)  
+**Run:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537)
 **Commit:** `1347def5af6bea19e46ddd91143c9cf6f1a9d21c`
 
 | Measurement | Result |
