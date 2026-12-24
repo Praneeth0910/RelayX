@@ -3,9 +3,6 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
 from app.core.config import Settings
 from app.core.operator_auth import (
     OperatorPermission,
@@ -15,6 +12,9 @@ from app.core.operator_auth import (
 from app.db.models import Brand
 from app.db.session import get_operator_session
 from app.main import create_app
+
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 
 TEST_JWT_SECRET = "test-only-signing-secret-not-for-production-0001"
