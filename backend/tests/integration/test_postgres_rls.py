@@ -179,8 +179,6 @@ def test_append_only_audit_events_reject_updates(
                 update(AuditEvent).where(AuditEvent.id == event_id).values(event_type="TAMPERED")
             )
 
-
-
 def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
     postgres_engine: Engine, tenant_pair: tuple
 ) -> None:
@@ -230,15 +228,9 @@ def test_ndr_ingestion_records_duplicate_and_conflict_without_duplicate_work(
                     normalized_payload_hash=payload_hash,
                 )
 
-            accepted = record_ndr_event(
-                session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE")
-            )
-            duplicate = record_ndr_event(
-                session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE")
-            )
-            conflict = record_ndr_event(
-                session, build_candidate("POLL", "ADDRESS_ISSUE")
-            )
+            accepted = record_ndr_event(session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE"))
+            duplicate = record_ndr_event(session, build_candidate("POLL", "CUSTOMER_UNAVAILABLE"))
+            conflict = record_ndr_event(session, build_candidate("POLL", "ADDRESS_ISSUE"))
 
             assert accepted.disposition == "ACCEPTED"
             assert accepted.outbox_id is not None
