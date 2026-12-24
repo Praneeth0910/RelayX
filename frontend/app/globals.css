@@ -33,7 +33,7 @@ html { min-height: 100%; background: var(--canvas); scroll-behavior: smooth; }
 body { min-height: 100vh; margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 14px; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 button, input, textarea, select { font: inherit; }
 a { color: inherit; text-decoration: none; }
-button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid rgba(13,118,109,.34); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #0d766d; outline-offset: 2px; }
 ::selection { background: #cce8df; color: #143c35; }
 
 .ops-frame { display: flex; min-height: 100vh; width: 100%; }
@@ -145,7 +145,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .field__label { color: #37463e; font-size: 11px; font-weight: 650; }
 .field__control { width: 100%; min-height: 39px; border: 1px solid var(--line-strong); border-radius: 9px; background: #fff; padding: 0 11px; color: var(--ink); font-size: 12px; transition: border-color 150ms ease, box-shadow 150ms ease; }
 .field__control::placeholder { color: #5f6e65; }
-.field__control:focus { border-color: #74b6a3; outline: none; box-shadow: 0 0 0 3px rgba(13,118,109,.10); }
+.field__control:focus { border-color: #0d766d; box-shadow: 0 0 0 3px rgba(13,118,109,.10); }
 .field__control--error { border-color: #d58b84; }
 .field__hint, .field__error { margin: 0; font-size: 10px; line-height: 1.5; }
 .field__hint { color: #5f6e65; }
