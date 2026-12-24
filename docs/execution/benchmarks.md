@@ -144,3 +144,14 @@ No passing Phase 1 end-to-end CI run exists yet. The current values are validati
 | Startup/readiness latency | Repeat clean starts and readiness calls; record p50/p95 | NOT-MEASURED |
 
 No performance or production claim may be inferred from unit-test counts or static checks.
+
+
+### CI gate measurements after frozen baseline was added — 2026-12-24
+
+| Run | Tested SHA | Passed gates | Failed gate | Measured application / DB benchmark |
+|---|---|---|---|---|
+| [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Compile passed | Ruff lint (I001 import ordering) | None; migration/tests skipped |
+| [51563415127](https://github.com/Praneeth0910/RelayX/actions/runs/51563415127) | 44d2398 | Compile and Ruff lint passed | Ruff format in two tests | None; migration/tests skipped |
+| [51564011286](https://github.com/Praneeth0910/RelayX/actions/runs/51564011286) and [51564005561](https://github.com/Praneeth0910/RelayX/actions/runs/51564005561) | d908738 | Pending at record time | Pending | None |
+
+The lint/format failures are static quality-gate outcomes; they are not runtime performance data. The first clean PostgreSQL migration duration, Alembic idempotence, full test count, RLS results and health/readiness latency remain NOT-MEASURED.
