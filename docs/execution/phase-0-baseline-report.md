@@ -268,3 +268,16 @@ This is offline design/harness validation, not app runtime, TMS sandbox, staging
 The offline proxy/security and conversation-status consistency remediation was merged in [PR #3](https://github.com/Praneeth0910/RelayX/pull/3) using squash commit `0abee682f8ee6fe763881a37920fd12dad16f0bd`. The merged branch head had been verified at `727d2d9c6d13820f6d31b08238fe2cd78b4c777f` by successful push and PR workflows [51547936155](https://github.com/Praneeth0910/RelayX/actions/runs/51547936155) and [51547940083](https://github.com/Praneeth0910/RelayX/actions/runs/51547940083), both green on Ubuntu and Windows.
 
 **Subtask disposition:** Phase 0 offline proxy/security hardening is complete and merged. The overall Phase 0 is not accepted: ADR-002 and ADR-004 remain Proposed for owner review, and provider-specific TMS A/B/C semantics remain unverified/deferred pending explicit authorization. No application implementation, database migration, synthetic shipment or live TMS operation was performed. Phase 1 remains NOT STARTED.
+
+
+## 10. Owner acceptance and offline-only Phase 0 exit — 2026-12-24
+
+The project owner explicitly approved ADR-002 and ADR-004 on 2026-12-24 and authorized Phase 1. The owner also explicitly deferred provider experiments P0-TMS-A, P0-TMS-B and P0-TMS-C for the initial build and accepted the residual provider uncertainty subject to the controls recorded in ADR-002.
+
+**Phase 0 disposition: ACCEPTED — offline-only architecture exit.** This acceptance permits conservative local backend/schema implementation. It does not claim TMS idempotency semantics are verified and does not authorize live TMS writes. At-most-one-write-per-shipment, durable STARTED/dispatch permit, immutable action identity, fail-closed ambiguous outcomes, reconciliation/human review, and no blind retries remain mandatory.
+
+Owner decisions:
+- [ADR-002 — Accepted](adr-002-durable-action-execution.md)
+- [ADR-004 — Accepted](adr-004-canonical-conversation-states.md)
+
+The provider behavior experiments remain deferred/unverified. Any future live experiment or action requires its own scoped authorization and synthetic-shipment prerequisites.
