@@ -1,0 +1,23 @@
+import { expect, test } from "@playwright/test";
+
+test("operations preview clearly identifies its disconnected state", async ({ page }) => {
+  await page.goto("/dashboard");
+  await expect(page).toHaveTitle(/RelayX/);
+  await expect(page.getByRole("heading", { name: "Operations, in context." })).toBeVisible();
+  await expect(page.getByText("Preview only.", { exact: false })).toBeVisible();
+  await expect(page.getByText("No customer or shipment records are loaded.")).toBeVisible();
+});
+
+test("operations navigation reaches the queue placeholder without inventing cases", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "NDR queue" }).click();
+  await expect(page).toHaveURL(/\/queue$/);
+  await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
+  await expect(page.getByText("No example cases are being shown.")).toBeVisible();
+});
+
+test("customer surface makes the unconnected state explicit", async ({ page }) => {
+  await page.goto("/chat");
+  await expect(page.getByRole("heading", { name: "A clearer way forward." })).toBeVisible();
+  await expect(page.getByText("No message has been sent and no shipment has been looked up.")).toBeVisible();
+});
