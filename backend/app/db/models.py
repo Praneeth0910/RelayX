@@ -863,7 +863,6 @@ class OperatorRequestIdempotency(Base, UUIDPrimaryKey, CreatedAt):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     response_version: Mapped[int | None] = mapped_column(Integer)
     response_status_code: Mapped[int | None] = mapped_column(Integer)
-    response_projection: Mapped[dict | None] = mapped_column(JSONB)
+    response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
