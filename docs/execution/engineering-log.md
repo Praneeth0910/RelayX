@@ -84,3 +84,12 @@
 - **Overall workflow:** FAILED only at `git diff --check origin/main...HEAD` because `docs/execution/current-status.md` line 3 had trailing Markdown hard-break spaces. These were unnecessary and have been removed in commit `56f5764827a936b26bcc6c32c6e298eea5fc41c8`.
 - **Harness clarification:** noisy mock-server BrokenPipe/connection-aborted messages occurred in deliberate timeout tests; the unittest runner still concluded OK. These are expected test diagnostics, not unhandled suite failures.
 - **Next:** workflow rerun on the final code+workflow commit is pending. Do not accept the phase until the full workflow, including diff check, is green.
+
+
+### 2026-12-24 — Canonical conversation state design and contract checks
+
+- **Decision:** Added proposed ADR-004 defining nine active and three terminal conversation statuses. `UNKNOWN_OUTCOME`/`RECONCILING` remain Action lifecycle states; `HUMAN_QUEUE` and `HUMAN_ACTIVE` are distinct operator states.
+- **Changed docs:** `docs/database-schema.md`, `docs/workflow-state-machine.md`, `docs/diagrams.md`, `docs/ops-console.md`, ADR-002, Phase 0 report, phase plan, README.
+- **Automated guard:** added `scripts/validate_docs.py` and four unit tests in `scripts/tests/test_validate_docs.py`. It compares the schema status CHECK, active partial index, workflow diagram, diagram gallery, operator ownership transitions and action-state separation.
+- **CI:** Phase 0 workflow now runs compileall, documentation validator unit tests, documentation contract check, offline fault-proxy suite and `git diff --check` on Ubuntu and Windows when docs/scripts/harness paths change.
+- **Status:** ADR-004 is proposed; no migration or runtime implementation. CI verification for the new docs validator is pending. Phase 1 remains not started.
