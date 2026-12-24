@@ -1,0 +1,151 @@
+name: Frontend validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch containing the frontend package manifest
+        required: false
+        default: agent/pixel-28-frontend-foundation
+        type: string
+      generate_lockfile:
+        description: Generate a reviewable package-lock.json artifact instead of running validation
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lockfile-candidate:
+    name: Generate package lock candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.generate_lockfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected frontend branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          fetch-depth: 1
+
+      - name: Set up Node.js 22.16.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+
+      - name: Pin npm 10.9.2
+        run: |
+          npm install --global npm@10.9.2
+          node --version
+          npm --version
+          test "$(npm --version)" = "10.9.2"
+
+      - name: Generate lockfile without running package scripts
+        working-directory: frontend
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Upload reviewable lockfile candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: relayx-frontend-package-lock-candidate
+          path: frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 3
+
+  validate:
+    name: Lint, typecheck, tests, build and browser journeys
+    if: github.event_name != 'workflow_dispatch' || !inputs.generate_lockfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected frontend source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          fetch-depth: 1
+
+      - name: Set up Node.js 22.16.0 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Pin npm 10.9.2
+        run: |
+          npm install --global npm@10.9.2
+          node --version
+          npm --version
+          test "$(node --version)" = "v22.16.0"
+          test "$(npm --version)" = "10.9.2"
+
+      - name: Require committed lockfile
+        working-directory: frontend
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error::frontend/package-lock.json is required. Run this workflow manually with generate_lockfile=true, download the candidate artifact, review it, and commit it from the PIXEL branch."
+            exit 1
+          fi
+
+      - name: Install exact locked dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type check
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Unit and component tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Chromium and OS dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Desktop, tablet and mobile browser tests
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run test:e2e
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relayx-frontend-playwright-failures
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
