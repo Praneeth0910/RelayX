@@ -1,6 +1,6 @@
 # RelayX Backend API v1 — Contract Proposal
 
-- **Status:** PROPOSED — not an accepted API contract and not implemented.
+- **Status:** OWNER-APPROVED API SHAPE / CONDITIONAL IMPLEMENTATION — route families and common semantics were approved by the project owner on 2026-12-24; no route is implemented by this document.
 - **Version:** `v1` proposal, 2026-12-24.
 - **Owner:** FORGE (application/API semantics).
 - **Consumer review:** PIXEL.
@@ -8,7 +8,7 @@
 - **Current accepted base:** `e4af83d8b3343eac1023dfe004fdf24b9340a129` (Phase 3B PR #37 merge).
 - **Related:** [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32), [ADR-004](../execution/adr-004-canonical-conversation-states.md).
 
-> This document is a reviewable contract proposal. It does not authorize or imply implementation. All routes listed below are proposed; no customer conversation or operations API is claimed to exist on `main`.
+> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not implementation or deployment. No customer conversation or operations API is claimed to exist on `main`. Operator permission names remain conditional on SENTINEL's tested/accepted operator principal contract. Customer grant issuance, lifetime, revocation and browser transport remain blocked pending a separate owner decision. Persistence behaviors remain limited to what SENTINEL has verified in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773).
 
 ## 1. Goals and boundaries
 
@@ -564,20 +564,26 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 
 | Claim | Status |
 |---|---|
-| API routes in this document | **PROPOSED** |
-| Customer conversation grant | **UNVERIFIED / OWNER DECISION REQUIRED** |
-| Operator principal and permission vocabulary | **PROPOSED / SENTINEL REVIEW REQUIRED** |
-| Message delivery-state contract | **UNVERIFIED** |
-| Application repository/transaction interfaces | **REQUESTED FROM SENTINEL** |
+| Route families, request/response shapes and common API semantics | **OWNER-APPROVED CONTRACT BASELINE** (approval in FORGE #27 comment #8040975618); still not implemented |
+| Customer conversation grant, issuer, lifetime and revocation | **BLOCKED / SEPARATE OWNER DECISION REQUIRED**; no customer grant model exists |
+| Customer browser transport/session/BFF | **BLOCKED / NOT SELECTED** |
+| Operator principal and permission vocabulary | **CONDITIONAL** on SENTINEL's tested/accepted operator principal implementation; operator routes remain blocked |
+| Message + processing Outbox atomic insert | **SUPPORTED BY CURRENT SCHEMA**; strict client idempotency, canonical request hash and changed-payload conflict behavior are **NOT IMPLEMENTED** |
+| Provider message accepted/delivered/failed/suppressed states | **NOT IMPLEMENTED**; Outbox `PUBLISHED` is not provider acceptance |
+| Effective consent resolver and pending-message suppression worker | **NOT IMPLEMENTED**; do not infer opt-in when no record exists |
+| Human takeover/release service and stale-version CAS | **NOT IMPLEMENTED**; row-lock service contract remains to be implemented/accepted |
+| Timeline and metric projection | **NOT IMPLEMENTED**; requires joins across distinct TMS, message, Action, intervention and audit facts |
 | Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
-| Customer/operations API implementation | **NOT IMPLEMENTED** by this proposal |
-| LLM conversation engine | **NOT IMPLEMENTED** by this proposal |
+| Customer/operations API implementation | **NOT IMPLEMENTED** on main |
+| FORGE Phase 4 conversation engine | **IN PROGRESS** on `agent/forge-27-conversation-engine`; not yet merged |
 | Live TMS writes/customer messaging from this proposal | **NOT PERFORMED / NOT AUTHORIZED** |
 
-## 10. Review decisions requested
+Persistence statuses above reflect SENTINEL's repository-backed assessment in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). FORGE will not invent the missing idempotency, delivery, consent, CAS or customer-grant behavior.
 
-1. **Owner/orchestrator:** accept, amend or reject the proposed v1 route families, principal boundaries and error/idempotency conventions. Confirm the next FORGE implementation milestone, its acceptance criteria and exact accepted-main base SHA. Phase 3B merge removes that dependency but does not itself authorize implementation.
-2. **SENTINEL #30:** respond to the persistence questions in §7.4 and identify any required typed schema changes through its own ownership process.
-3. **PIXEL #28:** review the request/response examples, queue filters, detail/timeline fields, loading/pending states and customer bootstrap boundary. Identify client needs or conflicts before contract freeze.
+## 10. Review and handoff status
 
-No proposal in this document should be labelled ACCEPTED until those reviews and owner decisions are recorded in GitHub.
+1. **Owner/orchestrator:** route families and common semantics are approved as the v1 baseline. Further owner decisions are still required for the customer grant/session lifecycle and any schema changes for message idempotency/delivery events. Runtime endpoints must not be labelled implemented until code and exact-head tests exist.
+2. **SENTINEL #30:** the current schema/persistence assessment is recorded in comment #8041273773. SENTINEL must publish/accept concrete service contracts before FORGE relies on any unimplemented transaction, consent, CAS or operator-auth behavior.
+3. **PIXEL #28:** review request/response fields, message semantics, timeline source labels/order, masked fields, queue filters/pagination and metric denominator/window. Keep all surfaces disconnected until the corresponding runtime endpoints and authentication contracts are implemented.
+
+The approved API shape is the baseline for Phase 4 implementation; conditional security and persistence behavior remains explicitly blocked.
