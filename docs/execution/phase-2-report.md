@@ -2,7 +2,7 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** 2A — read-only TMS transport and pagination
-- **Status:** IMPLEMENTED; CI VERIFIED; ready for owner review
+- **Status:** PHASE 2A ACCEPTED / MERGED via PR #6; Phase 2B design preflight started
 - **Branch:** phase/2-tms-read-client
 - **Base main SHA:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
 - **Authorized:** 2026-12-24 after owner confirmed Phase 1 was merged and approved the next plan
@@ -51,7 +51,7 @@ Build the read-only HTTP adapter and offline contract tests. Do not implement pe
 5. Engineering log, experiment registry, benchmark register and ADR-006 capture exact tested SHA, environment, command, result and limitations.
 6. PR review records independent review and owner disposition.
 
-Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ingestion) remains blocked on webhook trust and stable event identity/redaction decisions.
+Phase 2A was accepted by owner merge of PR #6 at `4910d726f3f2b7335f4f082a02c73d4001462c48`. Phase 2B runtime ingestion remains blocked on webhook trust, stable event identity, secret resolution, PII persistence, polling completeness and distributed rate-limit decisions.
 
 
 ## 5. Final Phase 2A verification snapshot
@@ -64,7 +64,7 @@ Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ing
 - **One warning:** Starlette TestClient's HTTPX deprecation recommendation to use httpx2; no tests failed. This is tracked as a separate compatibility follow-up.
 - **Additional security checks:** HTTPS-only origin validation; redirect refusal; header-only tenant credential; PII-dropping DTOs; safe errors; 2 MiB bounded streaming; HTTPX AWB/key request log suppression; 24/minute process-local per-key rate limiter.
 - **No live provider evidence:** all HTTP tests used synthetic HTTPX MockTransport fixtures. Provider schema completeness, 30 RPM compliance under real conditions, webhook authentication, event identity, tenant secret resolution and cross-process rate limiting remain unverified.
-- **Disposition:** Phase 2A read-only foundation is READY FOR OWNER REVIEW. Phase 2B remains blocked on the listed provider/security design decisions. No PR is merged and no TMS write has been performed.
+- **Disposition:** Phase 2A read-only foundation was accepted and merged by the owner in PR #6. No live TMS request or write was performed. Phase 2B design is tracked separately in [ADR-007](adr-007-ndr-ingestion-contract.md).
 
 
 ## 6. Current-main synchronization and final revalidation
@@ -72,3 +72,10 @@ Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ing
 Phase 2A was synchronized with the six documentation-only updates on main after its original start point. Merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc` has Phase 2 branch head `db94bc817517ae0f650614a37ace9d357edf18e0` as first parent and current main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1` as second parent. The merged tree preserves main's updated Phase 1 report and the Phase 2 read-only implementation/docs. Compare: 55 ahead, 0 behind.
 
 Latest CI [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) passed on the sync merge head: compile, Ruff lint/format, all 59 tests (1 warning, 0 failures/errors, 0.71s), base fetch and whitespace check. No live TMS call or write was made. Phase 2A is ready for PR review.
+
+
+## 7. Phase 2A merge and Phase 2B preflight start — 2026-12-24
+
+PR #6 is merged. The exact main merge commit is `4910d726f3f2b7335f4f082a02c73d4001462c48`; its second parent is PR head `67ad00db59b7b3a6971281017f6be0bd2504f1d9`. Merge-triggered Phase 2, Phase 1 and Phase 0 workflows passed (runs 51574000688, 51574002529, 51574002511 and 51574002517). Phase 2 test suite: 59 passed, one non-blocking deprecation warning, zero failures.
+
+Phase 2B design preflight has begun on `phase/2b-ingestion-contracts`. See [ADR-007](adr-007-ndr-ingestion-contract.md) and [the preflight report](phase-2b-preflight-report.md). Runtime implementation is still blocked; no webhook or polling worker has been enabled.
