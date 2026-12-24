@@ -46,7 +46,7 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 
 - Complete the TMS failure-mode experiments (lost response after commit, same idempotency key with changed payload, concurrent duplicate dispatch) only after the required explicit authorization. If authorization is withheld, document the experiments as deferred and assess whether each unresolved behavior is safe to leave unverified before Phase 1.
 - Experiment A's retry-after-ambiguous-result requires its own explicit authorization.
-- Finalize ADR-002 for durable action execution, attempts, outbox, idempotency, reconciliation, and worker recovery.
+- Finalize ADR-002 for durable action execution, attempts, outbox, idempotency, reconciliation, and worker recovery; align the conversation status vocabulary through proposed ADR-004.
 - Close schema gaps: durable STARTED attempt state, lease ownership/expiry/fencing, immutable action payload reference, append-only attempt history, and transaction boundaries.
 - Reconcile the experiment branch with current `main`: establish the merge base, inspect the complete diff, rerun relevant tests against the current-main-based candidate, scan candidate files and evidence for secrets, obtain independent harness review, and record which files are reused, modified, or discarded.
 
@@ -92,7 +92,8 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 
 **Deliverables**
 - `docs/execution/phase-0-baseline-report.md`
-- Accepted ADR-002 (or a clearly documented blocked decision list).
+- ADR-002 (accepted, or clearly documented as blocked pending owner decision).
+- Canonical conversation status decision in ADR-004, with matching schema/workflow/ops docs and an automated consistency validator.
 - Reviewed TMS experiment evidence, or an offline-only report that identifies experiments blocked by missing authorization/credentials and assesses their remaining risks.
 - Updated schema design decisions with unresolved items listed.
 - Branch reconciliation recommendation and file-by-file reuse/modify/discard record, including the independent harness review and current-main-based test results.
@@ -102,6 +103,7 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - For each authorized A/B/C experiment, evidence includes request identity, sanitized response, expected vs observed behavior, and repeatability. Unauthorized or unavailable experiments are explicitly marked BLOCKED/DEFERRED; do not imply that offline tests establish provider behavior.
 - Ambiguous outcomes are never blindly retried with a new idempotency key.
 - Action/outbox/attempt state transitions and transaction boundaries are unambiguous.
+- Conversation lifecycle statuses, active-index membership, terminal statuses, and operator ownership transitions match across schema, workflow, diagrams and Ops Console; a documentation-contract test guards the vocabulary.
 - The experiment branch's complete diff, merge base, current-main-based test results, secret scan, per-file disposition, and independent harness review are documented before any work is reused.
 - Independent reviewer and challenger report findings; all critical/high findings are resolved or explicitly accepted by the owner.
 - **Offline-only exit:** Phase 0 may be accepted without live A/B/C evidence only when the report documents each deferred experiment and its risk, the offline harness has been reviewed and its relevant tests rerun against the current-main-based candidate, and ADR-002/schema decisions are safe to proceed without the missing provider evidence. The owner must explicitly accept the residual risk and authorize Phase 1; otherwise Phase 0 remains BLOCKED.
@@ -447,3 +449,8 @@ For every meaningful implementation, experiment, review, merge, schema change or
 - Relevant ADR(s), architecture/schema/spec documents and the phase completion report.
 
 Every reported result must be labelled PASS-CI, PASS-LOCAL, PASS-SANDBOX, PASS-REPORTED, FAIL, BLOCKED or NOT-RUN. Include exact commands, exit codes, counts, duration where available, CI/artifact links and tested SHA. Never label an agent-reported result as independently verified. Never describe offline mocks as sandbox behavior or a proxy's Python monkeypatch as an OS security boundary.
+
+
+### Phase 0 status vocabulary work — 2026-12-24
+
+The conversation status mismatch is now addressed in design documentation through proposed ADR-004. A stdlib-only validator at `scripts/validate_docs.py` and unit tests at `scripts/tests/test_validate_docs.py` verify that the schema CHECK constraint, active unique index, workflow state machine and diagram gallery use the same canonical vocabulary. CI runs the validator and its unit tests on documentation changes. ADR-004 remains proposed until owner review; no migration or application state machine is implied.
