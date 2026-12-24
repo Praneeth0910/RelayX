@@ -8,6 +8,7 @@ recovered by periodic overlap scans. The provider does not supply a stable
 snapshot cursor, so a full sweep is not claimed to be lossless under concurrent
 feed mutation.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -50,7 +51,11 @@ def _has_poll_identity(record: TmsNdrRecord) -> bool:
     if not record.ndr_id or not record.ndr_id.strip():
         return False
     timestamp = record.attempted_at
-    return timestamp is not None and timestamp.tzinfo is not None and timestamp.utcoffset() is not None
+    return (
+        timestamp is not None
+        and timestamp.tzinfo is not None
+        and timestamp.utcoffset() is not None
+    )
 
 
 def poll_ndr_feed(
