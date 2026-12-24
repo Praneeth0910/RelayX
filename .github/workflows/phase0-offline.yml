@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - phase/0-security-hardening
+    paths:
+      - "experiments/fault-proxy/**"
+      - ".github/workflows/phase0-offline.yml"
   pull_request:
     branches:
       - main
@@ -16,7 +19,7 @@ permissions:
 
 concurrency:
   group: phase0-offline-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   offline-proxy:
