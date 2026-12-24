@@ -239,7 +239,7 @@ def test_missing_or_oversized_kid_is_rejected_before_jwks_lookup(
     rsa_key: rsa.RSAPrivateKey,
     jwks: FakeJwksClient,
 ) -> None:
-    missing_kid = make_token(rsa_key, headers={"kid": None})
+    missing_kid = make_token(rsa_key, headers={"kid": ""})
     oversized_kid = make_token(rsa_key, kid="k" * 257)
 
     for token in (missing_kid, oversized_kid):
@@ -330,9 +330,10 @@ def test_jwks_algorithm_metadata_must_match_token_header(
 
 
 def test_es256_rejects_non_p256_curves() -> None:
-    key = ec.generate_private_key(ec.SECP384R1())
-    resolver = FakeJwksClient({"ec-key-384": key.public_key()})
-    token = make_token(key, kid="ec-key-384", algorithm="ES256")
+    signing_key = ec.generate_private_key(ec.SECP256R1())
+    wrong_jwks_key = ec.generate_private_key(ec.SECP384R1())
+    resolver = FakeJwksClient({"ec-key-384": wrong_jwks_key.public_key()})
+    token = make_token(signing_key, kid="ec-key-384", algorithm="ES256")
 
     with pytest.raises(InvalidOperatorToken):
         verify_operator_token(
