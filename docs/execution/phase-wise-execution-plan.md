@@ -562,3 +562,10 @@ Build internal queue-state mechanics before enabling a downstream consumer:
 6. Do not run a worker loop or downstream dispatch in this increment. Commit the lease before any later consumer starts work.
 
 Branch: phase/2b-outbox-lease-lifecycle. Implementation CI and exact-head acceptance are pending.
+
+
+### Phase 2B outbox lifecycle — merge/validation exception — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC (merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`) before its backend checks passed. Compile and Ruff lint passed, but Ruff format failed in two files; the PostgreSQL migration/service tests and Phase 2 unit/contract tests were skipped. Phase 0 Ubuntu passed.
+
+PR #12 contains the formatter-only correction at head `47b330753e50b8ad49e2542bd2851a45a89a5877`. Fresh Phase 1/PostgreSQL and Phase 2 workflows 51583965224 and 51583965230 were queued. Keep the lease lifecycle IN PROGRESS until those workflows and Phase 0 Windows/Ubuntu checks pass on the exact final head.

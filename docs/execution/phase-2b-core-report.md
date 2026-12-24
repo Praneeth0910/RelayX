@@ -90,3 +90,8 @@ The persistence service only accepts POLL candidates at present. Webhook source 
 ## 9. Next internal increment: outbox leases and recovery
 
 The next implementation branch is `phase/2b-outbox-lease-lifecycle`, based on main at f3ee0d4db03171a6b8e996939e0ae45e50a465e1. It adds internal claim/lease/fencing/completion/retry/dead-letter services and PostgreSQL tests. This is not a worker loop or downstream consumer. No side effects are triggered. See [Phase 2B outbox lease lifecycle report](phase-2b-outbox-lease-report.md).
+
+
+## 10. Follow-on outbox lease work — merge/validation exception
+
+The outbox lease lifecycle was submitted in PR #11 and merged at `11ae270bb7af1fe2e546041cb2571289684b260e`. Its backend CI stopped at Ruff format before lease-specific PostgreSQL or unit/integration tests ran. PR #12 is the open validation follow-up carrying formatter corrections; do not treat the lease lifecycle as accepted until fresh exact-head CI passes.

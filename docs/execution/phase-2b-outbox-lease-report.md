@@ -2,11 +2,11 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** Internal outbox claim, lease, fencing and recovery
-- **Status:** IMPLEMENTATION IN PROGRESS; exact-head CI pending
+- **Status:** CODE MERGED VIA PR #11; BACKEND CI FAILED AT FORMAT; PR #12 VALIDATION FOLLOW-UP OPEN
 - **Base main:** `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`
 - **Branch:** `phase/2b-outbox-lease-lifecycle`
-- **Current code/docs head before this report:** `87ac08cd92b90e1497a4eb30647cf01449ade3aa`
-- **PR:** to be opened after final tests and diff review
+- **PR #11 merge:** `11ae270bb7af1fe2e546041cb2571289684b260e` (merged at 12:20:23 UTC; tested head `21709a663c31ea80c5f259eceb9875ae3adb3991`)
+- **PR #12 validation follow-up:** open/draft; head `47b330753e50b8ad49e2542bd2851a45a89a5877`
 
 ## 1. Goal and boundary
 
@@ -45,7 +45,7 @@ PostgreSQL integration tests cover:
 - non-retryable dead-lettering;
 - tenant-context mismatch rejection.
 
-These tests are authored but have not yet run in CI. Fresh PostgreSQL, Phase 2 and Phase 0 workflows on the final PR head remain mandatory.
+These tests are authored but did not run in the PR #11 CI because Ruff format failed before test steps. PR #12 has queued fresh validation: Phase 1/PostgreSQL 51583965224 and Phase 2 51583965230; Phase 0 Ubuntu/Windows must also be confirmed on the final exact head. The lease lifecycle remains not technically accepted.
 
 ## 5. Explicitly not implemented
 
@@ -55,7 +55,14 @@ These tests are authored but have not yet run in CI. Fresh PostgreSQL, Phase 2 a
 
 ## 6. Next steps
 
-1. Run Ruff/compile and inspect final diff.
-2. Pass fresh PostgreSQL migration/RLS/outbox concurrency tests and Phase 2/Phase 0 regression CI.
-3. Open a reviewable stacked PR after PR #10, keeping its exact base dependency explicit.
+1. PR #11 merged while formatting checks were failing; its lease tests and migration suite were skipped.
+2. PR #12 is the formatting/validation follow-up. Confirm all fresh exact-head workflows are green, including PostgreSQL concurrency/recovery tests.
+3. Keep PR #12 open for owner review; do not merge based only on the previous PR #11 state.
 4. After this slice is merged, design the downstream internal consumer separately; do not enable webhook/polling or customer messaging before ADR-007 gates are satisfied.
+
+
+## 7. Merge/validation exception record — 2026-12-24
+
+PR #11 merged at 12:20:23 UTC with head `21709a663c31ea80c5f259eceb9875ae3adb3991`, merge commit `11ae270bb7af1fe2e546041cb2571289684b260e`. Phase 2 and Phase 1/PostgreSQL workflows compiled and passed Ruff lint but failed Ruff format in two files; test, migration and RLS steps were skipped. Phase 0 Ubuntu passed; this does not establish lease correctness.
+
+PR #12 carries the exact formatting corrections at `47b330753e50b8ad49e2542bd2851a45a89a5877`. Phase 1/PostgreSQL run 51583965224 and Phase 2 run 51583965230 were queued. Replace this pending status only after exact-head job conclusions and test counts are fetched.
