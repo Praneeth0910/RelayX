@@ -258,12 +258,8 @@ def downgrade() -> None:
         "DROP TRIGGER IF EXISTS ck_operator_request_must_complete "
         "ON public.operator_request_idempotency"
     )
-    op.execute(
-        "DROP FUNCTION IF EXISTS public.relayx_require_completed_operator_request()"
-    )
-    op.execute(
-        "DROP FUNCTION IF EXISTS public.relayx_purge_operator_request_idempotency(integer)"
-    )
+    op.execute("DROP FUNCTION IF EXISTS public.relayx_require_completed_operator_request()")
+    op.execute("DROP FUNCTION IF EXISTS public.relayx_purge_operator_request_idempotency(integer)")
     op.execute(f"DROP POLICY IF EXISTS relayx_tenant_isolation ON {_TABLE_NAME}")
     op.drop_index("ix_op_idempotency_tenant_expires", table_name=_TABLE_NAME)
     op.drop_table(_TABLE_NAME)
