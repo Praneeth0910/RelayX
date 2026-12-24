@@ -99,3 +99,37 @@ This is a documentation consistency test only. It does not test application runt
 ### Provider-risk disposition
 
 On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build and accepted proceeding only with ADR-002's conservative controls. These experiments remain BLOCKED/DEFERRED and UNVERIFIED; no Phase 1 test may call the TMS sandbox or perform a TMS write.
+
+
+## Phase 1 CI experiments and failure evidence — 2026-12-24
+
+| ID | Run | Tested SHA | Environment | Result | Notes |
+|---|---|---|---|---|---|
+| P1-CI-001 | [51559297713](https://github.com/Praneeth0910/RelayX/actions/runs/51559297713) | Early Phase 1 head | GitHub Actions, PostgreSQL 16, Python 3.11.18 | FAIL — Ruff format | Initial formatting correction. |
+| P1-CI-002 | [51559476728](https://github.com/Praneeth0910/RelayX/actions/runs/51559476728) | Early Phase 1 head | Same | FAIL — migration | Duplicate CreatedAt/UpdatedAt mixin caused OutboxEvent MRO failure; corrected. |
+| P1-CI-003 | [51559642944](https://github.com/Praneeth0910/RelayX/actions/runs/51559642944), [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585) | Intermediate heads | Same | FAIL — PostgreSQL tests | Wrong pg_roles column and append-only cascade cleanup; corrected. |
+| P1-CI-004 | [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089) | Intermediate head | Same | FAIL — test teardown | 25 tests passed, but append-only audit cascade caused one teardown error; fixture corrected. |
+| P1-CI-005 | [51559915146](https://github.com/Praneeth0910/RelayX/actions/runs/51559915146), [51559923902](https://github.com/Praneeth0910/RelayX/actions/runs/51559923902) | b1c1e0c / cd18e21 | Same | FAIL — Ruff lint | Unused SQLAlchemy delete import; fixed in 2e28be3. |
+| P1-CI-006 | [51562684493](https://github.com/Praneeth0910/RelayX/actions/runs/51562684493) | f62da76 | Same | FAIL — Ruff format | Fixed unique constraint formatting in 8a46e7c. |
+| P1-CI-007 | [51562956688](https://github.com/Praneeth0910/RelayX/actions/runs/51562956688), [51562963556](https://github.com/Praneeth0910/RelayX/actions/runs/51562963556), [51562970965](https://github.com/Praneeth0910/RelayX/actions/runs/51562970965), [51562979022](https://github.com/Praneeth0910/RelayX/actions/runs/51562979022) | Initial schema snapshot heads | Same | FAIL — compile | Duplicate module docstring invalidated placement of future import; fixed in 8346db1. |
+| P1-CI-008 | [51563098225](https://github.com/Praneeth0910/RelayX/actions/runs/51563098225) | 8a46e7c | Same | FAIL — compile | Same frozen-snapshot syntax error; corrected afterward. |
+| P1-CI-009 | [51563107555](https://github.com/Praneeth0910/RelayX/actions/runs/51563107555), [51563115677](https://github.com/Praneeth0910/RelayX/actions/runs/51563115677) | 8346db1 / 3f5bdc2 | Same | FAIL — Ruff lint | Import ordering in Alembic env and migration immutability test; corrected in 6fcbb73 and 44d2398. |
+| P1-CI-010 | [51563408611](https://github.com/Praneeth0910/RelayX/actions/runs/51563408611) | 6fcbb73 | Same | Status pending at last inspection | Run predates the final import-test commit 44d2398; rerun current branch head. |
+
+## Phase 1 experiments — current disposition
+
+| ID | Experiment | Status | Evidence required |
+|---|---|---|---|
+| P1-BOOT-001 | Liveness without DB | NOT-RUN | TestClient /health/live while PostgreSQL is unavailable |
+| P1-DB-001 | Fresh migration | NOT-PASSED | Empty PostgreSQL 16 database upgraded to Alembic head |
+| P1-DB-002 | Migration idempotent head check | NOT-RUN | Repeat Alembic upgrade; Alembic current remains at one head |
+| P1-TEN-001 | Signed JWT tenant context | NOT-PASSED | Valid, missing, malformed, expired, issuer and audience cases |
+| P1-RLS-001 | Cross-tenant read | NOT-PASSED | Tenant A cannot read tenant B without explicit query filters |
+| P1-RLS-002 | Cross-tenant write | NOT-PASSED | Tenant A cannot insert/update tenant B rows |
+| P1-RLS-003 | Connection context reset | NOT-PASSED | Reuse pooled connections while alternating two tenants without context bleed |
+| P1-LOG-001 | Sensitive-data log canaries | NOT-PASSED | Synthetic canary absent from captured logs |
+| P1-READY-001 | Database readiness | NOT-PASSED | Ready with PostgreSQL; 503 when unavailable |
+| P1-MIG-001 | Frozen initial migration metadata | PENDING | Revision 0001 imports only frozen snapshot; immutability guard tests pass |
+| P1-MOD-001 | Composite ORM integrity constraints | PENDING | Timeline same-shipment FKs, ActionAttempt payload-hash FK, Consent source/message/customer FKs, conversation close and Outbox lease constraints pass metadata and PostgreSQL tests |
+
+No Phase 1 experiment is counted as passed until the current exact branch head has a green workflow and its test logs are recorded. No live TMS experiment is included in Phase 1.
