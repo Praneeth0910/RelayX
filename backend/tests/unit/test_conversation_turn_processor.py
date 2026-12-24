@@ -101,6 +101,21 @@ def test_turn_processor_short_circuits_human_owned_conversation() -> None:
     assert result.decision.kind is DecisionKind.PAUSE_FOR_HUMAN
 
 
+def test_turn_processor_skips_model_when_action_is_already_pending() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(status=ConversationStatus.ACTION_PENDING),
+        "Please try delivery again.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+    assert not provider.calls
+    assert not result.interpreter_used
+    assert result.decision.kind is DecisionKind.ACTION_IN_PROGRESS
+    assert result.decision.action_ready is False
+
+
 def test_turn_processor_fails_closed_when_provider_output_is_invalid() -> None:
     provider = FakeProvider('{"intent":"TMS_WRITE","customer_confirmed":true}')
     result = process_customer_turn(
