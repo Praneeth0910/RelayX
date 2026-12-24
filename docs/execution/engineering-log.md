@@ -211,3 +211,14 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - **Commits:** `019e7680edc089e204160652f861522a48164f13` (live model), `12d2ccf6debfa24427bd0d8dccc2609af57272c7` (frozen snapshot).
 - **Regression guard:** `44b05b55489cac86f4784bba1f3b15a9a3a0c282` adds a unit test that all named constraints are unique per table in both live and frozen metadata.
 - **Next:** rerun the full PostgreSQL workflow on the latest branch head. This failure does not count as a migration or test pass.
+
+
+### 2026-12-24 — First fresh PostgreSQL migration and 32-test run passed; CI diff check fixed
+
+- **Run:** [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261), tested source SHA `12d2ccf6debfa24427bd0d8dccc2609af57272c7`.
+- **Passed steps:** application role setup; compile; Ruff lint; Ruff format; fresh PostgreSQL 16.16 migration; Alembic current; backend unit + PostgreSQL integration tests.
+- **Migration evidence:** Alembic logged `Running upgrade -> 0001_phase1`; subsequent `alembic current` returned `0001_phase1 (head)`.
+- **Tests:** 32 passed, 1 warning, 0 failures/errors, 0.65 seconds. The single warning is Starlette's deprecation notice that `httpx` with `starlette.testclient` is deprecated and recommends `httpx2`; not a test failure. CI logs showed expected PostgreSQL errors for the deliberately rejected cross-tenant write and append-only audit UPDATE; corresponding tests passed.
+- **Workflow conclusion:** FAIL only at `git diff --check origin/main...HEAD` because the checkout had no `origin/main` tracking ref. This is a CI setup failure after the migration and tests succeeded, not a source-code failure.
+- **Correction:** commit `ef50723e8b097fbabac1d5c8fe15e80e61292f0f` adds an explicit fetch of `refs/heads/main` into `refs/remotes/origin/main` before diff-check. It also makes docs/execution and docs/database-schema.md changes trigger Phase 1 CI.
+- **Important limitation:** this passing database run predates the extra duplicate-constraint-name unit guard added in `44b05b5`; a fresh run on the newest branch head must pass all gates before Phase 1 is ready for review.
