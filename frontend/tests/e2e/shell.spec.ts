@@ -21,3 +21,29 @@ test("customer surface makes the unconnected state explicit", async ({ page }) =
   await expect(page.getByRole("heading", { name: "A clearer way forward." })).toBeVisible();
   await expect(page.getByText("No message has been sent and no shipment has been looked up.")).toBeVisible();
 });
+
+test("operations shell supports keyboard skip navigation without viewport overflow", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.keyboard.press("Tab");
+
+  const skipLink = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+  await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
+
+  const overflowsViewport = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(overflowsViewport).toBe(false);
+});
+
+test("customer shell provides keyboard skip navigation", async ({ page }) => {
+  await page.goto("/chat");
+  await page.keyboard.press("Tab");
+
+  const skipLink = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#customer-main")).toBeFocused();
+});
