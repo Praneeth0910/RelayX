@@ -10,8 +10,8 @@ must remain disabled until an approved upstream detector is integrated.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
 _REDACTED = "[REDACTED]"
 _PATTERNS = (
