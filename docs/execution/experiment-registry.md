@@ -71,3 +71,6 @@ This is a documentation consistency test only. It does not test application runt
 
 
 | P0-OFF-010 | Final hardened proxy + network guard cross-platform suite | PR head `b67803ac197035554d553a40bc3abdf4e8df44e0`; GitHub Actions Ubuntu 26.04 / Python 3.11.18 and Windows Server 2025 / Python 3.11.9 | PASS-CI: 20/20 proxy tests on each OS; compileall and `git diff --check` passed. Only loopback hosts observed. Ubuntu `sendmsg=enabled`; Windows `sendmsg=not available`. | [Push run 51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957), [PR run 51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228). Not a live TMS or OS-level network sandbox test. |
+
+
+| P0-OFF-011 | Final PR-head combined validation | `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c` | Push run 51547683912 and PR run 51547679675; Ubuntu 26.04/Python 3.11.18 + Windows Server 2025/Python 3.11.9 | PASS-CI: 4 documentation tests, direct status validator, 20 proxy tests, compileall and diff check passed on both OS | [Push run](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) · [PR run](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675). No live TMS calls. |
