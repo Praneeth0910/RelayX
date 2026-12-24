@@ -532,3 +532,8 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - Therefore the adapter has not yet received a green full backend/contract test run.
 
 **Follow-up:** PR #25 carries import-only cleanup across the newly added adapter/tests, PR #23 lifecycle modules, and three existing ingestion modules. It does not change runtime behavior. Full CI must pass on the PR #25 head before the adapter slice is treated as fully validated.
+---
+
+## 2026-12-24 — PR #25 merged; final Ruff import-group correction
+
+PR #25 merged at `65ff71306e27735871a47cb1c4bc629f0a666e15`. Its CI confirmed that the earlier nine Ruff findings were reduced to two remaining `I001` import-order findings in `write_client.py` and `test_tms_write_client.py`: `pydantic` remained below the first-party imports instead of joining the third-party group. PR #26 moves those two imports into the correct third-party block and changes no behavior. Backend and TMS tests have not yet run successfully because lint exits first.

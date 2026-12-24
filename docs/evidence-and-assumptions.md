@@ -123,3 +123,9 @@ Current code response: canonical transition guards, conservative recovery classi
 - Backend/PostgreSQL and TMS contract workflows stopped at Ruff import lint (`I001`, `UP035`) before running tests.
 - PR #25 contains import-only cleanup. No behavior has been changed by that cleanup.
 - Until the corrected full CI passes, the new TMS write adapter is code-reviewed and merged but not yet fully CI-validated. No live write has been performed.
+## 12. PR #25 CI evidence — final Ruff findings
+
+- Ubuntu and Windows offline proxy jobs passed on PR #25 head `9a3cc2d268b714531965e6fe42f512c0fe5f030a`.
+- Backend/PostgreSQL and TMS contract workflows still stopped at Ruff `I001`, now isolated to two import blocks: `write_client.py` and `test_tms_write_client.py`.
+- PR #26 moves `pydantic` to the third-party import group in both files; no runtime logic changes.
+- The full backend/contract test suites remain unverified until a CI run passes lint and reaches the tests.

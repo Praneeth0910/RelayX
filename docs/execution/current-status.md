@@ -246,3 +246,6 @@ PR #24 merged at `7918814a03f1ceded9660d3c2532b9e2d7167904` from tested head `91
 - Read-only TMS contract/fault job: **FAILED at Ruff lint** before tests.
 - The reported causes were import sorting (`I001`) and `UP035` in the recovery registry; no behavioral test failure was reported because the affected jobs did not reach their test steps.
 - PR #25 carries import-only corrections. Full backend/contract test status remains unverified until those checks run against the corrected head.
+## PR #26 follow-up — final third-party import grouping
+
+PR #25's second CI run narrowed the remaining backend Ruff failures to two `I001` findings: `pydantic` was still placed after RelayX first-party imports in the TMS writer and its contract test. PR #26 moves those imports into the third-party block. The correction changes no behavior. Exact-head CI for PR #26 is the acceptance gate.
