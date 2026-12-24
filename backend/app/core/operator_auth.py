@@ -107,7 +107,7 @@ def verify_operator_token(
         raise InvalidOperatorToken("Operator token must contain a bounded key id")
     if header.get("alg") not in allowed_algorithms:
         raise InvalidOperatorToken("Operator token algorithm is not allowed")
-    if {"jku", "x5u", "jwk", "x5c", "crit"}.intersection(header):
+    if {"jku", "x5u", "jwk", "crit"}.intersection(header):
         raise InvalidOperatorToken("Token-provided key discovery metadata is not allowed")
 
     if jwks_client is None:
