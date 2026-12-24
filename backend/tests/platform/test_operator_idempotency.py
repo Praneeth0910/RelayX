@@ -130,6 +130,15 @@ def test_sanitize_replay_projection_rejects_non_allowlisted_keys() -> None:
     with pytest.raises(OperatorIdempotencyError, match="non-allowlisted"):
         sanitize_replay_projection({"customer_phone": "+919999999999"})
 
+    with pytest.raises(OperatorIdempotencyError, match="bounded string"):
+        sanitize_replay_projection({"status": "X" * 81})
+
+    with pytest.raises(OperatorIdempotencyError, match="must be a UUID"):
+        sanitize_replay_projection({"conversation_id": {"customer_phone": "+919999999999"}})
+
+    with pytest.raises(OperatorIdempotencyError, match="4 KiB"):
+        sanitize_replay_projection({"outcome": "X" * 5000})
+
 
 # ---------------------------------------------------------------------------
 # PostgreSQL integration & concurrency tests
@@ -594,6 +603,37 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
             assert deleted == 1
     finally:
         admin_engine.dispose()
+
+def test_incomplete_reservation_cannot_commit(postgres_engine: Engine) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-incomplete-commit")
+    key = f"incomplete-{uuid4()}"
+
+    with Session(postgres_engine) as session:
+        session.begin()
+        set_tenant_context(session, tenant_id)
+        decision = begin_operator_idempotency(
+            session,
+            principal,
+            operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+            idempotency_key=key,
+            request_payload={"conversation_id": str(conversation_id), "reason": "test"},
+            hmac_secret=_TEST_HMAC_SECRET,
+        )
+        assert decision.outcome == OperatorIdempotencyOutcome.NEW
+        with pytest.raises(DBAPIError, match="must complete before transaction commit"):
+            session.commit()
+        session.rollback()
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_id)
+        count = session.scalar(
+            select(func.count(OperatorRequestIdempotency.id)).where(
+                OperatorRequestIdempotency.operator_subject == principal.subject
+            )
+        )
+        assert count == 0
+
 
 def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
     tenant_id, _ = _seed_conversation(postgres_engine)
