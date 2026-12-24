@@ -1033,9 +1033,7 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
 
     try:
         with ThreadPoolExecutor(max_workers=2) as executor:
-            results = list(
-                executor.map(_claim, ("contention-worker-a", "contention-worker-b"))
-            )
+            results = list(executor.map(_claim, ("contention-worker-a", "contention-worker-b")))
     finally:
         event.remove(postgres_engine, "before_cursor_execute", pause_at_shipment_lock)
 
