@@ -100,3 +100,12 @@ Before a webhook receiver or poller is enabled, obtain and record:
 - [Delhivery Client Developer Portal](https://help.delhivery.com/home/docs/client-developer-portal-1)
 - [Delhivery API Token Generation](https://help.delhivery.com/docs/api-token-generation)
 - [Delhivery B2C FAQ](https://one.delhivery.com/developer-portal/document/b2c/detail/faq)
+
+
+## Hackathon-supplied feed — polling implementation basis — 24 Dec 2026
+
+The owner-provided Dellivery pack resolves the earlier ambiguity about whether polling is part of the hackathon scope. Its kickoff transcript explicitly says the NDR feed is paginated at 50 records per page and webhook deliveries may be dropped, so the system must poll even when a webhook exists. It also specifies a per-key ceiling of 30 requests/minute and intermittent HTTP 500 responses. The existing Phase 2A read client applies a more conservative 24 requests/minute process-local limiter and bounded GET retries.
+
+The supplied seed has a unique ndr_id for each of its 2,000 records, and the README says each sandbox key receives a key-specific copy with prefixed IDs/AWBs. The polling runner therefore requires a non-empty NDR ID and timezone-aware attempt timestamp before passing a record to ingestion. Its consumer must use the existing tenant-scoped HMAC identity/receipt/outbox path so repeat full scans become duplicates rather than duplicate conversation work.
+
+The pack does not define a stable snapshot token/cursor or ordering during concurrent feed mutation. The current approach restarts from page one on every invocation and relies on idempotent overlap. This reduces dependence on webhook delivery and persistent pagination checkpoints, but does not prove lossless polling while pages are mutating. A later improvement may add a bounded overlap/watermark strategy after it is measurable against the sandbox.
