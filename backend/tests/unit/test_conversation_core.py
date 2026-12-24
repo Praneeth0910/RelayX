@@ -157,14 +157,41 @@ def test_address_requires_all_four_fields_and_pincode_lookup() -> None:
     missing = validate_address_fields(AddressCorrectionFields(address_line1="12 Main Road"))
     assert missing.missing_fields == ("landmark", "city", "pincode")
 
-    pending = validate_pincode_result(valid=None, serviceable=None)
-    invalid = validate_pincode_result(valid=False, serviceable=False)
-    unserviceable = validate_pincode_result(valid=True, serviceable=False)
-    valid = validate_pincode_result(valid=True, serviceable=True)
+    pending = validate_pincode_result(
+        requested_pincode="600001",
+        validated_pincode=None,
+        valid=None,
+        serviceable=None,
+    )
+    invalid = validate_pincode_result(
+        requested_pincode="600001",
+        validated_pincode="600001",
+        valid=False,
+        serviceable=False,
+    )
+    unserviceable = validate_pincode_result(
+        requested_pincode="600001",
+        validated_pincode="600001",
+        valid=True,
+        serviceable=False,
+    )
+    valid = validate_pincode_result(
+        requested_pincode="600001",
+        validated_pincode="600001",
+        valid=True,
+        serviceable=True,
+    )
+    mismatched = validate_pincode_result(
+        requested_pincode="600001",
+        validated_pincode="600002",
+        valid=True,
+        serviceable=True,
+    )
     assert pending.code is ValidationCode.PINCODE_UNVERIFIED
     assert invalid.code is ValidationCode.INVALID_PINCODE
     assert unserviceable.code is ValidationCode.PINCODE_UNSERVICEABLE
     assert valid.valid
+    assert mismatched.code is ValidationCode.PINCODE_UNVERIFIED
 
 
 def test_unconfirmed_reattempt_is_only_a_proposal() -> None:
@@ -246,6 +273,7 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
             base,
             pincode_valid=True,
             pincode_serviceable=True,
+            validated_pincode="600001",
             status=ConversationStatus.ACTIVE,
         ),
         extraction(CustomerIntent.ADDRESS_CORRECTION),
@@ -256,6 +284,7 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
             base,
             pincode_valid=True,
             pincode_serviceable=True,
+            validated_pincode="600001",
             status=ConversationStatus.AWAITING_CONFIRMATION,
             explicit_confirmation_recorded=True,
         ),
@@ -443,3 +472,20 @@ def test_action_pending_never_reemits_action_ready() -> None:
     assert decision.kind is DecisionKind.ACTION_IN_PROGRESS
     assert decision.action_ready is False
     assert decision.next_status is ConversationStatus.ACTION_PENDING
+
+
+def test_model_opt_out_intent_suppresses_but_does_not_authorize_tms_write() -> None:
+    extraction_value = extraction(CustomerIntent.OPT_OUT)
+    decision = evaluate_conversation(
+        context(
+            NdrReasonCode.CUSTOMER_NOT_REACHABLE.value,
+            allowed=frozenset({ActionType.OPT_OUT}),
+            customer_message="I would prefer not to continue this chat.",
+        ),
+        extraction_value,
+        now=NOW,
+    )
+    assert decision.kind is DecisionKind.SUPPRESS_OUTBOUND
+    assert decision.suppress_outbound is True
+    assert decision.proposed_action is None
+    assert decision.action_ready is False
