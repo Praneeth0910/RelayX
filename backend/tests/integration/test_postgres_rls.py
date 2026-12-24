@@ -59,15 +59,10 @@ def tenant_pair(postgres_engine: Engine) -> tuple:
                 )
             )
 
+    # Use unique tenant UUIDs per test and leave rows in the disposable test DB.
+    # Append-only evidence triggers must also apply to FK cascades; teardown must
+    # not bypass the audit trail by deleting parent tenants.
     yield (tenant_a, tenant_b, brand_a, brand_b)
-
-    for tenant_id in (tenant_a, tenant_b):
-        with postgres_engine.begin() as connection:
-            connection.execute(
-                text("SELECT set_config('relayx.tenant_id', :tenant_id, true)"),
-                {"tenant_id": str(tenant_id)},
-            )
-            connection.execute(delete(Tenant).where(Tenant.id == tenant_id))
 
 
 def _set_tenant(session: Session, tenant_id) -> None:
