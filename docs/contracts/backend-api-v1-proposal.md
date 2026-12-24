@@ -5,7 +5,7 @@
 - **Owner:** FORGE (application/API semantics).
 - **Consumer review:** PIXEL.
 - **Platform/security review:** SENTINEL.
-- **Current main head at latest FORGE sync:** `6ee2562066352b187c0961e67444d9bc4499b250` (includes SENTINEL PR #40 operator-token verifier and subsequent accepted workflow/execution updates).
+- **Current main head at latest FORGE sync:** `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34` (includes the owner-merged Phase 4 pure-core PR #44 at `2597c08c7a4d0214d15802b0c2379740dbb1931b`).
 - **Related:** [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32), [ADR-004](../execution/adr-004-canonical-conversation-states.md).
 
 > **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not implementation or deployment. No customer conversation or operations API is claimed to exist on `main`. The operator-token verifier, immutable `OperatorPrincipal`, closed permission enum and tenant-scoped session primitive are now accepted on `main` via [SENTINEL PR #40](https://github.com/Praneeth0910/RelayX/pull/40), merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`; FORGE route integration remains unimplemented and is deferred from this pure-core milestone. Customer grant issuance, lifetime, revocation and browser transport remain blocked pending a separate owner decision. Persistence behaviors remain limited to what SENTINEL has verified in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773) and the human ownership lock-order clarification in [#27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
@@ -450,10 +450,14 @@ Proposed `200` response:
 ### 5.8 Brand configuration
 
 - `GET /api/v1/ops/brands` and `GET /api/v1/ops/brands/{brand_id}` — permission `brand:read`.
+- **Read-only FORGE implementation candidate:** branch `agent/forge-27-operator-brand-read`, tested head `ea209bd8151589ae3fbfb5af48952beaff794880`. These routes are not on `main` until the separate review PR is merged.
+- Both GET routes require a verified immutable `OperatorPrincipal`; tenant scope is derived exclusively from its `tenant_id`, enforced by the explicit SQL predicate and the accepted transaction-local RLS session. Cross-tenant or absent `brand_id` returns the same `404 Brand not found` response.
+- Response projection is allowlisted: `id`, `name`, `tone`, `supported_languages`, `allowed_actions`, `updated_at`, plus the request ID. The database `config` JSON is intentionally excluded; no secret, arbitrary JSON, or mutation is exposed.
+- List ordering is deterministic by `name ASC, id ASC`; pagination is not currently part of the approved brand-read contract. Keep brand-list cardinality operationally bounded before expanding this endpoint to tenants with large catalogs.
 - `PATCH /api/v1/ops/brands/{brand_id}` — **BLOCKED / NOT IMPLEMENTABLE YET**. The current Brand model has `updated_at` but no accepted version/CAS contract. Do not expose this mutation until the owner approves a version token or another safe lost-update prevention mechanism.
 - Initial editable allowlist proposed only for persisted/enforced fields: `tone`, `supported_languages` and `allowed_actions`. Supported languages are currently `en`, `hi`, `hinglish`, `ta`; action values are canonical Action types.
 - Do not expose arbitrary `config` JSON or promise reminder/escalation controls until each field has typed persistence, deterministic enforcement and owner-approved semantics.
-- All changes append an audit event. Cross-tenant brand IDs do not disclose existence.
+- All changes append an audit event. Cross-tenant brand IDs do not disclose existence. The GET-only implementation creates no audit record because it does not mutate state.
 
 Proposed `PATCH` body:
 
