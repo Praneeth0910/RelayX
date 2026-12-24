@@ -2,7 +2,7 @@
 
 - **Phase:** 2 — TMS integration and NDR event ingestion
 - **Increment:** 2A — read-only TMS transport and pagination
-- **Status:** IMPLEMENTED; CI VERIFIED; ready for owner review
+- **Status:** Phase 2A ACCEPTED / MERGED through PR #6; Phase 2B design gate in progress
 - **Branch:** phase/2-tms-read-client
 - **Base main SHA:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1
 - **Authorized:** 2026-12-24 after owner confirmed Phase 1 was merged and approved the next plan
@@ -72,3 +72,10 @@ Phase 2A is not accepted until CI and review pass. Phase 2B (webhook/polling ing
 Phase 2A was synchronized with the six documentation-only updates on main after its original start point. Merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc` has Phase 2 branch head `db94bc817517ae0f650614a37ace9d357edf18e0` as first parent and current main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1` as second parent. The merged tree preserves main's updated Phase 1 report and the Phase 2 read-only implementation/docs. Compare: 55 ahead, 0 behind.
 
 Latest CI [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) passed on the sync merge head: compile, Ruff lint/format, all 59 tests (1 warning, 0 failures/errors, 0.71s), base fetch and whitespace check. No live TMS call or write was made. Phase 2A is ready for PR review.
+
+
+## 7. Owner merge disposition
+
+Phase 2A was reviewed and merged by the owner through [PR #6](https://github.com/Praneeth0910/RelayX/pull/6) at 4910d726f3f2b7335f4f082a02c73d4001462c48. The reviewed PR head was 67ad00db59b7b3a6971281017f6be0bd2504f1d9. On that exact head, the Phase2 push/PR, Phase1 PostgreSQL and Phase0 Ubuntu/Windows regression workflows (runs 51574000688, 51574002529, 51574002511 and 51574002517) all succeeded.
+
+Phase 2A is ACCEPTED / MERGED. Phase 2B remains a design gate under proposed ADR-007; no webhook receiver, NDR poller or persistence worker has been enabled.
