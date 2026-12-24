@@ -41,7 +41,7 @@ from app.services.conversations.human_ownership import (
     takeover_conversation,
 )
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
@@ -355,7 +355,7 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
                 request_payload=payload,
                 hmac_secret=_TEST_HMAC_SECRET,
             )
-            if decision.outcome == OperatorIdempotencyOutcome.ACQUIRED:
+            if decision.outcome == OperatorIdempotencyOutcome.NEW:
                 assert decision.reservation is not None
                 res = takeover_conversation(
                     session,
