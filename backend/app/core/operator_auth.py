@@ -90,7 +90,7 @@ def verify_operator_token(
         claims = jwt.decode(
             token,
             signing_key,
-            algorithms=settings.operator_jwt_algorithms,
+            algorithms=settings.operator_jwt_algorithms.split(","),
             audience=settings.operator_jwt_audience,
             issuer=settings.operator_jwt_issuer,
             leeway=settings.auth_jwt_leeway_seconds,
