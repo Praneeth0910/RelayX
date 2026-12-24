@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.domain.conversation import (
+    AddressCorrectionFields,
     ConversationExtraction,
     CustomerIntent,
     ExtractedFields,
@@ -190,6 +191,7 @@ def test_confirmed_reattempt_is_action_ready_only_after_policy_and_allowlist() -
             NdrReasonCode.FUTURE_DELIVERY_REQUESTED.value,
             allowed=frozenset({ActionType.REATTEMPT}),
             confirmation=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
         ),
         extraction(CustomerIntent.REATTEMPT_REQUEST, fields=choice),
         now=NOW,
@@ -205,7 +207,11 @@ def test_reattempt_is_never_ready_without_brand_allowlist() -> None:
         reattempt_slot=ReattemptSlot.EVENING,
     )
     decision = evaluate_conversation(
-        context(NdrReasonCode.FUTURE_DELIVERY_REQUESTED.value, confirmation=True),
+        context(
+            NdrReasonCode.FUTURE_DELIVERY_REQUESTED.value,
+            confirmation=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
+        ),
         extraction(CustomerIntent.REATTEMPT_REQUEST, fields=choice),
         now=NOW,
     )
@@ -214,7 +220,7 @@ def test_reattempt_is_never_ready_without_brand_allowlist() -> None:
 
 
 def test_address_never_becomes_ready_before_positive_pincode_serviceability() -> None:
-    fields = ExtractedFields(
+    address_fields = AddressCorrectionFields(
         address_line1="12 Main Road",
         landmark="Near the post office",
         city="Chennai",
@@ -223,16 +229,22 @@ def test_address_never_becomes_ready_before_positive_pincode_serviceability() ->
     base = context(
         NdrReasonCode.ADDRESS_ISSUE.value,
         allowed=frozenset({ActionType.ADDRESS_CORRECTION}),
-        confirmation=True,
+        address_fields=address_fields,
     )
     pending = evaluate_conversation(
         base,
-        extraction(CustomerIntent.ADDRESS_CORRECTION, fields=fields),
+        extraction(CustomerIntent.ADDRESS_CORRECTION),
         now=NOW,
     )
     serviceable = evaluate_conversation(
-        replace(base, pincode_valid=True, pincode_serviceable=True),
-        extraction(CustomerIntent.ADDRESS_CORRECTION, fields=fields),
+        replace(
+            base,
+            pincode_valid=True,
+            pincode_serviceable=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
+            explicit_confirmation_recorded=True,
+        ),
+        extraction(CustomerIntent.ADDRESS_CORRECTION),
         now=NOW,
     )
     assert pending.kind is DecisionKind.VALIDATE_PINCODE
@@ -249,7 +261,12 @@ def test_customer_refusal_requires_one_clarification_then_confirmation() -> None
     first = evaluate_conversation(base, refusal, now=NOW)
     second = evaluate_conversation(replace(base, refusal_clarification_count=1), refusal, now=NOW)
     confirmed = evaluate_conversation(
-        replace(base, refusal_clarification_count=1, explicit_confirmation_recorded=True),
+        replace(
+            base,
+            refusal_clarification_count=1,
+            explicit_confirmation_recorded=True,
+            status=ConversationStatus.AWAITING_CONFIRMATION,
+        ),
         refusal,
         now=NOW,
     )
@@ -292,6 +309,7 @@ def test_no_reply_allows_one_reminder_then_escalates_without_llm_output() -> Non
             NdrReasonCode.CUSTOMER_NOT_REACHABLE.value,
             reminder_count=0,
             customer_has_replied=False,
+            status=ConversationStatus.CONTACT_PENDING,
         ),
         None,
         now=NOW,
@@ -301,6 +319,7 @@ def test_no_reply_allows_one_reminder_then_escalates_without_llm_output() -> Non
             NdrReasonCode.CUSTOMER_NOT_REACHABLE.value,
             reminder_count=1,
             customer_has_replied=False,
+            status=ConversationStatus.REMINDER_SENT,
         ),
         None,
         now=NOW,
