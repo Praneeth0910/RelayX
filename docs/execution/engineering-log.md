@@ -443,3 +443,14 @@ The current experiment register now marks the liveness, fresh migration, migrati
 
 **Safety boundary**
 - No worker loop, downstream consumer, webhook, poller, customer message, live TMS call, or TMS write is enabled. Provider-facing adapters remain blocked by ADR-007.
+
+
+### 2026-12-24 — PR #13 outbox lease lifecycle checks passed
+
+- Final tested head: `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`.
+- PR #13 Phase 1/PostgreSQL run [51584572129](https://github.com/Praneeth0910/RelayX/actions/runs/51584572129): 82 tests passed, one non-blocking warning; compile, Ruff lint/format, fresh migration, repeat-upgrade, Alembic head, RLS and diff check all passed.
+- PR #13 Phase 2 run [51584572121](https://github.com/Praneeth0910/RelayX/actions/runs/51584572121): 69 tests passed, one warning; compile, Ruff lint/format, tests and diff check passed.
+- PR #13 Phase 0 run [51584572131](https://github.com/Praneeth0910/RelayX/actions/runs/51584572131): Ubuntu and Windows offline/proxy/docs validation passed.
+- This validates the outbox lease/recovery code and its PostgreSQL integration tests at the exact tested PR head. PR #13 remains open for owner review/merge; no PR was merged by this execution.
+- PR #11/#12 remain historical merge exceptions: both merged before Ruff-format checks passed and their new tests were skipped. PR #13 is the passing follow-up.
+- No worker loop, consumer, webhook, poller, customer message, live TMS call or TMS write is enabled.

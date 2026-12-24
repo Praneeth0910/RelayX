@@ -184,3 +184,8 @@ PR #11 added lease/fencing/retry/dead-letter helpers and PostgreSQL tests, but i
 ## Outbox lease lifecycle — validation exception and current gate
 
 The internal lease/recovery functions were merged in PR #11 (`11ae270bb7af1fe2e546041cb2571289684b260e`) and formatting corrections in PR #12 (`a83f9ce64e3510085d04a1bc927ee4a1e4a5b815`). Their backend workflows failed Ruff format before database or unit tests ran. PR #13 carries the remaining single-blank-line correction and is the active validation gate. Do not treat the lease lifecycle as accepted until exact-head PostgreSQL, Phase 2 and Phase 0 workflows pass.
+
+
+## Outbox lease/recovery — exact-head validation passed
+
+PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed PostgreSQL/backend 82 tests (one warning), Phase 2 69 tests (one warning), and Phase 0 Ubuntu/Windows. PostgreSQL CI included fresh migration, repeat-upgrade, Alembic head, RLS and the new lease/recovery tests. PR #13 remains open for owner review; it has not been merged. No worker/consumer is enabled.

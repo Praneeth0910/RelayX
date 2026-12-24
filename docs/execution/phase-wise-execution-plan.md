@@ -576,3 +576,13 @@ PR #12 contains the formatter-only correction at head `47b330753e50b8ad49e2542bd
 PR #11 merged at 12:20:23 UTC, but Phase 1/PostgreSQL and Phase 2 jobs failed Ruff format after compile/lint; database and unit tests were skipped. PR #12 merged at 12:22:18 UTC and its backend jobs narrowed the formatting issue to one extra blank line before `_seed_outbox_item`, but again did not run tests or migrations. Phase 0 passed on PR #11.
 
 PR #13 is the current validation follow-up. It contains the final blank-line correction and refreshed documentation. Keep the lease lifecycle IN PROGRESS until a fresh exact-head PostgreSQL, Phase 2 and Phase 0 Ubuntu/Windows matrix passes. The merge status of PR #11/#12 is not technical acceptance.
+
+
+### Outbox lease/recovery — validation disposition — 2026-12-24
+
+PR #13 exact head `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7` passed:
+- PostgreSQL/backend run 51584572129: 82 passed, one warning; fresh migration, repeat-upgrade, Alembic head, RLS, Ruff, compile and diff hygiene passed.
+- Phase 2 run 51584572121: 69 passed, one warning; Ruff, compile and diff check passed.
+- Phase 0 run 51584572131: Ubuntu and Windows passed.
+
+The lease/recovery implementation is READY FOR OWNER REVIEW on PR #13. PR #13 remains open and unmerged. Do not start a worker loop or consumer based solely on these queue primitives.
