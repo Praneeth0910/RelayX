@@ -95,3 +95,10 @@ Provider authentication, trusted endpoint-to-tenant resolution, stable external 
 PR #8 merged the approved persistence core at `5e559456e6ec00a554a82a7d8517841ad55bc949`; PR #9 merged the first import-order/RLS test correction at `ef784a2977d4c4f2067729e6038fe17db2b43ee0`. The former backend checks failed Ruff lint; the latter passed lint but failed Ruff formatting. Neither reached the new unit or PostgreSQL migration tests.
 
 PR #10 is the final formatting follow-up, exact head `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; fresh Phase 1/PostgreSQL and Phase 2 workflows were queued (51580744544 and 51580744554). Do not mark Phase 2B accepted until those exact-head workflows and all tests/migrations pass.
+
+
+## 11. Phase 2B persistence core accepted and next queue slice — 2026-12-24
+
+PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1` after its exact tested head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` passed PostgreSQL/backend (78 tests), Phase 2 (69 tests), and Phase 0 Ubuntu/Windows checks.
+
+The next internal increment, on `phase/2b-outbox-lease-lifecycle`, implements database-clock lease claims, `FOR UPDATE SKIP LOCKED`, fencing-token recovery, guarded completion, retry scheduling and dead-letter handling. This remains queue-state machinery only; no downstream consumer or external side effect is enabled.

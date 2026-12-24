@@ -145,7 +145,7 @@ The authorization does not establish any provider-specific fact in the unanswere
 
 ## Consequences and gate
 
-- **Internal core:** authorized and implemented in PR #8; acceptance depends on PostgreSQL migration, RLS, idempotency, conflict, append-only receipt, unit and CI checks.
+- **Internal core:** authorized, merged via PR #10, and validated on its exact tested head `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038` (78 PostgreSQL/backend tests, 69 Phase 2 tests, Phase 0 Ubuntu/Windows all passed).
 - **Webhook adapter:** BLOCKED pending provider authentication/signature, replay/acknowledgement and trusted endpoint-to-tenant evidence. No public route is exposed.
 - **Polling adapter:** BLOCKED pending a provider-backed stable cursor/snapshot or a measured, owner-accepted completeness bound; shared per-key rate limiting and a single-poller lease are also required.
 - **Secret resolution and PII retention:** remain open provider/security gates. No plaintext secrets or raw payload storage are introduced by the core.
@@ -160,3 +160,17 @@ The authorization does not establish any provider-specific fact in the unanswere
 - PR #10 is open against main to apply the exact formatter corrections. Its tested head is `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; Phase 1/PostgreSQL and Phase 2 workflows have been queued. This ADR does not mark the core accepted until those exact-head checks pass.
 - The repository does not currently enforce branch protection, which allowed PR #8 and PR #9 to merge with failing checks. Before the next merge, require green checks or enable required status checks through an owner-approved repository setting change.
 - The persistence candidate currently accepts `POLL` only. The receipt schema allows `WEBHOOK` for the future adapter, but no webhook event can currently be passed through the service.
+
+
+## PR #10 merge confirmation — 2026-12-24
+
+PR #10 was merged by the owner at 12:10:25 UTC. Main merge commit: `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. Tested PR head: `bfe56029e5e6fbb376f434784ea4a2bf9a4f9038`.
+
+Verified checks:
+- PostgreSQL/backend run [51581797798](https://github.com/Praneeth0910/RelayX/actions/runs/51581797798): fresh migration, repeat-upgrade, Alembic head, RLS, compile, Ruff and 78 tests passed; one existing deprecation warning.
+- Phase 2 run [51581797844](https://github.com/Praneeth0910/RelayX/actions/runs/51581797844): 69 tests passed, one warning.
+- Phase 0 run [51581797799](https://github.com/Praneeth0910/RelayX/actions/runs/51581797799): Ubuntu and Windows passed.
+
+## Outbox lifecycle implementation direction
+
+The existing NDR outbox status, owner, expiry, attempts and fencing token fields support an internal lease lifecycle without another migration. The next increment uses database-clock lease comparisons, row-level `FOR UPDATE SKIP LOCKED`, monotonic fencing, owner/token/expiry-checked completion, capped exponential retry, and dead-letter handling. Each operation requires an active caller transaction and exact tenant RLS context; it never commits. This is internal queue state only, not a worker consumer or an authorization to send messages or perform TMS operations.

@@ -284,3 +284,15 @@ The migration is not considered accepted/applied until the PR's fresh PostgreSQL
 Migration 0002 and its model changes are present on main through PR #8. However, PR #8 backend CI failed at Ruff lint before migration execution. PR #9 passed lint but failed Ruff format before migration execution. PR #10 carries the remaining formatting corrections at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`; exact-head PostgreSQL migration, idempotence, Alembic head, RLS, duplicate/conflict and append-only receipt checks are pending. Do not describe the Phase 2B schema as validated/applied until these succeed.
 
 Provider-facing webhook/poll adapters remain disabled independently of the schema work.
+
+
+## 12. Outbox lease lifecycle — implementation in progress
+
+The existing `ndr_ingestion_outbox` lease columns now have an explicit service contract:
+- `PENDING` items are claimable only when `available_at` is due.
+- A claim locks candidate rows with `FOR UPDATE SKIP LOCKED`, changes status to `LEASED`, stores owner/expiry, and increments `attempts` and `fencing_token`.
+- An expired lease can be reclaimed; the fencing token increments again so the previous worker becomes stale.
+- Completion requires matching tenant, `LEASED` state, owner and token, and an unexpired lease. It sets `completed_at` and clears lease metadata.
+- Retry clears lease metadata and either schedules a deterministic capped exponential delay or marks the item `DEAD_LETTER` when non-retryable/exhausted.
+
+All service operations require caller-owned transactions and transaction-local tenant context. The database clock is the default time source. No schema migration is needed for this increment, and no worker/consumer or external side effect is enabled.

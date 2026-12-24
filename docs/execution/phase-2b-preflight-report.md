@@ -93,3 +93,10 @@ The earlier design-preflight tests are not evidence for these new runtime primit
 PR #8 merged the internal persistence core at `5e559456e6ec00a554a82a7d8517841ad55bc949`, but its backend CI failed at Ruff lint before tests or migration ran. PR #9 merged at `ef784a2977d4c4f2067729e6038fe17db2b43ee0`; its backend jobs passed lint but failed formatting before tests/migration. Neither PR provides technical acceptance evidence for the new PostgreSQL persistence layer.
 
 PR #10 is open with exact formatter fixes at `b7a3c536ec7de3febae10c37b498023dc7bfafc4`. Its Phase 1/PostgreSQL and Phase 2 runs 51580744544 and 51580744554 were queued. The latest exact-head conclusion must be captured in the core report and engineering log after checks finish. The candidate source remains POLL-only and no webhook receiver/poller adapter is enabled.
+
+
+## 11. Phase 2B core accepted; queue lifecycle underway — 2026-12-24
+
+PR #10 merged at 12:10:25 UTC, merge commit `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`. Its tested head passed PostgreSQL/backend 78 tests, Phase 2 69 tests, and Phase 0 Ubuntu/Windows. This supersedes the earlier pending-CI note above.
+
+The follow-on implementation branch `phase/2b-outbox-lease-lifecycle` adds internal tenant-scoped lease/fencing/retry/dead-letter primitives. Provider-facing webhook and poll adapters remain disabled until their separate ADR-007 gates are satisfied.
