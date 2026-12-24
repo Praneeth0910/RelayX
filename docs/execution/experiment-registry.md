@@ -151,3 +151,6 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 
 | P1-CI-018 | [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/51565420059) | 0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a | PostgreSQL 16.16 / Python 3.11.18 | PARTIAL PASS — all backend/migration/test stages pass; final diff-check fails | Fresh migration to 0001_phase1, Alembic current reports head; compile, Ruff lint/format pass; 33 tests passed, 1 warning, 0 failures/errors (0.68s). Base fetch and merge-base succeeded. Diff check found two trailing spaces in docs/execution/current-status.md line 3; fixed after run. |
+
+
+| P1-CI-019 | [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) | `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PASS-CI | Compile, Ruff lint/format, restricted runtime role, fresh migration, second `alembic upgrade head` idempotence check, Alembic current (`0001_phase1 (head)`), 36 tests (1 deprecation warning), base fetch and whitespace diff-check all passed. 0 failures/errors. |
