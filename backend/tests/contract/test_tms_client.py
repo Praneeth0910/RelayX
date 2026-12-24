@@ -31,11 +31,13 @@ def _client(
     retry_policy: RetryPolicy | None = None,
     sleeps: list[float] | None = None,
     rate_limiter: SlidingWindowRateLimiter | None = None,
+    max_response_bytes: int = 2 * 1024 * 1024,
 ) -> TmsClient:
     sleep_log = sleeps if sleeps is not None else []
     return TmsClient(
         base_url="https://tms.contract.test",
         api_key=SecretStr(API_KEY),
+        max_response_bytes=max_response_bytes,
         transport=httpx.MockTransport(handler),
         retry_policy=retry_policy or RetryPolicy(),
         rate_limiter=rate_limiter or SlidingWindowRateLimiter(100, 60),
@@ -283,6 +285,33 @@ def test_server_error_after_retry_budget_is_classified_without_body_leak() -> No
 
     assert API_KEY not in str(exc.value)
     assert "do not expose" not in str(exc.value)
+
+
+class _OversizedChunkStream(httpx.SyncByteStream):
+    def __iter__(self):
+        yield b"x" * 8
+        yield b"x" * 8
+
+    def close(self) -> None:
+        pass
+
+
+def test_oversized_streamed_response_is_rejected_without_parsing() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_OversizedChunkStream())
+
+    with _client(handler, max_response_bytes=12) as client:
+        with pytest.raises(TmsProtocolError, match="size limit"):
+            client.get_ndr_page()
+
+
+def test_response_size_limit_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="max_response_bytes must be positive"):
+        TmsClient(
+            base_url="https://tms.contract.test",
+            api_key=SecretStr(API_KEY),
+            max_response_bytes=0,
+        )
 
 
 def test_invalid_json_and_schema_errors_are_sanitized() -> None:
