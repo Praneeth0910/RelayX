@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 has been accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and the conservative controls in ADR-002 remain mandatory. Phase 1 — Backend foundation is implemented and CI-verified on `phase/1-backend-foundation`, created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`; draft owner review is pending. Phase 2 remains blocked until Phase 1 is accepted.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. ADR-002 and ADR-004 are owner-approved; TMS provider experiments A/B/C remain deferred/unverified and ADR-002's fail-closed controls are mandatory. Phase 1 was reviewed and merged via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its push/PR CI and Phase 0 Ubuntu/Windows regression workflows passed. Phase 2 is authorized and in progress on `phase/2-tms-read-client`, created from that merge commit. The first increment is read-only TMS transport and pagination only.
 
 ## 1. Execution model
 
@@ -46,8 +46,8 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 
 - Owner accepted ADR-002 and ADR-004 on 2026-12-24. Provider experiments A/B/C are explicitly deferred for the initial build; their guarantees remain unverified and must not be assumed.
 - Keep one TMS write in flight per shipment; never blindly retry ambiguous outcomes; keep same-key retry disabled until provider semantics are verified. Any future Experiment A retry requires separate scoped authorization.
-- Close schema gaps: durable STARTED attempt state, lease ownership/expiry/fencing, immutable action payload reference, append-only attempt history, and transaction boundaries.
-- Reconcile the experiment branch with current `main`: establish the merge base, inspect the complete diff, rerun relevant tests against the current-main-based candidate, scan candidate files and evidence for secrets, obtain independent harness review, and record which files are reused, modified, or discarded.
+- Phase 1 now implements the durable Action/Attempt/Permit/Outbox schema and tenant RLS baseline. Runtime dispatch remains Phase 3.
+- Phase 2 must keep the first TMS client read-only. Webhook authentication/event identity, secret resolution, PII-safe field retention, stable NDR deduplication identity and distributed rate limiting remain open before persistent ingestion or multi-replica polling.
 
 ## 3. Phase overview
 
@@ -136,37 +136,67 @@ Phases may have parallel research tasks, but implementation dependencies and acc
 - No secrets or raw sensitive customer data appear in logs.
 - Static checks, type checks, and tests pass from documented commands.
 
-**Gate:** Owner reviews PR and accepts Phase 1.
+**Gate:** ACCEPTED on 2026-12-24; owner reviewed and merged PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. CI: runs `51567414062` (push), `51567421063` (PR), and `51567421044` (Ubuntu/Windows Phase 0 regression) all succeeded.
 
 ## Phase 2 — TMS integration & NDR event ingestion
 
 **Objective:** Reliably observe NDR events from the TMS while tolerating transient failures and dropped webhooks.
 
+Phase 2 is staged so the provider transport contract is verified offline before durable ingestion or webhooks are enabled.
+
+### Phase 2A — Read-only TMS transport and pagination (current increment)
+
 **Scope**
-- Implement typed TMS client for documented endpoints.
-- Centralize auth, timeouts, retry policy, backoff, jitter, rate limiting, pagination, and error classification.
-- Respect 429 `Retry-After`; retry safe reads on transient failures.
-- Implement webhook registration/verification/ingestion if supported by the contract.
-- Implement scheduled polling/reconciliation as webhook-loss fallback.
-- Deduplicate events using the approved stable identity/fingerprint strategy.
-- Store raw provider payload only where justified, encrypted/retained according to policy; otherwise store normalized fields.
+- Implement the sole TMS HTTP boundary in `backend/app/integrations/tms`.
+- Implement typed GET methods for NDR pages, shipment summaries and pincode serviceability.
+- Require HTTPS, explicit tenant credential injection, header-only Bearer auth, bounded timeouts and no redirects.
+- Centralize bounded retries for GET transport failures/5xx, Retry-After handling for 429, error classification, pagination and a conservative per-key read rate limiter.
+- Use allow-listed DTOs that drop unknown customer/address/courier-remark/item/timeline-detail fields. No raw response bodies in logs or persistence.
+- Keep the client read-only. Do not implement TMS writes, synthetic provisioning or persistent NDR ingestion in this increment.
+- Record the process-local limiter limitation; do not enable multiple polling processes for the same key until a shared coordinator exists.
 
 **Deliverables**
-- TMS client and contract tests.
-- Webhook receiver and polling worker.
-- NDR normalization/deduplication pipeline.
-- Sanitized fixtures and operational runbook.
-- `docs/execution/phase-2-report.md`.
+- Read-only TMS client, schemas, pagination, retry and rate-limit modules.
+- Offline MockTransport contract/fault tests.
+- ADR-006 and Phase 2A report.
+- CI workflow for compile, Ruff, unit/contract tests and diff hygiene.
 
 **Acceptance criteria**
-- Pagination retrieves all pages without duplication or omission in fixtures.
-- Transient read failures recover within bounded policy.
-- Rate-limit behavior respects provider instructions.
-- Duplicate webhook + poll observations do not create duplicate active work.
-- Invalid signatures/unknown tenants are rejected if signature verification is part of the provider contract.
-- Tests do not depend on live customer data.
+- GET requests use the explicit tenant credential only in the Authorization header and only over HTTPS.
+- Pagination follows next_page and fails on cursor cycles or configured page limits.
+- Transport/5xx retries are bounded; 429 honors Retry-After and never retries early.
+- 4xx errors are not retried; errors do not expose credentials, raw response bodies or PII.
+- DTOs do not retain unknown sensitive provider fields.
+- Per-key sliding-window tests demonstrate isolation and rolling expiry; documentation states that the limiter is process-local.
+- No TMS write method, webhook side effect or live provider call is used.
 
-**Gate:** Owner accepts Phase 2.
+### Phase 2B — Webhook trust and persistent NDR ingestion (blocked pending contract decisions)
+
+Do not begin this stage until the owner/engineering review resolves:
+- Webhook authentication/signature, tenant binding, event ID and replay/acknowledgement semantics.
+- Trusted resolution of Tenant.tms_secret_ref from a secret manager/KMS; no plaintext credential storage.
+- Stable provider event identity and fallback dedupe fingerprint composition where ndr_id is missing/unstable.
+- Field-level raw payload handling, courier-remark redaction, AWB/customer reference encryption and retention.
+- Atomic persistence of NdrEvent + ingestion/conversation outbox intent under a tenant-scoped database transaction.
+- Durable polling checkpoint/overlap strategy and interaction with webhook duplicates.
+- Shared distributed per-key rate limiting before multi-process polling.
+
+**Deliverables**
+- Verified webhook receiver and authentication/replay tests, if provider contract supports them.
+- Polling worker with persisted checkpoint and bounded overlap.
+- Canonical normalizer/dedupe service and database repositories.
+- Sanitized provider fixtures and ingestion runbook.
+- Updated Phase 2 report with exact webhook/poll replay and recovery evidence.
+
+**Acceptance criteria**
+- Pagination retrieves all pages without omission or duplication in fixtures.
+- Webhook replay and poll/webhook overlap are idempotently deduplicated.
+- Invalid signatures/unknown tenant binding are rejected when the provider contract defines signature/authentication.
+- Normalized persistence contains only approved/redacted fields; no raw unredacted customer payload enters logs or generic database fields.
+- Ingestion and outbox intent are atomic; restart/checkpoint recovery is tested.
+- No customer messaging or TMS writes occur in Phase 2.
+
+**Gate:** Owner accepts Phase 2. Phase 3 remains the first write-capable phase and must implement ADR-002 before any TMS mutation is enabled.
 
 ## Phase 3 — Durable TMS action execution
 
