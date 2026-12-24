@@ -9,8 +9,8 @@
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
 - Phase branch: `phase/0-security-hardening`
 - Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase 1: NOT STARTED
-- Current status: Phase 0 hardening follow-up IN PROGRESS; CI result pending.
+- Phase 1: IN PROGRESS on phase/1-backend-foundation
+- Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
 
 ## Engineering operating contract
 
@@ -53,8 +53,10 @@
 | ID | Decision | Status |
 |---|---|---|
 | ADR-001 | One active conversation per NDR event; shipment may have multiple NDR events and historical conversations | Existing accepted domain decision |
-| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Proposed; owner acceptance still required |
-| ADR-003 | Offline proxy evidence must reject/redact fragments and test all supported Python network egress entry points, including `sendmsg`; Python monkeypatch is not an OS sandbox | Proposed; CI pending |
+| ADR-002 | Durable action execution, immutable action identity, one-shot dispatch permit, fail-closed ambiguous writes, endpoint-specific reconciliation | Accepted 2026-12-24; provider experiments A/B/C deferred/unverified |
+| ADR-003 | Offline proxy evidence must reject/redact fragments and test supported Python network egress entry points; Python monkeypatch is not an OS sandbox | Implemented and merged in PR #3 |
+| ADR-004 | Canonical conversation lifecycle states: nine active and three terminal; action state separate | Accepted 2026-12-24 |
+| ADR-005 | Python/FastAPI/Pydantic/SQLAlchemy/Alembic/PostgreSQL RLS backend foundation and role separation | Accepted for Phase 1 |
 
 ## Open items
 
@@ -157,3 +159,35 @@
 - **Security design correction:** the first role proposal would have run the API as the Postgres container's bootstrap superuser, which bypasses RLS. This was rejected before acceptance. Compose/CI now separate privileged relayx_admin migration/bootstrap from runtime relayx_app, which is NOSUPERUSER NOBYPASSRLS and does not own tables. CI explicitly asserts those role flags.
 - **Scope boundary:** no live TMS calls, synthetic shipments, TMS writes, customer messages, payment operations, LLM calls or evaluation endpoints.
 - **Current status:** implementation and verification in progress. No migration or RLS test pass is claimed until the latest CI head is green.
+
+
+### 2026-12-24 — Phase 1 audit, constraint hardening and migration immutability
+
+- Owner decision: ADR-002 and ADR-004 accepted; Phase 0 offline-only exit accepted; TMS experiments P0-TMS-A/B/C deferred and remain UNVERIFIED.
+- Branch: phase/1-backend-foundation, based on main ce3798fc761cce5a46e14a0ddb3012be12cd9f13. Existing branch was preserved; it already contained substantial Phase 1 work and was not overwritten.
+- Technology: ADR-005 accepted for Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1 + synchronous psycopg 3, Alembic and PostgreSQL RLS. Redis deferred.
+- Model constraints added: composite constraints bind timeline references to the same shipment; consent evidence must match its shipment/customer/message; ActionAttempt payload hash must match parent Action; conversation terminal timestamps and Outbox lease fields are constrained.
+- Migration safety: added backend/app/db/migrations/phase1_schema.py as a frozen initial-schema snapshot; revision 0001 now imports that snapshot rather than live ORM metadata. Added tests asserting snapshot independence and expected baseline tables.
+- Documentation: updated docs/database-schema.md to match the ORM model; ADR-002 and ADR-004 acceptance wording reconciled; Phase 1 report, status, experiment and benchmark records updated.
+- Key commits: 2e28be3 removed an unused SQLAlchemy import; f62da76 added composite integrity and lease/status constraints; 9693ccf introduced the frozen schema snapshot; c9758fa made Alembic 0001 use it; de6a73a added migration immutability tests; 8346db1 fixed the frozen snapshot module header/format; 3f5bdc2 added composite constraint tests; 9cb7e45 reconciled the physical schema document; 6fcbb73 sorted Alembic environment imports; 44d2398 adjusted the migration guard test import layout.
+
+### Phase 1 CI failure ledger — 2026-12-24
+
+All entries below are FAIL attempts retained for transparency. Later fixes do not convert earlier runs into passes.
+
+| Run | Tested SHA | Failed gate | Root cause / correction |
+|---|---|---|---|
+| [51559297713](https://github.com/Praneeth0910/RelayX/actions/runs/51559297713) | Early Phase 1 head | Ruff format | One model constraint needed formatter output; subsequent formatter fixes applied. |
+| [51559476728](https://github.com/Praneeth0910/RelayX/actions/runs/51559476728) | Early Phase 1 head | Alembic migration | OutboxEvent inherited both CreatedAt and UpdatedAt even though UpdatedAt already inherits CreatedAt; duplicate mixin caused MRO failure. Fixed by inheriting UpdatedAt only. |
+| [51559642944](https://github.com/Praneeth0910/RelayX/actions/runs/51559642944) and [51559712585](https://github.com/Praneeth0910/RelayX/actions/runs/51559712585) | Intermediate model/test heads | PostgreSQL tests | Role query used nonexistent pg_roles.superuser instead of rolsuper; append-only audit trigger also rejected tenant-fixture cascade cleanup. Query and fixture were corrected. |
+| [51559906089](https://github.com/Praneeth0910/RelayX/actions/runs/51559906089) | Intermediate test head | PostgreSQL tests | 25 tests passed but teardown still raised because fixture attempted to delete a tenant cascading into append-only audit rows. The disposable database fixture was changed to retain test rows. |
+| [51559915146](https://github.com/Praneeth0910/RelayX/actions/runs/51559915146) and [51559923902](https://github.com/Praneeth0910/RelayX/actions/runs/51559923902) | b1c1e0c / cd18e21 | Ruff lint | Unused sqlalchemy.delete import in PostgreSQL RLS test. Removed in 2e28be3. |
+| [51562546580](https://github.com/Praneeth0910/RelayX/actions/runs/51562546580) | 2e28be3 | Ruff lint | The prior tested commit still contained the unused import; corrected afterward. |
+| [51562684493](https://github.com/Praneeth0910/RelayX/actions/runs/51562684493) | f62da76 | Ruff format | Composite Action unique constraint formatting. Fixed in 8a46e7c. |
+| [51562956688](https://github.com/Praneeth0910/RelayX/actions/runs/51562956688), [51562963556](https://github.com/Praneeth0910/RelayX/actions/runs/51562963556), [51562970965](https://github.com/Praneeth0910/RelayX/actions/runs/51562970965), [51562979022](https://github.com/Praneeth0910/RelayX/actions/runs/51562979022) | Initial schema snapshot commits | Compile | Snapshot initially contained a second module docstring before from-future annotations; removed in 8346db1. |
+| [51563098225](https://github.com/Praneeth0910/RelayX/actions/runs/51563098225) | 8a46e7c | Compile | Same frozen-snapshot syntax error; fixed in later snapshot cleanup. |
+| [51563107555](https://github.com/Praneeth0910/RelayX/actions/runs/51563107555) and [51563115677](https://github.com/Praneeth0910/RelayX/actions/runs/51563115677) | 8346db1 / 3f5bdc2 | Ruff lint | Import ordering in Alembic env and migration immutability test. Fixed in 6fcbb73 and 44d2398. |
+
+- Run 51563408611 tested commit 6fcbb73 and was still running at last inspection; it predates the follow-up import test commit 44d2398. A fresh run on the latest branch head is required.
+- No green Phase 1 workflow is claimed. Migration, migration-head verification and the complete PostgreSQL/RLS suite remain pending a successful run on the latest exact head.
+- No live TMS, synthetic shipments, external TMS writes, customer messaging, LLM or production deployment occurred.
