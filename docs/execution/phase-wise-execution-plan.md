@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 has been accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and the conservative controls in ADR-002 remain mandatory. Phase 1 — Backend foundation is authorized and in progress on `phase/1-backend-foundation`, created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`.
+> **Status as of 2026-12-24:** Phase 0 has been accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and the conservative controls in ADR-002 remain mandatory. Phase 1 — Backend foundation is implemented and CI-verified on `phase/1-backend-foundation`, created from main `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`; draft owner review is pending. Phase 2 remains blocked until Phase 1 is accepted.
 
 ## 1. Execution model
 
@@ -463,3 +463,8 @@ PR #3 completed and merged the offline proxy/security hardening and documentatio
 ### Owner authorization — 2026-12-24
 
 The owner approved ADR-002 and ADR-004, accepted the residual risk of deferring provider experiments A/B/C for the initial build, and authorized Phase 1. TMS provider semantics remain unverified and the conservative action-execution controls remain mandatory. Phase 1 work is isolated on `phase/1-backend-foundation`.
+
+
+### Phase 1 verification disposition — 2026-12-24
+
+The backend foundation on tested head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c passed the complete GitHub Actions workflow (run 51566364537): compile, Ruff, fresh PostgreSQL migration, repeated alembic upgrade head, Alembic head, 36 tests and diff-check. It is submitted as a draft for owner review. No merge or Phase 2 work until explicit acceptance.
