@@ -1115,14 +1115,20 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
         )
         assert sum(action.status == ActionStatus.ACCEPTED.value for action in actions) == 1
         assert sum(action.status == ActionStatus.DISPATCHING.value for action in actions) == 1
-        assert _count(
-            observer,
-            ActionDispatchPermit,
-            scenario.tenant_id,
-        ) == 2
-        assert _count(
-            observer,
-            ActionAttempt,
-            scenario.tenant_id,
-        ) == 2
+        assert (
+            _count(
+                observer,
+                ActionDispatchPermit,
+                scenario.tenant_id,
+            )
+            == 2
+        )
+        assert (
+            _count(
+                observer,
+                ActionAttempt,
+                scenario.tenant_id,
+            )
+            == 2
+        )
 
