@@ -231,3 +231,21 @@ The prior mismatch between the database partial unique index and workflow diagra
 - Updated Ops Console ownership language and ADR-002's schema dependency.
 
 This resolves the design-document vocabulary mismatch, not runtime behavior. No migration or application code has been generated. Owner acceptance of ADR-004 remains pending.
+
+
+### Final hardening and state-contract verification — 2026-12-24
+
+The final PR #3 head used for verification was `b67803ac197035554d553a40bc3abdf4e8df44e0`. Both the push-triggered run [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957) and PR-triggered run [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228) completed successfully.
+
+| Check | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Compile offline proxy + scripts | PASS | PASS |
+| Documentation contract tests | 4/4 passed | 4/4 passed |
+| Direct conversation status validator | PASS | PASS |
+| Loopback-guarded proxy suite | 20/20 passed; 9.518s | 20/20 passed; 11.757s |
+| Observed network hosts | `127.0.0.1`, `::1` | `127.0.0.1`, `::1` |
+| `sendmsg` | Enabled and exercised | Not available; other guards exercised |
+| `git diff --check` | PASS | PASS |
+| Workflow conclusion | SUCCESS | SUCCESS |
+
+The canonical status validator confirmed the schema CHECK, nine-state active index, workflow state machine and diagram gallery agree; three terminal states are excluded from the active index. The action lifecycle's `UNKNOWN_OUTCOME` and `RECONCILING` remain separate. ADR-004 remains Proposed pending owner acceptance. This verification is offline only and does not establish TMS provider behavior or real-world application readiness.
