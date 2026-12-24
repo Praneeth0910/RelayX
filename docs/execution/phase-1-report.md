@@ -1,7 +1,7 @@
 # RelayX — Phase 1 Backend Foundation Report
 
 - **Phase:** 1 — Backend foundation
-- **Status:** IN PROGRESS
+- **Status:** IMPLEMENTED; CI VERIFIED; DRAFT PR FOR OWNER REVIEW
 - **Branch:** `phase/1-backend-foundation`
 - **Base main SHA:** `ce3798fc761cce5a46e14a0ddb3012be12cd9f13`
 - **Authorized:** 2026-12-24, after owner acceptance of ADR-002 and ADR-004
@@ -167,3 +167,8 @@ This is not yet a green workflow because the final diff-check failed. Rerun the 
 ### Phase 1 disposition
 
 The backend foundation increment is READY FOR OWNER REVIEW on the tested head above. It is not merged or owner-accepted. The next phase remains blocked pending your review of the Phase 1 PR and evidence.
+
+
+## 10. Review boundary
+
+The defined Phase 1 backend-foundation scope has passed CI on tested code head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c. Documentation-only follow-up commits update the engineering/status records. This does not mean the whole RelayX product is ready: TMS ingestion/dispatch, conversation intelligence, UI, evaluation and deployment remain future phases. The draft PR requests owner review; no merge or Phase 2 work is authorized by this report.
