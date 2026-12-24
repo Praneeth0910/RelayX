@@ -14,6 +14,18 @@ class SupportedLanguage(StrEnum):
     HINGLISH = "hinglish"
     TAMIL = "ta"
 
+    @classmethod
+    def _missing_(cls, value: object) -> SupportedLanguage | None:
+        if isinstance(value, str):
+            aliases = {
+                "english": cls.ENGLISH,
+                "hindi": cls.HINDI,
+                "hinglish": cls.HINGLISH,
+                "tamil": cls.TAMIL,
+            }
+            return aliases.get(value.strip().casefold())
+        return None
+
 
 class TextScript(StrEnum):
     LATIN = "LATIN"
@@ -50,6 +62,15 @@ class ReattemptSlot(StrEnum):
     MORNING = "morning"
     AFTERNOON = "afternoon"
     EVENING = "evening"
+
+    @classmethod
+    def _missing_(cls, value: object) -> ReattemptSlot | None:
+        if isinstance(value, str):
+            normalized = value.strip().casefold()
+            for slot in cls:
+                if slot.value == normalized:
+                    return slot
+        return None
 
 
 class ExtractedFields(BaseModel):
