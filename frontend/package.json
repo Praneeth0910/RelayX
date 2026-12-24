@@ -2,7 +2,10 @@
   "name": "relayx-frontend",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22.13.0 <23", "npm": ">=10.8.0" },
+  "engines": {
+    "node": ">=22.13.0 <23",
+    "npm": ">=10.8.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -39,5 +42,6 @@
     "vite": "^7.2.2",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.0"
-  }
+  },
+  "packageManager": "npm@10.9.2"
 }
