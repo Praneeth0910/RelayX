@@ -150,6 +150,9 @@ def upgrade() -> None:
     )
     op.execute("GRANT USAGE ON SCHEMA public TO relayx_maintenance")
     op.execute(f"GRANT SELECT, DELETE ON TABLE {_TABLE_NAME} TO relayx_maintenance")
+    # PostgreSQL requires UPDATE on at least one column for SELECT FOR UPDATE.
+    # Grant only the immutable primary-key column to the maintenance role.
+    op.execute(f"GRANT UPDATE (id) ON TABLE {_TABLE_NAME} TO relayx_maintenance")
 
     # SECURITY DEFINER is safe here because its owner is a NOLOGIN,
     # non-BYPASSRLS role and FORCE RLS remains enabled on the table.
