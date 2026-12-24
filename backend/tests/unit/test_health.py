@@ -39,7 +39,6 @@ def test_invalid_request_id_is_replaced() -> None:
         app.state.engine.dispose()
 
 
-
 def test_readiness_returns_ready_when_database_accepts_query() -> None:
     app = create_app(make_test_settings())
     original_engine = app.state.engine
