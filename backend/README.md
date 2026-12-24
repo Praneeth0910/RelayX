@@ -17,7 +17,7 @@ Copy-Item .env.example .env
 # RELAYX_APP_PASSWORD and AUTH_JWT_SECRET values.
 python -m pip install -e "backend[dev]"
 docker compose up -d db
-alembic -c backend/alembic.ini upgrade head
+docker compose run --rm migrate
 python -m pytest -c backend/pyproject.toml backend/tests -v
 ~~~
 
@@ -27,7 +27,7 @@ For the complete container stack:
 docker compose up --build
 ~~~
 
-The Compose stack runs a one-shot migrate service with the privileged migration credential before starting the API. The API receives only the relayx_app connection. The database init script creates that role as NOSUPERUSER NOBYPASSRLS.
+The Compose stack runs a one-shot migrate service with the privileged migration credential before starting the API. The API receives only the relayx_app connection. The database init script creates that role as NOSUPERUSER NOBYPASSRLS. Do not place MIGRATION_DATABASE_URL in the root .env: Compose injects it only into the migrate service.
 
 To run the API directly:
 
