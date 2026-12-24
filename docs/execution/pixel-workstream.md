@@ -5,11 +5,12 @@
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28)
 - **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Active branch:** `agent/pixel-28-frontend-foundation`
-- **Accepted main base after PR #41:** `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`
+- **Accepted main base after PR #42:** `57dec4261e16d93d4922babd9704501c7f160de1`
 - **Branch head before the PR #41 synchronization:** `9d7a294708c8db4c24a9d62662f33805d544341b`.
 - **PR #40 synchronization commit:** `c0f94c59b1dca9de9ed9883d4949660325c9beb8`; main `02029fce...` was first parent, previous PIXEL head `c7d9fb4...` second parent.
 - **PR #41 synchronization commit:** `73ba4857cfb302286b90bd88a767baee154e612f`; main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` is first parent, previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` second parent.
-- **Current branch head before this record refresh:** `73ba4857cfb302286b90bd88a767baee154e612f` (17 commits ahead / 0 behind main; exact merge base).
+- **PR #42 synchronization commit:** `84c241110a4264036ac47287a03ee593c9362084`; main `57dec4261e16d93d4922babd9704501c7f160de1` is first parent, previous PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` second parent.
+- **Current branch head before this record refresh:** `84c241110a4264036ac47287a03ee593c9362084` (19 commits ahead / 0 behind main; exact merge base).
 
 This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
 
@@ -91,11 +92,12 @@ This is source review and test authoring only. Browser behavior, screen-reader b
 - Original branch base: `9a83b8d870e9811de9384ff94cb523c7c235d6d3`.
 - SENTINEL PR #40 was merged by the owner at `02029fcead47221b5d50f7afd474b23d3f25ae79`; it added the tested operator principal/platform baseline and frontend validation workflow.
 - Orchestrator PR #41 was merged by the owner at `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`; it changed only `docs/execution/current-status.md`, `docs/execution/engineering-log.md` and `docs/execution/phase-wise-execution-plan.md`.
-- PIXEL reviewed the complete PR #41 main delta and confirmed no overlap with `frontend/**` or `docs/execution/pixel-workstream.md`.
-- PIXEL synchronized with normal merge commit `73ba4857cfb302286b90bd88a767baee154e612f`, with main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` as first parent and previous PIXEL head `9d7a294708c8db4c24a9d62662f33805d544341b` as second parent.
-- Compare after synchronization: **17 ahead / 0 behind**, merge base exactly main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`.
+- Orchestrator PR #42 was merged at `57dec4261e16d93d4922babd9704501c7f160de1`; it again changed only those three orchestrator-owned docs. No PIXEL-owned paths overlapped.
+- PIXEL synchronized PR #40 with normal merge `c0f94c59b1dca9de9ed9883d4949660325c9beb8`, and PR #41 with normal merge `73ba4857cfb302286b90bd88a767baee154e612f`.
+- PIXEL synchronized PR #42 with normal merge `84c241110a4264036ac47287a03ee593c9362084`, with main `57dec4261e16d93d4922babd9704501c7f160de1` as first parent and prior PIXEL head `ae8bcc604d78c56bce490e9412b15b52a4fcfc54` as second parent.
+- Compare after PR #42 sync: **19 ahead / 0 behind**, exact merge base at main `57dec4261e16d93d4922babd9704501c7f160de1`.
 - The frontend validation workflow is on main at `.github/workflows/frontend-validation.yml` (blob `3889be0caf6bfdf3dab2fa98756e0e2e4a2d3926`).
-- Main's Phase 3B dispatcher PR #37, API shape proposal PR #38, SENTINEL platform PR #40 and orchestrator status/log PR #41 are accepted/merged. PIXEL does not call the dispatcher from M1.
+- Main's Phase 3B dispatcher PR #37, API shape proposal PR #38, SENTINEL platform PR #40 and orchestrator status/log PRs #41/#42 are accepted/merged. PIXEL does not call the dispatcher from M1.
 
 ## 5. Verification state — explicit blockers
 
@@ -135,17 +137,16 @@ The hosted candidate run is now the only immediate dependency: the workflow exis
 
 ### FORGE — issue #27
 
-- Active branch observed: `agent/forge-27-conversation-engine`, latest checked head `8d44a6efcf249387b917e05e387bc22917ce5339`, **66 commits ahead / 0 behind** current main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`.
-- FORGE synchronized with the accepted PR #40/#41 main using a normal merge commit. Its own 15 application/domain/LLM/test/report paths were verified disjoint from the 15 incoming main paths.
+- Active branch observed: `agent/forge-27-conversation-engine`, latest checked head `8d44a6efcf249387b917e05e387bc22917ce5339`. Against current main `57dec4261e16d93d4922babd9704501c7f160de1`, compare is **66 ahead / 5 behind**, merge base `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`. FORGE still needs to merge PR #42's three orchestrator docs normally before its final CI head.
 - Address PII boundary, redaction provenance, model-classified OPT_OUT suppression and exact-pincode binding corrections are reflected in the branch. The previously missing Pydantic `ValidationError` test import is present.
-- Exact-head Phase 1/PostgreSQL [run #51639099218](https://github.com/Praneeth0910/RelayX/actions/runs/51639099218) and Phase 2/TMS [run #51639099223](https://github.com/Praneeth0910/RelayX/actions/runs/51639099223) were in progress at the latest check. No test counts or pass result are claimed until they complete. FORGE has not opened a PR.
-- FORGE incorporated PIXEL's API consumer review into its branch-only proposal: `updated_at` is informational; tenant-scoped row-lock claim/release is recommended (SENTINEL confirmed lock order, but the service is not implemented); timeline ties use occurred_at + source rank + source entity UUID + event UUID; metrics remain UNAVAILABLE/null until authoritative evidence and definitions exist. Customer grants, delivery/idempotency and consent suppression remain blocked.
+- Exact-head Phase 1 [run #51639099218](https://github.com/Praneeth0910/RelayX/actions/runs/51639099218) and Phase 2 [run #51639099223](https://github.com/Praneeth0910/RelayX/actions/runs/51639099223) both failed at Ruff before the full unit/safety/TMS suites ran. The recorded diagnostics are 10 Ruff errors: I001 import-order findings in seven files, one unused `ReplyTemplate` import (F401), and two undefined `ExtractedFields` references (F821). No Phase 4 test counts or pass are claimed. The orchestrator has received the exact list in [#27 comment #8041856039](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041856039).
+- FORGE's bounded Phase 4 remains pure-core. Customer/operator routes, migrations, live providers, customer messages and TMS writes remain gated. The API proposal records `updated_at` as informational, row-lock claim/release semantics, stable timeline ordering and unavailable metrics until authoritative evidence exists.
 
 ### PIXEL — issue #28
 
-- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `73ba4857cfb302286b90bd88a767baee154e612f`, **17 commits ahead / 0 behind** main `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`.
-- Added a sixth Playwright case for customer/operator navigation isolation and document-level overflow on both shells. It is authored only; no Playwright run is claimed.
-- Updated the frontend README with the now-available workflow-dispatch inputs and the three-day candidate artifact instructions.
+- Active branch: `agent/pixel-28-frontend-foundation`, current head before this record refresh `84c241110a4264036ac47287a03ee593c9362084`, **19 commits ahead / 0 behind** main `57dec4261e16d93d4922babd9704501c7f160de1`.
+- Six Playwright cases are authored, including customer/operations navigation isolation and document-level overflow checks. They are not yet executed.
+- The README contains the workflow-dispatch inputs and artifact review sequence.
 - No package-lock, hosted candidate artifact, frontend CI run or PIXEL PR exists.
 
 ## 7. PIXEL consumer review of the API v1 shape
@@ -174,7 +175,7 @@ This is a planning review only. It does not authorize API transport, customer gr
 
 ## 8. Required lockfile and validation handoff
 
-The frontend validation workflow is now on default main after SENTINEL PR #40 merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Current main additionally includes PR #41 at `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1`.
+The frontend validation workflow is on default main after SENTINEL PR #40 merged at `02029fcead47221b5d50f7afd474b23d3f25ae79`. Current main includes orchestrator PR #41 at `5c58cab8f5b549e2cc1c1f4f69652d7e79c752c1` and PR #42 at `57dec4261e16d93d4922babd9704501c7f160de1`.
 
 1. Dispatch `Frontend validation` from `main` with:
    - `source_ref=agent/pixel-28-frontend-foundation`
