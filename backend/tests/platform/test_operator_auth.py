@@ -63,10 +63,13 @@ class FakeJwksClient:
         self.requested_kids.append(kid)
         if kid not in self.keys:
             raise jwt.PyJWKClientError("unknown key id")
-        return SimpleNamespace(
-            key=self.keys[kid],
-            algorithm_name=jwt.get_unverified_header(token).get("alg"),
-        )
+        entry = self.keys[kid]
+        if isinstance(entry, tuple):
+            key, algorithm_name = entry
+        else:
+            key = entry
+            algorithm_name = jwt.get_unverified_header(token).get("alg")
+        return SimpleNamespace(key=key, algorithm_name=algorithm_name)
 
 
 @pytest.fixture
@@ -185,6 +188,7 @@ def test_valid_rs256_token_produces_immutable_tenant_bound_principal(
         {"aud": "another-api"},
         {"exp": datetime.now(UTC) - timedelta(minutes=1)},
         {"nbf": datetime.now(UTC) + timedelta(minutes=5)},
+        {"iat": datetime.now(UTC) + timedelta(minutes=5)},
         {"principal_type": "tenant"},
         {"tenant_id": 12345},
         {"tenant_id": "not-a-uuid"},
@@ -261,7 +265,7 @@ def test_unsupported_hmac_algorithm_is_rejected_before_jwks_lookup(
     jwks: FakeJwksClient,
 ) -> None:
     token = make_token(
-        "test-hmac-secret",
+        "test-hmac-secret-that-is-at-least-thirty-two-bytes-long",
         algorithm="HS256",
         headers={"kid": "rsa-key-1"},
     )
@@ -305,6 +309,29 @@ def test_rs256_rejects_weak_or_wrong_key_types(
         )
         with pytest.raises(InvalidOperatorToken):
             verify_operator_token(token, settings, jwks_client=jwks)
+
+
+def test_jwks_algorithm_metadata_must_match_token_header(
+    rsa_key: rsa.RSAPrivateKey,
+    jwks: FakeJwksClient,
+) -> None:
+    jwks.keys["rsa-key-1"] = (rsa_key.public_key(), "ES256")
+    token = make_token(rsa_key)
+    with pytest.raises(InvalidOperatorToken):
+        verify_operator_token(token, operator_settings(), jwks_client=jwks)
+
+
+def test_es256_rejects_non_p256_curves() -> None:
+    key = ec.generate_private_key(ec.SECP384R1())
+    resolver = FakeJwksClient({"ec-key-384": key.public_key()})
+    token = make_token(key, kid="ec-key-384", algorithm="ES256")
+
+    with pytest.raises(InvalidOperatorToken):
+        verify_operator_token(
+            token,
+            operator_settings(operator_jwt_algorithms="ES256"),
+            jwks_client=resolver,
+        )
 
 
 def test_es256_requires_p256_and_verifies_with_ec_key() -> None:
