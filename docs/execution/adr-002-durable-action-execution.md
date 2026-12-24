@@ -1,6 +1,6 @@
 # ADR-002 — Durable Action Execution
 
-- **Status:** Proposed; owner review and acceptance required
+- **Status:** Accepted — owner approved 2026-12-24; provider-risk experiments A/B/C deferred
 - **Date:** 2026-12-24
 - **Related:** [Phase 0 baseline report](phase-0-baseline-report.md), [database schema draft](../database-schema.md), [TMS integration specification](../tms-integration-spec.md)
 
@@ -96,7 +96,7 @@ Live validation requires separate, explicit owner authorization for each experim
 
 ## Acceptance gate
 
-This ADR is a proposal, not an accepted decision. The owner must accept or revise it, explicitly accept any residual provider risks, and approve the schema direction before Phase 1 proceeds. Phase 0 remains blocked until that review is recorded.
+This ADR was approved by the project owner on 2026-12-24. Experiments A/B/C are explicitly deferred for the initial build, and their provider-specific guarantees remain UNVERIFIED. This approval accepts the residual risk only for proceeding with a conservative implementation; it does not certify provider idempotency, same-key payload-conflict behavior, concurrent duplicate semantics, retryable status codes, or reconciliation correlation.
 
 
 ## Decision and implementation status — 2026-12-24
@@ -113,3 +113,25 @@ The canonical experiment, benchmark and engineering history is maintained in [ex
 ### Conversation lifecycle dependency — 2026-12-24
 
 The previous schema/workflow status vocabulary mismatch is addressed at the design-document level by proposed [ADR-004 — Canonical Conversation Lifecycle States](adr-004-canonical-conversation-states.md). ADR-002 remains Proposed, and no migration or runtime enforcement is implemented until the owner accepts the relevant ADRs and schema direction.
+
+
+## Owner decision — 2026-12-24
+
+**Accepted.** The owner approved ADR-002 and authorized Phase 1 backend foundation work. The owner explicitly deferred the following provider-specific sandbox experiments for now:
+
+- **P0-TMS-A:** lost response after provider commit, including the identical-key retry after an ambiguous outcome.
+- **P0-TMS-B:** same idempotency key reused with a changed payload.
+- **P0-TMS-C:** genuinely concurrent duplicate dispatch.
+
+### Residual risk acceptance and implementation constraints
+
+The provider guarantees above remain **UNVERIFIED**. Deferral is not evidence of idempotency. Until separately validated:
+
+1. Permit at most one TMS write in flight per shipment.
+2. Persist immutable action identity, exact protected payload reference, a one-shot dispatch permit and a durable STARTED attempt before network I/O.
+3. Treat timeout, reset, malformed response and ambiguous write 5xx as UNKNOWN_OUTCOME; reconcile or route to HUMAN_REVIEW. Do not blindly retry.
+4. Do not mint a new idempotency key for an ambiguous logical action.
+5. Do not infer non-commit from an unchanged/stale shipment projection.
+6. Do not execute live TMS writes in Phase 1. Provider behavior validation remains a separate, explicitly authorized future experiment.
+
+This acceptance authorizes the conservative local backend/schema foundation; it does not waive the above controls or approve production TMS automation.
