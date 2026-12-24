@@ -11,7 +11,7 @@ on:
       artifact_run_id:
         description: Successful Frontend validation candidate run ID
         required: true
-        default: "51641516247"
+        default: "51647644375"
         type: string
       source_ref:
         description: PIXEL branch that supplied the matching package manifest
@@ -21,7 +21,7 @@ on:
       expected_manifest_blob_sha:
         description: Expected frontend/package.json blob SHA used by the candidate run
         required: true
-        default: "0987da9aea5f645a5a71703a9fb6ee6fcb3a383d"
+        default: "4f65e13e73f886d01f840af86549620910609bf4"
         type: string
 
 permissions:
@@ -57,9 +57,9 @@ jobs:
           EVENT_SOURCE_REF: ${{ github.event.inputs.source_ref }}
           EVENT_MANIFEST_BLOB_SHA: ${{ github.event.inputs.expected_manifest_blob_sha }}
         run: |
-          echo "artifact_run_id=${EVENT_ARTIFACT_RUN_ID:-51641516247}" >> "$GITHUB_OUTPUT"
+          echo "artifact_run_id=${EVENT_ARTIFACT_RUN_ID:-51647644375}" >> "$GITHUB_OUTPUT"
           echo "source_ref=${EVENT_SOURCE_REF:-agent/pixel-28-frontend-foundation}" >> "$GITHUB_OUTPUT"
-          echo "manifest_blob_sha=${EVENT_MANIFEST_BLOB_SHA:-0987da9aea5f645a5a71703a9fb6ee6fcb3a383d}" >> "$GITHUB_OUTPUT"
+          echo "manifest_blob_sha=${EVENT_MANIFEST_BLOB_SHA:-4f65e13e73f886d01f840af86549620910609bf4}" >> "$GITHUB_OUTPUT"
 
       - name: Fetch the exact PIXEL source manifest
         id: source
@@ -105,9 +105,62 @@ jobs:
               throw new Error(`Lockfile root ${key} does not match package.json`);
             }
           }
-          console.log(`Validated lockfile v${lock.lockfileVersion} with ${Object.keys(lock.packages).length} package entries`);
+          const jsdom = lock.packages?.["node_modules/jsdom"]?.version;
+          const parse5 = lock.packages?.["node_modules/parse5"]?.version;
+          if (pkg.devDependencies?.jsdom !== "^29.1.1") {
+            throw new Error("Expected the Node 22-compatible jsdom ^29.1.1 manifest pin");
+          }
+          if (jsdom !== "29.1.1") {
+            throw new Error(`Expected jsdom 29.1.1 in lockfile; found ${jsdom ?? "missing"}`);
+          }
+          const [parse5Major, parse5Minor, parse5Patch] = String(parse5 ?? "").split(".").map(Number);
+          if (
+            !Number.isInteger(parse5Major) ||
+            parse5Major < 8 ||
+            (parse5Major === 8 && (parse5Minor < 1 || (parse5Minor === 1 && parse5Patch < 1)))
+          ) {
+            throw new Error(`Expected patched parse5 >=8.1.1; found ${parse5 ?? "missing"}`);
+          }
+          console.log(
+            `Validated lockfile v${lock.lockfileVersion} with ${Object.keys(lock.packages).length} package entries; jsdom=${jsdom}; parse5=${parse5}`
+          );
           NODE
           git diff --check
+
+      - name: Install locked packages without lifecycle scripts
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit
+
+      - name: Require no high or critical npm audit findings
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm audit --json > "$RUNNER_TEMP/frontend-npm-audit.json" || true
+          node - "$RUNNER_TEMP/frontend-npm-audit.json" <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          if (report.error) {
+            throw new Error(`npm audit failed: ${report.error.summary ?? report.error.code ?? "unknown error"}`);
+          }
+          if (!report.metadata?.vulnerabilities) {
+            throw new Error("npm audit did not return a complete vulnerability summary");
+          }
+          const counts = report.metadata.vulnerabilities;
+          console.log("npm audit vulnerability totals:", JSON.stringify(counts));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              via: item.via,
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          if ((counts.high ?? 0) > 0 || (counts.critical ?? 0) > 0) {
+            throw new Error("The shared frontend dependency graph has high or critical audit findings");
+          }
+          NODE
 
       - name: Commit the shared toolchain files to a review branch
         id: commit
