@@ -26,6 +26,8 @@ from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.models import OperatorRequestIdempotency
 
 DEFAULT_IDEMPOTENCY_TTL = timedelta(hours=24)
+MAX_IDEMPOTENCY_TTL = timedelta(hours=24)
+MAX_REPLAY_PROJECTION_BYTES = 4096
 MIN_IDEMPOTENCY_KEY_LENGTH = 16
 MAX_IDEMPOTENCY_KEY_LENGTH = 256
 MIN_HMAC_SECRET_LENGTH = 32
@@ -200,6 +202,18 @@ def sanitize_replay_projection(
         ):
             raise OperatorIdempotencyError(f"Replay projection {key} must be a bounded string")
     clean["schema_version"] = response_version
+    try:
+        encoded = json.dumps(
+            clean,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise OperatorIdempotencyError("Replay projection must be JSON-safe") from exc
+    if len(encoded) > MAX_REPLAY_PROJECTION_BYTES:
+        raise OperatorIdempotencyError("Replay projection exceeds 4 KiB")
     return clean
 
 
@@ -240,6 +254,8 @@ def begin_operator_idempotency(
 
     if ttl <= timedelta(0):
         raise OperatorIdempotencyError("ttl must be positive")
+    if ttl > MAX_IDEMPOTENCY_TTL:
+        raise OperatorIdempotencyError("ttl must not exceed 24 hours")
     if not isinstance(operation, OperatorIdempotencyOperation):
         raise OperatorIdempotencyError("Unsupported idempotency operation")
     subject = principal.subject.strip()
