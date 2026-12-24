@@ -143,3 +143,27 @@ Run [51565420059](https://github.com/Praneeth0910/RelayX/actions/runs/5156542005
 - RLS negative-path server errors (cross-tenant write and append-only audit mutation) are expected and were asserted by passing tests.
 
 This is not yet a green workflow because the final diff-check failed. Rerun the whitespace-clean head before proposing the Phase 1 PR.
+
+
+## 9. Final Phase 1 validation snapshot — 2026-12-24
+
+- Tested commit: 1347def5af6bea19e46ddd91143c9cf6f1a9d21c.
+- CI: [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — complete success.
+- Environment: Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16.
+- Dependencies installed; compile, Ruff lint and Ruff format passed.
+- Fresh database migrated to 0001_phase1; second alembic upgrade head passed; alembic current returned 0001_phase1 (head).
+- Backend unit and PostgreSQL integration tests: 36 passed, 1 warning, 0 failures/errors in 0.70s.
+- Final full-history base fetch and git diff --check origin/main...HEAD passed.
+- Added direct tests for /health/ready success/503 behavior and the JWT signed tenant claim taking precedence over an unsigned X-Tenant-ID header.
+- Existing database tests cover RLS cross-tenant reads and writes, missing tenant context, same-connection transaction-local context reset, append-only audit mutation rejection, runtime role flags, forced RLS and schema tables.
+- Frozen migration snapshot is separate from mutable runtime ORM metadata, and duplicate constraint names are checked in both registries.
+
+### Known warning / deferred work
+
+- Starlette TestClient reports a deprecation warning for its httpx integration and recommends httpx2. It does not fail the suite. Dependency compatibility should be addressed in a separate controlled change.
+- No API tenant provisioning flow, TMS adapters, workers, message delivery, conversation/LLM engine, frontend, evaluation harness, observability dashboard or deployment was implemented in Phase 1.
+- TMS provider experiments P0-TMS-A/B/C remain deferred and unverified under the owner's accepted risk decision. No live TMS operation was performed.
+
+### Phase 1 disposition
+
+The backend foundation increment is READY FOR OWNER REVIEW on the tested head above. It is not merged or owner-accepted. The next phase remains blocked pending your review of the Phase 1 PR and evidence.
