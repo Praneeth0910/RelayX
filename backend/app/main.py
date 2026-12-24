@@ -3,6 +3,7 @@
 import logging
 import re
 import time
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
@@ -18,6 +19,16 @@ _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 logger = logging.getLogger("relayx.http")
 
 
+@asynccontextmanager
+async def app_lifespan(application: FastAPI):
+    """Dispose database connections when the ASGI application shuts down."""
+
+    try:
+        yield
+    finally:
+        application.state.engine.dispose()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create an isolated FastAPI application instance."""
 
@@ -28,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=runtime_settings.app_name,
         version=runtime_settings.app_version or __version__,
         description="RelayX NDR recovery backend foundation",
+        lifespan=app_lifespan,
     )
     application.state.settings = runtime_settings
     application.state.engine = build_engine(runtime_settings.database_url)
@@ -62,10 +74,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if response is not None:
                 response.headers["X-Request-ID"] = request_id
             request_id_var.reset(token)
-
-    @application.on_event("shutdown")
-    def dispose_engine() -> None:
-        application.state.engine.dispose()
 
     return application
 
