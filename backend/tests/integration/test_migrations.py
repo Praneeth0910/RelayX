@@ -51,6 +51,18 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
     assert expected.issubset(tables)
 
 
+
+def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
+    with engine.connect() as connection:
+        is_superuser, bypass_rls = connection.execute(
+            text(
+                "SELECT rol.superuser, rol.rolbypassrls "
+                "FROM pg_roles AS rol WHERE rol.rolname = current_user"
+            )
+        ).one()
+    assert is_superuser is False
+    assert bypass_rls is False
+
 def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -> None:
     expected = [
         "tenants",
