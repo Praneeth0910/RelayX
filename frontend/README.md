@@ -24,11 +24,15 @@ This milestone is intentionally a **non-connected preview**. It does not authent
 
 Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The package requires npm `>=11.21.3 <12`; `packageManager` pins the exact npm release to 11.21.3.
 
-The `Frontend validation` workflow is now available on `main` after SENTINEL PR #40 and its npm bootstrap correction in PR #43 (merged at `6ee2562066352b187c0961e67444d9bc4499b250`). It pins Node 22.16.0 and npm 11.21.3 in both jobs. The initial candidate attempt [#51639906683](https://github.com/Praneeth0910/RelayX/actions/runs/51639906683) failed in npm 10.9.2's Arborist resolver before artifact upload; no artifact was produced. The npm 11.21.3 fix was selected to avoid that resolver failure. Do not use `--legacy-peer-deps`. To generate the M1 candidate, dispatch the corrected workflow from `main` with:
-- `source_ref=agent/pixel-28-frontend-foundation`
-- `generate_lockfile=true`
+The `Frontend validation` workflow is now on `main` after SENTINEL PR #40 and PR #43 (npm 11.21.3 fix). Candidate generation succeeded in [run #51641516247](https://github.com/Praneeth0910/RelayX/actions/runs/51641516247); artifact `relayx-frontend-package-lock-candidate` #17790417006 expires 2026-12-27 18:13:35 UTC. The run checked out PIXEL source `4ead2ee123bea76d816dc37f96584ab6675b78b3`, used Node 22.16.0/npm 11.21.3 and produced a lockfile v3 whose root manifest metadata matches `frontend/package.json`. The initial npm 10.9.2 attempt [#51639906683](https://github.com/Praneeth0910/RelayX/actions/runs/51639906683) failed before upload. Do not use `--legacy-peer-deps`.
 
-The run uploads `relayx-frontend-package-lock-candidate` for three days. Review the artifact ZIP and generated `frontend/package-lock.json`, then commit the file on the PIXEL branch. The candidate workflow does not run the validation job. Do not hand-create or hand-edit the lockfile.
+Download and stage the candidate from the repository root:
+```bash
+gh run download 51641516247 --repo Praneeth0910/RelayX --name relayx-frontend-package-lock-candidate --dir .artifacts/relayx-lock-candidate
+cp .artifacts/relayx-lock-candidate/package-lock.json frontend/package-lock.json
+```
+
+Commit only the reviewed lockfile on the PIXEL branch. The candidate workflow did not run validation; after committing, dispatch the same workflow with `generate_lockfile=false` to run the full frontend matrix. Do not hand-create or hand-edit the lockfile.
 
 ## Quality checks
 
