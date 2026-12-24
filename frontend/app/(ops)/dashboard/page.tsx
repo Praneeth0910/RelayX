@@ -10,7 +10,7 @@ export default function DashboardPage() {
       <PageHeading
         eyebrow="WORKSPACE / OVERVIEW"
         title="Operations, in context."
-        description="A focused view of the delivery-recovery workflow. Live operational data will appear when the approved service contracts are connected."
+        description="A focused view of the delivery-recovery workflow. Live operational data will appear when the approved service contracts are implemented and connected."
       />
       <Panel className="workspace-intro">
         <div className="workspace-intro__copy">
@@ -32,20 +32,20 @@ export default function DashboardPage() {
         </div>
       </Panel>
       <div className="section-heading">
-        <div><span className="eyebrow">FOUNDATION STATUS</span><h2>Connected surfaces</h2></div>
+        <div><span className="eyebrow">FOUNDATION STATUS</span><h2>Integration status</h2></div>
         <span className="section-heading__note">No live requests have been made</span>
       </div>
       <div className="foundation-grid">
         <Panel className="foundation-card">
           <div className="foundation-card__top"><span className="foundation-card__icon"><Database size={17} /></span><Badge tone="warning">Pending</Badge></div>
           <h3>Operations API</h3>
-          <p>Queue, dashboard, conversation detail and timeline contracts are not published yet.</p>
+          <p>The API v1 shape is documented; route implementation and persistence guarantees remain pending.</p>
           <span className="foundation-card__meta">FORGE dependency</span>
         </Panel>
         <Panel className="foundation-card">
           <div className="foundation-card__top"><span className="foundation-card__icon"><ShieldCheck size={17} /></span><Badge tone="warning">Pending</Badge></div>
           <h3>Identity &amp; session</h3>
-          <p>Operator access and browser session handling await the platform-owned security contract.</p>
+          <p>Operator principal verification is under platform review; browser session integration remains unimplemented.</p>
           <span className="foundation-card__meta">SENTINEL dependency</span>
         </Panel>
         <Panel className="foundation-card foundation-card--quiet">
@@ -60,7 +60,7 @@ export default function DashboardPage() {
           icon={<Activity size={20} strokeWidth={1.7} />}
           eyebrow="NO OPERATIONAL FEED"
           title="Nothing to reconcile yet."
-          description="This is a real empty state, not sample activity. Once the queue and dashboard contracts are available, RelayX will show the work that needs attention here."
+          description="This is a real empty state, not sample activity. Once the queue and dashboard contracts are implemented, RelayX will show the work that needs attention here."
         />
       </Panel>
     </div>

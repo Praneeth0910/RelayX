@@ -7,6 +7,7 @@ The RelayX web application is a single Next.js App Router application for the cu
 - Node.js 22.13 or newer within the Node 22 line
 - npm 10.8 or newer
 - The frontend package is isolated in this directory.
+- The repository pins npm 10.9.2 through the package manager field; use Node 22.16.0 in CI.
 
 ## Local development
 
@@ -19,9 +20,9 @@ npm run dev
 
 The operations shell is available at /dashboard; the customer-facing foundation is at /chat.
 
-This milestone is intentionally a **non-connected preview**. It does not authenticate operators or customers, fetch operational records, or call backend APIs. The preview notice is deliberate and must remain until the SENTINEL authentication/session contract and FORGE API contracts are implemented.
+This milestone is intentionally a **non-connected preview**. It does not authenticate operators or customers, fetch operational records, or call backend APIs. The preview notice is deliberate and must remain until the separately approved runtime contracts are implemented.
 
-Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install.
+Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The M1 branch is still waiting for its hosted-runner lockfile candidate; do not hand-create or hand-edit the lockfile.
 
 ## Quality checks
 
@@ -39,6 +40,8 @@ npx playwright install chromium
 npm run test:e2e
 ~~~
 
+The Playwright projects cover desktop, tablet and mobile layouts using Chromium. Test files are present, but no frontend command is reported as passing until it has run against the exact final branch head in CI.
+
 ## Architecture notes
 
 - app/ owns route composition and layouts.
@@ -49,12 +52,18 @@ npm run test:e2e
 
 Use Server Components by default. Add a client boundary only when browser interaction requires it. Keep API transport separate from presentation, validate external responses at the boundary, and never fall back to synthetic data after a real API error.
 
-## Design principles
-
-The operations shell is a quiet workbench: compact navigation, readable data surfaces, restrained semantic color, visible focus, and clear state communication. Customer and operations surfaces share tokens but not the same interaction density.
+The design principles are a quiet operations workbench: compact navigation, readable data surfaces, restrained semantic color, visible focus, and clear state communication. Customer and operations surfaces share tokens but not the same interaction density.
 
 Tamil, Devanagari, and Latin text use platform/system font fallback stacks. Do not assume all Hinglish messages are written in Devanagari; preserve the supplied script.
 
-## Not yet connected
+## Contract and connection status
 
-Customer conversation APIs, operations dashboard/queue/detail/timeline APIs, brand settings APIs, authentication/session handling, SSE/polling, and consequential operations are pending their owning backend/platform contracts. No button or visual state in this foundation implies that those capabilities exist.
+The owner-approved API v1 shape proposal is documented in [the backend API v1 proposal](../docs/contracts/backend-api-v1-proposal.md) and was merged through PR #38. That is an approved starting contract, **not evidence that the endpoints, persistence semantics or authentication transports are implemented**.
+
+Customer conversation grants and browser transport remain separately gated. Operator route integration must wait for SENTINEL's principal contract and tests to be reviewed and accepted. As a result, M1 remains disconnected.
+
+The following are not connected in M1: customer conversation APIs, operations dashboard/queue/detail/timeline APIs, brand settings APIs, authentication/session handling, SSE/polling and consequential operations. No button or visual state in this foundation implies that those capabilities exist.
+
+## Workstream record
+
+The implementation decisions, completed foundation work, cross-agent dependencies, verification evidence and M1 exit sequence are tracked in [PIXEL's workstream record](../docs/execution/pixel-workstream.md).

@@ -12,7 +12,7 @@ export default function QueuePage() {
           icon={<ListFilter size={20} strokeWidth={1.7} />}
           eyebrow="QUEUE CONTRACT PENDING"
           title="The queue is not connected."
-          description="Filters, pagination, masked shipment identifiers and ownership will be implemented against FORGE's published operations API. No example cases are being shown."
+          description="Filters, pagination, masked shipment identifiers and ownership will be implemented against FORGE's documented API shape once the routes and access contracts are accepted. No example cases are being shown."
         />
       </Panel>
     </div>
