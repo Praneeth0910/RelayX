@@ -75,6 +75,18 @@ def verify_operator_token(
     if not settings.operator_auth_enabled:
         raise OperatorAuthNotConfigured("Operator authentication is not configured")
 
+    allowed_algorithms = settings.operator_jwt_algorithms.split(",")
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.InvalidTokenError as exc:
+        raise InvalidOperatorToken from exc
+
+    key_id = header.get("kid")
+    if not isinstance(key_id, str) or not key_id or len(key_id) > 256:
+        raise InvalidOperatorToken("Operator token must contain a bounded key id")
+    if header.get("alg") not in allowed_algorithms:
+        raise InvalidOperatorToken("Operator token algorithm is not allowed")
+
     if jwks_client is None:
         assert settings.operator_jwks_url is not None
         jwks_client = _get_jwks_client(str(settings.operator_jwks_url))
@@ -90,7 +102,7 @@ def verify_operator_token(
         claims = jwt.decode(
             token,
             signing_key,
-            algorithms=settings.operator_jwt_algorithms.split(","),
+            algorithms=allowed_algorithms,
             audience=settings.operator_jwt_audience,
             issuer=settings.operator_jwt_issuer,
             leeway=settings.auth_jwt_leeway_seconds,
@@ -104,7 +116,8 @@ def verify_operator_token(
                     "aud",
                     "principal_type",
                     "permissions",
-                ]
+                ],
+                "verify_nbf": True,
             },
         )
         if claims["principal_type"] != "operator":
