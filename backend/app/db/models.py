@@ -551,7 +551,8 @@ class ConsentRecord(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
-            ["tenant_id", "shipment_id"], ["shipments.tenant_id", "shipments.id"],
+            ["tenant_id", "shipment_id"],
+            ["shipments.tenant_id", "shipments.id"],
             ondelete="CASCADE",
         ),
         CheckConstraint("scope IN ('CUSTOMER','SHIPMENT')", name="scope_valid"),
