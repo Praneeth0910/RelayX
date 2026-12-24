@@ -7,7 +7,7 @@
 - Repository: `Praneeth0910/RelayX`
 - Default branch: `main`
 - Main snapshot at start of this work: `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
-- Phase branch: `phase/0-security-hardening`
+- Phase branches: `phase/0-security-hardening` (merged) and `phase/1-backend-foundation` (current)
 - Phase 0 baseline PR #2: merged into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`
 - Phase 1: IN PROGRESS on phase/1-backend-foundation
 - Current status: Phase 0 offline exit accepted; Phase 1 implementation and PostgreSQL verification in progress.
@@ -60,12 +60,12 @@
 
 ## Open items
 
-- Confirm final CI results for this branch on Ubuntu and Windows.
-- Obtain an independent review not performed by the PR author/implementation agent.
-- Resolve workflow/schema conversation-state vocabulary mismatch.
-- Owner review and acceptance of ADR-002 and any provider risks deferred without live A/B/C experiments.
-- Live TMS experiments A/B/C remain BLOCKED pending credentials and scoped authorization.
-- Phase 1 remains NOT STARTED.
+- Open the Phase 1 draft PR and obtain owner/independent review of the backend foundation.
+- Confirm review of the RLS, migrations, security boundary and test evidence; record findings/resolutions in the Phase 1 report.
+- Keep the Starlette TestClient/httpx deprecation warning as a tracked dependency compatibility item.
+- Phase 1 remains unmerged and unaccepted until owner approval.
+- Phase 2 remains NOT STARTED.
+- Live TMS experiments A/B/C remain deferred and unverified under the approved initial-build risk decision.
 
 
 ### 2026-12-24 — First cross-platform CI failure and correction
@@ -257,3 +257,8 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 - **Warning:** Starlette TestClient warns that the `httpx` integration is deprecated and recommends `httpx2`; no test failed. Track dependency upgrade/compatibility separately rather than changing the test stack mid-phase.
 - **Scope:** no live TMS calls, synthetic shipment creation, customer messages, external writes, LLM, frontend or production deployment.
 - **Status:** Phase 1 is ready for owner review as a backend-foundation increment. It is not merged or owner-accepted yet; Phase 2 remains blocked.
+
+
+### 2026-12-24 — Phase 1 evidence registry reconciled after full green CI
+
+The current experiment register now marks the liveness, fresh migration, migration idempotence, Alembic head, tenant JWT, RLS read/write, connection-context reset, log-canary, readiness, frozen migration and ORM integrity experiments as PASS-CI based on run 51566364537. The old NOT-RUN placeholders were stale after the 36-test workflow; they have been updated with the exact run ID. Provider experiments P0-TMS-A/B/C remain DEFERRED/UNVERIFIED.
