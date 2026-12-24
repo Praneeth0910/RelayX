@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request, Response
 
 from app import __version__
 from app.api.routes.health import router as health_router
+from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
@@ -45,12 +46,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.engine = build_engine(runtime_settings.database_url)
 
     application.include_router(health_router)
+    application.include_router(operations_router)
     application.include_router(tenants_router)
 
     @application.middleware("http")
     async def request_context(request: Request, call_next) -> Response:
         supplied_id = request.headers.get("X-Request-ID", "")
         request_id = supplied_id if _REQUEST_ID_PATTERN.fullmatch(supplied_id) else str(uuid4())
+        request.state.request_id = request_id
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         response: Response | None = None
