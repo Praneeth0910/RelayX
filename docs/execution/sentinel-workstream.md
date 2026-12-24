@@ -6,8 +6,8 @@
 - **Primary workstream:** [Issue #30](https://github.com/Praneeth0910/RelayX/issues/30)
 - **PIXEL dependency:** [Issue #29 — authentication, session and runtime contract](https://github.com/Praneeth0910/RelayX/issues/29)
 - **Coordination hub:** [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
-- **Implementation base:** `39412674357e74922ce6537c6e134345977698b0` (accepted main at operator-auth kickoff)
-- **Phase 3B inspected head:** `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`
+- **Implementation base:** `9a83b8d870e9811de9384ff94cb523c7c235d6d3` (latest accepted main at the current platform-security/CI branch refresh)
+- **Phase 3B accepted PR head:** `d83f8280ef546b4c452b348c9f3103291d6c16ed`
 
 This document is the Sentinel-owned evidence record and proposed platform contract. It is not an accepted ADR. All items marked **PROPOSED**, **UNVERIFIED**, or **OWNER DECISION REQUIRED** remain non-binding until the project owner accepts them.
 
@@ -40,25 +40,20 @@ No Sentinel tests were executed locally during this reconnaissance. Source inspe
 
 ## 2. Repository baseline and critical branch gate
 
-At the start of this workstream:
+### Accepted repository base and Phase 3B state
 
-- `main` was `f7a7bca355b0a6d0f783d6a831e7892cf575d654`.
-- The shared agent operating agreement was subsequently merged by PR #33 at `d6d32874bd066d7a66e74749446e62c72959e6c2`.
-- This document branch is based on that accepted `main` head.
-- The active Phase 3B branch remains `phase/3b-durable-action-dispatcher`, head `ccbfe5d5c0a287dbba3f792a51802caf46548e4b`.
-- The Phase 3B branch compared as seven commits ahead and zero behind the inspected pre-agreement main baseline.
+- The shared multi-agent agreement was merged by PR #33 at `d6d32874bd066d7a66e74749446e62c72959e6c2`.
+- SENTINEL's platform baseline/auth proposal was merged by PR #35 at `39412674357e74922ce6537c6e134345977698b0`.
+- Phase 3B durable dispatch was owner-accepted and merged by [PR #37](https://github.com/Praneeth0910/RelayX/pull/37) at `e4af83d8b3343eac1023dfe004fdf24b9340a129`; its exact PR head was `d83f8280ef546b4c452b348c9f3103291d6c16ed`.
+- This Sentinel implementation branch was refreshed again from main `9a83b8d870e9811de9384ff94cb523c7c235d6d3` after orchestration added the platform-test ownership assignment and the backend API proposal.
+- Accepted Phase 3B adds migration `0003_action_dispatch_runtime`, action version/permit/outbox binding, dispatcher/executor/recovery workers and PostgreSQL tests. SENTINEL will not recreate or edit that migration or duplicate the dispatcher.
 
-### Phase 3B — BLOCKED / NOT ACCEPTED
+Exact Phase 3B PR-head verification:
+- [Phase 0 run 51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020): PASS — Ubuntu and Windows, 20 offline proxy tests per OS.
+- [Phase 1/PostgreSQL 16 run 51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916): PASS — fresh migration, repeat upgrade, Alembic head, RLS and backend checks; 220 passed, 1 warning.
+- [Phase 2 TMS run 51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017): PASS — 182 passed, 1 warning.
 
-The branch adds `0003_action_dispatch_runtime` and dispatcher/executor/worker changes. SENTINEL must not edit the branch, recreate its migration, copy its model changes into main, or build a competing dispatcher/outbox schema.
-
-Exact-head Actions evidence:
-
-- [Phase 2 TMS run 51622068468](https://github.com/Praneeth0910/RelayX/actions/runs/51622068468) — failed at Ruff format. The TMS contract test step was skipped.
-- [Phase 1 backend/PostgreSQL run 51622068629](https://github.com/Praneeth0910/RelayX/actions/runs/51622068629) — failed at Ruff format. Fresh migration, repeat upgrade, Alembic head verification and backend/PostgreSQL tests were skipped.
-- Both jobs passed dependency installation, compilation and Ruff lint before the format gate. The formatter reported 18 files requiring formatting and 65 already formatted.
-
-These failures do not establish that the dispatcher tests fail; those tests were not reached. They also do not establish database compatibility or successful RLS behavior. The owner/orchestrator must close this gate with corrected code and fresh exact-head CI. After acceptance and merge, SENTINEL must inspect the actual merged revision chain and model diff before any overlapping schema task.
+Phase 3B is therefore **ACCEPTED / MERGED**. Its remaining provider-specific limits (including no exactly-once guarantee and conservative ambiguous-outcome handling) remain as documented in ADR-002 and the accepted phase report. Any future schema changes still require a new explicitly authorized migration and review.
 
 ## 3. Database and tenant-isolation baseline
 
@@ -171,19 +166,19 @@ The current CORS middleware is absent from `backend/app/main.py`. That file is F
 
 ### 5.2 Current workflows
 
-The workflow directory contains:
+The main workflow directory contains:
 
 - `.github/workflows/phase0-offline.yml`
 - `.github/workflows/phase1-backend.yml`
 - `.github/workflows/phase2-tms.yml`
 
-The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotence, Alembic head, backend integration and patch checks. These checks occur after the Ruff format step; a format failure skips downstream migration and test steps, as happened on the Phase 3B head.
+The Phase 1 workflow provisions PostgreSQL 16 and includes migration, idempotence, Alembic head, backend integration and patch checks. The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the TMS contract and fault suite.
 
-The Phase 0 workflow includes Ubuntu and Windows offline proxy/documentation validation. The Phase 2 workflow covers the read-only TMS contract and fault suite.
+**IN PROGRESS on this Sentinel branch:** `.github/workflows/frontend-validation.yml` adds Node 22.16.0 / npm 10.9.2 validation for PIXEL's actual scripts: lint, typecheck, unit tests, production build, then Playwright Chromium desktop/tablet/mobile projects. It intentionally triggers only for frontend changes so a platform-only PR does not fail against the still-unlocked frontend package.
 
-During the initial reconnaissance, the Actions query for main at the pre-PR-33 baseline returned no recent workflow runs. I did not independently query Actions for the post-PR-33 SHA in this pass. Historical successful run IDs are recorded in project status documents; no green run is claimed for the new documentation branch until its PR checks complete.
+The workflow also provides a manual `workflow_dispatch` lockfile-candidate mode. Select PIXEL's source branch and `generate_lockfile=true`; the hosted runner executes `npm install --package-lock-only --ignore-scripts` and uploads `frontend/package-lock.json` as a short-lived artifact for PIXEL to review and commit under `frontend/**`. The workflow does not write to or commit frontend files. The regular validation job requires a committed lockfile and uses `npm ci`, never an unpinned install.
 
-**NOT IMPLEMENTED / DEPENDENT:** frontend build/lint/type/test CI is not configured. `frontend/package.json` is empty on the inspected source baseline. PIXEL's approved direction is now Next.js App Router, React, strict TypeScript, Tailwind and the agreed test stack; exact commands must be coordinated with PIXEL before CI is changed.
+The workflow is not yet on main and no frontend CI run is claimed. The lockfile is still absent from PIXEL's inspected branch; the artifact mode must run after this workflow is merged.
 
 ## 6. Evaluation and privacy baseline
 
@@ -325,13 +320,13 @@ The orchestrator owns Phase 3B closeout. SENTINEL will re-inspect the accepted m
 
 ## 10. Proposed milestones and readiness gates
 
-1. **M0 — Reconnaissance and contract inventory:** source-backed baseline published in this document and linked issues. Complete for the inspected baseline; runtime tests remain unverified by Sentinel.
-2. **M1 — Owner authentication decisions:** select trusted operator identity/provisioning, browser session boundary, customer verification/grant issuance, role matrix, origins/TLS and runtime inputs. No implementation until decisions are recorded.
-3. **M2 — Auth/session ADR proposal:** document alternatives, trust boundaries, threat analysis, expiry/revocation, CSRF/CORS and customer anti-enumeration. Keep status PROPOSED until owner accepts.
-4. **M3 — FORGE/PIXEL contract alignment:** confirm principal/permission consumption, API status/error semantics, CORS integration owner, frontend environment contract and build scripts.
-5. **M4 — Scoped platform implementation:** only after explicit owner authorization, exact accepted-main base SHA, acceptance tests and clear file ownership. Do not overlap Phase 3B.
-6. **M5 — Verification:** exact-head CI, PostgreSQL role/RLS checks, session/CSRF/anti-enumeration tests, security review and documented NOT RUN items.
-7. **M6 — One consolidated PR:** all authorized workstream changes on one dedicated branch; owner reviews and merges.
+1. **M0 — Reconnaissance and contract inventory:** COMPLETE; source-backed baseline is merged and linked from #30.
+2. **M1 — Operator token verifier:** IN PROGRESS under the owner's direct approval; no IdP, login, issuer or browser session is selected.
+3. **M2 — Platform security tests:** IN PROGRESS under the newly assigned `backend/tests/platform/**` path; cover issuer/audience, time claims, key discovery/type/rotation, permissions, tenant separation and transaction-local RLS.
+4. **M3 — FORGE/PIXEL interface alignment:** PROPOSED principal/permission contract posted in #27/#29; application route integration remains FORGE-owned and protected frontend integration remains blocked on the separate BFF/customer grant decisions.
+5. **M4 — Frontend CI and lockfile artifact support:** IN PROGRESS on the Sentinel branch; no `frontend/**` files will be edited.
+6. **M5 — Exact-head verification:** strict compile/lint/format, backend/PostgreSQL and TMS jobs, platform tests, and frontend workflow syntax/hosted artifact validation. Report every NOT RUN item.
+7. **M6 — One consolidated PR:** publish auth core, tests, frontend workflow and documentation together on the current dedicated branch; owner reviews and merges.
 
 ## 11. Owner decisions required
 
