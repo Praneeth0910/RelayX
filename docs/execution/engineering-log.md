@@ -281,3 +281,14 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Phase 2A continuation:** branch `phase/2-tms-read-client` is based exactly on main merge commit `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` (33 ahead, 0 behind). It implements a read-only HTTPS TMS adapter, allow-listed typed responses, bounded GET retry and Retry-After handling, per-key process-local rate limiting, guarded pagination, sanitized exceptions and offline HTTPX MockTransport contract/fault tests. No live TMS credentials, network requests, shipment writes, webhooks or persistent ingestion are used.
 - **Phase 2A CI:** [51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) completed SUCCESS on `0d34e9334f851997bc581bbf2266254df3ab4d85`: compile, Ruff lint/format, unit + TMS contract tests, base fetch and diff whitespace check all passed. Earlier rapid attempts failed the last whitespace step; current head has a complete green run.
 - **Next gate:** independent code review and owner PR disposition for Phase 2A. Keep Phase 2B (webhook/polling persistence) blocked pending webhook trust, stable event identity/fingerprint, tenant secret resolution, PII-safe normalized projection and distributed rate-limit design. All provider write experiments A/B/C remain deferred/unverified; no write authorization inferred.
+
+
+### 2026-12-24 — Phase 2A final read-client verification and review hardening
+
+- **Tested code head:** `5a7b0571079ac27492baf9caaa2a900a1a375bc5`.
+- **CI:** [run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — SUCCESS; Ubuntu / Python 3.11.18.
+- **Result:** compile, Ruff lint/format, 59 unit + TMS contract tests (1 warning, 0 failures/errors; 0.76s), fetch main and `git diff --check` all passed.
+- **Additional guard:** stream successful responses and cap body size at 2 MiB by default before JSON parsing; check Content-Length and enforce incrementally on chunks. Offline tests cover oversized chunked bodies and invalid cap settings.
+- **No live provider effects:** no live TMS request, key, tenant provisioning, synthetic shipment, webhook, persistent poll/ingest, TMS write or customer message.
+- **Known follow-ups:** trusted tenant-secret resolution, webhook authentication/event identity, stable dedupe, PII-safe durable projection and distributed rate limiting are not implemented. Process-local limiter is not multi-replica enforcement.
+- **Disposition:** Phase 2A is ready for owner review, not accepted. Phase 2B remains blocked; Phase 3 is the first write-capable phase under ADR-002.

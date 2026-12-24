@@ -8,7 +8,7 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 ## Current phase
 
-Phase 0 is accepted via its offline-only exit, and Phase 1 is merged to `main` through [PR #5](https://github.com/Praneeth0910/RelayX/pull/5) at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. Phase 2A is in progress on `phase/2-tms-read-client`: a read-only TMS adapter and offline contract suite. Its latest completed green CI is [run 51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) on `0d34e9334f851997bc581bbf2266254df3ab4d85`; additional streamed response-size hardening is being verified on the branch.
+Phase 0 is accepted via its offline-only exit, and Phase 1 is merged to `main` through [PR #5](https://github.com/Praneeth0910/RelayX/pull/5) at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. Phase 2A is implemented and CI-verified on `phase/2-tms-read-client`: a read-only TMS adapter, guarded pagination and offline contract suite. Latest full green run: [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), tested code head `5a7b0571079ac27492baf9caaa2a900a1a375bc5` (59 passed, 1 warning). The client streams and caps response bodies at 2 MiB by default. Phase 2A is ready for owner review; Phase 2B remains blocked.
 
 ## Phase 1 backend foundation
 

@@ -17,7 +17,7 @@
 | Alembic head | PASS-CI | alembic current reported 0001_phase1 (head) |
 | Backend unit / PostgreSQL integration tests | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
 | Frontend | Not started | Scaffold only |
-| TMS client, ingestion, dispatch/reconciliation workers | Not started | Explicitly outside Phase 1 |
+| Phase 2A read-only TMS client | CI verified; ready for owner review | [Run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302): 59 passed; streamed response cap and MockTransport contracts |\n| Phase 2B webhook/polling ingestion | Blocked on contracts and data boundaries | Webhook authentication/event ID, trusted secret resolution, stable dedupe identity, PII-safe persistence and distributed rate limit unresolved |
 | Conversation / LLM engine | Not started | No customer conversation implementation |
 | 300-case evaluation harness | Not started | Dataset described in docs; no runnable evaluator claimed |
 | Live TMS validation A/B/C | Deferred / unverified | No live TMS calls or writes used in Phase 1 |
@@ -75,12 +75,15 @@ This is backend foundation only. It does not implement TMS access, customer mess
 - P0-TMS-A/B/C remain deferred. Provider idempotency scope/TTL, changed-payload conflict, concurrent duplicate behavior and reconciliation correlation are unverified.
 - No live TMS, synthetic shipment, customer message, payment operation, production data or external write was used for this Phase 1 work.
 
-## Phase 1 review status
+## Phase 1 acceptance
 
-**Implementation and CI: complete for the defined backend-foundation scope. Draft review: pending.**
+**Accepted by owner merge of PR #5 on 2026-12-24.** The merge commit is `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; the reviewed PR head is its first parent. The defined backend-foundation scope passed 36 tests, PostgreSQL 16 migration/idempotence, Alembic head, Ruff and diff-check. This is not product completion.
 
-The Phase 1 branch has not been merged or owner-accepted. Independent reviewer sign-off and owner review are still pending. Do not start Phase 2 until the PR is reviewed and explicitly accepted.
+## Phase 2A status — read-only TMS foundation
 
-## Phase 2 remains NOT STARTED
-
-The next phase will add TMS integration and event ingestion only after Phase 1 acceptance. All external provider writes remain prohibited until separately authorized.
+- Branch: `phase/2-tms-read-client` (based on the Phase 1 merge commit; synchronizing latest documentation-only `main` updates before PR handoff).
+- Tested code head: `5a7b0571079ac27492baf9caaa2a900a1a375bc5`.
+- [Latest full green CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302): compile, Ruff, 59 tests (1 warning, 0 failures/errors), base fetch and diff-check passed.
+- Scope: GET-only NDR page, shipment projection and pincode reads; allow-listed PII-minimal DTOs; HTTPS-only origin; redirects disabled; bounded retries/Retry-After; next-page guards; process-local 24-per-minute per-key limiter; sanitized errors; 2 MiB default streamed response cap.
+- No live TMS requests, credentials, webhooks, polling persistence, shipment writes, customer messages or synthetic shipments were used.
+- Phase 2A is ready for owner review, not accepted. Phase 2B remains blocked pending webhook trust/event identity, secret resolution, stable deduplication, PII-safe persistence and distributed rate limiting. Phase 3 remains the first write-capable phase under ADR-002.

@@ -166,9 +166,9 @@ This is not yet a green workflow because the final diff-check failed. Rerun the 
 
 ### Phase 1 disposition
 
-The backend foundation increment is READY FOR OWNER REVIEW on the tested head above. It is not merged or owner-accepted. The next phase remains blocked pending your review of the Phase 1 PR and evidence.
+The backend foundation increment was reviewed and merged by the owner in PR #5 on 2026-12-24 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. The tested code head above passed CI. Phase 1 is accepted for its defined backend-foundation scope; this does not mean the whole product is complete.
 
 
 ## 10. Review boundary
 
-The defined Phase 1 backend-foundation scope has passed CI on tested code head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c. Documentation-only follow-up commits update the engineering/status records. This does not mean the whole RelayX product is ready: TMS ingestion/dispatch, conversation intelligence, UI, evaluation and deployment remain future phases. The draft PR requests owner review; no merge or Phase 2 work is authorized by this report.
+The defined Phase 1 backend-foundation scope has passed CI on tested code head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c. Documentation-only follow-up commits update the engineering/status records. This does not mean the whole RelayX product is ready: TMS ingestion/dispatch, conversation intelligence, UI, evaluation and deployment remain future phases. PR #5 is merged and Phase 1 is owner-accepted. This does not authorize live TMS operations or imply provider guarantees; Phase 2A read-only work is tracked separately.

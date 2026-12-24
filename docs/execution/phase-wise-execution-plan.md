@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and conservative ADR-002 controls remain mandatory. Phase 1 — Backend foundation was merged to `main` via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` after the owner reviewed and merged it. Phase 1 code verification passed (36 PostgreSQL/backend tests, fresh migration, idempotence, Alembic head, Ruff and whitespace checks). Phase 2A — read-only TMS client is authorized and IN PROGRESS on `phase/2-tms-read-client`; latest CI [51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) succeeded on `0d34e9334f851997bc581bbf2266254df3ab4d85`. Phase 2B webhook/polling ingestion remains blocked pending provider trust, stable event identity, secret resolution and PII-safe persistence decisions.
+> **Status as of 2026-12-24:** Phase 0 is accepted via the offline-only exit. The owner approved ADR-002 and ADR-004 and explicitly deferred provider experiments A/B/C; their provider semantics remain unverified and conservative ADR-002 controls remain mandatory. Phase 1 — Backend foundation was merged to `main` via PR #5 at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` after the owner reviewed and merged it. Phase 1 code verification passed (36 PostgreSQL/backend tests, fresh migration, idempotence, Alembic head, Ruff and whitespace checks). Phase 2A — read-only TMS client is implemented and CI-verified on `phase/2-tms-read-client`; latest full CI [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) succeeded on tested code head `5a7b0571079ac27492baf9caaa2a900a1a375bc5` (59 passed, 1 warning). The client includes guarded pagination and a 2 MiB streamed response cap. Phase 2A is ready for owner review, not accepted. Phase 2B webhook/polling ingestion remains blocked pending provider trust, stable event identity, secret resolution, PII-safe persistence and distributed rate-limit decisions.
 
 ## 1. Execution model
 
@@ -465,6 +465,10 @@ PR #3 completed and merged the offline proxy/security hardening and documentatio
 The owner approved ADR-002 and ADR-004, accepted the residual risk of deferring provider experiments A/B/C for the initial build, and authorized Phase 1. TMS provider semantics remain unverified and the conservative action-execution controls remain mandatory. Phase 1 work is isolated on `phase/1-backend-foundation`.
 
 
-### Phase 1 verification disposition — 2026-12-24
+### Phase 1 post-merge disposition — 2026-12-24
 
-The backend foundation on tested head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c passed the complete GitHub Actions workflow (run 51566364537): compile, Ruff, fresh PostgreSQL migration, repeated alembic upgrade head, Alembic head, 36 tests and diff-check. It is submitted as a draft for owner review. No merge or Phase 2 work until explicit acceptance.
+PR #5 was reviewed and merged by the owner at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. The reviewed code head `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` passed the complete workflow (run 51566364537): compile, Ruff, fresh PostgreSQL migration, repeated Alembic upgrade, Alembic head, 36 tests and diff-check. Phase 1 is accepted by owner merge; the backend foundation is not a complete product.
+
+### Phase 2A verification disposition — 2026-12-24
+
+Phase 2A's read-only TMS client passed [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) on tested code head `5a7b0571079ac27492baf9caaa2a900a1a375bc5`: compile, Ruff lint/format, 59 tests (1 warning, 0 failures/errors in 0.76s), base fetch and diff-check. HTTPS/redirect refusal, Bearer auth, PII DTO omission, retries/Retry-After, pagination, process-local rate limiting, sanitized errors, request-target log suppression and the 2 MiB streamed body cap are covered offline. No live TMS call or write was made. Phase 2A is ready for owner review; Phase 2B remains blocked by webhook/identity/secret/PII/distributed-throttle prerequisites.
