@@ -184,3 +184,16 @@ The lint/format failures are static quality-gate outcomes; they are not runtime 
 - Workflow fix `ef50723`: fetches `main` into the remote-tracking ref before `git diff --check`.
 - Runs [51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728) and [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041) failed Ruff format on the new duplicate-constraint-name test. Exact formatter output applied in commit `98f7bbe`.
 - Latest current-head run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) is pending at this record point.
+
+
+### Full Phase 1 backend validation stages — run 51565420059
+
+- Tested SHA: `0c7de8b4163d01b73d3f5939e7ed2dfbff4bb40a`.
+- PostgreSQL: 16.16; Python: 3.11.18.
+- Compile, Ruff lint, Ruff format: PASS.
+- Fresh PostgreSQL migration: PASS; revision `0001_phase1` applied.
+- Alembic current: PASS; `0001_phase1 (head)`.
+- Backend unit + PostgreSQL integration tests: 33 passed, 1 warning, 0 failures/errors; 0.68s.
+- Base fetch and merge-base resolution: PASS.
+- Final diff-check: FAIL because current-status.md line 3 had two trailing spaces. Removed in the follow-up status edit.
+- This run is a partial pass; final workflow acceptance requires a green run on the whitespace-clean head.
