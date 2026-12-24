@@ -9,8 +9,8 @@ This is the initial immutable baseline for the Phase 1 branch.
 
 from alembic import op
 
-from app.db.base import Base
 from app.db import models as _models  # noqa: F401
+from app.db.base import Base
 
 revision = "0001_phase1"
 down_revision = None
