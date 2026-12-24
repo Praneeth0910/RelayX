@@ -270,9 +270,7 @@ def test_takeover_persists_conversation_intervention_and_audit_atomically(
         assert interventions[0].reason == "CUSTOMER_REQUEST"
         assert len(audit_events) == 1
         assert audit_events[0].actor_id == "operator-a"
-        assert audit_events[0].after_redacted["intervention_id"] == str(
-            interventions[0].id
-        )
+        assert audit_events[0].after_redacted["intervention_id"] == str(interventions[0].id)
 
 
 def test_two_concurrent_operators_cannot_both_claim_one_conversation(

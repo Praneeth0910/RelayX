@@ -310,10 +310,7 @@ def release_conversation(
         principal.tenant_id,
         conversation_id,
     )
-    if (
-        len(active_interventions) != 1
-        or active_interventions[0].owner_id != subject
-    ):
+    if len(active_interventions) != 1 or active_interventions[0].owner_id != subject:
         raise HumanReleaseConflict("active human intervention does not match conversation owner")
 
     blocking_actions = _lock_actions(
