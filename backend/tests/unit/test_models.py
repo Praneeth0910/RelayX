@@ -1,13 +1,12 @@
 """Import-time and contract checks for the ORM metadata."""
 
-from sqlalchemy import CheckConstraint, Index
-
 from app.db.base import Base
 from app.db.models import (
     CONVERSATION_ACTIVE_STATUSES,
     CONVERSATION_TERMINAL_STATUSES,
     Conversation,
 )
+from sqlalchemy import CheckConstraint, Index
 
 
 def test_metadata_contains_the_phase1_domain_tables() -> None:
