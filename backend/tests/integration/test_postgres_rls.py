@@ -513,7 +513,6 @@ def test_ndr_outbox_tenant_context_is_required_and_nonretryable_is_dead_lettered
             assert result.available_at is None
 
 
-
 def test_tenant_poll_callback_resolves_awb_and_records_repeat_observations(
     postgres_engine: Engine, tenant_pair: tuple
 ) -> None:

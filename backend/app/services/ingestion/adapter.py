@@ -5,6 +5,7 @@ lookup HMAC. The canonical NDR fingerprint is built from that opaque lookup
 token and provider attempt fields; provider NDR IDs are deliberately not
 persisted until their cross-source stability contract is verified.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -96,7 +97,9 @@ def build_awb_lookup_hmac(
         raise ValueError("AWB lookup key must contain at least 32 bytes")
 
     domain = b"relayx:shipment-awb-lookup:v1\x00" + tenant_id.bytes + b"\x00"
-    return hmac.new(key_bytes, domain + _normalize_awb(awb).encode("utf-8"), hashlib.sha256).digest()
+    return hmac.new(
+        key_bytes, domain + _normalize_awb(awb).encode("utf-8"), hashlib.sha256
+    ).digest()
 
 
 def build_poll_ingestion_candidate(
