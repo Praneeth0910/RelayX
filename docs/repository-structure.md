@@ -88,7 +88,7 @@ relayx/
 │   │   │   └── llm/ (client.py, prompts/, redaction.py)
 │   │   ├── workers/ (poll_ndr.py, process_outbox.py, reminders.py, reconcile_actions.py)
 │   │   └── db/ (session.py, models.py, migrations/)
-│   └── tests/ (unit/, contract/, integration/, evaluation/, safety/)
+│   └── tests/ (unit/, contract/, integration/, evaluation/, safety/, platform/)
 ├── frontend/
 │   ├── package.json
 │   ├── app/
@@ -113,6 +113,7 @@ relayx/
 | `backend/app/services/conversations/` | Owns dialogue state, never authoritative shipment truth. |
 | `backend/app/workers/` | Owns scheduled polling, outbox dispatch, single reminder, and reconciliation jobs. |
 | `backend/app/api/routes/evaluation.py` | Implements exact competition hooks; disabled unless `ENABLE_EVAL_ENDPOINTS=true`. |
+| `backend/tests/platform/` | SENTINEL-owned platform security tests, including operator token verification and transaction-scoped principal/session behaviour. |
 | `frontend/` | Customer chat & Ops Console; never receives backend API secrets. |
 
 ## 4. Naming & repository hygiene
