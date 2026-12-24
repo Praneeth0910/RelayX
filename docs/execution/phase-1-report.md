@@ -119,3 +119,10 @@ Run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/5156458226
 - Expected denied cross-tenant INSERT and append-only audit UPDATE were emitted in server logs; corresponding tests passed.
 - The workflow still concluded FAIL because the final whitespace check referenced `origin/main`, which the workflow checkout had not fetched. The CI file now explicitly fetches the main ref before running the check.
 - This run predates the additional duplicate-constraint-name metadata guard (commit `44b05b5`). A green run on the latest source head is still required. This evidence is a partial pass, not Phase 1 acceptance.
+
+
+### CI whitespace gate and metadata guard — 2026-12-24
+
+The first full PostgreSQL run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261) confirmed that the fresh migration, Alembic current revision and 32 then-current tests succeeded. The workflow failed only because `origin/main` was unavailable to the whitespace check. The workflow now fetches the main branch explicitly before `git diff --check` (commit `ef50723`).
+
+That run predates the duplicate constraint name guard test. Subsequent intermediate runs failed Ruff format because the guard test's list comprehension was not formatted according to Ruff; fixed in `98f7bbe`. A fresh full run on the current head is pending and required before Phase 1 is ready for review.
