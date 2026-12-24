@@ -215,3 +215,10 @@ The sandbox ndr_id remains excluded from NdrIngestionCandidate.external_ndr_id b
 The TenantNdrKeyResolver is an injected protocol boundary only. No concrete KMS/secret manager exists yet. It must resolve an AWB lookup key separately from the versioned fingerprint keyring. The schema does not store an AWB lookup-key version; keep that key stable for existing shipments until an explicit reindex/rotation migration is reviewed.
 
 Still gated: production polling, snapshot/watermark completeness, shared per-key throttle and single-poller lease, tenant TMS-secret resolution, shipment provisioning/encryption/reindexing, downstream conversation consumer, and webhook registration. The local full-page sweep is not a lossless snapshot under concurrent feed mutation.
+
+
+## Per-tenant poll composition — implementation update — 2026-12-24
+
+PR #21 adds a one-invocation poll_tenant_ndr_feed composition function. It accepts a pre-authenticated, read-only page reader and the trusted tenant binding, creates the existing transaction-scoped AWB-HMAC ingestion callback, and hands that callback to the page-one sweep. The outbound TMS API credential and the NDR identity keyring are separate injected dependencies.
+
+The function does not instantiate a TMS client from Tenant.tms_secret_ref, start a scheduler, coordinate multiple poller replicas, or claim a lossless snapshot. It can only ingest AWBs already present as tenant-scoped Shipment rows with an HMAC generated using the same stable lookup key. Shipment provisioning, encryption and AWB-key reindex/rotation remain separate design gates.
