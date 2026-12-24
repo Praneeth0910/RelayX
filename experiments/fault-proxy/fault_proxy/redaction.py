@@ -167,6 +167,10 @@ def redact_path_and_query(path: str) -> str:
                 + _redact_query(masked[query_start + 1 : query_end])
                 + masked[query_end:]
             )
+        # Fragments are not valid in HTTP request-targets. They can still arrive
+        # in rejected requests, so never persist their contents in proxy evidence.
+        if "#" in masked:
+            masked = masked.split("#", 1)[0] + "#***REDACTED***"
         return scrub_text(masked)
 
     masked_path = _PATH_ID_SEGMENT_PATTERN.sub(
@@ -187,7 +191,8 @@ def redact_path_and_query(path: str) -> str:
     elif "?" in path and not parsed.fragment:
         rebuilt = f"{rebuilt}?"
     if parsed.fragment:
-        rebuilt = f"{rebuilt}#{parsed.fragment}"
+        # Do not preserve untrusted fragment contents in proof files or logs.
+        rebuilt = f"{rebuilt}#***REDACTED***"
     return scrub_text(rebuilt)
 
 
