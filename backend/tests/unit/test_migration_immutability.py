@@ -49,3 +49,18 @@ def test_frozen_metadata_owns_a_separate_declarative_registry() -> None:
 
     assert FrozenBase is not RuntimeBase
     assert FrozenBase.metadata is not RuntimeBase.metadata
+
+
+def test_constraint_names_are_unique_within_each_table() -> None:
+    from app.db.base import Base as RuntimeBase
+
+    for metadata in (FrozenBase.metadata, RuntimeBase.metadata):
+        for table in metadata.tables.values():
+            names = [
+                constraint.name
+                for constraint in table.constraints
+                if constraint.name is not None
+            ]
+            assert len(names) == len(set(names)), (
+                f"duplicate constraint name in {table.name}: {names}"
+            )
