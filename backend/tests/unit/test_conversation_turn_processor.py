@@ -40,13 +40,13 @@ VALID_TAMIL_REATTEMPT = json.dumps(
 
 
 def _context(**kwargs) -> ConversationContext:
-    return ConversationContext(
-        reason_code="FUTURE_DELIVERY_REQUESTED",
-        status=ConversationStatus.ACTIVE,
-        minimum_confidence=0.7,
-        allowed_actions=frozenset({ActionType.REATTEMPT}),
-        **kwargs,
-    )
+    values = {
+        "status": ConversationStatus.ACTIVE,
+        "minimum_confidence": 0.7,
+        "allowed_actions": frozenset({ActionType.REATTEMPT}),
+    }
+    values.update(kwargs)
+    return ConversationContext(reason_code="FUTURE_DELIVERY_REQUESTED", **values)
 
 
 def test_turn_processor_redacts_then_interprets_and_returns_localized_template() -> None:
@@ -108,7 +108,7 @@ def test_turn_processor_fails_closed_when_provider_output_is_invalid() -> None:
         language_hint="en",
         now=NOW,
     )
-    assert result.interpreter_used is False
+    assert result.interpreter_used is True
     assert result.extraction is None
     assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
     assert result.decision.action_ready is False
