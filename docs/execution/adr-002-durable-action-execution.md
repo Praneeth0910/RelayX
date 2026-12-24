@@ -97,3 +97,15 @@ Live validation requires separate, explicit owner authorization for each experim
 ## Acceptance gate
 
 This ADR is a proposal, not an accepted decision. The owner must accept or revise it, explicitly accept any residual provider risks, and approve the schema direction before Phase 1 proceeds. Phase 0 remains blocked until that review is recorded.
+
+
+## Decision and implementation status — 2026-12-24
+
+- ADR-002 remains **Proposed**; it has not been accepted by the owner as a final architecture decision.
+- PR #2 merged the proposal and cross-document safety/reconciliation alignment into `main` at `d9a4c38652d4b804f89a67f8e8c801ede96d362f`.
+- No database migration, Action/Outbox implementation, worker or application code has been created from this ADR.
+- Same-shipment TMS writes remain single-flight until provider concurrency semantics are verified. Provider idempotency scope/TTL, payload conflict behavior, correlated read evidence and payment completion remain unverified.
+- Live experiments A/B/C are deferred; the offline proxy does not establish provider behavior.
+- See [ADR-003](adr-003-offline-harness-network-boundaries.md) for the separate offline proxy trust boundary. ADR-003 does not change the TMS action semantics in this ADR.
+
+The canonical experiment, benchmark and engineering history is maintained in [experiment-registry.md](experiment-registry.md), [benchmarks.md](benchmarks.md) and [engineering-log.md](engineering-log.md).
