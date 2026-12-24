@@ -74,3 +74,29 @@ flowchart LR
 - [discovery.md](discovery.md) — open client questions
 - [tms-integration-spec.md](tms-integration-spec.md) — observed contracts and open API questions
 - [evaluation.md](evaluation.md) — dataset breakdown and acceptance tests
+
+
+## 7. Public Delhivery webhook/token documentation reviewed — 2026-12-24
+
+- The official Delhivery One Webhook Functionality page describes shipment status push at AWB level and separates status push from document/POD push. Its setup process asks the client to provide account details, endpoint URL and authorization details for provider testing.
+- The official Delhivery FAQ describes Scan Push as a shipment tracking scan feed, distinct from the Tracking API pull operation. It says a failed scan push is retried immediately; if the retry also fails, the scan cannot be manually re-pushed and Track API must be used to recover current status.
+- The FAQ's 50-AWB request size and 750 requests per 5-minute window are documented for Tracking API. Do not apply this limit to the custom NDR list endpoint without its own contract.
+- Delhivery API Token Generation guidance says tokens are account-scoped; test/production credentials differ; a newly generated token invalidates the previous one; token display is time-limited.
+
+Sources:
+- https://one.delhivery.com/developer-portal/document/b2c/detail/webhook_functionality
+- https://one.delhivery.com/developer-portal/document/b2c/detail/faq
+- https://help.delhivery.com/docs/api-token-generation
+
+## 8. Still unproven and required before Phase 2B runtime
+
+- Cryptographic signature scheme, signed body format, timestamp header and replay window for the configured Scan Push callback.
+- Stable Scan Push event identifier, ordering, duplicate semantics and exact acknowledgement/retry behavior for this account.
+- Exact account-specific webhook payload fields, PII presence and versioning.
+- Stable ndr_id uniqueness/stability across attempts and NDR state updates.
+- attempted_at timezone/meaning and whether NDR feed supports a stable modified-since cursor/snapshot.
+- AWB HMAC-key secret provider and exact tenant-scoped lookup implementation.
+- Atomic NdrEvent + downstream-intent schema: the Phase 1 OutboxEvent currently has Action/Message aggregate ownership only.
+- Shared per-key rate limiting and single-flight policy for multiple workers/replicas.
+
+The public provider docs reviewed do not resolve these questions. Phase 2B must not infer them from the offline read-client tests.
