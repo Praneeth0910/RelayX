@@ -1,7 +1,6 @@
 """Database schema and migration invariants."""
 
 import pytest
-
 from app.core.config import get_settings
 from app.db.session import build_engine
 from sqlalchemy import inspect, text
