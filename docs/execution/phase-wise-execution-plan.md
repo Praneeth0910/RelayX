@@ -595,3 +595,49 @@ The internal Phase 2B durable persistence and outbox lease/recovery increments a
 The public B2C webhook page describes AWB-level shipment scan push and a provider-managed setup/testing process, but the public material reviewed does not specify signature, replay, stable event ID, delivery retries or acknowledgement. The public B2C NDR page documents an asynchronous NDR action API returning a UPL ID, not the page-number NDR read feed in RelayX's local spec. The local CloudFront/Bearer/read-feed interface may be a proxy or sandbox wrapper; this is not established by public documentation.
 
 **Disposition: BLOCKED — provider-facing adapters.** Keep the existing read-only Phase 2A client unchanged. Do not implement/enable a webhook receiver or poller until the owner/account POC confirms CloudFront provenance and supplies the account-specific OpenAPI, webhook requirement document, authentication/delivery semantics, NDR read source/cursor, stable event identity and secret-management mapping. Phase 3 remains separately gated by ADR-002 and explicit owner authorization.
+
+
+---
+
+# Code-first execution addendum — 2026-12-24
+
+This addendum supersedes earlier sequential process steps wherever they create documentation or governance work that blocks implementation. Accepted ADRs and existing design documents remain authoritative.
+
+## Execution mode
+
+- Implement in small, testable PRs.
+- Do not create duplicate project-status or architecture documents.
+- Keep the engineering diary and status updated in these existing files.
+- No CODEOWNERS, independent-review ceremony or branch-protection project is required for this solo hackathon build.
+- Keep existing CI and focused self-review.
+- Parallelize independent implementation where stable interfaces exist; keep real external writes disabled until safety gates pass.
+
+## Immediate implementation sequence
+
+1. Canonical conversation/action enums and pure transition guards.
+2. Recovery event registry and fail-closed write controls.
+3. Separate TMS write adapter with request/response schemas and offline contract tests.
+4. Structured conversation extraction, PII redaction, deterministic confidence and reason policies.
+5. Durable dispatcher wired to existing Action/Attempt/Permit/Outbox models and fencing semantics.
+6. End-to-end workflow and focused operations experience.
+7. Evaluation, failure injection, latency/quality benchmarks, deployment and competition demonstration.
+
+## Current safety gates
+
+- Global TMS writes default off.
+- Dry-run defaults on and must never issue network requests.
+- Tenant write enablement defaults off.
+- Action types must be explicitly allowlisted.
+- Existing read-only \`TmsClient\` remains read-only; write operations use a separate adapter.
+- Unknown outcomes enter reconciliation; never blindly retry.
+- A retry requires endpoint-specific proof of non-application and safety, and reuses the same logical action, idempotency key and exact payload.
+- No live TMS operation is enabled by this slice.
+
+## Progress reporting
+
+Report separately:
+- current PR slice completion;
+- backend/product implementation completion;
+- overall hackathon solution completion.
+
+A design document or class alone does not count as a completed capability. It must be integrated, tested and evidenced.

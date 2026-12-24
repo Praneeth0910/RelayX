@@ -475,3 +475,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - Evidence report: `docs/execution/phase-2b-provider-contract-evidence.md`.
 - Branch: `phase/2b-provider-contract-evidence`, documentation commit `21ffcdf3c8db390a7655a9ea92ffaa4813eb4bbe`.
 - No provider credentials, live API calls, real shipments, webhook registrations, customer messages or TMS writes were used.
+
+
+---
+
+## 2026-12-24 — Code-first lifecycle implementation
+
+**Execution change:** The architecture review showed that the accepted state and recovery decisions were ready to implement. We removed standalone governance/documentation phases and began with executable domain logic.
+
+**Baseline:** \`d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c\` on \`main\`; PR #22 merged; no open PRs observed.
+
+**Implemented in this slice:**
+- Python enums aligned with canonical database states.
+- Pure conversation transition guard (terminal-state rules, one-reminder limit, explicit operator release, opt-out safety exit).
+- Pure action transition guard (positive evidence for acceptance, definitive evidence for rejection, endpoint-proof and immutable action identity for retry).
+- Deterministic recovery event registry and conservative provider-response classification.
+- Fail-closed write controls with dry-run, global, tenant and action-type gates.
+- Runtime configuration defaults for disabled writes and dry-run.
+
+**Not implemented yet:** SQL-backed state persistence, one-shot dispatch-permit transaction, lease/fencing worker, endpoint-specific TMS write adapter, reconciliation worker and customer conversation orchestration. The existing read-only TMS client remains read-only.
+
+**Validation:** Focused tests accompany the code. CI and exact-head test results will be added once GitHub checks finish.
