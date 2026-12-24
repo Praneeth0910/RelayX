@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -628,6 +629,7 @@ def test_expiry_reuse_and_least_privilege_delete_restriction(
     finally:
         admin_engine.dispose()
 
+
 def test_requires_active_transaction_and_operation_permission(postgres_engine: Engine) -> None:
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(
@@ -711,3 +713,115 @@ def test_rls_and_missing_context_fail_closed(postgres_engine: Engine) -> None:
     with Session(postgres_engine) as session, session.begin():
         rows = session.scalars(select(OperatorRequestIdempotency.id)).all()
         assert rows == []
+
+def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
+    postgres_engine: Engine,
+) -> None:
+    tenant_id, conversation_id = _seed_conversation(postgres_engine)
+    principal = _make_principal(tenant_id, "op-cleanup-first")
+    idempotency_key = f"cleanup-first-{uuid4()}"
+    payload = {"conversation_id": str(conversation_id), "step": 1}
+    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if not migration_url:
+        if os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1":
+            pytest.fail("MIGRATION_DATABASE_URL is required for cleanup race tests")
+        pytest.skip("MIGRATION_DATABASE_URL is not configured for cleanup race tests")
+
+    admin_engine = build_engine(migration_url)
+    started = Event()
+    try:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            initial = begin_operator_idempotency(
+                session,
+                principal,
+                operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                idempotency_key=idempotency_key,
+                request_payload=payload,
+                hmac_secret=_TEST_HMAC_SECRET,
+            )
+            assert initial.reservation is not None
+            complete_operator_idempotency(
+                session,
+                initial.reservation,
+                status_code=200,
+                projection={"conversation_id": str(conversation_id)},
+            )
+
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            session.execute(
+                update(OperatorRequestIdempotency)
+                .where(OperatorRequestIdempotency.id == initial.reservation.record_id)
+                .values(expires_at=func.clock_timestamp() - text("INTERVAL '1 second'"))
+            )
+
+        def waiting_request() -> OperatorIdempotencyOutcome:
+            with Session(postgres_engine) as app_session, app_session.begin():
+                set_tenant_context(app_session, tenant_id)
+                backend_pid = app_session.scalar(text("SELECT pg_backend_pid()"))
+                started.set()
+                decision = begin_operator_idempotency(
+                    app_session,
+                    principal,
+                    operation=OperatorIdempotencyOperation.CONVERSATION_TAKEOVER,
+                    idempotency_key=idempotency_key,
+                    request_payload={"conversation_id": str(conversation_id), "step": 2},
+                    hmac_secret=_TEST_HMAC_SECRET,
+                )
+                assert decision.outcome == OperatorIdempotencyOutcome.NEW
+                assert decision.reservation is not None
+                complete_operator_idempotency(
+                    app_session,
+                    decision.reservation,
+                    status_code=200,
+                    projection={"conversation_id": str(conversation_id), "outcome": "REINSERTED"},
+                )
+                return decision.outcome
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with Session(admin_engine) as cleanup_session, cleanup_session.begin():
+                cleanup_session.execute(text("SET LOCAL ROLE relayx_maintenance"))
+                set_tenant_context(cleanup_session, tenant_id)
+                deleted = cleanup_expired_operator_idempotency(cleanup_session, limit=10)
+                assert deleted == 1
+
+                future = pool.submit(waiting_request)
+                assert started.wait(timeout=5)
+
+                # The app transaction is waiting on the unique-index conflict
+                # with the uncommitted cleanup DELETE. Observe the lock wait on
+                # the separate backend before releasing the maintenance tx.
+                backend_pid = None
+                wait_until = monotonic() + 5
+                while monotonic() < wait_until:
+                    with Session(admin_engine) as observer:
+                        rows = observer.execute(
+                            text(
+                                "SELECT pid, wait_event_type FROM pg_stat_activity "
+                                "WHERE application_name = current_setting('application_name') "
+                                "AND state = 'active' AND wait_event_type = 'Lock' "
+                                "AND query LIKE '%INSERT INTO operator_request_idempotency%'"
+                            )
+                        ).all()
+                    if rows:
+                        backend_pid = rows[0][0]
+                        break
+                    sleep(0.05)
+                assert backend_pid is not None, "waiting request did not reach the unique-key lock"
+
+            # Maintenance transaction commits here, removing the conflicting row.
+            outcome = future.result(timeout=10)
+
+        assert outcome == OperatorIdempotencyOutcome.NEW
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_id)
+            rows = session.execute(
+                select(
+                    OperatorRequestIdempotency.status,
+                    func.count(OperatorRequestIdempotency.id),
+                ).group_by(OperatorRequestIdempotency.status)
+            ).all()
+            assert rows == [("COMPLETED", 1)]
+    finally:
+        admin_engine.dispose()
