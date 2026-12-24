@@ -52,7 +52,8 @@ These are branch contents. The migration, PostgreSQL RLS behavior and test suite
 Recent CI has repeatedly exposed real issues. Failed runs remain recorded in the engineering log and experiment registry; they are not hidden or counted as passes.
 
 - Completed CI failures include Ruff import/format errors and an initial frozen migration snapshot future-import error. Those exact issues have corrective commits.
-- The latest PostgreSQL run passed compile, Ruff lint and Ruff format, then failed on duplicate ActionAttempt FK naming. The redundant FK was removed from live and frozen metadata and a uniqueness test was added.
+- A PostgreSQL run applied migration 0001, verified Alembic head, and passed 32 tests (1 deprecation warning); it failed only at git diff-check because origin/main was not fetched. The CI now fetches main before that check.
+- That run predates the added duplicate-constraint-name guard test; the newest source + workflow head still needs a clean full run.
 - Runs 51564011286 and 51564005561 were queued for latest head d908738; their final outcomes must be verified.
 - PostgreSQL migration, migration-head idempotence, the expanded unit suite and RLS tests are still pending a green run on the latest head.
 
@@ -87,3 +88,6 @@ Phase 2 must not start until you review and accept Phase 1. No migrations or cod
 
 - **Latest migration failure:** [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) — duplicate PostgreSQL constraint name on ActionAttempt; correction is on current branch head.
 - **Current CI:** a new run on head 44b05b5 is required; do not claim migration/test success yet.
+
+
+- **Partial Phase 1 evidence:** [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261): fresh PostgreSQL migration PASS, Alembic head PASS, 32 tests PASS / 1 warning; workflow failed at diff-check only because origin/main was missing. CI fetch fix committed in ef50723.
