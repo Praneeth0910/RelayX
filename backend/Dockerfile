@@ -8,8 +8,7 @@ WORKDIR /app
 
 RUN addgroup --system relayx && adduser --system --ingroup relayx relayx
 
-COPY backend/pyproject.toml ./pyproject.toml
-COPY backend/app ./app
+COPY backend/ ./
 
 RUN pip install --no-cache-dir .
 
