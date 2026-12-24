@@ -1,0 +1,138 @@
+name: Import verified frontend lockfile
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/import-verified-frontend-lockfile.yml"
+  workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: Successful Frontend validation candidate run ID
+        required: true
+        default: "51641516247"
+        type: string
+      source_ref:
+        description: PIXEL branch that supplied the matching package manifest
+        required: true
+        default: agent/pixel-28-frontend-foundation
+        type: string
+      expected_manifest_blob_sha:
+        description: Expected frontend/package.json blob SHA used by the candidate run
+        required: true
+        default: "0987da9aea5f645a5a71703a9fb6ee6fcb3a383d"
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: import-frontend-lockfile
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Import verified lockfile into a review branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out current main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Node.js 22.16.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+
+      - name: Resolve artifact and source inputs
+        id: inputs
+        shell: bash
+        env:
+          EVENT_ARTIFACT_RUN_ID: ${{ github.event.inputs.artifact_run_id }}
+          EVENT_SOURCE_REF: ${{ github.event.inputs.source_ref }}
+          EVENT_MANIFEST_BLOB_SHA: ${{ github.event.inputs.expected_manifest_blob_sha }}
+        run: |
+          echo "artifact_run_id=${EVENT_ARTIFACT_RUN_ID:-51641516247}" >> "$GITHUB_OUTPUT"
+          echo "source_ref=${EVENT_SOURCE_REF:-agent/pixel-28-frontend-foundation}" >> "$GITHUB_OUTPUT"
+          echo "manifest_blob_sha=${EVENT_MANIFEST_BLOB_SHA:-0987da9aea5f645a5a71703a9fb6ee6fcb3a383d}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the exact PIXEL source manifest
+        id: source
+        shell: bash
+        env:
+          SOURCE_REF: ${{ steps.inputs.outputs.source_ref }}
+          EXPECTED_MANIFEST_BLOB_SHA: ${{ steps.inputs.outputs.manifest_blob_sha }}
+        run: |
+          git fetch --no-tags origin "$SOURCE_REF"
+          SOURCE_SHA="$(git rev-parse FETCH_HEAD)"
+          MANIFEST_BLOB_SHA="$(git rev-parse "${SOURCE_SHA}:frontend/package.json")"
+          test "$MANIFEST_BLOB_SHA" = "$EXPECTED_MANIFEST_BLOB_SHA"
+          git show "${SOURCE_SHA}:frontend/package.json" > frontend/package.json
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "manifest_blob_sha=$MANIFEST_BLOB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Download the successful candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: relayx-frontend-package-lock-candidate
+          run-id: ${{ steps.inputs.outputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .artifact
+
+      - name: Validate the lockfile against the source manifest
+        shell: bash
+        run: |
+          test -s .artifact/package-lock.json
+          cp .artifact/package-lock.json frontend/package-lock.json
+          node <<'NODE'
+          const fs = require("node:fs");
+          const pkg = JSON.parse(fs.readFileSync("frontend/package.json", "utf8"));
+          const lock = JSON.parse(fs.readFileSync("frontend/package-lock.json", "utf8"));
+          const root = lock.packages?.[""];
+          if (!root) throw new Error("Lockfile root package metadata is missing");
+          if (lock.lockfileVersion !== 3) throw new Error("Expected lockfileVersion 3");
+          for (const key of ["name", "version"]) {
+            if (root[key] !== pkg[key]) throw new Error(`Lockfile root ${key} mismatch`);
+          }
+          for (const key of ["dependencies", "devDependencies", "optionalDependencies", "engines"]) {
+            if (JSON.stringify(root[key] ?? {}) !== JSON.stringify(pkg[key] ?? {})) {
+              throw new Error(`Lockfile root ${key} does not match package.json`);
+            }
+          }
+          console.log(`Validated lockfile v${lock.lockfileVersion} with ${Object.keys(lock.packages).length} package entries`);
+          NODE
+          git diff --check
+
+      - name: Commit the shared toolchain files to a review branch
+        id: commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          ARTIFACT_RUN_ID: ${{ steps.inputs.outputs.artifact_run_id }}
+        run: |
+          BRANCH="automation/shared-frontend-toolchain-lockfile-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$BRANCH"
+          git add frontend/package.json frontend/package-lock.json
+          git commit -m "build(frontend): add shared npm 11 lockfile"
+          git push origin "$BRANCH"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Shared frontend toolchain branch created"
+            echo ""
+            echo "- Branch: `$BRANCH`"
+            echo "- Commit: `$HEAD_SHA`"
+            echo "- Source manifest commit: `$SOURCE_SHA`"
+            echo "- Lockfile candidate run: [#$ARTIFACT_RUN_ID](https://github.com/${GITHUB_REPOSITORY}/actions/runs/$ARTIFACT_RUN_ID)"
+            echo ""
+            echo "The branch contains only frontend/package.json and frontend/package-lock.json. Open a PR to main for review."
+          } >> "$GITHUB_STEP_SUMMARY"
