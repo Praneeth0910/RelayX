@@ -37,7 +37,10 @@ from app.db.models import (
 )
 from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ConversationStatus
-from app.services.conversations.human_ownership import takeover_conversation
+from app.services.conversations.human_ownership import (
+    HumanTakeoverReason,
+    takeover_conversation,
+)
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.engine import Engine
@@ -183,22 +186,26 @@ def _seed_conversation(engine: Engine) -> tuple[UUID, UUID]:
                 id=shipment_id,
                 tenant_id=tenant_id,
                 brand_id=brand_id,
-                awb_lookup_hmac=os.urandom(32),
+                awb_ciphertext=b"enc-test-awb",
+                awb_lookup_hmac=os.urandom(64),
                 tms_status="NDR",
                 payment_mode="COD",
             )
         )
+        now = datetime.now(UTC)
         session.execute(
             insert(NdrEvent).values(
                 id=ndr_id,
                 tenant_id=tenant_id,
                 shipment_id=shipment_id,
-                tms_ndr_id=f"ndr-{ndr_id}",
+                external_ndr_id=f"ndr-{ndr_id}",
+                dedupe_fingerprint=os.urandom(64),
                 reason_code="CUSTOMER_NOT_REACHABLE",
                 attempt_no=1,
-                attempted_at=datetime.now(UTC),
-                source="webhook",
-                payload_hash=os.urandom(32),
+                attempted_at=now,
+                occurred_at=now,
+                source="WEBHOOK",
+                payload_hash=os.urandom(64),
             )
         )
         session.execute(
@@ -207,9 +214,9 @@ def _seed_conversation(engine: Engine) -> tuple[UUID, UUID]:
                 tenant_id=tenant_id,
                 shipment_id=shipment_id,
                 ndr_event_id=ndr_id,
-                state=ConversationStatus.ACTIVE.value,
+                status=ConversationStatus.HUMAN_QUEUE.value,
                 language="en",
-                human_owned=False,
+                human_owner_id=None,
             )
         )
 
@@ -222,7 +229,10 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-replay-1")
     idem_key = f"takeover-{uuid4()}"
-    payload = {"conversation_id": str(conversation_id), "reason": "Customer requested agent"}
+    payload = {
+        "conversation_id": str(conversation_id),
+        "reason": HumanTakeoverReason.LOW_CONFIDENCE.value,
+    }
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, tenant_id)
@@ -241,7 +251,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
             session,
             principal,
             conversation_id=conversation_id,
-            reason=payload["reason"],
+            reason=HumanTakeoverReason.LOW_CONFIDENCE,
         )
         complete_operator_idempotency(
             session,
@@ -250,9 +260,9 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
             projection={
                 "operation": OperatorIdempotencyOperation.CONVERSATION_TAKEOVER.value,
                 "conversation_id": str(result.conversation_id),
-                "human_owned": result.human_owned,
+                "human_owned": True,
                 "human_owner_id": result.human_owner_id,
-                "status": result.state,
+                "status": result.status.value,
             },
         )
 
@@ -276,7 +286,7 @@ def test_same_key_same_payload_replays_and_executes_one_transition(
             "conversation_id": str(conversation_id),
             "human_owned": True,
             "human_owner_id": "op-replay-1",
-            "status": ConversationStatus.HUMAN_QUEUE.value,
+            "status": ConversationStatus.HUMAN_ACTIVE.value,
         }
 
         intervention_count = session.scalar(
@@ -329,7 +339,10 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
     tenant_id, conversation_id = _seed_conversation(postgres_engine)
     principal = _make_principal(tenant_id, "op-concurrent-1")
     idem_key = f"takeover-concurrent-{uuid4()}"
-    payload = {"conversation_id": str(conversation_id), "reason": "concurrent-test"}
+    payload = {
+        "conversation_id": str(conversation_id),
+        "reason": HumanTakeoverReason.LOW_CONFIDENCE.value,
+    }
     barrier = Barrier(2)
 
     def _worker() -> OperatorIdempotencyOutcome:
@@ -350,7 +363,7 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
                     session,
                     principal,
                     conversation_id=conversation_id,
-                    reason=payload["reason"],
+                    reason=HumanTakeoverReason.LOW_CONFIDENCE,
                 )
                 complete_operator_idempotency(
                     session,
@@ -358,7 +371,7 @@ def test_concurrent_same_key_requests_serialize_and_produce_one_transition(
                     status_code=200,
                     projection={
                         "conversation_id": str(res.conversation_id),
-                        "human_owned": res.human_owned,
+                        "human_owned": True,
                     },
                 )
             return decision.outcome
