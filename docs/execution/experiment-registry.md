@@ -160,3 +160,25 @@ No Phase 1 experiment is counted as passed until the current exact branch head h
 
 
 | P1-CI-021 | [51567103271](https://github.com/Praneeth0910/RelayX/actions/runs/51567103271) | a9b317a251817d0db282472d75bee28d9cb0db6b | Ubuntu 26.04 / Python 3.11.18 / PostgreSQL 16.16 | PARTIAL PASS — backend/migration/tests PASS; diff-check FAIL | Full workflow passed compile, Ruff lint/format, fresh migration, repeated Alembic upgrade, Alembic head and 36 tests (1 warning). Final diff-check found three trailing-space Markdown lines in benchmarks.md/current-status.md; removed in b13df0c and cfcbd42. This is a docs whitespace failure after functional gates passed. |
+
+
+## Phase 2A read-only TMS client experiments — 2026-12-24
+
+| ID | Experiment | Tested head / run | Environment / command | Result | Evidence / limitation |
+|---|---|---|---|---|---|
+| P2A-CI-001 | Read-only TMS transport contracts | `5a7b0571079ac27492baf9caaa2a900a1a375bc5` / [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) | Ubuntu / Python 3.11.18; `pytest backend/tests/unit backend/tests/contract` | PASS-CI | 59 passed, 1 warning, 0 failures/errors; 0.76s. |
+| P2A-HTTP-001 | HTTPS origin and redirect boundary | Same | HTTPX MockTransport | PASS-CI | Rejects HTTP, URL credentials, path, query and fragment in base URL. A 302 is not followed and no request reaches the redirect host. |
+| P2A-HTTP-002 | Bearer auth and PII minimization | Same | HTTPX MockTransport | PASS-CI | API key appears only in Authorization header; unknown customer/address/courier remark/item/timeline fields are dropped from typed DTOs. |
+| P2A-PAG-001 | NDR page traversal | Same | Synthetic multi-page feed | PASS-CI | Follows next_page; rejects repeated/backward cursor and max-page overflow. No deduplication claim is made because provider event identity is unverified. |
+| P2A-RET-001 | Bounded GET retries and server errors | Same | Mock 500/transport timeouts | PASS-CI | Bounded attempts with full jitter; no write methods or writes are included. |
+| P2A-RET-002 | HTTP 429 Retry-After | Same | Mock 429 responses | PASS-CI | Supports delta seconds and HTTP date; honours delays and fails without early retry when beyond local wait budget. |
+| P2A-RATE-001 | Per-key rolling read rate | Same | Fake clock/sleeper | PASS-CI | Sliding window per SHA-256 key fingerprint; default 24/60s. Process-local only, not distributed. |
+| P2A-ERR-001 | Sanitized provider failures | Same | Mock 4xx/5xx/invalid JSON/schema/oversize | PASS-CI | Typed exceptions do not echo response bodies, API key or PII. |
+| P2A-LOG-001 | HTTPX request-target privacy | Same | caplog at INFO with AWB/key canaries | PASS-CI | HTTPX `HTTP Request:` INFO line is suppressed; AWB and API key absent from captured logs. |
+| P2A-SIZE-001 | Bounded response body | Same | Mock Content-Length and streamed chunks | PASS-CI | Declared length and streamed bytes are checked against 2 MiB default before JSON parsing. |
+| P2A-CI-002 | Static quality and patch hygiene | Same | Compileall, Ruff check, Ruff format, base fetch, diff check | PASS-CI | All gates completed successfully in run 51571877302. |
+
+Earlier failed/intermediate runs are retained below/above as historical evidence. They are not counted as passes. No experiment in this section called a live TMS endpoint or used a sandbox credential.
+
+
+| P2A-CI-003 | [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) | `2a72999d29e3ea31b8e1b449b660ef682a9860cc` | Ubuntu / Python 3.11.18 | PASS-CI | Phase 2 branch synchronized with latest main (`e92e400...`) using a two-parent merge commit; 55 ahead, 0 behind. Compile, Ruff, all 59 unit/contract tests, base fetch and diff check passed; 1 deprecation warning, 0 failures/errors in 0.71s. |

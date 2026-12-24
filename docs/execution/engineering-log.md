@@ -273,22 +273,28 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Disposition:** rerun current PR head; do not count run 51567103271 as a fully green workflow until the diff check passes.
 
 
-### 2026-12-24 — Phase 1 merged; Phase 2A read-only TMS client verified
+### 2026-12-24 — Phase 1 merge verified; Phase 2A read-only TMS foundation implemented
 
-- **Phase 1 merge:** PR #5 merged to `main` at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` (2026-12-24 10:39:48 UTC). The merge commit's first parent is the reviewed PR head `620bb51ae7fe32b3c31776e51931cda842404f42`.
-- **Phase 1 verification:** reviewed code SHA `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` passed CI run [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537): compile, Ruff lint/format, fresh PostgreSQL 16.16 migration to `0001_phase1`, repeat upgrade/idempotence, Alembic head verification and 36 backend/PostgreSQL tests (1 non-blocking Starlette/httpx deprecation warning). Additional final branch CI run [51567714895](https://github.com/Praneeth0910/RelayX/actions/runs/51567714895) succeeded on `fc3fe368f6bc975442c5a8e0edcdfb2089bdd8e1`.
-- **Main verification:** `refs/heads/main` resolves to the PR #5 merge commit.
-- **Phase 2A continuation:** branch `phase/2-tms-read-client` is based exactly on main merge commit `fccdc98d0d8a370cee8e87b2483ae19d807e5da1` (33 ahead, 0 behind). It implements a read-only HTTPS TMS adapter, allow-listed typed responses, bounded GET retry and Retry-After handling, per-key process-local rate limiting, guarded pagination, sanitized exceptions and offline HTTPX MockTransport contract/fault tests. No live TMS credentials, network requests, shipment writes, webhooks or persistent ingestion are used.
-- **Phase 2A CI:** [51570932980](https://github.com/Praneeth0910/RelayX/actions/runs/51570932980) completed SUCCESS on `0d34e9334f851997bc581bbf2266254df3ab4d85`: compile, Ruff lint/format, unit + TMS contract tests, base fetch and diff whitespace check all passed. Earlier rapid attempts failed the last whitespace step; current head has a complete green run.
-- **Next gate:** independent code review and owner PR disposition for Phase 2A. Keep Phase 2B (webhook/polling persistence) blocked pending webhook trust, stable event identity/fingerprint, tenant secret resolution, PII-safe normalized projection and distributed rate-limit design. All provider write experiments A/B/C remain deferred/unverified; no write authorization inferred.
+- **Phase 1 merge:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged at `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`. The merge commit includes the exact reviewed PR head `620bb51ae7fe32b3c31776e51931cda842404f42`.
+- **Phase 1 post-merge verification:** push CI [51567414062](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), PR CI [51567421063](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), and Phase 0 regression CI [51567421044](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) all succeeded. Phase 1 had 36 tests, fresh PostgreSQL migration, repeat Alembic upgrade, and Alembic head verification.
+- **Merged repository audit:** the TMS client, pagination, retry, reconciliation, schemas, polling worker and webhook files were zero-byte placeholders. No functioning TMS adapter or ingestion worker was in the merged Phase 1 implementation.
+- **Phase 2 branch:** `phase/2-tms-read-client`, based directly on the Phase 1 merge commit. This first increment is read-only and uses only synthetic HTTPX MockTransport fixtures.
+- **Implementation:** HTTPS-only origin validation; explicit tenant API key as SecretStr; GET methods for NDR pages, shipment summary and pincode; Pydantic allow-listed DTOs; bounded response bytes (2 MiB default, streamed); bounded GET retries with full jitter; 429 Retry-After handling; per-key 24/minute sliding-window limiter; next_page pagination guards; sanitized errors; disabled redirects; HTTPX request-target logging suppression to prevent AWBs in INFO logs.
+- **Privacy finding:** raw HTTPX INFO request logs included the URL path and therefore an AWB. Added a logger filter and contract test proving neither AWB nor API key appears in captured request logs. The filter suppresses only `HTTP Request:` records; warnings/errors remain.
+- **Bounded-response finding:** added both declared Content-Length and streamed-byte checks. This prevents unbounded provider response bodies from being buffered before parsing.
+- **CI:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), tested head `5a7b0571079ac27492baf9caaa2a900a1a375bc5` — SUCCESS. Compile, Ruff lint/format, contract tests, base fetch and `git diff --check` all passed.
+- **Tests:** 59 passed, 1 warning, 0 failures/errors in 0.76s on Ubuntu / Python 3.11.18. The warning is the known Starlette TestClient deprecation for HTTPX; it is unrelated to TMS client behavior.
+- **Scope limitations:** no live TMS, no real API key, no webhook registration/receiver, no persistent poll/checkpoint/ingestion, no shipment/customer upsert, no distributed rate limiter, no TMS writes, no synthetic shipment, no customer messages. P0-TMS-A/B/C remain deferred/unverified.
+- **Status:** Phase 2A read-only transport and pagination are CI-verified and ready for owner review. Phase 2B persistent ingestion remains blocked on webhook authentication/event identity, trusted secret resolution, PII retention/redaction and distributed throttling decisions.
 
 
-### 2026-12-24 — Phase 2A final read-client verification and review hardening
+### 2026-12-24 — Phase 2 branch synchronized with latest main and revalidated
 
-- **Tested code head:** `5a7b0571079ac27492baf9caaa2a900a1a375bc5`.
-- **CI:** [run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — SUCCESS; Ubuntu / Python 3.11.18.
-- **Result:** compile, Ruff lint/format, 59 unit + TMS contract tests (1 warning, 0 failures/errors; 0.76s), fetch main and `git diff --check` all passed.
-- **Additional guard:** stream successful responses and cap body size at 2 MiB by default before JSON parsing; check Content-Length and enforce incrementally on chunks. Offline tests cover oversized chunked bodies and invalid cap settings.
-- **No live provider effects:** no live TMS request, key, tenant provisioning, synthetic shipment, webhook, persistent poll/ingest, TMS write or customer message.
-- **Known follow-ups:** trusted tenant-secret resolution, webhook authentication/event identity, stable dedupe, PII-safe durable projection and distributed rate limiting are not implemented. Process-local limiter is not multi-replica enforcement.
-- **Disposition:** Phase 2A is ready for owner review, not accepted. Phase 2B remains blocked; Phase 3 is the first write-capable phase under ADR-002.
+- **Current main at sync:** `e92e4000fc6f08d45d65f11f3c25178ffabfaac1`; it contains six documentation-only follow-up commits after the Phase 1 merge.
+- **Phase 2 branch:** `phase/2-tms-read-client`.
+- **Synchronization:** created merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc`, first parent Phase 2 head `db94bc817517ae0f650614a37ace9d357edf18e0`, second parent current main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1`. The merged tree overlays the verified Phase 2 code/docs onto current main and preserves main's updated Phase 1 report. Compare result: 55 commits ahead, 0 behind.
+- **CI:** [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) — SUCCESS on the exact sync merge commit.
+- **Environment:** Ubuntu, Python 3.11.18.
+- **Results:** compile, Ruff lint, Ruff format, all 59 unit/contract tests, base fetch and `git diff --check origin/main...HEAD` passed. 59 passed, 1 Starlette TestClient/httpx deprecation warning, 0 failures/errors in 0.71s.
+- **No external TMS:** synthetic HTTPX MockTransport only; no live requests, keys, webhooks, ingestion, writes or customer messages.
+- **Next:** open a draft PR for Phase 2A owner/independent review; do not implement Phase 2B until provider trust, stable event identity, secret resolution, PII persistence and distributed rate-limit decisions are resolved.
