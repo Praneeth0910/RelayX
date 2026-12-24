@@ -5,11 +5,11 @@
 ## Authorization and baseline
 
 - Authorized scope: continue Phase 4 on the merged pure-core baseline, implementing only the owner-approved brand:read GET routes.
-- Base main: c5f11c4278f9c1da6c54ad75ef4d1eb613195e34.
-- Branch: agent/forge-27-operator-brand-read.
-- Tested application commit: ea209bd8151589ae3fbfb5af48952beaff794880.
-- Latest base comparison at the tested application commit: 5 commits ahead / 0 behind; merge base equals the recorded base main.
-- Changed application/test paths: backend/app/api/routes/operations.py, backend/app/main.py, backend/app/schemas.py, backend/tests/unit/test_operations_brands.py. The report and API contract are documentation-only additions to this branch.
+- Branch was created from main `c5f11c4278f9c1da6c54ad75ef4d1eb613195e34` and is now synchronized with latest accepted main `cd083eebb203ccc1cd70559d44fe5a6cc24d1c1a`.
+- Normal two-parent synchronization commit: `0be149e5d041de0671a37dc5e141a3e20027781f` (first parent was FORGE branch head `a77d51f91d11afab7ef0643b9c7be9f95a9539ee`; second parent was latest main `cd083eebb203ccc1cd70559d44fe5a6cc24d1c1a`). Main's only intervening change added `.github/workflows/import-verified-frontend-lockfile.yml`; it did not overlap any FORGE paths.
+- Tested application commit before synchronization/report refresh: `ea209bd8151589ae3fbfb5af48952beaff794880`.
+- At that tested commit, comparison with then-current main was 5 commits ahead / 0 behind; after synchronization to current main, the merge base equals `cd083eebb203ccc1cd70559d44fe5a6cc24d1c1a`.
+- Changed application/test paths: backend/app/api/routes/operations.py, backend/app/main.py, backend/app/schemas.py, backend/tests/unit/test_operations_brands.py. The remaining changed paths are the FORGE-owned API contract and execution report.
 
 ## Implemented
 
@@ -30,7 +30,7 @@
 - The five new tests all passed: tenant-scoped list projection; scoped detail; cross-tenant anti-enumeration 404; explicit permission denial; and operator auth disabled-by-default 503.
 - The single pytest warning in each workflow is the existing Starlette deprecation warning for fastapi.testclient using httpx with starlette.testclient. No test failures occurred.
 
-These CI runs tested the source SHA above, before the current report-only documentation commit. The branch head after this report is updated will receive fresh Phase 1/2 workflows; their exact-head results will be added before PR creation.
+These CI runs tested application source SHA `ea209bd8151589ae3fbfb5af48952beaff794880`, before the current-main synchronization and documentation refresh. The merge added only the non-overlapping workflow file from main. Fresh Phase 1/2 workflows will run on the final report-updated branch head; their exact-head results will be added before PR creation.
 
 ## Safety and exclusions
 
