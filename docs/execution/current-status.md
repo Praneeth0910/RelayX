@@ -14,7 +14,7 @@
 | Phase 1 backend foundation | ACCEPTED / MERGED | PR #5 merged at fccdc98d0d8a370cee8e87b2483ae19d807e5da1 |
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
-| Phase 2A read-only TMS client | IN PROGRESS | Branch phase/2-tms-read-client |
+| Phase 2A read-only TMS client | PASS-CI / READY FOR REVIEW | Branch phase/2-tms-read-client; 59 tests passed; draft PR pending |
 | Phase 2B webhook + persistent polling ingestion | NOT STARTED / BLOCKED ON CONTRACTS | Webhook auth/event ID unresolved; stable NDR identity and PII normalization need design |
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
@@ -74,9 +74,14 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 
 ## Current Phase 2A verification
 
-The Phase 2 workflow is defined in .github/workflows/phase2-tms.yml. It runs compile, Ruff, unit/contract tests and diff hygiene on the phase branch and PR. Exact head/run/test evidence will be added to the experiment registry, benchmark register and Phase 2 report after CI completes.
+- **Tested code head:** 5a7b0571079ac27492baf9caaa2a900a1a375bc5.
+- **CI:** [51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302) — SUCCESS.
+- Compile, Ruff lint, Ruff format and full-history diff-check: PASS.
+- Contract + backend unit tests: 59 passed, 1 warning, 0 failures/errors in 0.76s.
+- Security contracts: HTTPS-only origin, no URL credentials/path/query/fragment, redirects disabled, explicit Bearer header, bounded 2 MiB response body, PII-dropping DTOs, sanitized errors, HTTPX AWB/key log suppression.
+- Runtime guarantees not established: provider schema completeness, real TMS rate behavior, multi-process rate coordination, webhook authentication and stable event identity. No live TMS call was made.
 
-**Phase 2A remains IN PROGRESS until the exact reviewed head passes CI and the PR is reviewed.** Phase 2B remains blocked on the contract/security decisions above.
+**Phase 2A disposition: READY FOR OWNER REVIEW; implementation and CI are verified on the tested head.** Phase 2B remains blocked on the contract/security decisions above.
 
 ## Phase 3+ dependencies
 
