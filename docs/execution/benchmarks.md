@@ -176,3 +176,11 @@ The lint/format failures are static quality-gate outcomes; they are not runtime 
 - Expected denial cases in PostgreSQL logs: cross-tenant brand INSERT and audit-event UPDATE rejected by RLS/append-only trigger; tests observed these as expected failures.
 - Warning: Starlette TestClient emits a deprecation warning for use of `httpx`, recommending `httpx2`. Track for a future dependency compatibility change.
 - Full workflow: FAIL at final `git diff --check` because `origin/main` was unavailable. The CI now explicitly fetches main before diff-check. The test run predates the added duplicate-name metadata unit guard, so the current head still requires a full green rerun.
+
+
+### Base-branch diff-check correction and duplicate-name guard
+
+- Run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261): migration and Alembic head PASS; 32 tests PASS, 1 warning (0.65s); full workflow failed at diff-check because the repository checkout did not contain `origin/main`.
+- Workflow fix `ef50723`: fetches `main` into the remote-tracking ref before `git diff --check`.
+- Runs [51564830728](https://github.com/Praneeth0910/RelayX/actions/runs/51564830728) and [51564894041](https://github.com/Praneeth0910/RelayX/actions/runs/51564894041) failed Ruff format on the new duplicate-constraint-name test. Exact formatter output applied in commit `98f7bbe`.
+- Latest current-head run [51565077067](https://github.com/Praneeth0910/RelayX/actions/runs/51565077067) is pending at this record point.
