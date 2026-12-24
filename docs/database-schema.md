@@ -128,7 +128,7 @@
 - Unique: `(tenant_id,dedupe_key)`
 - Composite FK: `(tenant_id,action_id) -> actions(tenant_id,id)` (nullable for non-action events)
 - Index for worker claim: `(status,available_at,created_at)`
-- Claim with `FOR UPDATE SKIP LOCKED`; lease/lock expiry must permit recovery after worker crash.
+- Claim with `FOR UPDATE SKIP LOCKED`; lease expiry permits safe state recovery, not blind redispatch. An unfinished committed dispatch permit becomes `UNKNOWN_OUTCOME` and requires reconciliation.
 - Outbox may dispatch both TMS actions and outbound messages; message delivery records should be linked through payload reference or a dedicated message-delivery relation.
 
 ### shipment_timeline_events
@@ -175,7 +175,7 @@
 6. **Message atomicity:** persist outbound Message and delivery outbox event in one transaction.
 7. **Idempotent actions:** same logical action => same idempotency key and identical payload hash. A changed payload is a new action only after the previous action is terminal/reconciled.
 8. **Unknown outcome:** timeouts/network resets become UNKNOWN; reconcile TMS state before retry or creating conflicting actions.
-9. **Consent:** check current effective consent at send time, not only when the message is queued. STOP suppression is committed locally before attempting TMS opt-out.
+9. **Consent and action authorization:** check current effective consent immediately before outbound message dispatch. STOP atomically suppresses queued/future messages and reminders and creates the separate TMS opt-out intent; it does not cancel a separately confirmed operational action. Operational actions require their own persisted authorization and policy decision.
 10. **Audit:** action attempts, consent changes, human takeover and state transitions are append-only audit facts.
 11. **PII:** no raw API keys, full phone numbers, full addresses or payment links in model prompts, generic logs, metrics labels or audit JSON.
 12. **Retention:** define tenant-configurable retention and deletion/anonymization policy before production; legal/contractual requirements must be confirmed.
@@ -189,7 +189,25 @@
 - Avoid indexing free-text PII or JSON payloads without a demonstrated query requirement.
 - Use migrations to add constraints in a safe order; test partial unique index behaviour under concurrent conversation creation.
 
-## 5. Open decisions before migration
+## 5. ADR-002 schema-gap analysis
+
+The following are design requirements, not an accepted physical schema. Do not generate migrations until ADR-002 and these invariants are accepted.
+
+| Draft gap | Required schema/transaction decision |
+|---|---|
+| `action_attempts.outcome` has no durable in-progress state or permit identity. | Record `STARTED` and a one-shot dispatch permit before network I/O; preserve response and reconciliation evidence append-only. |
+| Outbox lease has no owner, expiry, monotonic fence, or row version. | Atomically claim with `FOR UPDATE SKIP LOCKED`; increment fence and compare expected versions. A stale owner cannot update the action projection. |
+| A committed dispatch permit cannot be revoked by a local lease expiry. | Expiry with an unfinished permitted attempt becomes `UNKNOWN_OUTCOME`; never automatically issue another permit. The TMS does not accept RelayX fencing tokens, so local fencing cannot stop a request already authorized for send. |
+| `actions` has no explicit authorization reference/version or conflict key. | Persist operational authorization separately from consent and encode conflict claims from ADR-002's action matrix. Conflicts stay held through unknown outcome and unresolved human review. |
+| No endpoint-specific reconciliation evidence model is defined. | Store evidence source, observed time/version, provider correlation/event identity, and a redacted or protected evidence reference for reattempt, address, prepaid, RTO, and opt-out. Missing correlation/freshness must remain human-reviewable. |
+| Consent is described near TMS actions without an explicit independence invariant. | Consent gates outbound communication only. STOP suppresses messages/reminders and creates opt-out work; it neither revokes separate operational authorization nor cancels a dispatched TMS write. |
+| Outbox action/message cardinality and dispatch gates are incomplete. | Define aggregate ownership, dedupe, and separate message-consent vs. TMS-action authorization predicates. |
+
+### Conflict-claim behavior
+
+Use the [ADR-002 action conflict matrix](execution/adr-002-durable-action-execution.md#action-conflict-matrix) as the source of truth for per-shipment intent conflicts. Conflicting intents may not both obtain a dispatch permit until the earlier intent has a known terminal result. Independent intents may coexist as queued rows. Keep at most one TMS write in flight per shipment until provider concurrency semantics are verified; a committed permit with no durable result is unknown, not reclaimable work.
+
+## 6. Open decisions before migration
 
 - Confirm whether the TMS `ndr_id` is always present and stable; fallback fingerprint composition must be finalized from actual payload semantics.
 - Confirm whether the TMS opt-out is shipment-scoped only; RelayX keeps independent customer/channel consent regardless.
@@ -198,6 +216,6 @@
 - Select secret manager and encryption/KMS mechanism.
 - Finalize retention periods and operator identity/authentication model.
 
-## 6. Implementation gate
+## 7. Implementation gate
 
 Do not generate Alembic migrations until the open decisions above are reviewed and the action lifecycle and consent model are approved. The schema is a design baseline, not proof that constraints have been deployed.

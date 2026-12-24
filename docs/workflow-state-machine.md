@@ -87,14 +87,14 @@ stateDiagram-v2
     PENDING --> DISPATCHING: worker claims outbox job
     DISPATCHING --> ACCEPTED: TMS 2xx accepted
     DISPATCHING --> REJECTED: TMS 4xx validation / business error
-    DISPATCHING --> RETRY_SCHEDULED: TMS 429 / transient 5xx
-    DISPATCHING --> UNKNOWN_OUTCOME: network timeout / connection reset
+    DISPATCHING --> RETRY_SCHEDULED: endpoint proves request was not applied
+    DISPATCHING --> UNKNOWN_OUTCOME: timeout / reset / ambiguous 429 or 5xx
     RETRY_SCHEDULED --> DISPATCHING: backoff elapsed
     RETRY_SCHEDULED --> HUMAN_REVIEW: retry budget exhausted
     UNKNOWN_OUTCOME --> RECONCILING: reconciliation job queries TMS state
-    RECONCILING --> ACCEPTED: TMS state reflects write
-    RECONCILING --> RETRY_SCHEDULED: TMS state unchanged; safe to retry
-    RECONCILING --> HUMAN_REVIEW: state mismatch or max reconcile attempts
+    RECONCILING --> ACCEPTED: endpoint-specific positive evidence
+    RECONCILING --> RETRY_SCHEDULED: proven no effect + contractually safe retry
+    RECONCILING --> HUMAN_REVIEW: incomplete, stale, or uncorrelated evidence
     REJECTED --> HUMAN_REVIEW: requires ops intervention
     ACCEPTED --> [*]
     HUMAN_REVIEW --> [*]
@@ -122,7 +122,7 @@ Shipment status is read from Delhivery TMS and stored as a synchronized projecti
 - **Language policy:** Support English (`en`), Hindi (`hi`), Hinglish/Roman Hindi (`hinglish`), and Tamil (`ta`). Preserve script where practical. If preference is missing (30.65% of pilot NDRs), detect from first customer reply; if uncertain, ask preference. Never treat language detection as consent.
 - **Reminder policy:** At most **one reminder**. Immediately before sending, re-check opt-out, conversation state, human takeover, and shipment state. Still no reply → `HUMAN_QUEUE`.
 - **Abuse & off-topic:** Do not mirror abuse. Set a calm boundary and close politely or route to human depending on severity. Redirect off-topic messages once; never hallucinate policy.
-- **STOP / opt-out:** Recognize `STOP` and clear equivalents in supported languages/scripts. Immediately persist local opt-out suppression, cancel queued messages/reminders, call TMS opt-out endpoint, and confirm only after TMS acknowledgement. If TMS is unavailable, keep local suppression active and retry opt-out write.
+- **STOP / opt-out:** Recognize `STOP` and clear equivalents in supported languages/scripts. Immediately persist local communication suppression and suppress queued messages/reminders; independently enqueue the TMS opt-out action. Confirm TMS opt-out only after acknowledgement. If TMS is unavailable, keep local suppression active and reconcile the opt-out write. STOP does not cancel a separately confirmed, persisted operational TMS action or revoke an action already dispatched. An action not already authorized still needs its own explicit authorization and policy checks.
 - **Human takeover:** Immediately pauses automated replies and reminders. Only an explicit operator release resumes automation. Every intervention is audited.
 - **Action pipeline:** Structured LLM extraction → Pydantic schema validation → deterministic policy → durable `Action` + `OutboxEvent` → TMS adapter → reconciliation (if unknown) → customer confirmation. Low confidence or missing fields produce **clarification**, never a write.
 

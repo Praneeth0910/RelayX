@@ -169,20 +169,20 @@ stateDiagram-v2
     PENDING --> DISPATCHING: worker claims outbox job
     DISPATCHING --> ACCEPTED: TMS 2xx accepted
     DISPATCHING --> REJECTED: TMS 4xx validation / business error
-    DISPATCHING --> RETRY_SCHEDULED: TMS 429 / transient 5xx
-    DISPATCHING --> UNKNOWN_OUTCOME: network timeout / connection reset
+    DISPATCHING --> RETRY_SCHEDULED: endpoint contract proves request was not applied
+    DISPATCHING --> UNKNOWN_OUTCOME: timeout / reset / ambiguous 429 or 5xx
     RETRY_SCHEDULED --> DISPATCHING: backoff elapsed
     RETRY_SCHEDULED --> HUMAN_REVIEW: retry budget exhausted
     UNKNOWN_OUTCOME --> RECONCILING: reconciliation job queries TMS state
-    RECONCILING --> ACCEPTED: TMS state reflects write
-    RECONCILING --> RETRY_SCHEDULED: TMS state unchanged; safe to retry
-    RECONCILING --> HUMAN_REVIEW: state mismatch or max reconcile attempts
+    RECONCILING --> ACCEPTED: endpoint-specific positive evidence
+    RECONCILING --> RETRY_SCHEDULED: proven no effect + contractually safe retry
+    RECONCILING --> HUMAN_REVIEW: incomplete, stale, or uncorrelated evidence
     REJECTED --> HUMAN_REVIEW: requires ops intervention
     ACCEPTED --> [*]
     HUMAN_REVIEW --> [*]
 ```
 
-**Idempotency & reconciliation:** Every TMS write carries a deterministic `idempotency_key`. When a write ends in `UNKNOWN_OUTCOME` (e.g., timeout), the worker does **not** blindly retry or report success; it transitions to `RECONCILING` to inspect TMS state first.
+**Idempotency & reconciliation:** Every TMS write carries a deterministic `idempotency_key`. When a write ends in `UNKNOWN_OUTCOME` (e.g., timeout or ambiguous `5xx`), the worker does **not** blindly retry or report success; it transitions to `RECONCILING` and requires endpoint-specific positive evidence or proven no-effect evidence plus safe provider retry semantics. An unchanged state is not proof of failure. See [ADR-002](execution/adr-002-durable-action-execution.md) for action-specific evidence and worker fencing.
 
 ## 6. Human takeover in the operations console
 

@@ -1,10 +1,10 @@
 # Phase 0 — Baseline & Architecture Freeze Report
 
-- **Status:** Ready for owner review; recommendation **BLOCKED**
+- **Status:** Remediation submitted for owner review; Phase 0 remains **BLOCKED**
 - **Branch:** `phase/0-baseline-architecture-freeze`
 - **Base commit:** `10182b56951804779bcc4bb9d4e9a63ebaab9474` (merged PR #1 on `origin/main`)
 - **Initial report commit:** `eab7183fb51cf3177243e66529e0e1bee794d460`
-- **Pull request:** Not created from this session: GitHub MCP access is read-only, `gh` is unavailable, and the browser is signed out. [Compare branch with main](https://github.com/Praneeth0910/RelayX/compare/main...phase/0-baseline-architecture-freeze) to open the draft PR.
+- **Pull request:** Draft PR publication status and link are recorded in the remediation verification below.
 - **Owner authorization:** “authorize Phase 0 reconnaissance and offline validation only”
 - **Scope boundary:** No production implementation, no TMS network calls or writes, and no synthetic shipment creation.
 
@@ -15,6 +15,15 @@
 - An eight-pattern secret scan found no matches in the 49 tracked experiment files. The TMS credential variables and local experiment `.env` were absent. All 43 test methods passed with socket/DNS guards limiting test traffic to loopback.
 - Current architecture docs contain unresolved retry/reconciliation conflicts, incomplete action-attempt/lease/payload schema, a consent/takeover race claim, and inconsistent conversation status vocabularies.
 - A conservative ADR-002 proposal is included. It fails closed for ambiguous writes and does not rely on unverified provider idempotency. It is not accepted; the owner must review it and the listed residual risks before Phase 1.
+
+## Remediation round
+
+The Phase 0 branch now carries the offline fault-proxy source and tests from experiment source commit `da71c96c36ba02819b52195f991b5b8bfc9f2906`, with credential-redaction regressions and a committed loopback-only audit runner. The original experiment branch remains unchanged; no live runner, application implementation, or database migration was added to this branch.
+
+- ADR-002 now defines the reattempt/address/prepaid/RTO/opt-out conflict matrix, message-only STOP suppression, per-endpoint positive reconciliation evidence, and one-shot worker dispatch fencing with its external-provider limitation.
+- The database-schema gap analysis, architecture, diagrams, TMS integration spec, workflow state machine, and safety policy use the same action, consent, retry, and evidence boundaries.
+- A committed runner blocks non-loopback DNS, bind, connect, connect_ex, and sendto operations in the parent and child Python test processes; reverse lookups are loopback-only or blocked. Exact invocation and results are in §3.
+- Owner acceptance remains outstanding. This remediation does not authorize Phase 1 or live TMS activity.
 
 ## 1. Repository baseline
 
@@ -50,14 +59,20 @@ Disposition is for future integration/reuse; the experiment branch remains separ
 | Retain only as historical review evidence; do not treat as current-main review | `experiments/review/FAULT_PROXY_REVIEW.md`; `experiments/review/GIT_STATE_REVIEW.md`; `experiments/review/HARNESS_REVIEW.md`; `experiments/review/OFFLINE_VERIFICATION.md`; `experiments/review/RECONNAISSANCE_REVIEW.md`; `experiments/review/REMEDIATION_LOG.md` | These records review earlier commits/bases and remain useful provenance, but do not replace review/testing on current main. |
 | Keep separate; do not execute without specific authorization | `experiments/scripts/inspect-shipments.ps1`; `experiments/scripts/lib/{exp_a.py,exp_b.py,exp_c.py,inspect_shipments.py,prep_shipments.py,redaction.py}`; `experiments/scripts/{prepare-shipments.ps1,run-experiment-a.ps1,run-experiment-b.ps1,run-experiment-c.ps1,start-fault-proxy.ps1}` | These utilities can read or mutate the live sandbox. The runners' confirmation switches do not constitute owner authorization. Phase 0 did not execute them. |
 
-### Independent harness review
+### Baseline independent harness findings and remediation status
 
-The read-only code-review agent (independent reviewer; did not run tests) found:
+The initial read-only code-review agent (independent reviewer; did not run tests) found:
 
 - **Medium — credential leakage in proxy proofs/logs.** `redact_path_and_query` only masks the `awb` query key; an `access_token` query parameter can remain in the persisted path. `redact_headers` masks a fixed sensitive-header set; a credential in an unrecognized header such as `X-Refresh-Token` is passed through `scrub_text(value)` without its header name and can remain. Reproduced using synthetic canary values: both query and header checks reported `True` for leakage. Fix the query-key policy and sensitive header detection, then add proof/log regression tests before using the proxy with credentials.
 - **Medium — prior loopback-audit claim is not reproducible from the experiment branch.** `FINAL_OFFLINE_VERIFICATION.md` reports a socket/DNS monkeypatch audit but does not commit an executable runner or exact command. This Phase 0 independently reran all 43 tests under equivalent `socket.connect` and `getaddrinfo` guards; make the audit runner reproducible or remove the claim from the old report.
 
-**Disposition:** retain the branch as a separate experiment toolset; do not merge or use it for live experiments as-is. Reuse offline tests only from a reviewed current-main-based candidate. Reassess the documentation and proxy fixes before any future live use.
+**Disposition:** retain the experiment branch separately; no live runner or live TMS action was executed. The fault-proxy subset was copied to this remediation branch solely to fix and test the offline tool.
+
+**Remediation:** proxy proofs and logs now redact sensitive query names (including access/refresh tokens, secrets, credentials, API keys, and signatures) and credential-bearing header names by normalized name markers, rather than a fixed header list. Synthetic canary regressions cover query values and arbitrary `X-Refresh-Token` / `X-Partner-Credential` headers. The loopback audit runner is committed at `experiments/fault-proxy/audit_network.py`; it verifies that non-loopback DNS and connect attempts are blocked, and installs the guard in child Python processes. This evidence does not authorize credentialed or live TMS use.
+
+### Independent remediation challenge
+
+A second read-only reviewer found two remaining unsafe retry statements in `docs/diagrams.md` and `docs/architecture.md`, alternate Python DNS entry points not yet guarded, and missing child-process socket-block probes. The retry rules were aligned with ADR-002; the runner now guards `getaddrinfo`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `getnameinfo`, bind/connect/connect_ex/sendto, plus verifies non-loopback rejection in both parent and child processes. The reviewer did not run tests or live operations; the updated runner and full offline harness were run after these fixes.
 
 ## 3. Offline validation
 
@@ -83,26 +98,52 @@ The harness wrapper itself prints `Harness verification passed cleanly (zero liv
 - No `gitleaks` binary was available; the targeted eight-pattern scan is the reported secret-scan evidence.
 - No current-main experiment-branch merge or cherry-pick; reconciliation remains a disposition, not a merge.
 
+### Remediation validation
+
+The Phase 0 branch contains the fault-proxy sources and regression tests; the rest of the offline scripts test suite remains isolated on the experiment branch. The full-suite candidate was a detached worktree at experiment source commit `da71c96c36ba02819b52195f991b5b8bfc9f2906`, overlaid with the four remediation files from this branch: `fault_proxy/redaction.py`, `tests/test_proxy.py`, `fault_proxy/network_guard.py`, and `audit_network.py`. No live scripts were invoked.
+
+| Exact invocation | Result |
+|---|---|
+| `python experiments\fault-proxy\audit_network.py` from the Phase 0 branch | Exit `0`; **19 tests**, 0 failures/errors; synthetic parent/child probes reject non-loopback DNS and socket operations; observed only `127.0.0.1` and `::1`. |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File experiments\scripts\verify-harness.ps1` from the detached full-suite candidate | Exit `0`; linter checked 26 Python and 8 PowerShell files with 0 errors; `unittest` ran **19 proxy + 25 scripts tests**; `pytest` reported **44 passed, 64 subtests passed**. |
+| `python experiments\fault-proxy\audit_network.py --experiments-root <candidate>\experiments` from the detached full-suite candidate | Exit `0`; **44 tests**, 0 failures/errors; parent and child DNS/connect probes blocked non-loopback targets; only loopback hosts observed by the suite. |
+| Eight-pattern targeted secret scan across the current tracked repository plus the experiment source tree | Exit `0`; **135 files**, 8 secret-pattern classes, 0 non-placeholder matches. Placeholder and synthetic test values were excluded; no secret values were printed. |
+
+To reproduce the full-suite candidate from the Phase 0 branch root:
+
+```powershell
+$candidate = Join-Path $env:TEMP ('relayx-phase0-full-validation-' + [guid]::NewGuid().ToString('N'))
+git worktree add --detach $candidate da71c96c36ba02819b52195f991b5b8bfc9f2906
+Copy-Item experiments\fault-proxy\fault_proxy\redaction.py (Join-Path $candidate 'experiments\fault-proxy\fault_proxy\redaction.py') -Force
+Copy-Item experiments\fault-proxy\tests\test_proxy.py (Join-Path $candidate 'experiments\fault-proxy\tests\test_proxy.py') -Force
+Copy-Item experiments\fault-proxy\fault_proxy\network_guard.py (Join-Path $candidate 'experiments\fault-proxy\fault_proxy\network_guard.py') -Force
+Copy-Item experiments\fault-proxy\audit_network.py (Join-Path $candidate 'experiments\fault-proxy\audit_network.py') -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $candidate 'experiments\scripts\verify-harness.ps1')
+python (Join-Path $candidate 'experiments\fault-proxy\audit_network.py') --experiments-root (Join-Path $candidate 'experiments')
+git worktree remove --force $candidate
+```
+
 ## 4. ADR-002 recommendation
 
 See [ADR-002 — Durable Action Execution](adr-002-durable-action-execution.md). Recommendation: accept a conservative internal design for durable intent, immutable payload identity, pre-I/O attempt recording, fenced leases, and fail-closed reconciliation, but do not assert provider idempotency or safe retries without endpoint-specific evidence. ADR-002 is **proposed, not accepted**.
 
 ## 5. Schema-gap analysis
 
-| Gap in `docs/database-schema.md` | Required decision before migrations |
+| Gap in `docs/database-schema.md` | Remediation decision; owner acceptance still required before migrations |
 |---|---|
-| `action_attempts.outcome` has only final outcomes; no durable `STARTED` value. | Define an attempt-start record committed before network I/O and append-only result/reconciliation events. |
-| Outbox has no explicit lease owner/expiry/fencing fields. | Define atomic claim, expiry, fence, and recovery behavior; expiry with an unfinished attempt means unknown outcome. |
-| `actions` stores `payload_hash` but not a usable immutable payload reference. | Choose restricted/encrypted canonical payload storage and retention; hash alone is insufficient to reconstruct identical requests. |
-| Generic outbox models action ownership, while architecture also dispatches outbound messages. | Define event aggregate type/identity, cardinality, and dedupe rules for both action and message dispatch. |
-| No database-enforced single-flight invariant for conflicting actions. | Define tenant/shipment scope and a partial unique constraint or serialized lock held until terminal/reconciled. |
-| Action/outbox state/status vocabularies and cross-table invariants are not complete. | Enumerate allowed states, transitions, terminal states, transaction boundaries, and stale-worker behavior. |
+| `action_attempts.outcome` has no durable in-progress state or dispatch-permit identity. | Add a durable `STARTED` attempt and one-shot dispatch permit, committed before network I/O; preserve response and reconciliation evidence append-only. |
+| Outbox has no owner, expiry, monotonic fence, or row version. | Atomically claim with `FOR UPDATE SKIP LOCKED`; increment fence and compare action/outbox versions. Reject stale projection updates. |
+| Local fencing cannot revoke a request already authorized for send. | Expiry with a committed permit or unfinished attempt means `UNKNOWN_OUTCOME`; never automatically issue another permit. The TMS does not accept a RelayX fence token. |
+| No action-specific conflict claims are represented. | Apply ADR-002's tenant/shipment matrix; conflicting intents remain held through unknown outcome and unresolved human review. Independent intents may coexist queued; keep one TMS write in flight per shipment until provider concurrency is verified. |
+| Operational authorization and communication consent are not explicitly independent. | Persist action authorization/confirmation evidence separately. STOP suppresses messages/reminders and creates opt-out work; it neither revokes a separate authorized operation nor cancels a dispatched write. |
+| No endpoint-specific reconciliation-evidence shape exists. | Preserve source, observation time/version, provider event/correlation identity, and protected/redacted evidence reference for all five write types. If provider evidence is uncorrelated or stale, human review is mandatory. |
+| `actions` stores `payload_hash` but not a usable immutable payload reference. | Choose restricted/encrypted canonical payload storage and retention; hash alone is insufficient to reproduce an identical request. |
+| Generic outbox action ownership, message cardinality, and state vocabularies remain incomplete. | Define aggregate identity, dedupe, transitions, terminal states, message/action relation, and transaction boundaries consistently with ADR-002. |
 | Active conversation index values differ from workflow-state names. | Align canonical conversation states and index membership with ADR-001 before migration. |
-| Consent/takeover pre-send check is described as canceling queued sends without an explicit dispatch serialization boundary. | Define atomic suppression/claim ordering and accurately document the in-flight external-send boundary. |
 
 No schema or migration was modified because ADR-002 and these decisions require owner review first.
 
-## 6. Cross-document conflicts and risks
+## 6. Cross-document conflicts and risks (baseline findings)
 
 The independent architecture challenger reported the following:
 
@@ -112,7 +153,7 @@ The independent architecture challenger reported the following:
 - **High — consent/takeover race:** an external send can race a later STOP/takeover; a pre-send check cannot cancel an already-dispatched request. Establish serialization and the in-flight boundary.
 - **Medium — conversation state vocabulary mismatch:** the active-conversation index includes states not present in the workflow state machine, and vice versa.
 
-These findings are documented in [ADR-002](adr-002-durable-action-execution.md) and must be reconciled in the relevant specifications after owner acceptance.
+The remediation resolves the write-retry, absence-of-evidence, and consent/takeover contradictions conservatively across the TMS spec, workflow, and safety policy. ADR-002 and the schema-gap analysis now specify the action matrix, endpoint-specific evidence, and worker fence boundaries. The physical schema remains a draft, and the conversation-state vocabulary mismatch remains open for owner resolution; no migration is authorized.
 
 No GitHub CI workflows or check runs were present for this phase at the time of this report; verification evidence is local and tied to the source revisions listed above.
 
@@ -124,9 +165,10 @@ No GitHub CI workflows or check runs were present for this phase at the time of 
 - [x] Secret scan performed without exposing secrets.
 - [x] Independent harness reviewer and architecture challenger findings recorded.
 - [x] No live TMS actions, synthetic shipment creation, or production implementation.
+- [x] Remediate proxy query/header redaction and add synthetic regression tests.
+- [x] Commit a network-isolation runner with loopback-only parent/child guards.
+- [x] Align action conflict, STOP, reconciliation, and fencing decisions across related docs.
 - [ ] Owner accepts/revises ADR-002 and residual provider risks.
-- [ ] Resolve high retry/reconciliation and consent/takeover contradictions before Phase 1.
-- [ ] Correct proxy credential redaction before any credentialed/live harness use.
-- [ ] Reconcile schema/status vocabulary and approve the schema direction before migrations.
+- [ ] Resolve the conversation-state vocabulary mismatch and approve the schema direction before migrations.
 
-**Recommendation: BLOCKED.** The offline work is ready for owner review, but Phase 0 is not accepted. The owner must review the proposed ADR, decide whether the identified residual risks are acceptable without live A/B/C evidence, and authorize any follow-on phase explicitly. Do not start Phase 1 or perform live TMS experiments from this report.
+**Recommendation: BLOCKED.** The remediation is submitted for owner review, but Phase 0 is not accepted. The owner must review ADR-002, decide whether the residual provider evidence/concurrency risks are acceptable without live A/B/C evidence, resolve the remaining state-vocabulary gap, and authorize any follow-on phase explicitly. Do not start Phase 1 or perform live TMS experiments from this report.

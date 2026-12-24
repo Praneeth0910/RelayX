@@ -15,22 +15,50 @@ This proposal makes only conservative, provider-independent decisions. It does n
 1. **Persist intent before side effects.** In one database transaction, persist the validated logical action, its immutable identity and canonical payload reference, and its outbox dispatch intent. Do not hold a database transaction open across a network request.
 2. **Make action identity immutable.** A logical action has one stable idempotency key and canonical payload hash. Store the exact canonical payload in a restricted/encrypted location sufficient to reproduce an identical request. A changed payload is a new action only after the previous action is terminal or explicitly reconciled.
 3. **Record each attempt before network I/O.** Atomically claim the dispatch work and durably record an attempt as `STARTED` before sending. Record later results as append-only attempt events; do not overwrite prior attempt evidence.
-4. **Fence worker ownership.** Claims carry an owner, expiry, and monotonically increasing fencing/version token. A stale worker cannot finalize state after losing its lease. Lease expiry alone does not prove that the external request did not complete.
+4. **Fence worker ownership.** A claim carries an owner, lease expiry, and monotonically increasing fencing token. The dispatch permit, `STARTED` attempt, action version, and outbox lease are committed atomically before network I/O. Every later local update compares the owner, token, and expected action version. A stale worker cannot obtain a new permit or update the action projection. Since the TMS does not accept RelayX fencing tokens, a worker that already holds a committed permit may still send late; expiry therefore never authorizes another dispatch.
 5. **Fail closed on ambiguous outcomes.** Timeouts, connection resets, malformed responses, and write `5xx` responses enter `UNKNOWN_OUTCOME` and reconciliation. Treat `429` or another response as safely retryable only when an endpoint-specific provider contract establishes that the request was not applied. Respect `Retry-After` when a retry is known to be safe.
-6. **Require positive reconciliation evidence.** A stale or unchanged shipment projection is not proof that a write did not commit. Accept a write only on authoritative, correlated evidence; if the GET/timeline cannot distinguish the outcome, retain `UNKNOWN_OUTCOME` and route to human review. Never mint a new key to retry an ambiguous logical action.
+6. **Require endpoint-specific positive reconciliation evidence.** A stale or unchanged shipment projection is not proof that a write did not commit. The evidence rules below are the minimum for converting an ambiguous attempt to accepted. If the TMS does not expose the required correlation or authoritative value, retain `UNKNOWN_OUTCOME` and require human review. Never mint a new key to retry an ambiguous logical action.
 7. **Gate automatic retries on provider guarantees.** Reuse the exact key and canonical payload for any authorized retry. Enable automatic retries only for endpoint-specific cases where the provider's idempotency and reconciliation semantics are established. Otherwise require human review. Do not describe this as exactly-once execution.
-8. **Enforce single-flight in durable state.** Serialize conflicting actions for the same tenant/shipment using a database-enforced invariant or transactionally acquired lock, held until the earlier action is terminal or reconciled.
+8. **Enforce action-specific single-flight in durable state.** The conflict matrix below governs outstanding intents for the same tenant and shipment. Conflicting actions cannot pass dispatch authorization until the earlier action has a known terminal result. Independent intents may coexist in the queue. Because same-shipment concurrent-write behavior is unverified, only one TMS write may be in flight per shipment until provider concurrency semantics are established.
 9. **Model dispatch intent for actions and messages explicitly.** The outbox may dispatch TMS actions and outbound messages, so its schema must define aggregate ownership and deduplication for both instead of implying every outbox row belongs to exactly one action.
-10. **Treat consent and takeover as dispatch gates.** Recheck consent and backend human-ownership state at the dispatch boundary and atomically prevent new queued work from being claimed after suppression/takeover. Once an external send has been dispatched, do not promise it can be canceled unless the provider confirms cancellation.
+10. **Separate communication consent from operational authorization.** Consent gates outbound customer messages only. STOP immediately suppresses queued and future outbound messages/reminders and creates the TMS opt-out action; it does not cancel a separately confirmed, already-persisted operational action or an action already dispatched. New operational actions still require their own explicit authorization and policy checks. Human takeover pauses automated communication and new bot-originated actions; neither takeover nor STOP is evidence that an external TMS request can be canceled.
+
+## Action conflict matrix
+
+The matrix applies to active intents/effects for one tenant/shipment. `S` means the pair must serialize; `C` means both intents may remain pending independently; `D` means duplicate opt-out intents are deduplicated into one logical action. Same-type delivery actions with changed payloads serialize. A conflict remains held through `UNKNOWN_OUTCOME` and human review until the earlier external effect is authoritatively complete/replaced/cancelled or an explicitly recorded human disposition authorizes proceeding.
+
+| Existing action / Proposed action | Reattempt | Address correction | Prepaid | RTO | Opt-out |
+|---|---:|---:|---:|---:|---:|
+| Reattempt | S | S | C | S | C |
+| Address correction | S | S | C | S | C |
+| Prepaid | C | C | S | S | C |
+| RTO | S | S | S | S | C |
+| Opt-out | C | C | C | C | D |
+
+RTO serializes with every delivery/payment action because it is terminal for delivery. Reattempt and address correction serialize because either can change delivery execution context. Prepaid can coexist as an independent intent with reattempt or address correction, but not with RTO while payment is pending or ambiguous. An accepted `PREPAID_PENDING` response does not settle payment; that conflict remains held until authoritative payment disposition or an explicit human decision. Opt-out is a separate consent operation and never cancels an operational action. `C` does not authorize concurrent network writes: the one-in-flight-per-shipment rule remains until provider concurrency behavior is verified.
+
+## Endpoint-specific positive reconciliation evidence
+
+A well-formed 2xx response that identifies the requested shipment and returns the endpoint's accepted result is positive evidence for that endpoint's action. After a lost or malformed response, reconciliation may accept only the evidence below. A merely unchanged or stale projection is never evidence of non-application.
+
+| Write operation | Positive evidence after an ambiguous response | What the available TMS data cannot prove; required disposition |
+|---|---|---|
+| Reattempt | Authoritative shipment state shows the requested `next_attempt.date` and `slot`, and a fresh correlated `REATTEMPT_SCHEDULED` event identifies this request or is provably newer than the recorded pre-dispatch baseline. | If the timeline lacks a request/event correlation and the current value could predate this attempt, outcome stays unknown; human review. A scheduled reattempt does not prove delivery completion. |
+| Address correction | Authoritative shipment state contains an exact normalized match for every requested address field, with a fresh correlated update event or a versioned post-image newer than the recorded baseline. | The observed address response has no established event/version correlation contract. A matching but unversioned projection, partial address, or stale GET is insufficient; human review. |
+| Prepaid conversion | Correlated payment-mode action acknowledgement/event establishes `PREPAID_PENDING`; persist a payment reference or a protected reference/hash for correlation. | `PREPAID_PENDING` and a payment link prove neither link creation after a lost response without correlation nor payment completion. No authoritative payment-status endpoint is established; payment completion requires separate verified evidence and otherwise human review. |
+| RTO | Fresh authoritative `RTO_CONFIRMED` state plus a correlated `RTO_CONFIRMED` timeline event newer than the baseline. | A terminal-looking status without a fresh correlated event may predate this attempt. If event identity/order cannot be established, human review; do not retry an ambiguous RTO. |
+| Opt-out | Authoritative `opted_out=true` plus a fresh correlated `CUSTOMER_OPTED_OUT` event for the requested shipment scope. Local append-only consent state independently proves RelayX suppression. | Shipment data cannot prove customer-wide/brand-wide scope or delivery-provider suppression scope. Keep local suppression active; missing or uncorrelated TMS evidence requires human review. |
+
+If the provider does not expose the correlation, freshness, or scope needed by a row, the operation cannot be automatically reconciled from the current contract. Record the evidence gap and route it to a human; do not infer success or safe retry from absence.
 
 ## Proposed transaction/state boundaries
 
 - **Action creation:** validate the confirmed outcome; persist action, immutable payload reference/hash, and outbox intent atomically.
-- **Dispatch claim:** claim one eligible outbox row, establish lease/fencing data, and append `ATTEMPT_STARTED` atomically; commit before network I/O.
+- **Lease and dispatch authorization:** in one short transaction using database time, select only a ready row with no prior committed permit or unfinished attempt using `FOR UPDATE SKIP LOCKED`; compare the observed action/outbox versions and conflict key; increment the fencing token; set owner/expiry; write the one-shot dispatch permit and append `ATTEMPT_STARTED`; commit before network I/O. A rolled-back claim creates neither lease nor permit. The committed permit is consumed once and is not recreated merely because the lease expires.
 - **External call:** send only the stored canonical payload and stable key through the TMS adapter.
-- **Result:** append the response/transport result and update the action projection in one transaction. If the worker lost its fence or the outcome is ambiguous, do not overwrite newer state; schedule reconciliation.
+- **Result:** in one transaction, append the response/transport event only if its attempt ID and recorded dispatch fence match, then conditionally update the action/outbox projection where tenant, expected action/outbox versions, lease owner, fence, and `lease_expires_at > clock_timestamp()` all match. If the compare-and-swap affects zero rows, commit the append-only evidence and a reconciliation event, but leave the projection unchanged; the current owner/reconciler decides the next state. A stale result can never overwrite newer state.
 - **Reconciliation:** query authoritative provider state and correlated timeline evidence. Append the reconciliation result. Retry only when the endpoint-specific safe-retry condition is established; otherwise route to human review.
-- **Recovery:** an expired lease with an unfinished attempt is an unknown external outcome, not proof of failure. Reconcile before another dispatch.
+- **Recovery:** in this transaction design, every committed dispatch lease includes a permit and `STARTED` attempt. An expired lease with an unfinished attempt is `UNKNOWN_OUTCOME`; never issue a second permit automatically. Local fencing cannot revoke a request already authorized by the TMS adapter, and the provider does not accept RelayX's fence token. Reconciliation must precede any human-approved retry, which reuses the same key and payload only if provider semantics make that safe.
 
 ## Schema changes required after owner acceptance
 
@@ -38,10 +66,12 @@ The current [physical schema draft](../database-schema.md) is not ready to imple
 
 - Represent a durable `STARTED` attempt and append-only attempt lifecycle events.
 - Add outbox lease owner, lease expiry, and fencing/version fields with claim/recovery transaction semantics.
+- Persist a one-shot dispatch permit and action version; make stale projection updates fail compare-and-swap checks.
 - Store an immutable canonical payload reference in a restricted/encrypted store; the hash alone cannot reproduce a retry.
-- Define action/outbox/message cardinality, state vocabularies, and a database-enforced single-flight invariant.
+- Define action/outbox/message cardinality, state vocabularies, and database-enforced conflict keys from the action matrix.
+- Persist operational authorization separately from communication consent, including the confirmation evidence and policy decision that authorized the action.
 - Align active conversation status values with the canonical workflow state machine.
-- Define the consent/takeover dispatch boundary and clarify what cannot be canceled after external dispatch.
+- Define message-only STOP suppression, human-takeover behavior, the independent TMS opt-out action, and what cannot be canceled after external dispatch.
 
 Do not create migrations until these schema decisions are accepted and the related status vocabularies and constraints have been reconciled.
 
