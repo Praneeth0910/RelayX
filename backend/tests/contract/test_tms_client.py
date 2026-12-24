@@ -7,7 +7,6 @@ from email.utils import format_datetime
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import (
@@ -21,6 +20,8 @@ from app.integrations.tms.errors import (
 )
 from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
 from app.integrations.tms.retry import RetryPolicy, parse_retry_after
+
+from pydantic import SecretStr
 
 
 API_KEY = "contract-test-tenant-api-key-not-for-production"
