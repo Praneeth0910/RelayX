@@ -8,14 +8,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from fastapi import HTTPException
-from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import SecretStr, ValidationError
 
 from app.core import operator_auth
 from app.core.config import Settings
@@ -31,6 +27,10 @@ from app.core.operator_auth import (
 )
 from app.core.security import TenantPrincipal, get_current_tenant
 from app.db import session as db_session
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import SecretStr, ValidationError
 
 
 ISSUER = "https://identity.example.test/"
