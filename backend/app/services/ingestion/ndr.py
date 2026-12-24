@@ -78,37 +78,25 @@ class NdrIdentityConflict(RuntimeError):
 
 
 def _matches(session: Session, item: NdrIngestionCandidate) -> list[NdrEvent]:
-    predicates = [
-        NdrEvent.dedupe_fingerprint.in_([x.digest for x in item.fingerprints])
-    ]
+    predicates = [NdrEvent.dedupe_fingerprint.in_([x.digest for x in item.fingerprints])]
     if item.external_ndr_id:
         predicates.append(NdrEvent.external_ndr_id == item.external_ndr_id)
     return list(
         session.scalars(
-            select(NdrEvent).where(
-                NdrEvent.tenant_id == item.tenant_id, or_(*predicates)
-            )
+            select(NdrEvent).where(NdrEvent.tenant_id == item.tenant_id, or_(*predicates))
         ).all()
     )
 
 
-def _disposition(
-    event: NdrEvent, item: NdrIngestionCandidate
-) -> Literal["DUPLICATE", "CONFLICT"]:
+def _disposition(event: NdrEvent, item: NdrIngestionCandidate) -> Literal["DUPLICATE", "CONFLICT"]:
     fingerprint = event.dedupe_fingerprint in {x.digest for x in item.fingerprints}
-    external = bool(
-        item.external_ndr_id and event.external_ndr_id == item.external_ndr_id
-    )
+    external = bool(item.external_ndr_id and event.external_ndr_id == item.external_ndr_id)
     ids_compatible = not (
         item.external_ndr_id
         and event.external_ndr_id
         and item.external_ndr_id != event.external_ndr_id
     )
-    identity = (
-        (fingerprint or external)
-        and event.shipment_id == item.shipment_id
-        and ids_compatible
-    )
+    identity = (fingerprint or external) and event.shipment_id == item.shipment_id and ids_compatible
     return (
         "DUPLICATE"
         if identity and event.payload_hash == item.normalized_payload_hash
@@ -116,9 +104,7 @@ def _disposition(
     )
 
 
-def record_ndr_event(
-    session: Session, item: NdrIngestionCandidate
-) -> NdrIngestionResult:
+def record_ndr_event(session: Session, item: NdrIngestionCandidate) -> NdrIngestionResult:
     """Stage event, immutable receipt, and one outbox row; never commits."""
 
     if not session.in_transaction():

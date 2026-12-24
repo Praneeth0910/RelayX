@@ -135,9 +135,7 @@ def test_phase2b_ingestion_models_have_explicit_constraints() -> None:
     from app.db.models import NdrEvent, NdrIngestionOutbox, NdrIngestionReceipt
 
     ndr_checks = [
-        c.sqltext
-        for c in NdrEvent.__table__.constraints
-        if isinstance(c, CheckConstraint)
+        c.sqltext for c in NdrEvent.__table__.constraints if isinstance(c, CheckConstraint)
     ]
     assert any("fingerprint_key_version" in str(c) for c in ndr_checks)
     receipt_checks = [

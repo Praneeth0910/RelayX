@@ -97,9 +97,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("'PENDING'"),
         ),
-        sa.Column(
-            "attempts", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column(
             "available_at",
             sa.DateTime(timezone=True),
@@ -194,9 +192,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS relayx_append_only_guard ON ndr_ingestion_receipts"
-    )
+    op.execute("DROP TRIGGER IF EXISTS relayx_append_only_guard ON ndr_ingestion_receipts")
     op.drop_table("ndr_ingestion_outbox")
     op.drop_table("ndr_ingestion_receipts")
     op.drop_constraint(

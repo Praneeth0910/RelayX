@@ -254,9 +254,7 @@ class NdrIngestionOutbox(Base, UUIDPrimaryKey, UpdatedAt):
             "OR (status <> 'COMPLETED' AND completed_at IS NULL)",
             name="completed_at_matches_status",
         ),
-        Index(
-            "ix_ndr_ingestion_outbox_claim", "status", "available_at", "created_at"
-        ),
+        Index("ix_ndr_ingestion_outbox_claim", "status", "available_at", "created_at"),
         Index("ix_ndr_ingestion_outbox_tenant_lease", "tenant_id", "lease_expires_at"),
     )
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
