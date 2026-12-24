@@ -11,7 +11,7 @@
 | ADR-002 — durable action execution | Accepted 2026-12-24 | Provider experiments A/B/C deferred and unverified; conservative controls mandatory |
 | ADR-004 — canonical conversation states | Accepted 2026-12-24 | Nine active and three terminal statuses; docs validator merged |
 | ADR-005 — backend technology and tenant boundary | Accepted for Phase 1 | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.1, psycopg 3, Alembic, PostgreSQL RLS |
-| Phase 1 backend foundation | Implemented on branch; draft PR pending | Branch phase/1-backend-foundation |
+| Phase 1 backend foundation | MERGED to main; CI verified; owner merged PR #5 | Merge `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; PR #5 |
 | Fresh PostgreSQL migration | PASS-CI | Fresh PostgreSQL 16.16 migration to 0001_phase1 |
 | Migration idempotence | PASS-CI | Second alembic upgrade head passed |
 | Alembic head | PASS-CI | alembic current reported 0001_phase1 (head) |
@@ -29,8 +29,10 @@
 - **Latest tested code head:** 1347def5af6bea19e46ddd91143c9cf6f1a9d21c.
 - **Latest branch head:** 3b58b10db55234590c6267668d998f756d952838 (documentation-only changes after the tested code head).
 - **CI:** [51566364537](https://github.com/Praneeth0910/RelayX/actions/runs/51566364537) — success on the exact tested code head.
-- **PR:** a draft Phase 1 review PR is being opened; it is not merged.
-- **No Phase 1 database migration or application code has been merged into main.**
+- **PR:** [#5](https://github.com/Praneeth0910/RelayX/pull/5), merged 2026-12-24 10:39:48 UTC.
+- **Main merge commit:** `fccdc98d0d8a370cee8e87b2483ae19d807e5da1`; its first parent is the reviewed PR head `620bb51ae7fe32b3c31776e51931cda842404f42`.
+- **Post-merge verification:** Phase 1 workflow run [51567714895](https://github.com/Praneeth0910/RelayX/actions/runs/51567714895) succeeded on documentation-only branch revision `fc3fe368f6bc975442c5a8e0edcdfb2089bdd8e1`; reviewed code head `1347def5af6bea19e46ddd91143c9cf6f1a9d21c` passed 36 backend/PostgreSQL tests, fresh migration, idempotence and Alembic head checks.
+- **Merge verification:** `main` ref resolves to the exact PR #5 merge commit.
 
 ## Phase 1 implementation scope
 
