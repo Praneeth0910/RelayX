@@ -628,7 +628,7 @@ This addendum supersedes earlier sequential process steps wherever they create d
 - Dry-run defaults on and must never issue network requests.
 - Tenant write enablement defaults off.
 - Action types must be explicitly allowlisted.
-- Existing read-only \`TmsClient\` remains read-only; write operations use a separate adapter.
+- Existing read-only `TmsClient` remains read-only; write operations use a separate adapter.
 - Unknown outcomes enter reconciliation; never blindly retry.
 - A retry requires endpoint-specific proof of non-application and safety, and reuses the same logical action, idempotency key and exact payload.
 - No live TMS operation is enabled by this slice.
@@ -641,3 +641,19 @@ Report separately:
 - overall hackathon solution completion.
 
 A design document or class alone does not count as a completed capability. It must be integrated, tested and evidenced.
+
+---
+
+## Phase 3A — guarded TMS write adapter (implementation slice)
+
+- A separate `TmsWriteClient` implements the five write operations in the supplied local integration contract; `TmsClient` remains GET-only.
+- The writer uses HTTPS-only origin validation, explicit tenant credential, bounded response size, sanitized errors, a required `Idempotency-Key`, and one HTTP attempt per invocation.
+- Read and write clients share the per-process rate limiter keyed by API-key fingerprint (24 requests/60 seconds by default). This is not a distributed limiter.
+- Constructor defaults are writes disabled and dry-run enabled. The per-call gate additionally requires global enablement, tenant enablement, and an action-type allowlist.
+- Action-specific response validation is strict. Address response values must match the request; only a boolean acknowledgement is returned. A payment link is secret-wrapped; `PREPAID_PENDING` is not payment completion.
+- Ambiguous provider/transport responses become `UNKNOWN_OUTCOME`; this adapter never retries. Reconciliation and endpoint-specific safe-retry authorization remain the responsibility of the next durable-dispatch slice.
+- Acceptance requires offline contract tests, formatting/lint, full backend tests and PR review. No live TMS calls are part of this phase.
+
+### Next implementation slice — durable dispatcher
+
+Wire the existing Action, ActionAttempt, ActionAttemptEvent, ActionDispatchPermit and OutboxEvent models into short database transactions with `FOR UPDATE SKIP LOCKED`, one-shot permits, lease/fencing checks, same-shipment single-flight, append-only attempt evidence and reconciliation. Do not hold a DB transaction open during network I/O.

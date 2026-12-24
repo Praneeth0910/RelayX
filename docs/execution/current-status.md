@@ -18,7 +18,9 @@
 | Phase 2B durable NDR ingestion core | ACCEPTED / MERGED | PR #10 merged at `f3ee0d4db03171a6b8e996939e0ae45e50a465e1`; 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. |
 | Phase 2B outbox lease/recovery | ACCEPTED / MERGED | PR #13 merged at `225b0a770e74b963090561371b2e58c59187854a`; 82 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows passed. Docs-only PR #14 merged at `47621e3552b594a7d50ac24efce6614d6e5840d4`. |
 
-| Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
+| Phase 3A guarded TMS write adapter | IN PROGRESS | Separate five-endpoint adapter and fail-closed controls on `feat/guarded-tms-write-adapter`; no live writes or dispatcher |
+| Conversation/action lifecycle rules | IMPLEMENTED / MERGED | PR #23 merged at `945c937d4e673a9a131de94cd785de7d076b98e7`; pure state guards, recovery registry and write controls. CI check results were not surfaced at merge time. |
+| Phase 3B durable action dispatcher | NOT STARTED | Existing Action/Attempt/Permit/Outbox schema and pure guards; SQL transaction/worker/reconciliation wiring remains pending |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
 | 300-case evaluation harness | IN PROGRESS | Pilot pack v1.1 local ZIP auditor + structured-prediction evaluator added; 300-case runtime evaluation awaits conversation engine |
@@ -215,11 +217,23 @@ Production poll activation remains gated on selected secret-manager/KMS integrat
 
 ## 2026-12-24 implementation update — code-first lifecycle slice
 
-- Baseline before implementation: \`main\` at \`d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c\`; PR #22 merged, no open PRs observed.
+- Baseline before implementation: `main` at `d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c`; PR #22 merged, no open PRs observed.
 - Added canonical Python lifecycle enums and pure conversation/action transition guards.
-- Added recovery classification with explicit provider-evidence requirements. Unknown results enter \`UNKNOWN_OUTCOME\`; transport failures, malformed 2xx responses, 5xx, redirects and non-proven 4xx/429 outcomes are treated conservatively.
+- Added recovery classification with explicit provider-evidence requirements. Unknown results enter `UNKNOWN_OUTCOME`; transport failures, malformed 2xx responses, 5xx, redirects and non-proven 4xx/429 outcomes are treated conservatively.
 - Added fail-closed write controls: dry-run, global enablement, tenant enablement and action-type allowlist.
-- Runtime defaults: \`TMS_WRITES_ENABLED=false\`, \`TMS_DRY_RUN=true\`.
-- The existing read-only \`TmsClient\` remains unchanged; no outbound write network call is enabled by this slice.
+- Runtime defaults: `TMS_WRITES_ENABLED=false`, `TMS_DRY_RUN=true`.
+- The existing read-only `TmsClient` remains unchanged; no outbound write network call is enabled by this slice.
 - This is a pure domain/policy slice, not yet a database-backed dispatcher. Action persistence, one-shot permits, leases/fencing, endpoint write adapters, reconciliation worker wiring and full PII integration remain subsequent work.
 - Tests were added for status vocabulary alignment, state transitions, safe retry evidence, response classification, reconciliation and write-control defaults. Exact CI results will be attached to the PR after workflows complete.
+
+---
+
+## 2026-12-24 implementation update — PR #23 merged; Phase 3A underway
+
+- PR #23 merged into `main` at `945c937d4e673a9a131de94cd785de7d076b98e7`.
+- Merged implementation includes canonical domain enums, conversation/action transition guards, recovery classification, fail-closed write controls, and tests.
+- Current feature branch: `feat/guarded-tms-write-adapter`.
+- Phase 3A adds a separate HTTP write adapter for the five documented local TMS endpoints. It performs one attempt per call, shares the process-local per-key budget with the read client, validates action-specific acknowledgements, and sends ambiguous outcomes to reconciliation.
+- Runtime defaults remain `TMS_WRITES_ENABLED=false` and `TMS_DRY_RUN=true`; tenant permission and action-type allowlisting are also mandatory. No live request is issued by tests.
+- The adapter is not a dispatcher. Durable claim/permit/lease/fencing transactions, outbox worker, authorization/consent integration, and reconciliation worker remain pending.
+- CI/test results for the exact PR #24 head will be recorded after GitHub checks run.

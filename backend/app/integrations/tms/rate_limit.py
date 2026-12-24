@@ -42,7 +42,6 @@ class SlidingWindowRateLimiter:
 
     def acquire(self, api_key: str) -> None:
         """Block until one request slot is available for this credential."""
-
         fingerprint = self._fingerprint(api_key)
         while True:
             with self._lock:
@@ -55,3 +54,7 @@ class SlidingWindowRateLimiter:
                     return
                 wait_seconds = self.window_seconds - (now - events[0])
             self._sleep(max(wait_seconds, 0.001))
+
+
+# Read and write clients share one per-process budget per API-key fingerprint.
+DEFAULT_TMS_RATE_LIMITER = SlidingWindowRateLimiter()

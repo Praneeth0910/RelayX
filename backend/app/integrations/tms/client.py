@@ -25,7 +25,7 @@ from app.integrations.tms.errors import (
     TmsTransportError,
 )
 from app.integrations.tms.pagination import iter_ndr_records
-from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
+from app.integrations.tms.rate_limit import DEFAULT_TMS_RATE_LIMITER, SlidingWindowRateLimiter
 from app.integrations.tms.retry import RetryPolicy, full_jitter_delay, parse_retry_after
 from app.integrations.tms.schemas import (
     TmsNdrPage,
@@ -52,8 +52,6 @@ def _suppress_httpx_request_target_logs() -> None:
     if not any(isinstance(item, _HttpxRequestTargetFilter) for item in logger.filters):
         logger.addFilter(_HttpxRequestTargetFilter())
 
-
-_DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
 
 
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
@@ -104,7 +102,7 @@ class TmsClient:
         _suppress_httpx_request_target_logs()
         self._max_response_bytes = max_response_bytes
         self._retry_policy = retry_policy or RetryPolicy()
-        self._rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
+        self._rate_limiter = rate_limiter or DEFAULT_TMS_RATE_LIMITER
         self._sleep = sleeper
         self._random_uniform = random_uniform
         self._http = httpx.Client(

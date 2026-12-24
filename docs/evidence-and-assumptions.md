@@ -103,3 +103,17 @@ flowchart LR
 The principal product risks are unauthorized or incorrect shipment-changing actions caused by misinterpreted customer input, missing consent/authorization checks, duplicate dispatch, or ambiguous TMS outcomes. Customer PII and credentials must also be protected against leakage through LLM prompts, logs, traces, persisted payloads and frontend assets.
 
 Current code response: canonical transition guards, conservative recovery classification, dry-run-first write controls and disabled-by-default global TMS writes. Remaining P0 work includes end-to-end PII redaction tests, authorization/consent integration, durable dispatch gating and endpoint-specific reconciliation evidence.
+
+## 9. Phase 3A guarded write-adapter evidence — 2026-12-24
+
+**Implementation status:** A separate write adapter is present on the `feat/guarded-tms-write-adapter` branch, based on the locally documented five-endpoint contract. It has not been used against a live TMS. The existing read-only client remains GET-only.
+
+**Offline design properties:**
+- Required `Idempotency-Key`; one network attempt per adapter call; no automatic write retries.
+- HTTPS-only origin, explicit tenant credential, disabled redirects, bounded response size and sanitized exception messages.
+- Read and write clients share the same process-local per-key sliding-window budget.
+- Global writes default off, dry-run defaults on, and tenant/action allowlisting are additional required gates.
+- Action-specific 2xx validation; address fields are compared with the requested values but are not retained in the acknowledgement; payment links are represented as `SecretStr`.
+- Ambiguous statuses and transport/protocol failures become unknown outcomes requiring reconciliation.
+
+**Still unproven:** Provider idempotency scope/TTL, same-key changed-payload behavior, concurrency semantics, lost-response-after-commit behavior, endpoint-specific reconciliation correlation/freshness, complete address response schema and production account-specific integration contract. The adapter does not close these evidence gaps and does not justify live writes.

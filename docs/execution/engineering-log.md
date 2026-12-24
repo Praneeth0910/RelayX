@@ -483,7 +483,7 @@ The current experiment register now marks the liveness, fresh migration, migrati
 
 **Execution change:** The architecture review showed that the accepted state and recovery decisions were ready to implement. We removed standalone governance/documentation phases and began with executable domain logic.
 
-**Baseline:** \`d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c\` on \`main\`; PR #22 merged; no open PRs observed.
+**Baseline:** `d0e17e22134a5a4d9bd7c529288cc2a9c7f08e8c` on `main`; PR #22 merged; no open PRs observed.
 
 **Implemented in this slice:**
 - Python enums aligned with canonical database states.
@@ -496,3 +496,24 @@ The current experiment register now marks the liveness, fresh migration, migrati
 **Not implemented yet:** SQL-backed state persistence, one-shot dispatch-permit transaction, lease/fencing worker, endpoint-specific TMS write adapter, reconciliation worker and customer conversation orchestration. The existing read-only TMS client remains read-only.
 
 **Validation:** Focused tests accompany the code. CI and exact-head test results will be added once GitHub checks finish.
+
+---
+
+## 2026-12-24 — PR #23 merged; guarded TMS writer implementation started
+
+**Merge checkpoint:** PR #23 merged into `main` at `945c937d4e673a9a131de94cd785de7d076b98e7`.
+
+**Merged capability:** Canonical lifecycle enums, pure conversation/action transition guards, deterministic recovery registry, fail-closed write controls, and corresponding unit tests. The pure state/recovery layer is now available to downstream services; it is not yet connected to SQL transactions or an execution worker.
+
+**Next slice — Phase 3A:** A separate `TmsWriteClient` is being added without changing the GET-only contract of `TmsClient`. The new adapter covers only the five write endpoints documented in the supplied integration specification, requires an idempotency key and a trusted control snapshot, never retries a write, and maps ambiguous results to `TmsWriteOutcomeUnknown`.
+
+**Reliability/privacy choices:**
+- Read and write clients share one process-local sliding-window limiter per API-key fingerprint.
+- HTTP request-target logging remains suppressed to avoid exposing AWBs.
+- Response bodies are not retained. Address acknowledgement checks compare returned fields to the requested fields but return only an acknowledgement flag; payment links are held as `SecretStr`.
+- 2xx responses are accepted only after action-specific validation. 3xx, 408/409/425/429 without proven no-effect, 5xx, transport errors, malformed bodies, and oversized responses remain unknown.
+- The adapter does not claim provider idempotency, correlation, exactly-once effects, or safe automatic retry.
+
+**Not included in Phase 3A:** database dispatcher, one-shot permit transaction, outbox lease/fencing worker, same-shipment single-flight serialization, reconciliation worker, live TMS calls, LLM/conversation integration, and frontend.
+
+**Validation:** Offline HTTPX MockTransport tests were added for each action and the safety boundary. Exact-head CI evidence is pending.

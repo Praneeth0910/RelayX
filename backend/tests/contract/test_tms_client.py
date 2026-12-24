@@ -470,3 +470,22 @@ def test_httpx_request_logs_do_not_emit_awb_or_tms_credential(caplog) -> None:
     assert "AWB-PRIVATE-123" not in caplog.text
     assert API_KEY not in caplog.text
     assert "HTTP Request:" not in caplog.text
+
+
+def test_read_and_write_clients_share_the_default_per_key_rate_limiter() -> None:
+    from app.integrations.tms.rate_limit import DEFAULT_TMS_RATE_LIMITER
+    from app.integrations.tms.write_client import TmsWriteClient
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
+    with TmsClient(
+        base_url="https://tms.example.test",
+        api_key="shared-test-key",
+        transport=transport,
+    ) as reader:
+        with TmsWriteClient(
+            base_url="https://tms.example.test",
+            api_key="shared-test-key",
+            transport=transport,
+        ) as writer:
+            assert reader._rate_limiter is DEFAULT_TMS_RATE_LIMITER
+            assert writer._rate_limiter is DEFAULT_TMS_RATE_LIMITER
