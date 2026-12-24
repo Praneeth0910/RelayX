@@ -10,7 +10,7 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 Phase 0 and Phase 1 are merged to main. Phase 1 established the FastAPI backend, PostgreSQL tenant isolation/RLS, durable action schema, migrations, health/readiness endpoints and its 36-test CI baseline.
 
-**Phase 2A — read-only TMS client** is merged through [PR #6](https://github.com/Praneeth0910/RelayX/pull/6). The current increment is Phase 2B contract and schema design on `phase/2b-ingestion-contract-gate`; no NDR poller or webhook receiver is enabled. The first increment is a read-only TMS client and offline contract suite; it does not make live TMS calls or writes. The current contract suite has 59 passing tests, with compile, Ruff and patch checks green in [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302). The synchronized Phase 2 head is CI-verified: [59 tests passed](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410), with compile, Ruff, and patch checks green.
+**Phase 2A — read-only TMS client** is merged through [PR #6](https://github.com/Praneeth0910/RelayX/pull/6). The merged read-only client passed its 59-test contract suite and all PR checks. The current increment is Phase 2B contract/schema design on `phase/2b-ingestion-contract-gate`; no NDR poller, webhook receiver or persistent ingestion is enabled.
 
 - [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
 - [Phase 2A / Phase 2 report](docs/execution/phase-2-report.md)
@@ -78,6 +78,7 @@ Every document below includes the relevant Mermaid diagrams and full design deta
 | [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
 | [docs/execution/current-status.md](docs/execution/current-status.md) | Current phase, branches, blockers & acceptance gates | Status snapshot |
 | [docs/execution/phase-2-report.md](docs/execution/phase-2-report.md) | Phase 2A delivered scope, tests and Phase 2B gates | TMS read-only foundation report |
+| [docs/execution/phase-2b-contract-gate-report.md](docs/execution/phase-2b-contract-gate-report.md) | NDR identity, Scan Push trust, outbox and polling checkpoint gates | Phase 2B design gate |
 | [docs/execution/adr-006-read-only-tms-client.md](docs/execution/adr-006-read-only-tms-client.md) | Read-only TMS HTTP boundary | HTTPS, retries, pagination, privacy |
 | [docs/execution/adr-007-ndr-and-scanpush-ingestion-boundary.md](docs/execution/adr-007-ndr-and-scanpush-ingestion-boundary.md) | NDR identity, polling, Scan Push and ingestion schema gates | Phase 2B prerequisites |
 | [docs/execution/adr-004-canonical-conversation-states.md](docs/execution/adr-004-canonical-conversation-states.md) | Canonical conversation lifecycle states and active-index invariant | State vocabulary & transitions |
