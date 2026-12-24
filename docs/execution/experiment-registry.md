@@ -80,3 +80,22 @@ This is a documentation consistency test only. It does not test application runt
 
 - PR #3 merged with squash commit `0abee682f8ee6fe763881a37920fd12dad16f0bd` after both platform workflows passed.
 - No live TMS experiments were run. Deferred experiment IDs P0-TMS-A/B/C remain BLOCKED/UNVERIFIED.
+
+
+## Phase 1 experiments
+
+| ID | Experiment | Purpose | Status |
+|---|---|---|---|
+| P1-BOOT-001 | Liveness without DB | Verify process liveness is independent from PostgreSQL | NOT-RUN |
+| P1-DB-001 | Fresh PostgreSQL migration | Upgrade a clean PostgreSQL 16 database to Alembic head | NOT-RUN |
+| P1-DB-002 | Alembic head idempotence | Run upgrade twice and inspect current revision | NOT-RUN |
+| P1-TEN-001 | Signed JWT tenant context | Verify valid/missing/malformed/expired/issuer/audience cases | NOT-RUN |
+| P1-RLS-001 | Cross-tenant read | Ensure tenant A cannot see tenant B rows even without query filter | NOT-RUN |
+| P1-RLS-002 | Cross-tenant write | Ensure tenant A cannot create/update tenant B rows | NOT-RUN |
+| P1-RLS-003 | Connection-pool context reset | Alternate two tenants through reused connections without context bleed | NOT-RUN |
+| P1-LOG-001 | Sensitive-data log canaries | Ensure bearer/API key/password/phone-like canaries do not appear | NOT-RUN |
+| P1-READY-001 | Database readiness | Ready when DB responds; 503 when unavailable | NOT-RUN |
+
+### Provider-risk disposition
+
+On 2026-12-24 the owner explicitly deferred P0-TMS-A/B/C for the initial build and accepted proceeding only with ADR-002's conservative controls. These experiments remain BLOCKED/DEFERRED and UNVERIFIED; no Phase 1 test may call the TMS sandbox or perform a TMS write.
