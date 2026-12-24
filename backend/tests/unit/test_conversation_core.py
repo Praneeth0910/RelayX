@@ -149,7 +149,7 @@ def test_reattempt_rejects_naive_clock() -> None:
 
 
 def test_address_requires_all_four_fields_and_pincode_lookup() -> None:
-    missing = validate_address_fields(ExtractedFields(address_line1="12 Main Road"))
+    missing = validate_address_fields(AddressCorrectionFields(address_line1="12 Main Road"))
     assert missing.missing_fields == ("landmark", "city", "pincode")
 
     pending = validate_pincode_result(valid=None, serviceable=None)
@@ -389,4 +389,4 @@ def test_structured_extraction_rejects_unknown_fields_and_bad_pincode() -> None:
             }
         )
     with pytest.raises(ValidationError):
-        ExtractedFields(pincode="1234")
+        AddressCorrectionFields(pincode="1234")
