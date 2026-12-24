@@ -284,3 +284,13 @@ The single warning is Starlette TestClient's existing HTTPX deprecation notice. 
 - Delhivery public FAQ documents a 50-AWB request size and 750 requests per 5 minutes for the Tracking API only. Do not apply this limit to the separate NDR feed without its account-specific rate contract.
 - Public Scan Push documentation describes status notifications, not NDR reason events; failed pushes may be retried once and missed scans require Track API recovery.
 - Event identity, replay semantics, webhook cryptographic authentication, NDR id stability, timestamp semantics, page snapshot guarantees and secret resolution remain NOT-MEASURED / UNVERIFIED.
+
+
+### Phase 2B design gate — evidence disposition
+
+No Phase 2B runtime tests or performance benchmarks have been run. The current findings are design evidence only:
+
+- Public Delhivery FAQ: Track API supports up to 50 AWBs per request and is documented at 750 requests per five-minute window. This does not establish the custom NDR list feed's quota.
+- Public Scan Push FAQ: failed push retries immediately; if still unsuccessful, use Track API because the scan cannot be manually re-pushed.
+- The public webhook page establishes a setup path using client endpoint and authorization details, but the reviewed public page does not specify callback signature, event ID, replay window or full acknowledgement contract.
+- NDR identity, page snapshot consistency, attempted_at time semantics, AWB HMAC lookup, NDR outbox atomicity and distributed per-key throttling are NOT-MEASURED / NOT-VERIFIED.
