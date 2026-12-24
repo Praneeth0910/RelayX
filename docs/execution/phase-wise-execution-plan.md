@@ -2,7 +2,7 @@
 
 > **Purpose:** Deliver RelayX in small, verifiable phases. Each phase ends with evidence, a reviewable GitHub pull request, and an explicit go/no-go decision before the next phase starts.
 >
-> **Status as of 2026-12-24:** Phase 0 baseline and ADR-002 proposal were merged through PR #2. A Phase 0 security-hardening follow-up is in progress on `phase/0-security-hardening`; CI verification is pending. The product application is **not yet implemented**. Live TMS fault experiments remain separately gated by explicit authorization.
+> **Status as of 2026-12-24:** Phase 0 baseline was merged through PR #2; offline proxy/security hardening and canonical conversation-state documentation were verified and merged through PR #3 (merge SHA `0abee682f8ee6fe763881a37920fd12dad16f0bd`). ADR-002 and ADR-004 remain proposed pending owner acceptance, so Phase 0 overall is not yet accepted. The product application is **not yet implemented**. Live TMS fault experiments remain separately gated by explicit authorization.
 
 ## 1. Execution model
 
@@ -454,3 +454,8 @@ Every reported result must be labelled PASS-CI, PASS-LOCAL, PASS-SANDBOX, PASS-R
 ### Phase 0 status vocabulary work — 2026-12-24
 
 The conversation status mismatch is now addressed in design documentation through proposed ADR-004. A stdlib-only validator at `scripts/validate_docs.py` and unit tests at `scripts/tests/test_validate_docs.py` verify that the schema CHECK constraint, active unique index, workflow state machine and diagram gallery use the same canonical vocabulary. CI runs the validator and its unit tests on documentation changes. ADR-004 remains proposed until owner review; no migration or application state machine is implied.
+
+
+### Phase 0 merge disposition — 2026-12-24
+
+PR #3 completed and merged the offline proxy/security hardening and documentation-state consistency subtask after green Ubuntu/Windows CI. The overall Phase 0 gate remains open until ADR-002 and ADR-004 are accepted/revised by the owner and deferred TMS provider risks are explicitly dispositioned. Phase 1 remains NOT STARTED.
