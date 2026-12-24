@@ -62,6 +62,7 @@ def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
     assert is_superuser is False
     assert bypass_rls is False
 
+
 def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -> None:
     expected = [
         "tenants",
