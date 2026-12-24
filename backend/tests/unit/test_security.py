@@ -76,9 +76,7 @@ def test_missing_token_is_rejected(settings: Settings) -> None:
         {"audience": "wrong-audience"},
     ],
 )
-def test_expired_or_wrong_context_token_is_rejected(
-    settings: Settings, kwargs: dict
-) -> None:
+def test_expired_or_wrong_context_token_is_rejected(settings: Settings, kwargs: dict) -> None:
     with pytest.raises(HTTPException) as exc:
         get_current_tenant(make_request(settings), credentials(create_token(settings, **kwargs)))
     assert exc.value.status_code == 401
