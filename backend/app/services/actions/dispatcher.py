@@ -25,6 +25,7 @@ from app.db.models import (
     ActionDispatchPermit,
     AuditEvent,
     Brand,
+    Conversation,
     OutboxEvent,
     Shipment,
     Tenant,
@@ -60,6 +61,7 @@ FINAL_RESULT_STATUSES = frozenset(
         ActionStatus.HUMAN_REVIEW.value,
     }
 )
+HUMAN_CONTROLLED_CONVERSATION_STATUSES = frozenset({"HUMAN_QUEUE", "HUMAN_ACTIVE"})
 SAFE_EVIDENCE_KEYS = frozenset(
     {
         "provider_acknowledged",
@@ -366,6 +368,24 @@ def enqueue_action_intent(
     )
     if shipment is None:
         raise ActionIntentError("shipment does not exist for this tenant")
+
+    conversation = session.scalar(
+        select(Conversation)
+        .where(
+            Conversation.tenant_id == action.tenant_id,
+            Conversation.id == action.conversation_id,
+            Conversation.shipment_id == action.shipment_id,
+        )
+        .with_for_update()
+    )
+    if conversation is None:
+        raise ActionIntentError("conversation does not exist for this tenant")
+    if (
+        conversation.status in HUMAN_CONTROLLED_CONVERSATION_STATUSES
+        or conversation.human_owner_id is not None
+    ):
+        raise ActionIntentError("conversation is queued for or owned by a human")
+
     if action_type not in _brand_allowed_actions(session, action.tenant_id, shipment.brand_id):
         raise ActionIntentError("action type is not allowlisted for this shipment brand")
 
@@ -511,7 +531,7 @@ def claim_next_action(
         return ActionDispatchClaim(DispatchClaimStatus.EMPTY)
 
     action_ref = session.execute(
-        select(Action.id, Action.shipment_id).where(
+        select(Action.id, Action.shipment_id, Action.conversation_id).where(
             Action.tenant_id == tenant_id,
             Action.id == outbox.action_id,
         )
@@ -536,6 +556,34 @@ def claim_next_action(
         return ActionDispatchClaim(
             DispatchClaimStatus.ACTION_NOT_READY,
             reason="shipment row is missing",
+        )
+
+    # Lock Conversation before Action rows. The human-ownership service uses
+    # this same order so a takeover either wins before a new permit or observes
+    # an already-DISPATCHING Action and rejects the claim.
+    conversation = session.scalar(
+        select(Conversation)
+        .where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.id == action_ref.conversation_id,
+            Conversation.shipment_id == shipment.id,
+        )
+        .with_for_update()
+    )
+    if conversation is None:
+        outbox.status = "DEAD_LETTER"
+        return ActionDispatchClaim(
+            DispatchClaimStatus.ACTION_NOT_READY,
+            reason="conversation row is missing",
+        )
+    if (
+        conversation.status in HUMAN_CONTROLLED_CONVERSATION_STATUSES
+        or conversation.human_owner_id is not None
+    ):
+        outbox.available_at = current_time + CONFLICT_RECHECK_DELAY
+        return ActionDispatchClaim(
+            DispatchClaimStatus.BLOCKED_BY_CONFLICT,
+            reason="conversation is queued for or owned by a human",
         )
 
     # Lock all actions for the shipment in a stable order. The Shipment row lock
