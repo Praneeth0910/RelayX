@@ -14,8 +14,8 @@
 | Phase 1 backend foundation | ACCEPTED / MERGED | PR #5 merged at fccdc98d0d8a370cee8e87b2483ae19d807e5da1 |
 | Phase 1 migration and tenant isolation | PASS-CI | PostgreSQL 16.16 fresh migration, idempotent upgrade, Alembic head, RLS tests |
 | Phase 1 test baseline | PASS-CI | 36 passed, 1 deprecation warning, 0 failures/errors |
-| Phase 2A read-only TMS client | PASS-CI / READY FOR REVIEW | Branch phase/2-tms-read-client; 59 tests passed; draft PR pending |
-| Phase 2B webhook + persistent polling ingestion | NOT STARTED / BLOCKED ON CONTRACTS | Webhook auth/event ID unresolved; stable NDR identity and PII normalization need design |
+| Phase 2A read-only TMS client | ACCEPTED / MERGED | PR #6 merged at `4910d726f3f2b7335f4f082a02c73d4001462c48`; 59 tests passed, merge CI green |
+| Phase 2B ingestion contract preflight | IN PROGRESS — DESIGN ONLY | Branch `phase/2b-ingestion-contracts`; ADR-007 proposed; runtime remains blocked on provider evidence and owner decisions |
 | Phase 3 durable action execution runtime | NOT STARTED | Schema exists; no dispatcher or TMS write path |
 | Conversation engine / LLM | NOT STARTED | No customer conversation implementation |
 | Frontend / Operations console | NOT STARTED | Scaffolds only |
@@ -24,14 +24,14 @@
 
 ## Repository and merge state
 
-- **Current main:** 013c600637d5358affe3b3bb0e68d672abf4c657 (includes five documentation-only follow-up commits after Phase 1 merge).
+- **Current main:** `4910d726f3f2b7335f4f082a02c73d4001462c48` (PR #6 merge commit).
 - **Phase 1:** PR [#5](https://github.com/Praneeth0910/RelayX/pull/5) merged on 2026-12-24.
 - **Phase 1 merge commit:** fccdc98d0d8a370cee8e87b2483ae19d807e5da1.
 - **Reviewed PR head:** 620bb51ae7fe32b3c31776e51931cda842404f42.
 - **Phase 1 verification:** [Phase 1 push CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567414062), [PR CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421063), [Phase 0 regression CI](https://github.com/Praneeth0910/RelayX/actions/runs/51567421044) — all succeeded.
-- **Current work branch:** phase/2-tms-read-client; synchronized with current main by merge commit `2a72999d29e3ea31b8e1b449b660ef682a9860cc` (main `e92e4000fc6f08d45d65f11f3c25178ffabfaac1` is the second parent). Compare: 55 ahead, 0 behind.
-- **Latest sync-head CI:** [51573522410](https://github.com/Praneeth0910/RelayX/actions/runs/51573522410) — success; 59 tests passed.
-- No open pull requests existed when Phase 2 work began.
+- **Phase 2A PR:** [#6](https://github.com/Praneeth0910/RelayX/pull/6) merged on 2026-12-24. Merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48` is the main ref and has PR head `67ad00db59b7b3a6971281017f6be0bd2504f1d9` as second parent.
+- **Merge-triggered validation:** Phase 2 push [51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688), Phase 2 PR [51574002529](https://github.com/Praneeth0910/RelayX/actions/runs/51574002529), Phase 1 PR [51574002511](https://github.com/Praneeth0910/RelayX/actions/runs/51574002511), and Phase 0 PR [51574002517](https://github.com/Praneeth0910/RelayX/actions/runs/51574002517) all succeeded. The Phase 2 contract job ran 59 tests with one warning and zero failures.
+- **Current work branch:** `phase/2b-ingestion-contracts`, branched from the Phase 2A merge commit. This branch contains design/preflight documentation only; no runtime ingestion code.
 
 ## Phase 1 delivered
 
@@ -83,7 +83,14 @@ No live TMS request, key, synthetic shipment, webhook registration, database ing
 - Security contracts: HTTPS-only origin, no URL credentials/path/query/fragment, redirects disabled, explicit Bearer header, bounded 2 MiB response body, PII-dropping DTOs, sanitized errors, HTTPX AWB/key log suppression.
 - Runtime guarantees not established: provider schema completeness, real TMS rate behavior, multi-process rate coordination, webhook authentication and stable event identity. No live TMS call was made.
 
-**Phase 2A disposition: READY FOR OWNER REVIEW; implementation and CI are verified on the tested head.** Phase 2B remains blocked on the contract/security decisions above.
+**Phase 2A disposition: ACCEPTED / MERGED by owner PR #6.** Phase 2B design preflight is in progress on `phase/2b-ingestion-contracts`; runtime ingestion remains blocked on provider/owner gates documented in ADR-007.
+
+## Phase 2B design preflight
+
+- Proposed contract: [ADR-007](adr-007-ndr-ingestion-contract.md).
+- Preflight findings: [Phase 2B report](phase-2b-preflight-report.md).
+- Key issues: webhook trust and tenant binding are unverified; `ndr_id` stability and fallback identity semantics are unverified; tenant secret resolver is absent; `outbox_events` cannot represent NDR ingestion under its current action/message XOR constraint; page-number pagination has no proven snapshot/watermark semantics; rate limiting is process-local.
+- Phase 2B implementation, migration, webhook enablement and poller scheduling remain blocked until these are resolved or a bounded residual risk is explicitly approved. No live TMS calls or writes are authorized by this design branch.
 
 ## Phase 3+ dependencies
 
