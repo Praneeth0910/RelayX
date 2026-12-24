@@ -1,6 +1,6 @@
 # ADR-006 — Read-only TMS Client Boundary
 
-- **Status:** Proposed for Phase 2A; implementation and evidence submitted for owner review
+- **Status:** Proposed for owner review; Phase 2A implementation and CI evidence complete on branch
 - **Date:** 2026-12-24
 - **Related:** ADR-002, ADR-005, TMS integration specification, Phase 2 report
 
@@ -49,3 +49,16 @@ Phase 2 should not start by enabling external writes or by persisting unredacted
 - Rate-limit tests for per-key isolation and strict sliding-window expiry.
 - Error-sanitization tests prove credentials/provider body/customer data do not appear in raised exceptions.
 - CI must run compile, Ruff, unit + TMS contract tests and patch-whitespace checks on the reviewed Phase 2A head.
+
+
+## Implementation evidence — 2026-12-24
+
+The proposed boundary is implemented on `phase/2-tms-read-client` and verified by [CI run 51571877302](https://github.com/Praneeth0910/RelayX/actions/runs/51571877302), tested head `5a7b0571079ac27492baf9caaa2a900a1a375bc5`:
+
+- 59 tests passed, 1 warning, 0 failures/errors.
+- HTTPS-only origin validation, credential header handling, redirect refusal and response body size cap are exercised offline.
+- PII-minimal DTOs, sanitized provider errors, retry policy, Retry-After, pagination and per-key process-local limiter are exercised with HTTPX MockTransport.
+- Regression test ensures HTTPX INFO request-target logs do not contain AWBs or tenant API keys.
+- Full-history fetch and `git diff --check` pass.
+
+The ADR remains Proposed until owner review. No live provider contract or TMS write was exercised.
