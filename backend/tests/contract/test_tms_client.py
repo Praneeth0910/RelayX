@@ -306,7 +306,7 @@ def test_shipment_path_encodes_awb_and_omits_address_timeline_pii() -> None:
     observed_path: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        observed_path.append(request.url.path)
+        observed_path.append(request.url.raw_path.decode("ascii").split("?", maxsplit=1)[0])
         return httpx.Response(
             200,
             json={
