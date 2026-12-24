@@ -246,7 +246,11 @@ def evaluate_conversation(
         # Only a literal customer STOP phrase can request the separate TMS
         # opt-out write. A model classification is sufficient to suppress
         # communication, but never sufficient to authorize an external write.
-        request_tms_opt_out = direct_stop and not consent_already_opted_out
+        request_tms_opt_out = (
+            direct_stop
+            and not consent_already_opted_out
+            and context.status is not ConversationStatus.ACTION_PENDING
+        )
         action_allowed = (
             request_tms_opt_out and ActionType.OPT_OUT in context.allowed_actions
         )
@@ -270,7 +274,7 @@ def evaluate_conversation(
             reason=(
                 "communication suppression takes effect immediately; "
                 "only an explicit customer phrase plus trusted allowlist can create "
-                "a separate TMS opt-out intent"
+                "a separate TMS opt-out intent; an existing pending action blocks a concurrent write"
             ),
         )
 
