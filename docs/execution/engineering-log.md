@@ -262,3 +262,12 @@ All entries below are FAIL attempts retained for transparency. Later fixes do no
 ### 2026-12-24 — Phase 1 evidence registry reconciled after full green CI
 
 The current experiment register now marks the liveness, fresh migration, migration idempotence, Alembic head, tenant JWT, RLS read/write, connection-context reset, log-canary, readiness, frozen migration and ORM integrity experiments as PASS-CI based on run 51566364537. The old NOT-RUN placeholders were stale after the 36-test workflow; they have been updated with the exact run ID. Provider experiments P0-TMS-A/B/C remain DEFERRED/UNVERIFIED.
+
+
+### 2026-12-24 — PR-head CI passed backend; markdown whitespace corrected
+
+- **Run:** [51567103271](https://github.com/Praneeth0910/RelayX/actions/runs/51567103271), tested head a9b317a251817d0db282472d75bee28d9cb0db6b.
+- **Functional gates:** dependency install, role bootstrap, compile, Ruff lint/format, fresh PostgreSQL migration, repeated alembic upgrade head, Alembic current, and 36 tests all PASS.
+- **Test outcome:** 36 passed, 1 warning, 0 failures/errors; 0.70s, on PostgreSQL 16.16 / Python 3.11.18.
+- **Final diff-check:** FAIL due only to three trailing spaces: benchmarks.md line 204 and current-status.md lines 3 and 53. These were Markdown hard-break spaces, not content errors; removed in commits b13df0c and cfcbd42.
+- **Disposition:** rerun current PR head; do not count run 51567103271 as a fully green workflow until the diff check passes.
