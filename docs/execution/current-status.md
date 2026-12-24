@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
-## At a glance — live checkpoint 2026-12-25 00:45 IST
+## At a glance — live checkpoint 2026-12-25 01:06 IST
 
 | Workstream | Status | Latest verified evidence |
 |---|---|---|
@@ -20,7 +20,7 @@
 | FORGE — human ownership service | ACCEPTED / MERGED | PR #49; exact source `171d4cbb5854b46306c7cf2a09dcb45a221cf4a9`; Phase 1 387 passed, Phase 2 331 passed; Phase 0 passed. |
 | FORGE — Phase 4 contract/report reconciliation | ACCEPTED / MERGED | PR #54; exact head `996c939007d51ca0c3a0f85297d15ae5673dde90`; Phase 0, Phase 1 (387 passed) and Phase 2 (331 passed) all passed. Four FORGE-owned docs only. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53 merged at `23f0dd62339830c5e1715e91110f51ea21c67e16`. Post-merge main validation [#51650084739](https://github.com/Praneeth0910/RelayX/actions/runs/51650084739) passed: Node 22.16.0/npm 11.21.3, npm ci, audit 0 vulnerabilities, lint, typecheck, 9 unit tests, production build and 18 Playwright tests. |
-| SENTINEL — operator-request idempotency store | OWNER-AUTHORIZED / BASELINE GREEN; IMPLEMENTATION NOT STARTED | Existing branch is synchronized with main `ba7938ad2c54d9d888c7e42b04503ac850713d52` (0 ahead / 0 behind). Baseline P1 #51651263304 and P2 #51651263386 passed on this SHA; no store implementation commit or design acknowledgement is visible. |
+| SENTINEL — operator-request idempotency store | OWNER-AUTHORIZED / BASELINE GREEN; IMPLEMENTATION NOT STARTED | Existing branch is synchronized with main `fbc23963ab592c9d19b901d5e53d142f875fec03` (0 ahead / 0 behind). Baseline P1 #51651263304 and P2 #51651263386 passed on this SHA; no store implementation commit or design acknowledgement is visible. |
 | Phase 4 — broader integration | IN PROGRESS / PARTIALLY ACCEPTED | Conversation core, brand reads, human-ownership primitives and their report/contract documentation are merged. Takeover/release routes wait for the SENTINEL store; customer grants/BFF, message delivery/idempotency, effective consent, provider receipts, timeline and metrics remain gated. |
 | Phase 5 — end-to-end orchestration | NOT STARTED | Requires integrated and accepted conversation, auth, persistence, consent and provider boundaries. |
 | Phase 6 — complete operations console | NOT COMPLETE | PIXEL M1 is an accepted disconnected UI foundation only; live queue, case detail, takeover and operational metrics remain incomplete. |
@@ -28,12 +28,37 @@
 | Phase 8 — deployment and competition readiness | NOT STARTED | Reproducible deployment, observability, end-to-end demo and final readiness checks remain. |
 | Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or performed. |
 
+## Independent expert review — live-main disposition (2026-12-25 01:06 IST)
+
+The supplied audit ZIP did not include Git metadata. The following dispositions were checked against live `main` `fbc23963ab592c9d19b901d5e53d142f875fec03`, current workflow definitions, code paths and workstream records. A ZIP observation is not treated as a confirmed live finding unless corroborated.
+
+| Finding | Live-main disposition | Evidence / action |
+|---|---|---|
+| **P1 — branch governance** | **NOT FULLY VERIFIABLE** | The repository rulesets query returned no rulesets, but the classic branch-protection endpoint returned 403 for this integration. This does not prove classic protection is enabled or disabled. The owner must verify Settings → Branches / Rulesets and confirm required Phase 0/1/2 checks. |
+| **P2 — phase/status clarity** | **MOSTLY ADDRESSED** | PRs #55/#56 refreshed canonical execution records. Phase 4 remains partially accepted/in progress; PIXEL M1 is a disconnected UI foundation; Phase 6 and Phases 5–8 are not complete. Keep accepted increments distinct from completed phases. |
+| **P3 — test-count overlap** | **CONFIRMED REPORTING CAVEAT** | Phase 1 invokes `pytest backend/tests`; Phase 2 invokes `pytest backend/tests/unit backend/tests/contract backend/tests/platform`, which is a subset of the Phase 1 tree. The reported 387 and 331 are workflow-suite totals and overlap; never add them or describe them as independent test counts. |
+| **P4 — provider contract** | **CONFIRMED GATE ALREADY DOCUMENTED** | Live TMS/provider experiments remain deferred/unverified. The full-sweep poller is a one-invocation callable; no live provider or write path is enabled by this review. |
+| **P5 — same-shipment worker contention** | **CONCURRENCY TEST MISSING** | Dispatcher locking is present, but existing integration coverage is sequential rather than two independent concurrent PostgreSQL sessions. FORGE has a test-only assignment in [#27 comment #8044031952](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8044031952). Do not change dispatch semantics unless the test demonstrates a race. |
+| **P6 — prepaid payment-link sink** | **CURRENTLY FAIL-CLOSED; NO PRODUCTION WIRING FOUND** | `TmsActionExecutor` defaults `payment_link_sink=None`; PREPAID is rejected before the provider writer when no sink is injected, and tests cover zero provider calls on that path. No production construction site was found. Require an explicit protected-store review before future runtime wiring. |
+| **P7 — recovery/poll scheduling** | **SCHEDULER ABSENT FROM CURRENT DEPLOYMENT ENTRYPOINTS** | `app.main` mounts HTTP routers; Compose defines db/migrate/api; Makefile has no worker target. Reconciliation, outbox and poll functions are one-shot callables. This is a Phase 8 readiness prerequisite requiring a FORGE worker-semantics + SENTINEL deployment/observability design and separate owner authorization; no scheduler or live poll is authorized by this audit. |
+
+### Remediation ownership and gates
+
+- **SENTINEL #30 — P0 dependency:** owner-authorized operator-request idempotency store remains the immediate Phase 4 blocker. Existing branch `agent/sentinel-30-operator-request-idempotency` is identical to current `main` at `fbc23963ab592c9d19b901d5e53d142f875fec03` (0 ahead / 0 behind / no changed files); implementation and store-specific tests are still not started. Detailed assignment: [#30 comment #8044018494](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8044018494).
+- **FORGE #27 — P5 test-only:** add independent-session PostgreSQL contention coverage for two eligible intents targeting one shipment. No route or provider behavior expansion. Assignment: [#27 comment #8044031952](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8044031952).
+- **FORGE #27 — Phase 4:** takeover/release handlers remain parked until SENTINEL's store is implemented, exact-head validated, reviewed and owner-merged.
+- **P7:** design only at this stage; implementation/deployment requires separate owner authorization. FORGE owns worker semantics; SENTINEL owns deployment, scheduling and observability paths.
+- **P1:** owner-side branch protection verification remains outstanding because this integration cannot read classic protection settings.
+- **P3:** this document and the engineering log use workflow-level totals, not additive unique-behavior counts.
+
+No distinct agent-authored design acknowledgement or implementation commit was visible in the inspected workstream threads at this checkpoint. No live TMS, payment, customer-message or provider side effect was performed.
+
 ## Current coordination and dependency gates
 
-- **Current `main`:** `365494906788fb2ee99445fca379766137ea3aef`, owner merge commit for PR #54.
+- **Current `main`:** `fbc23963ab592c9d19b901d5e53d142f875fec03`, PR #56 orchestrator documentation refresh merge commit.
 - **PR #53 — PIXEL M1:** owner merged the frontend foundation at `23f0dd62339830c5e1715e91110f51ea21c67e16`. Post-merge main workflow [#51650084739](https://github.com/Praneeth0910/RelayX/actions/runs/51650084739) succeeded on that exact main SHA. Logs confirm Node 22.16.0/npm 11.21.3; `npm ci` installed 480 packages; full npm audit info 0 / low 0 / moderate 0 / high 0 / critical 0 / total 0; ESLint and typecheck passed; Vitest 4 files / 9 tests passed; production build compiled; Playwright 18 passed. PR #53 included `.agents/skills/frontend-design/**` and root `skills-lock.json` by explicit owner merge as a one-time scope exception. This does **not** transfer general ownership of `.agents/**` or root skill management to PIXEL; future changes require explicit owner assignment.
 - **PR #54 — FORGE contract/report reconciliation:** merged at `365494906788fb2ee99445fca379766137ea3aef`. The PR changes only `docs/contracts/backend-api-v1-proposal.md`, `docs/execution/phase-4-human-ownership-service-report.md`, `docs/execution/phase-4-operator-brand-read-report.md`, and `docs/execution/phase-4-report.md`. Exact PR head `996c939007d51ca0c3a0f85297d15ae5673dde90` passed Phase 0 [#51650499824](https://github.com/Praneeth0910/RelayX/actions/runs/51650499824), Phase 1 [#51650499838](https://github.com/Praneeth0910/RelayX/actions/runs/51650499838) with 387 passed, and Phase 2 [#51650499786](https://github.com/Praneeth0910/RelayX/actions/runs/51650499786) with 331 passed. It records accepted PR #44/#48/#49 increments and keeps POST takeover/release routes blocked.
-- **SENTINEL #30:** the owner-authorized operator-request idempotency scope remains outstanding. Branch `agent/sentinel-30-operator-request-idempotency` is now synchronized with main `ba7938ad2c54d9d888c7e42b04503ac850713d52` (0 ahead / 0 behind; no implementation files changed). Baseline Phase 1 [#51651263304](https://github.com/Praneeth0910/RelayX/actions/runs/51651263304) and Phase 2 [#51651263386](https://github.com/Praneeth0910/RelayX/actions/runs/51651263386) passed on the exact SHA; these are baseline runs only, not store acceptance. No model, migration, service or store-specific tests have been committed. Design proposal: #8043754747; focused implementation review: #8043833055. Required acceptance remains tenant + verified operator + closed operation + key-digest scope; canonical request hash; exact replay; changed-payload conflict/409; concurrent serialization; atomic caller transaction; tenant RLS/least privilege; safe minimal replay projection; bounded TTL/cleanup; rollback/concurrency/isolation tests; exact-head Phase 0/1/2.
+- **SENTINEL #30:** the owner-authorized operator-request idempotency scope remains outstanding. Branch `agent/sentinel-30-operator-request-idempotency` is now synchronized with main `fbc23963ab592c9d19b901d5e53d142f875fec03` (0 ahead / 0 behind; no implementation files changed). Baseline Phase 1 [#51651263304](https://github.com/Praneeth0910/RelayX/actions/runs/51651263304) and Phase 2 [#51651263386](https://github.com/Praneeth0910/RelayX/actions/runs/51651263386) passed on the exact SHA; these are baseline runs only, not store acceptance. No model, migration, service or store-specific tests have been committed. Design proposal: #8043754747; focused implementation review: #8043833055. Required acceptance remains tenant + verified operator + closed operation + key-digest scope; canonical request hash; exact replay; changed-payload conflict/409; concurrent serialization; atomic caller transaction; tenant RLS/least privilege; safe minimal replay projection; bounded TTL/cleanup; rollback/concurrency/isolation tests; exact-head Phase 0/1/2.
 - **Phase 4 integration gate:** PR #49's row-locked human ownership service is accepted, but takeover/release HTTP handlers must not be implemented until the separate operator-request idempotency store is accepted. Customer grants/BFF, browser sessions, message idempotency/delivery, effective consent/suppression, provider receipts, timeline/metrics and provider integration remain unimplemented or owner/migration-gated.
 - **No broader Phase 6 completion:** M1 does not represent a connected operations console. No live queue, real case timeline, takeover/release API, operational action controls or authoritative metrics were added by PR #53.
 - **Safety:** no live TMS writes, shipment changes, customer messages, webhook registrations or external provider side effects were performed.
@@ -41,12 +66,12 @@
 
 ## Repository and merge state
 
-- **Current main:** `365494906788fb2ee99445fca379766137ea3aef`.
-- **Recent accepted PRs:** #44 Phase 4 pure core; #48 read-only operator brand APIs; #49 row-locked human ownership service; #50 audited frontend lockfile importer; #51 patched frontend dependencies; #52 canonical orchestrator status; #53 PIXEL M1; #54 FORGE Phase 4 contract/report reconciliation.
+- **Current main:** `fbc23963ab592c9d19b901d5e53d142f875fec03`.
+- **Recent accepted PRs:** #44 Phase 4 pure core; #48 read-only operator brand APIs; #49 row-locked human ownership service; #50 audited frontend lockfile importer; #51 patched frontend dependencies; #52 canonical orchestrator status; #53 PIXEL M1; #54 FORGE Phase 4 contract/report reconciliation; #55/#56 orchestrator status refreshes.
 - **Open PRs:** none at this checkpoint.
 - **PIXEL M1:** accepted/merged; post-merge main frontend validation passed. Future frontend integrations are separate milestones.
 - **FORGE next:** documentation reconciliation is accepted. Takeover/release route implementation remains gated on SENTINEL's accepted operator-request idempotency contract.
-- **SENTINEL next:** implement the owner-authorized operator-request idempotency store on the existing branch, now synchronized to `ba7938ad2c54d9d888c7e42b04503ac850713d52`; baseline P1/P2 pass, but the feature implementation and feature-specific PostgreSQL tests are still outstanding.
+- **SENTINEL next:** implement the owner-authorized operator-request idempotency store on the existing branch, now synchronized to `fbc23963ab592c9d19b901d5e53d142f875fec03`; baseline P1/P2 pass, but the feature implementation and feature-specific PostgreSQL tests are still outstanding.
 - **External effects:** none. Phase 4 remains partially complete; Phases 5–8 remain incomplete.
 
 ## Phase 1 delivered
