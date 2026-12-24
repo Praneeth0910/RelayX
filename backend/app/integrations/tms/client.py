@@ -37,6 +37,9 @@ from app.integrations.tms.schemas import (
 _DEFAULT_RATE_LIMITER = SlidingWindowRateLimiter()
 
 
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+
+
 class TmsClient:
     """Tenant-credential-scoped TMS reader with bounded GET retries.
 
@@ -75,7 +78,7 @@ class TmsClient:
         if not raw_key or not raw_key.strip():
             raise ValueError("TMS API key must not be empty")
 
-        self._api_key = raw_key
+        self._api_key = SecretStr(raw_key)
         self._retry_policy = retry_policy or RetryPolicy()
         self._rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
         self._sleep = sleeper
@@ -163,7 +166,7 @@ class TmsClient:
     ) -> object:
         policy = self._retry_policy
         for attempt_index in range(policy.max_attempts):
-            self._rate_limiter.acquire(self._api_key)
+            self._rate_limiter.acquire(self._api_key.get_secret_value())
             try:
                 response = self._http.get(path, params=params)
             except httpx.RequestError as exc:
@@ -225,7 +228,7 @@ class TmsClient:
         raise TmsTransportError("RetryBudgetExhausted")
 
     @staticmethod
-    def _validate(model_type: type[BaseModel], payload: object) -> BaseModel:
+    def _validate(model_type: type[_ModelT], payload: object) -> _ModelT:
         try:
             return model_type.model_validate(payload)
         except ValidationError:
