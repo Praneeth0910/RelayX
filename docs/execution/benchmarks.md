@@ -224,3 +224,8 @@ Newly covered in this run: DB readiness success and outage behavior, signed JWT 
 ### Phase 1 acceptance experiment mapping — run 51566364537
 
 The following acceptance items are now PASS-CI on tested head 1347def5af6bea19e46ddd91143c9cf6f1a9d21c: liveness, database readiness success and 503, signed JWT validation and unsigned tenant-header rejection, PostgreSQL RLS read/write, missing tenant context, transaction-local context reset, runtime role NOSUPERUSER/NOBYPASSRLS, forced RLS, append-only audit mutation rejection, frozen migration immutability, unique constraint names, composite ORM integrity, fresh migration, repeated upgrade idempotence and Alembic head. The full suite measured 36 passed, 1 warning, 0 failures/errors in 0.70 seconds.
+
+
+### Documentation whitespace check — run 51567103271
+
+All backend functional steps and 36 tests passed. The workflow failed only at the final patch hygiene step due to three trailing Markdown spaces in the current status and benchmark files. Removed in commits b13df0c and cfcbd42. Full workflow rerun on the cleaned docs head is required.
