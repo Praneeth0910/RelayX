@@ -766,7 +766,9 @@ def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
         def waiting_request() -> OperatorIdempotencyOutcome:
             with Session(postgres_engine) as app_session, app_session.begin():
                 set_tenant_context(app_session, tenant_id)
-                backend_pid = app_session.scalar(text("SELECT pg_backend_pid()"))
+                app_session.execute(
+                    text("SET LOCAL application_name = 'relayx_cleanup_first_race_request'")
+                )
                 started.set()
                 decision = begin_operator_idempotency(
                     app_session,
@@ -799,23 +801,22 @@ def test_cleanup_deletes_before_waiting_request_then_request_reinserts(
                 # The app transaction is waiting on the unique-index conflict
                 # with the uncommitted cleanup DELETE. Observe the lock wait on
                 # the separate backend before releasing the maintenance tx.
-                backend_pid = None
+                lock_wait_seen = False
                 wait_until = monotonic() + 5
                 while monotonic() < wait_until:
                     with Session(admin_engine) as observer:
                         rows = observer.execute(
                             text(
-                                "SELECT pid, wait_event_type FROM pg_stat_activity "
-                                "WHERE application_name = current_setting('application_name') "
-                                "AND state = 'active' AND wait_event_type = 'Lock' "
-                                "AND query LIKE '%INSERT INTO operator_request_idempotency%'"
+                                "SELECT pid FROM pg_stat_activity "
+                                "WHERE application_name = 'relayx_cleanup_first_race_request' "
+                                "AND state = 'active' AND wait_event_type = 'Lock'"
                             )
                         ).all()
                     if rows:
-                        backend_pid = rows[0][0]
+                        lock_wait_seen = True
                         break
                     sleep(0.05)
-                assert backend_pid is not None, "waiting request did not reach the unique-key lock"
+                assert lock_wait_seen, "waiting request did not reach the unique-key lock"
 
             # Maintenance transaction commits here, removing the conflicting row.
             outcome = future.result(timeout=10)
