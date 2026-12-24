@@ -42,10 +42,11 @@ flowchart TD
 stateDiagram-v2
     [*] --> NDR_RECEIVED
     NDR_RECEIVED --> CONTACT_PENDING
+
     CONTACT_PENDING --> ACTIVE: first customer reply
-    CONTACT_PENDING --> REMINDER_SENT: no response
+    CONTACT_PENDING --> REMINDER_SENT: send the single reminder
     REMINDER_SENT --> ACTIVE: customer replies
-    REMINDER_SENT --> HUMAN_QUEUE: still no response after 1 reminder
+    REMINDER_SENT --> HUMAN_QUEUE: no reply after reminder
 
     ACTIVE --> NEEDS_CLARIFICATION: missing / ambiguous details
     NEEDS_CLARIFICATION --> ACTIVE: details received
@@ -53,19 +54,26 @@ stateDiagram-v2
     AWAITING_CONFIRMATION --> ACTIVE: customer changes details
     AWAITING_CONFIRMATION --> ACTION_PENDING: customer confirms
 
-    ACTION_PENDING --> RESOLVED: TMS write accepted
-    ACTION_PENDING --> HUMAN_QUEUE: repeated / unresolved TMS failure
+    ACTION_PENDING --> RESOLVED: required TMS action accepted and recorded
+    ACTION_PENDING --> HUMAN_QUEUE: unresolved / ambiguous action needs operator
 
-    ACTIVE --> HUMAN_QUEUE: asks for person / complex case
+    ACTIVE --> HUMAN_QUEUE: human request / complex case
     ACTIVE --> CLOSED_REFUSED: firm refusal / polite close
 
-    ACTIVE --> OPTED_OUT: STOP or equivalent opt-out
-    CONTACT_PENDING --> OPTED_OUT: STOP or equivalent opt-out
-    REMINDER_SENT --> OPTED_OUT: STOP or equivalent opt-out
+    HUMAN_QUEUE --> HUMAN_ACTIVE: operator claims case
+    HUMAN_ACTIVE --> ACTIVE: explicit operator release to automation
+    HUMAN_ACTIVE --> RESOLVED: operator completes resolution
+    HUMAN_ACTIVE --> CLOSED_REFUSED: operator closes as refused
 
-    HUMAN_QUEUE --> ACTIVE: agent returns control to bot
-    HUMAN_QUEUE --> RESOLVED: agent completes resolution
-    HUMAN_QUEUE --> CLOSED_REFUSED: agent closes as refused
+    NDR_RECEIVED --> OPTED_OUT: STOP or equivalent opt-out
+    CONTACT_PENDING --> OPTED_OUT: STOP or equivalent opt-out
+    ACTIVE --> OPTED_OUT: STOP or equivalent opt-out
+    REMINDER_SENT --> OPTED_OUT: STOP or equivalent opt-out
+    NEEDS_CLARIFICATION --> OPTED_OUT: STOP or equivalent opt-out
+    AWAITING_CONFIRMATION --> OPTED_OUT: STOP or equivalent opt-out
+    ACTION_PENDING --> OPTED_OUT: STOP or equivalent opt-out
+    HUMAN_QUEUE --> OPTED_OUT: STOP or equivalent opt-out
+    HUMAN_ACTIVE --> OPTED_OUT: STOP or equivalent opt-out
 
     RESOLVED --> [*]
     CLOSED_REFUSED --> [*]
@@ -74,7 +82,9 @@ stateDiagram-v2
 
 ### Consent scope clarification
 
-`OPTED_OUT` is a consent state that blocks all further outbound messages. It is **not** the same as `RTO_CONFIRMED` and does **not** automatically close the shipment's NDR lifecycle.
+The canonical conversation statuses are defined in [ADR-004](execution/adr-004-canonical-conversation-states.md). The nine non-terminal statuses are `NDR_RECEIVED`, `CONTACT_PENDING`, `ACTIVE`, `REMINDER_SENT`, `NEEDS_CLARIFICATION`, `AWAITING_CONFIRMATION`, `ACTION_PENDING`, `HUMAN_QUEUE`, and `HUMAN_ACTIVE`. The terminal statuses are `RESOLVED`, `CLOSED_REFUSED`, and `OPTED_OUT`. `UNKNOWN_OUTCOME` and `RECONCILING` belong to the separate Action lifecycle; while those occur, the conversation remains `ACTION_PENDING` until resolved or escalated to a human.
+
+`OPTED_OUT` is a consent state that blocks all further outbound messages. It is **not** the same as `RTO_CONFIRMED` and does **not** automatically close the shipment's NDR lifecycle. STOP can move any non-terminal conversation to `OPTED_OUT`; it does not cancel a separately authorized operational action.
 
 - **Customer-level opt-out** (`scope = CUSTOMER`, keyed by `tenant_id` + `customer_key`): blocks outbound automation across all current and future shipments for that customer within the tenant.
 - **Shipment-level opt-out** (`scope = SHIPMENT`, keyed by `tenant_id` + `shipment_id`): blocks outbound automation only for that specific shipment's NDR conversation.
