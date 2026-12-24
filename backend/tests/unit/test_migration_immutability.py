@@ -56,7 +56,9 @@ def test_constraint_names_are_unique_within_each_table() -> None:
 
     for metadata in (FrozenBase.metadata, RuntimeBase.metadata):
         for table in metadata.tables.values():
-            names = [constraint.name for constraint in table.constraints if constraint.name is not None]
+            names = [
+                constraint.name for constraint in table.constraints if constraint.name is not None
+            ]
             assert len(names) == len(set(names)), (
                 f"duplicate constraint name in {table.name}: {names}"
             )
