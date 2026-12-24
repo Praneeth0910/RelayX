@@ -83,3 +83,17 @@ Do not infer business performance from the 300 labelled examples or the offline 
 - PR-triggered run: [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228).
 
 The two workflow runs were executed against the same commit and both completed successfully. These are engineering correctness checks for the offline harness and documentation consistency—not RelayX app performance, TMS sandbox behavior, or production metrics.
+
+
+### Latest PR-head verification — `a0a5bfdd1c83f7abcbacdded98b34fe17de7307c`
+
+| Measurement | Ubuntu 26.04 / Python 3.11.18 | Windows Server 2025 / Python 3.11.9 |
+|---|---:|---:|
+| Documentation unit tests | 4 passed; 0 failures; 0.001s | 4 passed; 0 failures; 0.005s |
+| Documentation contract validator | PASS | PASS |
+| Proxy/audit tests | 20 passed; 0 failures/errors; 9.997s | 20 passed; 0 failures/errors; 12.198s |
+| Observed hosts | 127.0.0.1, ::1 | 127.0.0.1, ::1 |
+| sendmsg | Enabled and tested | Not available; capability reported |
+| compileall / diff-check | PASS / PASS | PASS / PASS |
+
+**Runs:** [51547683912 (push)](https://github.com/Praneeth0910/RelayX/actions/runs/51547683912) and [51547679675 (PR)](https://github.com/Praneeth0910/RelayX/actions/runs/51547679675), both SUCCESS. These are offline test timings, not product performance measurements.
