@@ -225,22 +225,22 @@ All operations endpoints require an authenticated operator principal and explici
     "timezone": "Asia/Kolkata"
   },
   "metrics": {
-    "open_ndrs": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "Non-terminal NDR conversations in the selected window."},
-    "contacted": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "First outbound message accepted by the channel provider; queued is not contacted."},
-    "resolved": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "Terminal conversation with required operational action accepted/recorded."},
-    "rescued": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "Confirmed recovery action under the owner-approved rescue definition; payment-link creation is not payment completion."},
-    "rescue_rate": {"value": null, "numerator": 0, "denominator": 0, "unit": "ratio", "definition": "Rescued / eligible NDRs."},
-    "median_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "definition": "Median confirmed resolution minus NDR ingestion time."},
-    "p90_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "definition": "90th percentile confirmed resolution duration."},
-    "rto_confirmed": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "Actions with authoritative RTO confirmation."},
-    "opt_outs": {"value": 0, "numerator": null, "denominator": null, "unit": "count", "definition": "Effective customer- or shipment-scoped communication opt-outs."},
-    "estimated_rto_cost_avoided_inr": {"value": null, "numerator": null, "denominator": null, "unit": "INR", "is_estimate": true, "assumptions": []}
+    "open_ndrs": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "METRIC_QUERY_NOT_IMPLEMENTED", "definition": "Non-terminal NDR conversations in the selected window."},
+    "contacted": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "PROVIDER_ACCEPTANCE_RECEIPT_NOT_IMPLEMENTED", "definition": "First outbound message accepted by the channel provider; queued is not contacted."},
+    "resolved": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_PROJECTION_NOT_IMPLEMENTED", "definition": "Terminal conversation with required operational action accepted/recorded."},
+    "rescued": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "OWNER_RESCUE_DEFINITION_AND_PROVIDER_EVIDENCE_PENDING", "definition": "Confirmed recovery action under the owner-approved rescue definition; payment-link creation is not payment completion."},
+    "rescue_rate": {"value": null, "numerator": null, "denominator": null, "unit": "ratio", "availability": "UNAVAILABLE", "unavailable_reason": "ELIGIBLE_NDR_COHORT_AND_RESCUE_DEFINITION_PENDING", "definition": "Rescued / eligible NDRs in the same owner-approved cohort and time window."},
+    "median_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_TIMESTAMPS_NOT_IMPLEMENTED", "definition": "Median confirmed resolution minus NDR ingestion time."},
+    "p90_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_TIMESTAMPS_NOT_IMPLEMENTED", "definition": "90th percentile confirmed resolution duration."},
+    "rto_confirmed": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_PROVIDER_RTO_RECEIPT_NOT_IMPLEMENTED", "definition": "Actions with authoritative RTO confirmation."},
+    "opt_outs": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "EFFECTIVE_CONSENT_RESOLVER_NOT_IMPLEMENTED", "definition": "Effective customer- or shipment-scoped communication opt-outs."},
+    "estimated_rto_cost_avoided_inr": {"value": null, "numerator": null, "denominator": null, "unit": "INR", "availability": "UNAVAILABLE", "unavailable_reason": "RESCUE_DEFINITION_AND_COST_ASSUMPTIONS_PENDING", "is_estimate": true, "assumptions": []}
   },
   "request_id": "..."
 }
 ```
 
-Definitions must be implemented from an owner-approved metric specification. Missing or unavailable data is `null`, not zero. Estimated savings must be visibly labelled as estimates, include assumptions and never be presented as realized savings. Every rate displays numerator and denominator.
+Definitions must be implemented from an owner-approved metric specification. For this API baseline, every metric is explicitly **UNAVAILABLE** and returns `null` until its authoritative source and calculation are implemented. In particular, `contacted` requires provider acceptance evidence (not Message creation or Outbox `PUBLISHED`); `rescued` and `rescue_rate` require an owner-approved rescue definition and eligible-NDR cohort/window; `resolved` and duration metrics require an authoritative resolution event/timestamp; `rto_confirmed` requires provider evidence; `opt_outs` requires an effective consent resolver. Do not substitute counts or infer success from local Action or Outbox state. Estimated savings must be visibly labelled as estimates, include approved assumptions and never be presented as realized savings. Every available rate displays numerator and denominator.
 
 ### 5.2 NDR queue
 
@@ -341,7 +341,7 @@ Proposed detail response shape:
 }
 ```
 
-The `updated_at` value is the proposed optimistic-concurrency token for takeover/release. The actual token encoding and precision must be confirmed with SENTINEL before clients depend on it.
+The `updated_at` value is informational only; it is **not** an optimistic-concurrency token. SENTINEL confirms there is no Conversation version column or enforced compare-and-set contract. Takeover/release must lock the tenant-scoped row and validate current status/owner inside the same transaction. Do not send or rely on `expected_updated_at`, `If-Match` or a stale-version token until an owner-approved version field/CAS mechanism exists.
 
 ### 5.4 Conversation timeline
 
@@ -355,7 +355,7 @@ The `updated_at` value is the proposed optimistic-concurrency token for takeover
   - `HUMAN_INTERVENTION` — operator claim/release/intervention.
   - `RELAYX_AUDIT` — other security/workflow audit event.
 - Each item carries `id`, `source`, `event_type`, `occurred_at`, safe `summary`, optional `actor` and optional redacted `attributes`. Provider data remains sanitized; do not mix RelayX observation time with provider occurrence time without exposing both.
-- Stable ordering is `occurred_at` plus unique event ID. Cross-source ties use a documented deterministic rule; no claim of provider global ordering.
+- Stable ordering is ascending `occurred_at`, then a fixed source rank (`TMS=0`, `CUSTOMER_COMMUNICATION=1`, `ACTION=2`, `HUMAN_INTERVENTION=3`, `RELAYX_AUDIT=4`), then the source entity UUID, then the event UUID. The same tuple must be used in cursor encoding and SQL ordering. This makes equal-timestamp entries stable across refreshes; it does not imply global event ordering by the TMS.
 
 Proposed response:
 
@@ -386,7 +386,7 @@ The sample event is synthetic. The service may join the provider timeline with M
 - Permission: `message:send`.
 - Requires `Idempotency-Key`.
 - Proposed preconditions: conversation is `HUMAN_ACTIVE`; the verified operator is the current human owner; communication consent is effective; message channel is configured. The operator ID is taken from the verified principal, never the request body.
-- Body: `{"text":"..." , "expected_updated_at":"2026-12-24T10:10:00Z"}`.
+- Body: `{"text":"..."}`. The current implementation contract must not include `expected_updated_at`; the `updated_at` timestamp is not a version token.
 - Response `202` means durably accepted for channel processing, not delivered. Provider acceptance/delivery is a later state.
 - If another operator owns the case, return `409 CONVERSATION_OWNED_BY_OTHER`. If consent is opted out or revoked before enqueue, return `409 OUTBOUND_SUPPRESSED`; do not create an outbound message job.
 
@@ -406,12 +406,12 @@ Proposed `202` response:
 
 - Permission: `conversation:takeover`.
 - Requires `Idempotency-Key`.
-- Body: `{"reason":"CUSTOMER_REQUEST","expected_updated_at":"2026-12-24T10:10:00Z"}`.
+- Body: `{"reason":"CUSTOMER_REQUEST"}`. No client version token is currently supported.
 - Proposed allowed reason codes: `CUSTOMER_REQUEST`, `NO_REPLY`, `LOW_CONFIDENCE`, `REPEATED_TMS_FAILURE`, `COMPLAINT_OR_ABUSE`, `COMPLEX_CASE`, `OTHER`.
 - Preconditions: non-terminal conversation; current status is eligible for `HUMAN_QUEUE` → `HUMAN_ACTIVE` (or already in `HUMAN_QUEUE`); no different operator currently owns the case.
-- Transaction: lock/compare the tenant-scoped conversation; set `human_owner_id` from verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically.
-- Response `200` returns the authoritative conversation status, owner reference and new concurrency token. A same-key replay returns that result.
-- Another active owner or stale `expected_updated_at` returns `409`; terminal conversation returns `409 CONVERSATION_TERMINAL`.
+- Transaction: lock the tenant-scoped conversation; validate the current state and that no other operator owns the case; set `human_owner_id` from the verified principal and `HUMAN_ACTIVE`; append `HumanIntervention` and `AuditEvent`; commit atomically. This row lock serializes concurrent claims; stale-client version detection is not promised.
+- Response `200` returns the authoritative conversation status, owner reference and informational `updated_at`. A same-key replay returns that result.
+- Another active owner, stale state, or terminal conversation returns `409` with a safe conflict code. The client must refresh after a conflict; no stale-version token is implied.
 
 Proposed `200` response:
 
@@ -430,11 +430,11 @@ Proposed `200` response:
 
 - Permission: `conversation:release`.
 - Requires `Idempotency-Key`.
-- Body: `{"reason":"OPERATOR_RELEASED","expected_updated_at":"2026-12-24T10:20:00Z"}`.
+- Body: `{"reason":"OPERATOR_RELEASED"}`. No client version token is currently supported.
 - Preconditions: conversation is `HUMAN_ACTIVE` and owned by the current operator; no unresolved or conflicting in-flight Action requires human review; the conversation is not terminal/opted out.
-- Transaction: compare/lock the conversation, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition.
+- Transaction: lock the conversation, verify it is still `HUMAN_ACTIVE` and owned by the authenticated operator, append the intervention/audit release record, clear human owner and perform only the ADR-004-authorized `HUMAN_ACTIVE` → `ACTIVE` transition.
 - If an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, do not resume automation; return `409 ACTION_REQUIRES_HUMAN_REVIEW`.
-- Response `200` returns the authoritative new status and concurrency token. A release is never inferred from session expiry or a UI navigation event.
+- Response `200` returns the authoritative new status and informational `updated_at`. A release is never inferred from session expiry or a UI navigation event.
 
 Proposed `200` response:
 
@@ -449,7 +449,7 @@ Proposed `200` response:
 ### 5.8 Brand configuration
 
 - `GET /api/v1/ops/brands` and `GET /api/v1/ops/brands/{brand_id}` — permission `brand:read`.
-- `PATCH /api/v1/ops/brands/{brand_id}` — permission `brand:write`, requires `Idempotency-Key` and optimistic concurrency.
+- `PATCH /api/v1/ops/brands/{brand_id}` — **BLOCKED / NOT IMPLEMENTABLE YET**. The current Brand model has `updated_at` but no accepted version/CAS contract. Do not expose this mutation until the owner approves a version token or another safe lost-update prevention mechanism.
 - Initial editable allowlist proposed only for persisted/enforced fields: `tone`, `supported_languages` and `allowed_actions`. Supported languages are currently `en`, `hi`, `hinglish`, `ta`; action values are canonical Action types.
 - Do not expose arbitrary `config` JSON or promise reminder/escalation controls until each field has typed persistence, deterministic enforcement and owner-approved semantics.
 - All changes append an audit event. Cross-tenant brand IDs do not disclose existence.
@@ -458,7 +458,6 @@ Proposed `PATCH` body:
 
 ```json
 {
-  "expected_updated_at": "2026-12-24T10:00:00Z",
   "tone": "clear, calm and concise",
   "supported_languages": ["en", "hi", "hinglish", "ta"],
   "allowed_actions": ["REATTEMPT", "ADDRESS_CORRECTION", "PREPAID"]
@@ -481,7 +480,7 @@ Proposed `200` response:
 }
 ```
 
-A stale `expected_updated_at` returns `409 BRAND_VERSION_CONFLICT`; a field outside the editable allowlist returns `422 FIELD_NOT_EDITABLE`.
+If a future owner-approved version/CAS mechanism is added, stale updates must return `409 BRAND_VERSION_CONFLICT`; until then, this PATCH is not exposed. A field outside the editable allowlist returns `422 FIELD_NOT_EDITABLE` once writes are enabled.
 
 ## 6. Common status and error mapping
 
