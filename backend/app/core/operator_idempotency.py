@@ -7,9 +7,11 @@ and bounded expiry/cleanup without storing raw idempotency keys or bodies.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -28,8 +30,8 @@ from app.db.models import OperatorRequestIdempotency
 DEFAULT_IDEMPOTENCY_TTL = timedelta(hours=24)
 MAX_IDEMPOTENCY_TTL = timedelta(hours=24)
 MAX_REPLAY_PROJECTION_BYTES = 4096
-MIN_IDEMPOTENCY_KEY_LENGTH = 16
-MAX_IDEMPOTENCY_KEY_LENGTH = 256
+IDEMPOTENCY_KEY_BYTES = 32
+IDEMPOTENCY_KEY_LENGTH = 43
 MIN_HMAC_SECRET_LENGTH = 32
 DEFAULT_KEY_VERSION = 1
 DEFAULT_RESPONSE_VERSION = 1
@@ -108,20 +110,27 @@ def _secret_bytes(secret: SecretStr | str) -> bytes:
 
 
 def normalize_idempotency_key(raw_key: str) -> str:
-    """Validate and normalize an operator-supplied idempotency key."""
+    """Require a canonical unpadded base64url token containing 256 random bits."""
 
     if not isinstance(raw_key, str):
         raise InvalidIdempotencyKeyError("Idempotency key must be a string")
-    normalized = raw_key.strip()
-    if len(normalized) < MIN_IDEMPOTENCY_KEY_LENGTH:
+    if (
+        len(raw_key) != IDEMPOTENCY_KEY_LENGTH
+        or re.fullmatch(r"[A-Za-z0-9_-]{43}", raw_key) is None
+    ):
         raise InvalidIdempotencyKeyError(
-            f"Idempotency key must be at least {MIN_IDEMPOTENCY_KEY_LENGTH} characters"
+            "Idempotency key must be a 43-character base64url token from 32 CSPRNG bytes"
         )
-    if len(normalized) > MAX_IDEMPOTENCY_KEY_LENGTH:
+    try:
+        decoded = base64.urlsafe_b64decode(raw_key + "=")
+    except (ValueError, base64.binascii.Error) as exc:
+        raise InvalidIdempotencyKeyError("Idempotency key is not canonical base64url") from exc
+    canonical = base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
+    if len(decoded) != IDEMPOTENCY_KEY_BYTES or canonical != raw_key:
         raise InvalidIdempotencyKeyError(
-            f"Idempotency key must not exceed {MAX_IDEMPOTENCY_KEY_LENGTH} characters"
+            "Idempotency key must encode exactly 32 CSPRNG bytes"
         )
-    return normalized
+    return raw_key
 
 
 def compute_idempotency_key_digest(
