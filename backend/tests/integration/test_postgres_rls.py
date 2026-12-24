@@ -3,7 +3,6 @@
 from uuid import uuid4
 
 import pytest
-
 from app.core.config import get_settings
 from app.db.models import AuditEvent, Brand, Tenant
 from app.db.session import build_engine
