@@ -111,7 +111,7 @@ def validate_pincode_result(
     if (
         requested is None
         or validated is None
-        or re.fullmatch(r"\d{6}", requested) is None
+        or re.fullmatch(r"[0-9]{6}", requested) is None
         or validated != requested
     ):
         return PolicyValidation(False, ValidationCode.PINCODE_UNVERIFIED, ("pincode",))
