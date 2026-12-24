@@ -1,12 +1,16 @@
 """Platform-owned operator authentication and tenant-session security tests."""
 
+import io
+import json
+import jwt
+import pytest
+import urllib.error
+import urllib.request
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-import jwt
-import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -431,7 +435,7 @@ def test_jwks_client_has_bounded_cache_and_network_timeout(monkeypatch: pytest.M
         def __init__(self, url: str, **kwargs: object) -> None:
             calls.append((url, kwargs))
 
-    monkeypatch.setattr(operator_auth.jwt, "PyJWKClient", StubJwksClient)
+    monkeypatch.setattr(operator_auth, "_PinnedPyJWKClient", StubJwksClient)
     operator_auth._get_jwks_client.cache_clear()
     client = operator_auth._get_jwks_client("https://identity.example.test/jwks")
 
@@ -443,6 +447,122 @@ def test_jwks_client_has_bounded_cache_and_network_timeout(monkeypatch: pytest.M
         )
     ]
     operator_auth._get_jwks_client.cache_clear()
+
+
+def _public_jwk(private_key: rsa.RSAPrivateKey, kid: str) -> dict[str, object]:
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
+    jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
+    return jwk
+
+
+def test_jwks_transport_rejects_redirects_without_requesting_new_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured_url = "https://identity.example.test/.well-known/jwks.json"
+    attacker_url = "https://attacker.example.test/steal"
+    requests: list[str] = []
+    handlers: list[object] = []
+
+    class RedirectResponseOpener:
+        def open(self, request: urllib.request.Request, timeout: float) -> object:
+            requests.append(request.full_url)
+            raise urllib.error.HTTPError(
+                request.full_url,
+                302,
+                "Found",
+                {},
+                io.BytesIO(b"redirect"),
+            )
+
+    def build_opener(*opener_handlers: object) -> RedirectResponseOpener:
+        handlers.extend(opener_handlers)
+        return RedirectResponseOpener()
+
+    monkeypatch.setattr(operator_auth.urllib.request, "build_opener", build_opener)
+    operator_auth._get_jwks_client.cache_clear()
+    client = operator_auth._get_jwks_client(configured_url)
+
+    with pytest.raises(jwt.PyJWKClientConnectionError):
+        client.fetch_data()
+
+    redirect_handler = next(
+        handler
+        for handler in handlers
+        if isinstance(handler, urllib.request.HTTPRedirectHandler)
+    )
+    redirect = redirect_handler.redirect_request(
+        urllib.request.Request(configured_url),
+        io.BytesIO(b"redirect"),
+        302,
+        "Found",
+        {},
+        attacker_url,
+    )
+
+    assert redirect is None
+    assert requests == [configured_url]
+    assert attacker_url not in requests
+    operator_auth._get_jwks_client.cache_clear()
+
+
+def test_jwks_unknown_kid_refreshes_cached_key_set_once() -> None:
+    old_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    rotated_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    old_set = {"keys": [_public_jwk(old_key, "rsa-key-1")]}
+    rotated_set = {"keys": [_public_jwk(rotated_key, "rsa-key-2")]}
+    client = operator_auth._PinnedPyJWKClient(
+        "https://identity.example.test/.well-known/jwks.json",
+        timeout=5,
+        cache_jwk_set=True,
+        lifespan=300,
+    )
+    client.jwk_set_cache.put(old_set)
+    fetch_count = 0
+
+    def refresh_jwks() -> dict[str, object]:
+        nonlocal fetch_count
+        fetch_count += 1
+        client.jwk_set_cache.put(rotated_set)
+        return rotated_set
+
+    client.fetch_data = refresh_jwks  # type: ignore[method-assign]
+    token = make_token(rotated_key, kid="rsa-key-2")
+
+    resolved = client.get_signing_key_from_jwt(token)
+
+    assert resolved.key_id == "rsa-key-2"
+    assert resolved.algorithm_name == "RS256"
+    assert fetch_count == 1
+
+
+def test_unknown_kid_fails_after_one_jwks_refresh() -> None:
+    cached_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwks_set = {"keys": [_public_jwk(cached_key, "rsa-key-1")]}
+    client = operator_auth._PinnedPyJWKClient(
+        "https://identity.example.test/.well-known/jwks.json",
+        timeout=5,
+        cache_jwk_set=True,
+        lifespan=300,
+    )
+    client.jwk_set_cache.put(jwks_set)
+    fetch_count = 0
+
+    def refresh_jwks() -> dict[str, object]:
+        nonlocal fetch_count
+        fetch_count += 1
+        client.jwk_set_cache.put(jwks_set)
+        return jwks_set
+
+    client.fetch_data = refresh_jwks  # type: ignore[method-assign]
+    token = make_token(
+        rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        kid="unknown-key",
+    )
+
+    with pytest.raises(jwt.PyJWKClientError):
+        client.get_signing_key_from_jwt(token)
+
+    assert fetch_count == 1
 
 
 class FakeSession:
