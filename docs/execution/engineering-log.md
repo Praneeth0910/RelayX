@@ -93,3 +93,17 @@
 - **Automated guard:** added `scripts/validate_docs.py` and four unit tests in `scripts/tests/test_validate_docs.py`. It compares the schema status CHECK, active partial index, workflow diagram, diagram gallery, operator ownership transitions and action-state separation.
 - **CI:** Phase 0 workflow now runs compileall, documentation validator unit tests, documentation contract check, offline fault-proxy suite and `git diff --check` on Ubuntu and Windows when docs/scripts/harness paths change.
 - **Status:** ADR-004 is proposed; no migration or runtime implementation. CI verification for the new docs validator is pending. Phase 1 remains not started.
+
+
+### 2026-12-24 — Phase 0 hardening and canonical status CI green
+
+- **PR:** [#3](https://github.com/Praneeth0910/RelayX/pull/3), draft, base `main`, phase branch `phase/0-security-hardening`.
+- **Head tested:** `b67803ac197035554d553a40bc3abdf4e8df44e0`.
+- **Push CI:** [51547379957](https://github.com/Praneeth0910/RelayX/actions/runs/51547379957) — success, Ubuntu and Windows.
+- **PR CI:** [51547377228](https://github.com/Praneeth0910/RelayX/actions/runs/51547377228) — success, Ubuntu and Windows.
+- **Per platform:** compileall succeeded; 4/4 documentation contract unit tests passed; direct validator printed PASS (9 active, 3 terminal); 20/20 proxy/network-audit tests passed; `git diff --check origin/main...HEAD` passed.
+- **Measured runtime:** offline proxy suite 9.518s on Ubuntu Python 3.11.18 and 11.757s on Windows Python 3.11.9.
+- **Network guard:** observed only `127.0.0.1` and `::1`; Linux exercised `sendmsg`; Windows reported API unavailable. It remains a Python-level test guard, not OS-level isolation.
+- **Docs/ADR:** proposed ADR-004 added; schema, workflow, diagrams and Ops Console aligned; a validator now protects the contract against drift.
+- **Scope:** no production or live TMS calls, no synthetic shipment provisioning, no external writes, no migrations and no application code implementation.
+- **Acceptance still pending:** PR #3 is draft. ADR-002 and ADR-004 are proposed and require owner review. Deferred TMS provider semantics A/B/C remain unverified and need a separate explicit decision/authorization. Phase 1 remains not started.
