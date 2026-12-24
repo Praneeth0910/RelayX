@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+local/
+evidence/raw/
+*.raw.json
+raw_*.json
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.log
+*.tmp
+*.bak
