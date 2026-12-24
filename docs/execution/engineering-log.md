@@ -298,3 +298,14 @@ The current experiment register now marks the liveness, fresh migration, migrati
 - **Results:** compile, Ruff lint, Ruff format, all 59 unit/contract tests, base fetch and `git diff --check origin/main...HEAD` passed. 59 passed, 1 Starlette TestClient/httpx deprecation warning, 0 failures/errors in 0.71s.
 - **No external TMS:** synthetic HTTPX MockTransport only; no live requests, keys, webhooks, ingestion, writes or customer messages.
 - **Next:** open a draft PR for Phase 2A owner/independent review; do not implement Phase 2B until provider trust, stable event identity, secret resolution, PII persistence and distributed rate-limit decisions are resolved.
+
+
+### 2026-12-24 — Phase 2A merged; Phase 2B ingestion contract preflight started
+
+- **Merge:** PR #6 merged; `main` resolves to `4910d726f3f2b7335f4f082a02c73d4001462c48`. PR head was `67ad00db59b7b3a6971281017f6be0bd2504f1d9`.
+- **CI:** Phase 2 push run [51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688), Phase 2 PR run [51574002529](https://github.com/Praneeth0910/RelayX/actions/runs/51574002529), Phase 1 PR run [51574002511](https://github.com/Praneeth0910/RelayX/actions/runs/51574002511), Phase 0 PR run [51574002517](https://github.com/Praneeth0910/RelayX/actions/runs/51574002517) all SUCCESS. Phase 2 suite: 59 passed, 1 warning, 0 failures/errors.
+- **Review note:** Copilot review was unavailable because its requester had insufficient remaining quota. No bot review is claimed.
+- **Next branch:** `phase/2b-ingestion-contracts`, created from the merge commit.
+- **Design documents:** proposed ADR-007 and Phase 2B preflight report.
+- **Findings:** webhook signature/tenant/replay/ack contract is unverified; tenant secret resolver absent; event ID/fallback HMAC semantics need provider confirmation; raw PII must not persist; current Action/Message outbox cannot hold NDR ingestion because of its XOR constraint; page-number polling lacks a verified snapshot/cursor/watermark; process-local rate limiter cannot coordinate replicas.
+- **Disposition:** design-only preflight. No webhook route, poller, model, migration, live provider request, credential or customer data was added. Phase 2B runtime implementation remains BLOCKED until the ADR-007 gates are resolved or accepted by the owner.
