@@ -106,3 +106,16 @@ Postgres bootstrap/migration credentials are separated from the app runtime conn
 ### 2026-12-24 — PostgreSQL naming convention correction
 
 Run [51564259591](https://github.com/Praneeth0910/RelayX/actions/runs/51564259591) on `59688ba1651be4c1559eac8493c1f4b3c0c7a64f` passed compilation, Ruff lint and formatting. Fresh PostgreSQL migration failed because two `ActionAttempt` foreign keys to `actions` received the same generated name. The two-column FK was redundant: the retained three-column FK `(tenant_id, action_id, payload_hash)` guarantees tenant/action identity and parent payload-hash equality. Removed the redundant constraint from both live ORM metadata and the frozen schema snapshot, then added a metadata unit test to reject duplicate named constraints before migration. The subsequent run on the latest head is required; no migration or integration tests have passed yet.
+
+
+### PostgreSQL migration and integration test evidence — partial pass
+
+Run [51564582261](https://github.com/Praneeth0910/RelayX/actions/runs/51564582261), tested SHA `12d2ccf6debfa24427bd0d8dccc2609af57272c7`:
+
+- PostgreSQL 16.16 fresh migration applied revision `0001_phase1`.
+- `alembic current` reported `0001_phase1 (head)`.
+- Backend unit and PostgreSQL integration suite: 32 passed, 1 warning, 0 failures/errors (0.65s).
+- The warning is Starlette TestClient's deprecation warning recommending `httpx2` in place of `httpx`.
+- Expected denied cross-tenant INSERT and append-only audit UPDATE were emitted in server logs; corresponding tests passed.
+- The workflow still concluded FAIL because the final whitespace check referenced `origin/main`, which the workflow checkout had not fetched. The CI file now explicitly fetches the main ref before running the check.
+- This run predates the additional duplicate-constraint-name metadata guard (commit `44b05b5`). A green run on the latest source head is still required. This evidence is a partial pass, not Phase 1 acceptance.
