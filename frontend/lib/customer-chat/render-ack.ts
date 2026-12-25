@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import type { CustomerMessage } from "@/lib/customer-chat/contracts";
+import type {
+  AcknowledgeRenderedCustomerMessageResponse,
+  CustomerMessage,
+} from "@/lib/customer-chat/contracts";
 
 export type AcknowledgeRenderedMessage = (
   conversationId: string,
   messageId: string,
   idempotencyKey: string,
-) => Promise<void>;
+) => Promise<AcknowledgeRenderedCustomerMessageResponse>;
+
+export type CustomerRenderAcknowledged = (
+  messageId: string,
+  response: AcknowledgeRenderedCustomerMessageResponse,
+) => void;
 
 export class StaleRenderAcknowledgementError extends Error {
   constructor() {
@@ -29,8 +37,8 @@ function createIdempotencyKey(): string {
  * Idempotency-Key if the transport outcome is ambiguous.
  */
 export class CustomerMessageRenderAckQueue {
-  private readonly acknowledged = new Set<string>();
-  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly acknowledged = new Map<string, AcknowledgeRenderedCustomerMessageResponse>();
+  private readonly inFlight = new Map<string, Promise<AcknowledgeRenderedCustomerMessageResponse>>();
   private readonly idempotencyKeys = new Map<string, string>();
 
   constructor(private readonly createKey: () => string = createIdempotencyKey) {}
@@ -38,10 +46,11 @@ export class CustomerMessageRenderAckQueue {
   acknowledgeRendered(
     messageId: string,
     acknowledge: (messageId: string, idempotencyKey: string) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<AcknowledgeRenderedCustomerMessageResponse> {
     const id = messageId.trim();
     if (!id) return Promise.reject(new Error("MESSAGE_ID_REQUIRED"));
-    if (this.acknowledged.has(id)) return Promise.resolve();
+    const previous = this.acknowledged.get(id);
+    if (previous) return Promise.resolve(previous);
 
     const existing = this.inFlight.get(id);
     if (existing) return existing;
@@ -56,10 +65,13 @@ export class CustomerMessageRenderAckQueue {
     }
 
     const pending = Promise.resolve()
-      .then(() => acknowledge(id, idempotencyKey))
-      .then(() => {
-        this.acknowledged.add(id);
+      .then((response) => {
+        if (response.message_id !== id || response.status !== "DISPLAYED" || !response.displayed_at) {
+          throw new Error("RENDER_ACK_RESPONSE_INVALID");
+        }
+        this.acknowledged.set(id, response);
         this.idempotencyKeys.delete(id);
+        return response;
       })
       .finally(() => {
         this.inFlight.delete(id);
@@ -71,6 +83,10 @@ export class CustomerMessageRenderAckQueue {
 
   hasAcknowledged(messageId: string): boolean {
     return this.acknowledged.has(messageId);
+  }
+
+  getAcknowledgement(messageId: string): AcknowledgeRenderedCustomerMessageResponse | null {
+    return this.acknowledged.get(messageId) ?? null;
   }
 }
 
@@ -89,6 +105,7 @@ export function useOutboundMessageRenderAcknowledgements(
   messages: readonly CustomerMessage[],
   acknowledge: AcknowledgeRenderedMessage,
   onError?: (messageId: string, error: unknown) => void,
+  onAcknowledged?: CustomerRenderAcknowledged,
 ): void {
   const queue = useMemo(
     () => new CustomerMessageRenderAckQueue(),
@@ -97,12 +114,14 @@ export function useOutboundMessageRenderAcknowledgements(
   const activeConversationRef = useRef(activeConversationId);
   const acknowledgeRef = useRef(acknowledge);
   const onErrorRef = useRef(onError);
+  const onAcknowledgedRef = useRef(onAcknowledged);
 
   useEffect(() => {
     activeConversationRef.current = activeConversationId;
     acknowledgeRef.current = acknowledge;
     onErrorRef.current = onError;
-  }, [activeConversationId, acknowledge, onError]);
+    onAcknowledgedRef.current = onAcknowledged;
+  }, [activeConversationId, acknowledge, onError, onAcknowledged]);
 
   useEffect(() => {
     if (
@@ -126,6 +145,11 @@ export function useOutboundMessageRenderAcknowledgements(
             messageId,
             idempotencyKey,
           );
+        })
+        .then((response) => {
+          if (activeConversationRef.current === renderedConversationId) {
+            onAcknowledgedRef.current?.(message.id, response);
+          }
         })
         .catch((error: unknown) => {
           if (error instanceof StaleRenderAcknowledgementError) return;

@@ -1,238 +1,232 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import type {
+  AcknowledgeRenderedCustomerMessageResponse,
+  CustomerMessage,
+} from "@/lib/customer-chat/contracts";
 import {
-  CustomerRenderAcknowledgementScheduler,
-  useCustomerRenderAcknowledgement,
-  type AcknowledgeOutboundMessage,
+  CustomerMessageRenderAckQueue,
+  useOutboundMessageRenderAcknowledgements,
 } from "@/lib/customer-chat/render-ack";
-import type { CustomerMessageRenderAcknowledgementResponse } from "@/lib/customer-chat/contracts";
 
-function RenderedOutboundMessage({
-  messageId,
-  acknowledge,
-  retryToken = 0,
-  onError,
-  onAcknowledged,
-  conversationId = "conversation-active",
-  activeConversationId = conversationId,
-}: {
-  messageId: string;
-  acknowledge: AcknowledgeOutboundMessage;
-  retryToken?: number;
-  onError?: (messageId: string, error: unknown) => void;
-  onAcknowledged?: (
-    messageId: string,
-    response: CustomerMessageRenderAcknowledgementResponse,
-  ) => void;
-  conversationId?: string;
-  activeConversationId?: string | null;
-}) {
-  useCustomerRenderAcknowledgement({
-    messageId,
-    conversationId,
-    activeConversationId,
-    rendered: true,
-    acknowledge,
-    retryToken,
-    onError,
-    onAcknowledged,
-  });
-
-  return <article data-testid={`outbound-${messageId}`}>Outbound message</article>;
+function displayed(messageId: string): AcknowledgeRenderedCustomerMessageResponse {
+  return {
+    message_id: messageId,
+    status: "DISPLAYED",
+    displayed_at: "2026-12-25T09:01:00Z",
+    request_id: `request-${messageId}`,
+  };
 }
 
-describe("CustomerRenderAcknowledgementScheduler", () => {
-  it("coalesces concurrent duplicate acknowledgements and remembers successful ACKs", async () => {
-    const scheduler = new CustomerRenderAcknowledgementScheduler();
-    let finish!: () => void;
-    const pending = new Promise<CustomerMessageRenderAcknowledgementResponse>((resolve) => {
-      finish = () => resolve({
-        message_id: "outbound-message-duplicate",
-        status: "DISPLAYED",
-        request_id: "req_duplicate",
-      });
+function outbound(messageId: string): CustomerMessage {
+  return {
+    id: messageId,
+    direction: "OUTBOUND",
+    text: `${messageId} text`,
+    language: "en",
+    created_at: "2026-12-25T09:00:00Z",
+    processing_state: "QUEUED",
+  };
+}
+
+describe("CustomerMessageRenderAckQueue", () => {
+  it("coalesces duplicate ACK requests and replays original DISPLAYED evidence", async () => {
+    const queue = new CustomerMessageRenderAckQueue(() => "render-key-1");
+    let finish!: (response: AcknowledgeRenderedCustomerMessageResponse) => void;
+    const pending = new Promise<AcknowledgeRenderedCustomerMessageResponse>((resolve) => {
+      finish = resolve;
     });
     const acknowledge = vi.fn(() => pending);
+    const expected = displayed("outbound-1");
 
-    const first = scheduler.acknowledge("outbound-message-duplicate", acknowledge);
-    const second = scheduler.acknowledge("outbound-message-duplicate", acknowledge);
+    const first = queue.acknowledgeRendered("outbound-1", acknowledge);
+    const duplicate = queue.acknowledgeRendered("outbound-1", acknowledge);
+    expect(first).toBe(duplicate);
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
 
     await act(async () => {
-      await Promise.resolve();
+      finish(expected);
+      await expect(first).resolves.toEqual(expected);
     });
-    expect(acknowledge).toHaveBeenCalledTimes(1);
 
-    finish();
-    await Promise.all([first, second]);
-
-    await scheduler.acknowledge("outbound-message-duplicate", acknowledge);
+    expect(queue.hasAcknowledged("outbound-1")).toBe(true);
+    expect(queue.getAcknowledgement("outbound-1")).toEqual(expected);
+    await expect(queue.acknowledgeRendered("outbound-1", acknowledge)).resolves.toEqual(expected);
     expect(acknowledge).toHaveBeenCalledTimes(1);
-    expect(scheduler.hasAcknowledged("outbound-message-duplicate")).toBe(true);
   });
 
-  it("allows retry after an ambiguous failure using the same message ID", async () => {
-    const scheduler = new CustomerRenderAcknowledgementScheduler();
-    const acknowledge = vi.fn<AcknowledgeOutboundMessage>()
-      .mockRejectedValueOnce(new TypeError("ack response was lost"))
-      .mockResolvedValueOnce({
-        message_id: "outbound-message-retry",
-        status: "DISPLAYED",
-        request_id: "req_retry",
-      });
+  it("reuses the same ACK idempotency key after an ambiguous response", async () => {
+    const queue = new CustomerMessageRenderAckQueue(() => "render-key-retry");
+    const acknowledge = vi.fn()
+      .mockRejectedValueOnce(new TypeError("response lost"))
+      .mockResolvedValueOnce(displayed("outbound-2"));
 
-    await expect(
-      scheduler.acknowledge("outbound-message-retry", acknowledge),
-    ).rejects.toThrow("ack response was lost");
-
-    await scheduler.acknowledge("outbound-message-retry", acknowledge);
-
-    expect(acknowledge.mock.calls).toEqual([
-      ["outbound-message-retry"],
-      ["outbound-message-retry"],
-    ]);
-    expect(scheduler.hasAcknowledged("outbound-message-retry")).toBe(true);
-  });
-
-  it("rejects blank message IDs before making a request", async () => {
-    const scheduler = new CustomerRenderAcknowledgementScheduler();
-    const acknowledge = vi.fn<AcknowledgeOutboundMessage>();
-
-    await expect(scheduler.acknowledge("  ", acknowledge)).rejects.toThrow(
-      "A message ID is required",
+    await expect(queue.acknowledgeRendered("outbound-2", acknowledge)).rejects.toThrow(
+      "response lost",
     );
-    expect(acknowledge).not.toHaveBeenCalled();
+    await expect(queue.acknowledgeRendered("outbound-2", acknowledge)).resolves.toEqual(
+      displayed("outbound-2"),
+    );
+    expect(acknowledge).toHaveBeenNthCalledWith(1, "outbound-2", "render-key-retry");
+    expect(acknowledge).toHaveBeenNthCalledWith(2, "outbound-2", "render-key-retry");
+  });
+
+  it("rejects mismatched ACK evidence instead of storing it", async () => {
+    const queue = new CustomerMessageRenderAckQueue(() => "render-key-invalid");
+    const acknowledge = vi.fn().mockResolvedValue(displayed("another-message"));
+
+    await expect(queue.acknowledgeRendered("outbound-3", acknowledge)).rejects.toThrow(
+      "RENDER_ACK_RESPONSE_INVALID",
+    );
+    expect(queue.hasAcknowledged("outbound-3")).toBe(false);
   });
 });
 
-describe("useCustomerRenderAcknowledgement", () => {
-  it("acknowledges only after the outbound bubble is committed to the DOM", async () => {
-    const acknowledge = vi.fn(async (messageId: string) => {
-      expect(screen.getByTestId(`outbound-${messageId}`)).toBeInTheDocument();
-      return {
-        message_id: messageId,
-        status: "DISPLAYED" as const,
-        request_id: "req_after_commit",
-      };
+describe("useOutboundMessageRenderAcknowledgements", () => {
+  it("ACKs only outbound messages after their bubbles commit and surfaces displayed_at", async () => {
+    const messages = [
+      { ...outbound("inbound-1"), direction: "INBOUND" as const },
+      outbound("outbound-1"),
+    ];
+    const onAcknowledged = vi.fn();
+    const acknowledge = vi.fn(async (_conversationId: string, messageId: string) => {
+      expect(screen.getByText("outbound-1 text")).toBeInTheDocument();
+      return displayed(messageId);
     });
 
-    render(
-      <RenderedOutboundMessage
-        messageId="outbound-message-after-commit"
-        acknowledge={acknowledge}
-      />,
-    );
-
-    expect(screen.getByTestId("outbound-outbound-message-after-commit")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(acknowledge).toHaveBeenCalledWith("outbound-message-after-commit");
-    });
-  });
-
-  it("does not acknowledge when the message has not been marked rendered", async () => {
-    const acknowledge = vi.fn<AcknowledgeOutboundMessage>();
-    function NotRendered() {
-      useCustomerRenderAcknowledgement({
-        messageId: "outbound-message-not-rendered",
-        conversationId: "conversation-not-rendered",
-        activeConversationId: "conversation-not-rendered",
-        rendered: false,
+    function ChatFixture() {
+      useOutboundMessageRenderAcknowledgements(
+        "conversation-current",
+        "conversation-current",
+        messages,
         acknowledge,
-      });
-      return <div>Pending message</div>;
+        undefined,
+        onAcknowledged,
+      );
+      return (
+        <ol>
+          {messages.map(item => (
+            <li key={item.id}>{item.text ?? "Message unavailable."}</li>
+          ))}
+        </ol>
+      );
     }
 
-    render(<NotRendered />);
-    await act(async () => {
-      await Promise.resolve();
+    render(<ChatFixture />);
+    await waitFor(() => {
+      expect(onAcknowledged).toHaveBeenCalledWith("outbound-1", displayed("outbound-1"));
     });
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+  });
 
+  it("does not ACK messages from a previous conversation", async () => {
+    const acknowledge = vi.fn().mockResolvedValue(displayed("stale-message"));
+    function ChatFixture() {
+      useOutboundMessageRenderAcknowledgements(
+        "conversation-new",
+        "conversation-old",
+        [outbound("stale-message")],
+        acknowledge,
+      );
+      return <p>Current conversation</p>;
+    }
+
+    render(<ChatFixture />);
+    await act(async () => { await Promise.resolve(); });
     expect(acknowledge).not.toHaveBeenCalled();
   });
 
-  it("retries the same message ID when the caller advances the retry token", async () => {
-    const acknowledge = vi.fn<AcknowledgeOutboundMessage>()
-      .mockRejectedValueOnce(new TypeError("temporary failure"))
-      .mockResolvedValueOnce({
-        message_id: "outbound-message-retry-hook",
-        status: "DISPLAYED",
-        request_id: "req_retry_hook",
-      });
-    const onError = vi.fn();
-
-    const view = render(
-      <RenderedOutboundMessage
-        messageId="outbound-message-retry-hook"
-        acknowledge={acknowledge}
-        onError={onError}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(onError).toHaveBeenCalledWith(
-        "outbound-message-retry-hook",
-        expect.any(TypeError),
-      );
-    });
-
-    view.rerender(
-      <RenderedOutboundMessage
-        messageId="outbound-message-retry-hook"
-        acknowledge={acknowledge}
-        retryToken={1}
-        onError={onError}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(acknowledge).toHaveBeenCalledTimes(2);
-    });
-    expect(acknowledge.mock.calls).toEqual([
-      ["outbound-message-retry-hook"],
-      ["outbound-message-retry-hook"],
-    ]);
-  });
-  it("ignores an acknowledgement completion after the message conversation is no longer active", async () => {
-    let finish!: (response: CustomerMessageRenderAcknowledgementResponse) => void;
-    const ackPromise = new Promise<CustomerMessageRenderAcknowledgementResponse>((resolve) => {
+  it("does not publish a stale ACK completion into a newly active conversation", async () => {
+    let finish!: (response: AcknowledgeRenderedCustomerMessageResponse) => void;
+    const pending = new Promise<AcknowledgeRenderedCustomerMessageResponse>((resolve) => {
       finish = resolve;
     });
-    const acknowledge = vi.fn(() => ackPromise);
+    const acknowledge = vi.fn(() => pending);
     const onAcknowledged = vi.fn();
 
+    function ChatFixture({
+      activeConversationId,
+      messagesConversationId,
+    }: {
+      activeConversationId: string;
+      messagesConversationId: string;
+    }) {
+      useOutboundMessageRenderAcknowledgements(
+        activeConversationId,
+        messagesConversationId,
+        [outbound("stale-outbound")],
+        acknowledge,
+        undefined,
+        onAcknowledged,
+      );
+      return <p>Conversation {activeConversationId}</p>;
+    }
+
     const view = render(
-      <RenderedOutboundMessage
-        messageId="outbound-message-stale-conversation"
-        conversationId="conversation-stale"
-        activeConversationId="conversation-stale"
-        acknowledge={acknowledge}
-        onAcknowledged={onAcknowledged}
+      <ChatFixture
+        activeConversationId="conversation-old"
+        messagesConversationId="conversation-old"
       />,
     );
-
-    await waitFor(() => {
-      expect(acknowledge).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
 
     view.rerender(
-      <RenderedOutboundMessage
-        messageId="outbound-message-stale-conversation"
-        conversationId="conversation-stale"
-        activeConversationId="conversation-current"
-        acknowledge={acknowledge}
-        onAcknowledged={onAcknowledged}
+      <ChatFixture
+        activeConversationId="conversation-new"
+        messagesConversationId="conversation-new"
       />,
     );
-
-    await act(async () => {
-      finish({
-        message_id: "outbound-message-stale-conversation",
-        status: "DISPLAYED",
-        request_id: "req_stale",
-      });
-      await ackPromise;
+    await waitFor(() => {
+      expect(screen.getByText("Conversation conversation-new")).toBeInTheDocument();
     });
 
+    await act(async () => {
+      finish(displayed("stale-outbound"));
+      await pending;
+    });
     expect(onAcknowledged).not.toHaveBeenCalled();
   });
 
+  it("renders nullable SYSTEM and INBOUND messages without ACK", async () => {
+    const messages: CustomerMessage[] = [
+      {
+        id: "system-1",
+        direction: "SYSTEM",
+        text: null,
+        language: null,
+        created_at: "2026-12-25T09:00:00Z",
+        processing_state: null,
+      },
+      {
+        id: "inbound-1",
+        direction: "INBOUND",
+        text: "Customer reply",
+        language: "en",
+        created_at: "2026-12-25T09:00:01Z",
+        processing_state: null,
+      },
+    ];
+    const acknowledge = vi.fn().mockResolvedValue(displayed("unused"));
+    function ChatFixture() {
+      useOutboundMessageRenderAcknowledgements(
+        "conversation-current",
+        "conversation-current",
+        messages,
+        acknowledge,
+      );
+      return (
+        <ol>
+          {messages.map(item => (
+            <li key={item.id}>{item.text ?? "Message unavailable."}</li>
+          ))}
+        </ol>
+      );
+    }
+
+    render(<ChatFixture />);
+    expect(screen.getByText("Message unavailable.")).toBeInTheDocument();
+    expect(screen.getByText("Customer reply")).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,10 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { CustomerMessage, SubmitCustomerMessageRequest } from "@/lib/customer-chat/contracts";
+import type {
+  AcknowledgeRenderedCustomerMessageResponse,
+  CustomerMessage,
+  SubmitCustomerMessageRequest,
+} from "@/lib/customer-chat/contracts";
 import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
 import {
   CustomerMessageSubmissionCoordinator,
@@ -18,11 +22,15 @@ const accepted = {
   request_id: "request-accepted-1",
 };
 
-function message(id: string, direction: "INBOUND" | "OUTBOUND"): CustomerMessage {
+function message(
+  id: string,
+  direction: "INBOUND" | "OUTBOUND" | "SYSTEM",
+  text: string | null = `${id} text`,
+): CustomerMessage {
   return {
     id,
     direction,
-    text: `${id} text`,
+    text,
     language: "en",
     created_at: "2026-12-25T08:00:00Z",
     processing_state: null,
@@ -155,13 +163,11 @@ describe("customer chat frontend lifecycle boundaries", () => {
     });
   });
 
-  it("coalesces duplicate render acknowledgements and remembers success", async () => {
+  it("coalesces duplicate render acknowledgements and retains server DISPLAYED evidence", async () => {
     const queue = new CustomerMessageRenderAckQueue(() => "ack-key-1");
-    let finish!: () => void;
-    const acknowledge = vi.fn(
-      (_messageId: string, _idempotencyKey: string) =>
-        new Promise<void>((resolve) => { finish = resolve; }),
-    );
+    let finish!: (response: AcknowledgeRenderedCustomerMessageResponse) => void;
+    const pending = new Promise<AcknowledgeRenderedCustomerMessageResponse>((resolve) => { finish = resolve; });
+    const acknowledge = vi.fn(() => pending);
 
     const first = queue.acknowledgeRendered("outbound-1", acknowledge);
     const second = queue.acknowledgeRendered("outbound-1", acknowledge);
@@ -169,13 +175,20 @@ describe("customer chat frontend lifecycle boundaries", () => {
     await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
     expect(acknowledge).toHaveBeenCalledWith("outbound-1", "ack-key-1");
 
+    const displayed = {
+      message_id: "outbound-1",
+      status: "DISPLAYED" as const,
+      displayed_at: "2026-12-25T08:45:00Z",
+      request_id: "req_displayed",
+    };
     await act(async () => {
-      finish();
-      await first;
+      finish(displayed);
+      await expect(first).resolves.toEqual(displayed);
     });
 
     expect(queue.hasAcknowledged("outbound-1")).toBe(true);
-    await queue.acknowledgeRendered("outbound-1", acknowledge);
+    expect(queue.getAcknowledgement("outbound-1")).toEqual(displayed);
+    await expect(queue.acknowledgeRendered("outbound-1", acknowledge)).resolves.toEqual(displayed);
     expect(acknowledge).toHaveBeenCalledTimes(1);
   });
 
@@ -184,12 +197,21 @@ describe("customer chat frontend lifecycle boundaries", () => {
     const acknowledge = vi
       .fn()
       .mockRejectedValueOnce(new Error("temporary failure"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({
+        message_id: "outbound-2",
+        status: "DISPLAYED",
+        displayed_at: "2026-12-25T08:46:00Z",
+        request_id: "req_retry_ack",
+      });
 
     await expect(queue.acknowledgeRendered("outbound-2", acknowledge)).rejects.toThrow(
       "temporary failure",
     );
-    await queue.acknowledgeRendered("outbound-2", acknowledge);
+    await expect(queue.acknowledgeRendered("outbound-2", acknowledge)).resolves.toMatchObject({
+      message_id: "outbound-2",
+      status: "DISPLAYED",
+      displayed_at: "2026-12-25T08:46:00Z",
+    });
     expect(acknowledge).toHaveBeenNthCalledWith(1, "outbound-2", "ack-stable-key");
     expect(acknowledge).toHaveBeenNthCalledWith(2, "outbound-2", "ack-stable-key");
   });
@@ -207,6 +229,12 @@ describe("customer chat frontend lifecycle boundaries", () => {
         async (_conversationId, messageId, _idempotencyKey) => {
           outboundWasInDom = Boolean(screen.getByText("outbound-1 text"));
           acknowledged.push(messageId);
+          return {
+            message_id: messageId,
+            status: "DISPLAYED",
+            displayed_at: "2026-12-25T08:47:00Z",
+            request_id: "req_hook_ack",
+          };
         },
       );
       return (
@@ -224,7 +252,12 @@ describe("customer chat frontend lifecycle boundaries", () => {
 
   it("does not acknowledge stale messages when active and message conversations differ", async () => {
     const messages = [message("stale-outbound", "OUTBOUND")];
-    const acknowledge = vi.fn().mockResolvedValue(undefined);
+    const acknowledge = vi.fn().mockResolvedValue({
+      message_id: "stale-outbound",
+      status: "DISPLAYED",
+      displayed_at: "2026-12-25T08:48:00Z",
+      request_id: "req_stale",
+    });
 
     function ChatFixture() {
       useOutboundMessageRenderAcknowledgements(
