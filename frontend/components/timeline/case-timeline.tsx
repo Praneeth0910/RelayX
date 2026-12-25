@@ -68,7 +68,31 @@ function TimelineItem({ event }: Readonly<{ event: OperatorTimelineEvent }>) {
   );
 }
 
-export function CaseTimeline({ conversationId }: Readonly<{ conversationId: string }>) {
+export type TimelineLoader = (
+  conversationId: string,
+  cursor: string | null,
+  limit: number,
+) => Promise<OperatorConversationTimelineResponse>;
+
+const loadMockTimeline: TimelineLoader = (conversationId, cursor, limit) =>
+  getMockCaseTimeline(conversationId, false, cursor, limit);
+
+type CaseTimelineProps =
+  | {
+      conversationId: string;
+      loadTimeline?: TimelineLoader;
+      preview?: true;
+    }
+  | {
+      conversationId: string;
+      loadTimeline: TimelineLoader;
+      preview: false;
+    };
+
+export function CaseTimeline(props: Readonly<CaseTimelineProps>) {
+  const { conversationId } = props;
+  const preview = props.preview ?? true;
+  const loadTimeline = props.loadTimeline ?? loadMockTimeline;
   const [viewState, setViewState] = useState<TimelineViewState | null>(null);
 
   useEffect(() => {
@@ -76,7 +100,7 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
 
     // Key the result by conversationId. Until this request resolves, render a
     // loading state for the new key rather than briefly showing the old case.
-    void getMockCaseTimeline(conversationId, false, null, 3)
+    void loadTimeline(conversationId, null, 3)
       .then((result) => {
         if (active) {
           setViewState({
@@ -93,7 +117,9 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
             conversationId,
             timeline: null,
             loadingMore: false,
-            error: "The local timeline fixture could not be loaded.",
+            error: preview
+              ? "The local timeline fixture could not be loaded."
+              : "The case timeline could not be loaded. Try again.",
           });
         }
       });
@@ -101,7 +127,7 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
     return () => {
       active = false;
     };
-  }, [conversationId]);
+  }, [conversationId, loadTimeline]);
 
   const currentState =
     viewState?.conversationId === conversationId ? viewState : null;
@@ -118,12 +144,7 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
     setViewState({ ...currentState, loadingMore: true, error: null });
 
     try {
-      const next = await getMockCaseTimeline(
-        requestedConversationId,
-        false,
-        cursor,
-        3,
-      );
+      const next = await loadTimeline(requestedConversationId, cursor, 3);
       setViewState((previous) => {
         if (
           previous?.conversationId !== requestedConversationId ||
@@ -147,7 +168,9 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
           ? {
               ...previous,
               loadingMore: false,
-              error: "Older sample activity could not be loaded. Try again.",
+              error: preview
+                ? "Older sample activity could not be loaded. Try again."
+                : "Older case activity could not be loaded. Try again.",
             }
           : previous,
       );
@@ -165,7 +188,7 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
           <span className="case-panel__icon"><Clock3 size={17} aria-hidden="true" /></span>
           <div><span className="eyebrow">OPERATIONAL HISTORY</span><h2>Case timeline</h2></div>
         </div>
-        <Badge tone="neutral">Synthetic preview</Badge>
+        <Badge tone="neutral">{preview ? "Synthetic preview" : "Operational timeline"}</Badge>
       </div>
       <p className="panel-description">
         An accepted Action is not proof of delivery or final resolution.
@@ -180,16 +203,29 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
           <strong>{delivery}</strong>
         </div>
       </div>
-      <div className="case-timeline__disclosure" role="note">
-        <ShieldCheck size={14} aria-hidden="true" />
-        Local fixture only · no live TMS, message-delivery or audit query.
-      </div>
+      {preview ? (
+        <div className="case-timeline__disclosure" role="note">
+          <ShieldCheck size={14} aria-hidden="true" />
+          Local fixture only · no live TMS, message-delivery or audit query.
+        </div>
+      ) : null}
       {loading ? (
-        <LoadingState title="Loading sample timeline" description="Reading the local case fixture." />
+        <LoadingState
+          title={preview ? "Loading sample timeline" : "Loading case timeline"}
+          description={
+            preview
+              ? "Reading the local case fixture."
+              : "Reading the case history from the connected service."
+          }
+        />
       ) : error && !timeline ? (
         <ErrorState title="Timeline unavailable" description={error} />
       ) : !timeline || timeline.items.length === 0 ? (
-        <p className="muted-note">No timeline events are present in this sample case.</p>
+        <p className="muted-note">
+          {preview
+            ? "No timeline events are present in this sample case."
+            : "No timeline events are available for this case."}
+        </p>
       ) : (
         <>
           <ol className="case-timeline__list" aria-label="Case timeline entries">
@@ -210,8 +246,10 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
         </>
       )}
       <p className="case-timeline__audit-note">
-        Audit-only entries are available only to audit-authorized operators. This preview hides them.
-        The live API gates <code>AUDIT</code> rows on <code>audit:read</code>.
+        Audit-only entries are available only to operators with <code>audit:read</code>.
+        {preview
+          ? " This local preview hides them."
+          : " The connected service filters them for the authenticated operator."}
       </p>
     </Panel>
   );
