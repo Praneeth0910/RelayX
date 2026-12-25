@@ -1241,14 +1241,6 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
                 response_sha256="a" * 64,
             )
 
-    # The proposal turn must have moved the persisted conversation to
-    # AWAITING_CONFIRMATION before the customer confirmation is processed.
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, scenario.tenant_id)
-        conversation = session.get(Conversation, scenario.conversation_id)
-        assert conversation is not None
-        conversation.status = ConversationStatus.AWAITING_CONFIRMATION.value
-
     writer = FakeTenantWriter()
     trusted_context = SimpleNamespace(
         tenant_id=scenario.tenant_id,
@@ -1272,6 +1264,7 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
         dry_run=False,
         worker_id="evaluation-integration-worker",
     )
+    adapter.record_reattempt_proposal(trusted_context=trusted_context)
     request = ReattemptWriteRequest(date=date(2026, 12, 26), slot="afternoon")
 
     acknowledgement = adapter.dispatch_reattempt(
