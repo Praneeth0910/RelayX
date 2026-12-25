@@ -42,7 +42,7 @@
 - Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique tests.
 - Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by the contract merges.
 - No scheduler/worker/Compose service has been deployed or activated.
-- PRs #72–#75 are merged; the current open-PR search returned no open PRs at this checkpoint. Current accepted baseline is the exact `8893364e10cb489adfbc7ffc7b15ee052debe0e8` SHA.
+- PRs #72–#75 are merged. At the pre-reconciliation checkpoint there were no open PRs; the orchestrator's documentation-only reconciliation is now open as [PR #86](https://github.com/Praneeth0910/RelayX/pull/86), based on this exact accepted main SHA. No new implementation PR is open.
 
 ## Active coordination and dependency gates
 
