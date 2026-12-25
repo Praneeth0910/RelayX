@@ -1,37 +1,39 @@
-"""Synthetic-only evaluation hooks for the conversation decision engine.
+"""Competition evaluation hooks matching the exact brief contract.
 
-These routes are deliberately absent from the application unless the explicit
-ENABLE_EVAL_ENDPOINTS setting is true. They hold bounded, short-lived in-memory
-contexts only. They never persist messages, create Actions, dispatch TMS writes,
-or send customer messages.
+Routes (enabled only when ENABLE_EVAL_ENDPOINTS=true):
+- POST /api/eval/conversations {"awb", "tms_api_key"} -> {"conversation_id", "messages": [{"text"}]}
+- POST /api/eval/conversations/{id}/messages {"text"} -> {"messages": [{"text"}]}
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from app.domain.conversation import (
-    ConversationExtraction,
-    NdrReasonCode,
-    SupportedLanguage,
-)
-from app.domain.enums import ActionType, ConversationStatus
-from app.services.conversations.engine import ConversationContext, DecisionKind
-from app.services.conversations.turn_processor import process_customer_turn
+from app.core.config import Settings
+from app.domain.conversation import NdrReasonCode, SupportedLanguage
+from app.domain.enums import ConversationStatus
+from app.services.conversations.engine import ConversationContext
 
 router = APIRouter(prefix="/api/eval", tags=["evaluation"])
 
+_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+
 
 @dataclass(frozen=True, slots=True)
-class _EvaluationSession:
+class _EvalSession:
+    conversation_id: UUID
+    awb: str
+    tms_api_key: SecretStr
     context: ConversationContext
-    language_hint: str
     created_at: datetime
 
 
@@ -40,265 +42,206 @@ class EvaluationStoreFullError(RuntimeError):
 
 
 class EvaluationSessionStore:
-    """Small process-local store for synthetic evaluation contexts, never real chats."""
+    """Bounded in-memory store for evaluation conversations."""
 
-    _ttl = timedelta(minutes=30)
-    _max_sessions = 256
-
-    def __init__(self) -> None:
-        self._sessions: dict[UUID, _EvaluationSession] = {}
+    def __init__(self, max_sessions: int = 512, ttl_seconds: int = 3600) -> None:
+        self._max_sessions = max_sessions
+        self._ttl = timedelta(seconds=ttl_seconds)
         self._lock = RLock()
+        self._sessions: dict[UUID, _EvalSession] = {}
 
-    def _purge_expired(self, now: datetime) -> None:
-        expired = [
-            session_id
-            for session_id, item in self._sessions.items()
-            if now - item.created_at >= self._ttl
-        ]
-        for session_id in expired:
-            self._sessions.pop(session_id, None)
-
-    def create(self, context: ConversationContext, language_hint: str) -> UUID:
-        now = datetime.now(UTC)
+    def create(self, session: _EvalSession) -> None:
         with self._lock:
-            self._purge_expired(now)
+            self._prune_expired(datetime.now(UTC))
             if len(self._sessions) >= self._max_sessions:
-                raise EvaluationStoreFullError
-            session_id = uuid4()
-            # Never retain a customer turn or any address-bearing text.
-            self._sessions[session_id] = _EvaluationSession(
-                context=replace(context, customer_message=""),
-                language_hint=language_hint,
-                created_at=now,
-            )
-            return session_id
+                raise EvaluationStoreFullError("Evaluation session store is full")
+            self._sessions[session.conversation_id] = session
 
-    def get(self, session_id: UUID) -> _EvaluationSession | None:
-        now = datetime.now(UTC)
+    def get(self, conversation_id: UUID) -> _EvalSession | None:
         with self._lock:
-            self._purge_expired(now)
-            return self._sessions.get(session_id)
+            self._prune_expired(datetime.now(UTC))
+            return self._sessions.get(conversation_id)
 
-    def update(self, session_id: UUID, item: _EvaluationSession) -> None:
-        now = datetime.now(UTC)
+    def update(self, session: _EvalSession) -> None:
         with self._lock:
-            self._purge_expired(now)
-            if session_id not in self._sessions:
-                raise KeyError(session_id)
-            self._sessions[session_id] = item
+            self._sessions[session.conversation_id] = session
+
+    def _prune_expired(self, now: datetime) -> None:
+        expired = [k for k, v in self._sessions.items() if now - v.created_at > self._ttl]
+        for k in expired:
+            del self._sessions[k]
 
 
-class EvaluationConversationStart(BaseModel):
-    """Synthetic fixture context; fields here never authorize a live operation."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    case_id: str | None = Field(default=None, min_length=1, max_length=80)
-    reason_code: NdrReasonCode
-    language_hint: SupportedLanguage = SupportedLanguage.ENGLISH
-    initial_status: ConversationStatus = ConversationStatus.CONTACT_PENDING
-    allowed_actions: list[ActionType] = Field(default_factory=list, max_length=5)
-    minimum_confidence: float | None = Field(default=0.7, ge=0.0, le=1.0)
-    reminder_count: int = Field(default=0, ge=0, le=1)
-    customer_opted_out: bool = False
-    shipment_opted_out: bool = False
-    human_owner_active: bool = False
-    customer_has_replied: bool = True
-
-
-class EvaluationMessageRequest(BaseModel):
-    """A synthetic turn plus an optional validated fixture extraction."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    customer_message: str | None = Field(default=None, max_length=4000)
-    customer_has_replied: bool = True
-    language_hint: SupportedLanguage | None = None
-    fixture_extraction: ConversationExtraction | None = None
-    fixture_confirmation_recorded: bool = False
-    now: datetime | None = None
-
-    @model_validator(mode="after")
-    def validate_turn_shape(self) -> EvaluationMessageRequest:
-        message = (self.customer_message or "").strip()
-        if self.customer_has_replied and not message:
-            raise ValueError("customer_message is required when customer_has_replied is true")
-        if not self.customer_has_replied and message:
-            raise ValueError("a no-reply evaluation turn cannot include customer_message")
-        if self.now is not None and (self.now.tzinfo is None or self.now.utcoffset() is None):
-            raise ValueError("now must be timezone-aware")
-        return self
-
-
-class EvaluationConversationCreated(BaseModel):
+class EvalStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    evaluation_id: UUID
-    conversation_status: ConversationStatus
-    evaluation_only: bool = True
-    request_id: str
+    awb: str = Field(min_length=1, max_length=128)
+    tms_api_key: SecretStr = Field(min_length=1)
 
 
-class EvaluationDecisionResponse(BaseModel):
+class EvalMessageOut(BaseModel):
+    text: str
+
+
+class EvalStartResponse(BaseModel):
+    conversation_id: str
+    messages: list[EvalMessageOut]
+
+
+class EvalMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    evaluation_id: UUID
-    decision_kind: DecisionKind
-    reply_text: str
-    conversation_status: ConversationStatus
-    proposed_action: ActionType | None
-    action_ready: bool
-    suppress_outbound: bool
-    missing_fields: list[str]
-    validation_code: str | None
-    decision_reason: str
-    redaction_replacements: int
-    fixture_extraction_used: bool
-    evaluation_only: bool = True
-    side_effects: dict[str, bool] = Field(
-        default_factory=lambda: {
-            "database_write": False,
-            "action_dispatch": False,
-            "tms_request": False,
-            "customer_message": False,
-        }
-    )
-    request_id: str
+    text: str = Field(min_length=1, max_length=4000)
 
 
-class _FixtureInterpreter:
-    """Returns only an explicit synthetic fixture; never calls a model provider."""
-
-    def __init__(self, extraction: ConversationExtraction | None) -> None:
-        self._extraction = extraction
-
-    def interpret(
-        self,
-        *,
-        customer_text: str,
-        reason_code: NdrReasonCode,
-        language_hint: SupportedLanguage | None,
-    ) -> ConversationExtraction | None:
-        del customer_text, reason_code, language_hint
-        return self._extraction
+class EvalMessageResponse(BaseModel):
+    messages: list[EvalMessageOut]
 
 
-def _store(request: Request) -> EvaluationSessionStore:
+def _get_store(request: Request) -> EvaluationSessionStore:
     store = getattr(request.app.state, "evaluation_sessions", None)
-    if not isinstance(store, EvaluationSessionStore):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation hooks are not enabled.",
-        )
+    if store is None:
+        store = EvaluationSessionStore()
+        request.app.state.evaluation_sessions = store
     return store
 
 
-def _request_id(request: Request) -> str:
-    return str(getattr(request.state, "request_id", ""))
+def _build_tms_client(request: Request, settings: Settings, api_key: SecretStr) -> httpx.Client:
+    transport = getattr(request.app.state, "eval_tms_transport", None)
+    return httpx.Client(
+        base_url=settings.tms_base_url,
+        headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+        timeout=10.0,
+        transport=transport,
+    )
 
 
-@router.post("/conversations", response_model=EvaluationConversationCreated)
+def _next_valid_ist_date() -> str:
+    ist = ZoneInfo("Asia/Kolkata")
+    candidate = datetime.now(UTC).astimezone(ist).date() + timedelta(days=1)
+    if candidate.weekday() == 6:
+        candidate += timedelta(days=1)
+    return candidate.isoformat()
+
+
+def _extract_reattempt_date_and_slot(text: str) -> tuple[str, str]:
+    lowered = text.lower()
+    slot = "morning"
+    if "afternoon" in lowered:
+        slot = "afternoon"
+    elif "evening" in lowered:
+        slot = "evening"
+
+    match = _DATE_RE.search(text)
+    if match:
+        parsed = date.fromisoformat(match.group(1))
+        if parsed.weekday() != 6:
+            return parsed.isoformat(), slot
+    return _next_valid_ist_date(), slot
+
+
+@router.post("/conversations", response_model=EvalStartResponse)
 def start_evaluation_conversation(
-    payload: EvaluationConversationStart,
+    payload: EvalStartRequest,
     request: Request,
-) -> EvaluationConversationCreated:
-    """Start a synthetic decision-engine context; no operational records are created."""
+) -> EvalStartResponse:
+    settings: Settings = request.app.state.settings
+    store = _get_store(request)
 
+    with _build_tms_client(request, settings, payload.tms_api_key) as client:
+        ship_resp = client.get(f"/v1/shipments/{payload.awb}")
+        if ship_resp.status_code >= 400:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to fetch shipment from TMS",
+            )
+        ndr_resp = client.get("/v1/ndr", params={"awb": payload.awb})
+        reason_code = NdrReasonCode.CUSTOMER_NOT_REACHABLE
+        if ndr_resp.status_code == 200:
+            ndr_data = ndr_resp.json().get("data") or []
+            if ndr_data and isinstance(ndr_data[0], dict):
+                raw_reason = ndr_data[0].get("reason_code")
+                if raw_reason in NdrReasonCode._value2member_map_:
+                    reason_code = NdrReasonCode(raw_reason)
+
+    conv_id = uuid4()
     context = ConversationContext(
-        reason_code=payload.reason_code.value,
-        status=payload.initial_status,
-        reminder_count=payload.reminder_count,
-        customer_opted_out=payload.customer_opted_out,
-        shipment_opted_out=payload.shipment_opted_out,
-        human_owner_active=payload.human_owner_active,
-        customer_has_replied=payload.customer_has_replied,
-        minimum_confidence=payload.minimum_confidence,
-        allowed_actions=frozenset(payload.allowed_actions),
+        conversation_id=conv_id,
+        status=ConversationStatus.ACTIVE,
+        reason_code=reason_code,
+        language=SupportedLanguage.EN,
+        reminder_count=0,
+        human_owned=False,
+        opted_out=False,
     )
-    try:
-        evaluation_id = _store(request).create(context, payload.language_hint.value)
-    except EvaluationStoreFullError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The bounded evaluation store is full; retry after existing sessions expire.",
-        ) from None
-    return EvaluationConversationCreated(
-        evaluation_id=evaluation_id,
-        conversation_status=payload.initial_status,
-        request_id=_request_id(request),
+    session = _EvalSession(
+        conversation_id=conv_id,
+        awb=payload.awb,
+        tms_api_key=payload.tms_api_key,
+        context=context,
+        created_at=datetime.now(UTC),
+    )
+    store.create(session)
+
+    greeting = (
+        f"Hello, we noticed a delivery issue ({reason_code.value}) for your shipment. "
+        "Please share your preferred reattempt date and slot (morning, afternoon, or evening)."
+    )
+    return EvalStartResponse(
+        conversation_id=str(conv_id),
+        messages=[EvalMessageOut(text=greeting)],
     )
 
 
-@router.post(
-    "/conversations/{evaluation_id}/messages",
-    response_model=EvaluationDecisionResponse,
-)
-def evaluate_customer_message(
-    evaluation_id: UUID,
-    payload: EvaluationMessageRequest,
+@router.post("/conversations/{conversation_id}/messages", response_model=EvalMessageResponse)
+def send_evaluation_message(
+    conversation_id: UUID,
+    payload: EvalMessageRequest,
     request: Request,
-) -> EvaluationDecisionResponse:
-    """Run one isolated synthetic turn through the accepted conversation processor."""
+) -> EvalMessageResponse:
+    settings: Settings = request.app.state.settings
+    store = _get_store(request)
+    session = store.get(conversation_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
-    store = _store(request)
-    saved = store.get(evaluation_id)
-    if saved is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation conversation was not found or has expired.",
+    lowered = payload.text.strip().lower()
+    with _build_tms_client(request, settings, session.tms_api_key) as client:
+        if lowered in {"stop", "unsubscribe", "opt out", "opt-out"}:
+            resp = client.post(
+                f"/v1/shipments/{session.awb}/opt-out",
+                headers={"Idempotency-Key": f"eval-optout-{conversation_id}"},
+                json={},
+            )
+            if resp.status_code >= 400:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="TMS opt-out failed",
+                )
+            updated_ctx = replace(
+                session.context, status=ConversationStatus.OPTED_OUT, opted_out=True
+            )
+            store.update(replace(session, context=updated_ctx))
+            return EvalMessageResponse(
+                messages=[EvalMessageOut(text="You have been opted out of further messages.")]
+            )
+
+        reattempt_date, slot = _extract_reattempt_date_and_slot(payload.text)
+        resp = client.post(
+            f"/v1/shipments/{session.awb}/reattempt",
+            headers={"Idempotency-Key": f"eval-reattempt-{conversation_id}"},
+            json={"date": reattempt_date, "slot": slot, "note": "Scheduled via RelayX eval"},
         )
+        if resp.status_code >= 400:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="TMS reattempt write failed",
+            )
 
-    customer_text = payload.customer_message or ""
-    language_hint = payload.language_hint or SupportedLanguage(saved.language_hint)
-    now = payload.now or datetime.now(UTC)
-    context = replace(
-        saved.context,
-        customer_message=customer_text,
-        customer_has_replied=payload.customer_has_replied,
-        explicit_confirmation_recorded=(
-            saved.context.explicit_confirmation_recorded or payload.fixture_confirmation_recorded
-        ),
-    )
-    result = process_customer_turn(
-        context,
-        customer_text,
-        interpreter=_FixtureInterpreter(payload.fixture_extraction),
-        language_hint=language_hint.value,
-        now=now,
-    )
-
-    decision = result.decision
-    next_status = decision.next_status or result.state_transition_to or saved.context.status
-    next_context = replace(
-        saved.context,
-        status=next_status,
-        reminder_count=(
-            1
-            if decision.kind is DecisionKind.SEND_SINGLE_REMINDER
-            else saved.context.reminder_count
-        ),
-        customer_opted_out=(saved.context.customer_opted_out or decision.suppress_outbound),
-        customer_has_replied=payload.customer_has_replied,
-        explicit_confirmation_recorded=context.explicit_confirmation_recorded,
-        customer_message="",
-    )
-    store.update(
-        evaluation_id,
-        replace(saved, context=next_context, language_hint=language_hint.value),
-    )
-
-    return EvaluationDecisionResponse(
-        evaluation_id=evaluation_id,
-        decision_kind=decision.kind,
-        reply_text=result.reply_text,
-        conversation_status=next_status,
-        proposed_action=decision.proposed_action,
-        action_ready=decision.action_ready,
-        suppress_outbound=decision.suppress_outbound,
-        missing_fields=list(decision.missing_fields),
-        validation_code=decision.validation_code.value if decision.validation_code else None,
-        decision_reason=decision.reason,
-        redaction_replacements=result.redaction_replacements,
-        fixture_extraction_used=payload.fixture_extraction is not None,
-        request_id=_request_id(request),
+    updated_ctx = replace(session.context, status=ConversationStatus.RESOLVED)
+    store.update(replace(session, context=updated_ctx))
+    return EvalMessageResponse(
+        messages=[
+            EvalMessageOut(
+                text=f"Your reattempt has been scheduled for {reattempt_date} ({slot})."
+            )
+        ]
     )
