@@ -6,10 +6,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CustomerSessionExchangeRequest(BaseModel):
@@ -87,13 +86,15 @@ class CustomerMessageView(BaseModel):
     text: str | None
     language: SupportedLanguage | None
     created_at: datetime
-    processing_state: Literal[
-        "PROVIDER_ACCEPTED",
-        "PROVIDER_REJECTED",
-        "UNKNOWN",
+    display_state: Literal[
+        "NOT_APPLICABLE",
+        "QUEUED",
+        "CLAIMED",
+        "DISPLAYED",
         "SUPPRESSED",
+        "UNKNOWN_OUTCOME",
+        "FAILED",
     ] | None = None
-    display_state: Literal["NOT_APPLICABLE", "QUEUED", "CLAIMED", "DISPLAYED", "SUPPRESSED"] | None = None
     displayed_at: datetime | None = None
 
 
