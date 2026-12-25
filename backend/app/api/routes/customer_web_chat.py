@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, Cookie, Header, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.domain.customer_chat_contracts import CustomerGrantExchangeResult, CustomerSessionProvider
+from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
     CustomerChatErrorResponse,
     CustomerConversationResponse,
