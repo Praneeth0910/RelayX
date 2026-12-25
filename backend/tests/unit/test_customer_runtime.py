@@ -1,7 +1,6 @@
 """Tests for fail-closed customer-chat provider composition."""
 
 import pytest
-from sqlalchemy import create_engine
 
 from app.db.customer_runtime import (
     CustomerChatKeyProviders,
@@ -14,6 +13,7 @@ from app.db.customer_sessions import (
     PostgresCustomerSessionProvider,
 )
 from app.services.customer_chat import CustomerChatService, CustomerHmacKeyMaterial
+from sqlalchemy import create_engine
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 
