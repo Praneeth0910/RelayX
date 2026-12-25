@@ -1,3 +1,46 @@
+# LIVE PHASE 5 CHECKPOINT — 2026-12-25
+
+> This checkpoint is authoritative and supersedes the older Phase 5 snapshots retained below. Refresh the branch ref before every further assignment or release claim.
+
+## Exact repository baseline
+
+- Shared integration branch: `phase/5-e2e-vertical-slice`
+- Verified tip at this checkpoint: `35c68d42c2e79785b1b0a2450cb75a89a0f507e0`
+- Current `main`: `8ab74649b34c27448a071781882f9f34257149c3`
+- Branch comparison: **126 commits ahead / 4 behind**; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
+- Phase 5: **HOLD / NOT ACCEPTED**. No consolidated Phase 5 PR exists. No merge or production activation is authorized.
+
+## Exact-head CI evidence
+
+Both backend workflows ran against exactly `35c68d42c2e79785b1b0a2450cb75a89a0f507e0`:
+
+- P1 PostgreSQL [run 51761657264](https://github.com/Praneeth0910/RelayX/actions/runs/51761657264): compile PASS; Ruff lint FAIL with `I001` in `backend/tests/unit/test_evaluation_routes.py:3`; Ruff format, PostgreSQL migration, idempotence, head verification and pytest were skipped.
+- P2 TMS [run 51761657254](https://github.com/Praneeth0910/RelayX/actions/runs/51761657254): compile PASS; same Ruff lint failure; Ruff format and TMS tests were skipped.
+- No P0 or Frontend Validation run is recorded on this exact SHA. The last green runs are P0 [51759676327](https://github.com/Praneeth0910/RelayX/actions/runs/51759676327) and Frontend [51759676329](https://github.com/Praneeth0910/RelayX/actions/runs/51759676329), both on `d153def4f52df8742da04345a0eb973d43024003`.
+- Comparing `d153def4...` to `35c68d4...` shows 13 commits ahead, 0 behind, with no frontend paths changed. This preserves the prior frontend baseline but is not final exact-SHA acceptance.
+- The latest failed lint is in FORGE-owned `backend/tests/unit/test_evaluation_routes.py`; the most recent import-order attempt still places FastAPI's TestClient import before `httpx`. FORGE must use configured Ruff autofix, inspect its diff, run full lint + format and then rerun P1/P2. No tests or migration result can be inferred from the skipped stages.
+
+## Workstream and runtime state
+
+- **FORGE:** the earlier customer-chat fake, UTC expiry, TestClient tuple handling and RedactedText provenance test corrections are in the shared tree. Current P1/P2 are blocked at Ruff before tests. FORGE owns application/API/service/evaluation/dispatch paths and backend unit/contract/safety tests.
+- **SENTINEL:** migration/model groundwork exists, including customer-chat grant/session/suppression/idempotency schema and display lifecycle fields. Concrete PostgreSQL-backed `CustomerSessionProvider` and `CustomerChatPersistence`, transaction-owned Message+Idempotency+Outbox acceptance, permanent CustomerReference-scoped STOP/send locking and both PostgreSQL race outcomes remain unproven/not present in the latest reported runtime tree. SENTINEL owns DB/platform/migration and PostgreSQL integration tests.
+- **PIXEL:** frontend is unchanged from the last green responsive baseline and remains LOCAL MOCK/synthetic. Keep it disconnected until FORGE/SENTINEL verify and mount the provider-backed customer API; then rerun all frontend checks on the final integrated SHA.
+- Customer web-chat router remains intentionally unmounted/fail-closed until the concrete providers are configured and tested. No in-memory production fallback is allowed.
+
+## Execution order and acceptance gates
+
+1. FORGE: run `ruff check --fix --config backend/pyproject.toml backend/tests/unit/test_evaluation_routes.py`; inspect the exact diff; pass full Ruff lint and format; rerun focused and full tests plus exact-head P1/P2.
+2. SENTINEL in parallel on DB-owned paths: implement concrete forced-RLS grant/session/CSRF and customer-chat persistence providers; prove atomic acceptance/idempotency/outbox; permanent cross-shipment STOP and queued cancellation; shared CustomerReference-first STOP/send claim lock; both commit orderings; authenticated persisted render ACK; append-only PII-minimal timeline.
+3. FORGE integrates against SENTINEL's published method signatures and transaction boundary; mount the router only after provider-backed wiring and PostgreSQL integration pass.
+4. PIXEL integrates only against verified API contracts; retain truthful lifecycle semantics and run responsive browser validation on the same final SHA.
+5. Require P0, P1/PostgreSQL, P2/TMS, frontend and aggregate required gate to pass on one exact SHA. PostgreSQL test lane must execute with zero DB-service skips.
+6. Experiment A (lost response after TMS commit, same-key replay and authoritative GET), 300-conversation evaluation and PII/address-redaction assessment remain explicit gates. Do not enable ambiguous retries, production writes or real customer messaging without owner acceptance.
+7. Keep one shared branch, exclusive path ownership, no agent PRs, no self-merges, no direct `main` changes. One consolidated PR follows independent architecture/security/DB review; owner retains final approval and merge authority.
+
+Branch protection remains a governance blocker: branch API reports `protected=false`, repository rulesets query returned empty, and the connected integration cannot read the traditional protection endpoint (403). Owner must configure and verify required PR review, required aggregate status check and restrictions on direct pushes in GitHub Settings.
+
+---
+
 # RelayX — Current Engineering Status
 
 **Last updated:** 2026-12-25 (Phase 5 integration checkpoint after PR #101 merge)
