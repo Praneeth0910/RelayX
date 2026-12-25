@@ -1,9 +1,10 @@
 """External response schemas for the foundation API."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class HealthResponse(BaseModel):
@@ -77,7 +78,7 @@ class OperatorOwnershipErrorDetail(BaseModel):
     message: str
     retryable: bool
     request_id: str
-    field_errors: list[dict[str, str]] = []
+    field_errors: list[dict[str, str]] = Field(default_factory=list)
 
 
 class OperatorOwnershipErrorResponse(BaseModel):
@@ -87,10 +88,18 @@ class OperatorOwnershipErrorResponse(BaseModel):
 class OperatorTakeoverRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    reason: str
+    reason: Literal[
+        "CUSTOMER_REQUEST",
+        "NO_REPLY",
+        "LOW_CONFIDENCE",
+        "REPEATED_TMS_FAILURE",
+        "COMPLAINT_OR_ABUSE",
+        "COMPLEX_CASE",
+        "OTHER",
+    ]
 
 
 class OperatorReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    reason: str
+    reason: Literal["OPERATOR_RELEASED"]
