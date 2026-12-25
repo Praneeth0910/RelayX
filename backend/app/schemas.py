@@ -238,3 +238,45 @@ class OperatorConversationDetailResponse(BaseModel):
     actions: list[OperatorConversationDetailActionRead]
     actions_truncated: bool
     request_id: str
+
+
+class OperatorTimelineEventRead(BaseModel):
+    """Stable timeline event projection with allowlisted redacted details."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    source: Literal["TMS", "RELAYX", "AUDIT"]
+    event_type: str
+    title: str
+    action_id: UUID | None
+    occurred_at: datetime
+    observed_at: datetime
+    details: dict[str, str | int]
+
+
+class OperatorConversationTimelineResponse(BaseModel):
+    """Conversation timeline with a conservative, evidence-backed progress label."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: UUID
+    progress_status: Literal[
+        "CONTACTED",
+        "RECOVERY_SECURED",
+        "RESOLVED",
+        "RESCUED",
+        "NOT_YET_KNOWN",
+    ]
+    progress_label: Literal[
+        "Contacted",
+        "Recovery secured",
+        "Resolved",
+        "Rescued",
+        "Not yet known",
+    ]
+    items: list[OperatorTimelineEventRead]
+    limit: int
+    next_cursor: str | None
+    has_more: bool
+    request_id: str
