@@ -300,7 +300,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0015_customer_action_keys"
+    assert revision == "0016_proposal_request_id"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
