@@ -26,6 +26,9 @@ REASON_CODES = frozenset(
         "COD_NOT_READY",
     }
 )
+SAFE_LANGUAGES = frozenset({"en", "hinglish", "hi", "ta"})
+SAFE_PAYMENT_MODES = frozenset({"COD", "PREPAID"})
+SAFE_ATTEMPT_NUMBERS = frozenset(range(1, 11))
 ACTIONS = frozenset(
     {
         "reattempt",
@@ -104,6 +107,45 @@ def _read_predictions(path: Path) -> list[dict[str, Any]]:
 
 def _distribution(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
     counts = Counter(str(row.get(key) if row.get(key) is not None else "null") for row in rows)
+    return dict(sorted(counts.items()))
+
+
+def _safe_category_distribution(
+    rows: list[dict[str, Any]],
+    key: str,
+    allowed_values: frozenset[str],
+) -> dict[str, int]:
+    """Count only fixed category labels; never echo untrusted dimension values."""
+    allowed_by_normalized = {value.casefold(): value for value in allowed_values}
+    counts: Counter[str] = Counter()
+    for row in rows:
+        value = row.get(key)
+        if value is None or value == "":
+            label = "__missing__"
+        elif isinstance(value, str):
+            label = allowed_by_normalized.get(value.strip().casefold(), "__unsupported__")
+        else:
+            label = "__unsupported__"
+        counts[label] += 1
+    return dict(sorted(counts.items()))
+
+
+def _safe_integer_distribution(
+    rows: list[dict[str, Any]],
+    key: str,
+    allowed_values: frozenset[int],
+) -> dict[str, int]:
+    """Count bounded integer buckets without stringifying arbitrary source values."""
+    counts: Counter[str] = Counter()
+    for row in rows:
+        value = row.get(key)
+        if value is None:
+            label = "__missing__"
+        elif type(value) is int and value in allowed_values:
+            label = str(value)
+        else:
+            label = "__unsupported__"
+        counts[label] += 1
     return dict(sorted(counts.items()))
 
 
@@ -193,12 +235,19 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
         for row in conversations
     )
     preferred_languages = [
-        {"preferred_language": (row.get("customer") or {}).get("preferred_language")} for row in ndr
+        {
+            "preferred_language": (
+                row["customer"].get("preferred_language")
+                if isinstance(row.get("customer"), dict)
+                else None
+            )
+        }
+        for row in ndr
     ]
-    conversation_reason_counts = _distribution(conversations, "reason_code")
-    unsupported_reason_codes = {
-        key: value for key, value in conversation_reason_counts.items() if key not in REASON_CODES
-    }
+    ndr_reason_counts = _safe_category_distribution(ndr, "reason_code", REASON_CODES)
+    conversation_reason_counts = _safe_category_distribution(
+        conversations, "reason_code", REASON_CODES
+    )
     turn_counts = [len(row["customer_turns"]) for row in conversations]
     return {
         "pack": "Dellivery NDR rescue pilot pack v1.1",
@@ -212,20 +261,36 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             "records": len(ndr),
             "unique_ndr_ids": len({row["ndr_id"] for row in ndr}),
             "unique_awbs": len({row["awb"] for row in ndr}),
-            "brands": _distribution(ndr, "brand"),
-            "reason_codes": _distribution(ndr, "reason_code"),
-            "payment_modes": _distribution(ndr, "payment_mode"),
-            "attempt_numbers": _distribution(ndr, "attempt_no"),
-            "preferred_languages": _distribution(preferred_languages, "preferred_language"),
+            "distinct_brand_count": len(
+                {
+                    row["brand"].strip().casefold()
+                    for row in ndr
+                    if isinstance(row.get("brand"), str) and row["brand"].strip()
+                }
+            ),
+            "reason_codes": ndr_reason_counts,
+            "payment_modes": _safe_category_distribution(
+                ndr, "payment_mode", SAFE_PAYMENT_MODES
+            ),
+            "attempt_numbers": _safe_integer_distribution(
+                ndr, "attempt_no", SAFE_ATTEMPT_NUMBERS
+            ),
+            "preferred_languages": _safe_category_distribution(
+                preferred_languages, "preferred_language", SAFE_LANGUAGES
+            ),
         },
         "conversations": {
             "records": len(conversations),
-            "languages": _distribution(conversations, "language"),
+            "languages": _safe_category_distribution(
+                conversations, "language", SAFE_LANGUAGES
+            ),
             "reason_codes": conversation_reason_counts,
             "canonical_reason_codes": {
                 reason: conversation_reason_counts.get(reason, 0) for reason in sorted(REASON_CODES)
             },
-            "unsupported_reason_codes": unsupported_reason_codes,
+            "unsupported_reason_code_records": conversation_reason_counts.get(
+                "__unsupported__", 0
+            ),
             "total_customer_turns": sum(turn_counts),
             "turn_count_distribution": _distribution(
                 [{"turn_count": count} for count in turn_counts], "turn_count"
@@ -241,6 +306,7 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             "customer_turns_in_report": False,
             "addresses_or_contact_details_in_report": False,
             "source_identifiers_in_report": False,
+            "untrusted_dimension_values_in_report": False,
             "case_level_failures_use_sequential_case_numbers": True,
         },
     }
