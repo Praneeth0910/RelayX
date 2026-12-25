@@ -21,11 +21,10 @@ function formatTime(value:string):string {
   if(Number.isNaN(date.getTime())) return "Time unavailable";
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
-function stateLabel(message:CustomerMessage):string {
-  if(message.processing_state==="ACCEPTED_FOR_PROCESSING") return "Accepted for processing · preview";
+function stateLabel(message:CustomerMessage,queuedMessageId:string|null):string {
+  if(message.id===queuedMessageId) return "Queued · preview";
   if(message.processing_state==="SUPPRESSED") return "Suppressed";
-  if(message.processing_state==="UNKNOWN") return "Status not yet known";
-  return "Synthetic preview message";
+  return "Delivery status not yet known";
 }
 
 export default function CustomerChatPage(){
@@ -37,6 +36,7 @@ export default function CustomerChatPage(){
   const [sending,setSending]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
+  const [queuedMessageId,setQueuedMessageId]=useState<string|null>(null);
 
   useEffect(()=>{
     let mounted=true;
@@ -54,7 +54,8 @@ export default function CustomerChatPage(){
     if(!data || !text.trim() || sending || optedOut)return;
     setSending(true);setError(null);setNotice(null);
     try{
-      const result=await postMockCustomerMessage({text:text.trim(),client_message_id:crypto.randomUUID()});
+      const result=await postMockCustomerMessage({text:text.trim()},crypto.randomUUID());
+      setQueuedMessageId(result.message_id);
       setData(await getMockCustomerConversation());
       if(clearDraft)setDraft("");
       if(result.conversation.status==="OPTED_OUT"){
@@ -98,7 +99,7 @@ export default function CustomerChatPage(){
               <p>{message.text}</p>
               <div className="customer-chat-message__meta">
                 <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                <span>{message.direction==="INBOUND"?stateLabel(message):"Preview"}</span>
+                <span>{message.direction==="INBOUND"?stateLabel(message,queuedMessageId):"Preview"}</span>
               </div>
             </article>
           </li>)}

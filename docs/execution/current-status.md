@@ -2,18 +2,21 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `41f3446652e0cd2fc34679aee08a36392bedbd12` (PR #91 merge commit; PR #92 Phase 4 integration-readiness report is also merged).
+**Accepted main:** `0619a385b58ae21515d5c1978909ef940749646a` (PR #95 merge; latest accepted baseline for Phase 5).
+**Active integration branch:** `phase/5-e2e-vertical-slice` — latest checkpoint `157e6dc68f0f73d677a282d005f876d379ad592b` (3 commits ahead / 0 behind base).
 
+This status document contains historical phase notes below. The current checkpoint and governance sections supersede older snapshots wherever they conflict.
 
+## Latest checkpoint — Phase 5 implementation started (2026-12-25)
 
-## Latest checkpoint — 2026-12-25, PR #91 and PR #92 merged
-
-- **Accepted main:** 41f3446652e0cd2fc34679aee08a36392bedbd12. PR #92 merged first at dc2d348cc082b8095fe2984569dee1eaf566e022; PR #91 then merged at 41f3446652e0cd2fc34679aee08a36392bedbd12. No open PRs were visible at this checkpoint.
-- **PIXEL M2 is delivered and browser-validated:** PR #89 merged the synthetic-only operator conversation workspace; PR #90 corrected the duplicated AWB locator; PR #91 corrected the remaining strict selectors and narrow-screen topbar layout. Exact tested head: 200333a64fff962078de9e17d6e340e6cedc86a0. Frontend Validation #51741649354 passed dependency audit, lint, typecheck, unit/component tests, production build and desktop/tablet/mobile Playwright. Stable aggregate RelayX gate #51741649327 also passed. M2 remains disconnected and synthetic; this does not authorize live API/session integration or Phase 6 completion.
-- **Phase 4 readiness report:** documentation-only PR #92 merged at dc2d348cc082b8095fe2984569dee1eaf566e022. It records the cross-contract dependency matrix and owner decision register. It does not accept any of the four contracts.
-- **Specialist revision branches compared with current main:** IDENTITY 2 ahead / 46 behind (six paths, including five already-merged role prompts); MESSAGING 1 ahead / 45 behind (one contract path); RECEIPTS 3 ahead / 16 behind (seven added synthetic edge fixtures, README and contract); INSIGHTS 1 ahead / 45 behind (one contract path). These remain unmerged proposal revisions.
-- **Review responses:** no agent-authored dispositions were visible in canonical PR discussions #72–#75 or in FORGE #27 / SENTINEL #30 / PHASE4-COORD #80 at this checkpoint. Branch commits are not substitutes for source-backed review acknowledgement.
-- **Remaining boundary:** all four contract proposals remain PROPOSED. No customer grant/BFF/session, message-delivery worker, provider callback/ledger, schema migration, timeline/metrics runtime or external side effect is authorized by these documentation and frontend merges.
+- **Owner decisions:** IDENTITY #72, MESSAGING #73, RECEIPTS #74 and INSIGHTS #75 are explicitly owner-approved design inputs. This supersedes the earlier PROPOSED / NOT READY disposition. The findings in the review threads remain implementation constraints.
+- **FORGE initial backend increment:** `backend/app/api/routes/evaluation.py`, conditional registration/error handling in `backend/app/main.py`, and `backend/tests/unit/test_evaluation_routes.py`. Evaluation routes are mounted only when `enable_eval_endpoints=true`; they use a bounded in-memory synthetic session store and do not write to the database, create Actions, dispatch TMS, or send customer messages.
+- **PIXEL initial customer-chat increment:** `frontend/app/(customer)/chat/page.tsx`, customer-chat contracts and explicit in-memory mock adapter, plus unit and Playwright tests. The page clearly identifies itself as a local synthetic mock. It is not connected to the backend and does not send real messages or perform TMS operations.
+- **SENTINEL:** no SENTINEL-owned persistence/migration/RLS files are included in the latest branch diff. Its authorized Phase 5 database work is the critical dependency for real customer sessions, message idempotency, permanent STOP suppression/linearization and timeline persistence.
+- **Branch/PR:** shared branch `phase/5-e2e-vertical-slice` is 3 commits ahead / 0 behind `0619a385...`; one consolidated Phase 5 PR only after the complete slice and exact-head validation. No Phase 5 PR is open.
+- **Validation:** latest head `157e6dc68f0f73d677a282d005f876d379ad592b` has no GitHub commit statuses or check runs at this checkpoint. Code presence is not evidence of passing tests. Record exact commands, exit codes, test counts and CI URLs before marking any component validated.
+- **Retry gate:** no retry loop, retry policy or TMS write-client/recovery change until Experiment A proves same-key/same-payload deduplication with exactly one synthetic shipment, the upstream success-before-drop, and authoritative shipment GET; owner must review and accept the evidence.
+- **STOP/scope gates:** STOP-01..STOP-10 remain blocking. Synthetic data only. External WhatsApp/Telegram/provider receipt callbacks and receipt ledger are deferred. No live customer messages, production data or production TMS writes.
 
 ## At a glance — accepted-main checkpoint
 
@@ -36,52 +39,46 @@
 | SENTINEL — P7 deployment/observability boundaries | DOCUMENTATION ACCEPTED / MERGED; IMPLEMENTATION NOT STARTED | PR #63 merged at `ca23580a8255a4241c248e6b6fe4cafe5cffd9aa`. Design only; no scheduler, worker, Compose service or provider activation. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge npm ci, audit, lint, typecheck, 9 unit tests, production build and 18 Playwright tests passed. Disconnected foundation only. |
 | PIXEL M2 — synthetic operator conversation workspace | ACCEPTED / MERGED; BROWSER QA GREEN | PR #89 implementation, PR #90 and #91 Playwright corrections; exact-head Frontend Validation #51741649354 and stable aggregate gate #51741649327 passed. Synthetic/disconnected only; no live API/session integration. |
-| IDENTITY — customer access/session contract | MERGED — PROPOSED | PR #72; customer-grant and operator BFF/session design only. Owner decisions and cross-review pending; no grant/session implementation. |
-| MESSAGING — message delivery/idempotency/consent contract | MERGED — PROPOSED | PR #73; message idempotency, outbox, consent and delivery lifecycle proposal only. Persistence/API/worker behavior not implemented. |
-| RECEIPTS — provider receipt contract | MERGED — PROPOSED | PR #74; provider receipt proposal plus eight synthetic offline fixtures. No callback endpoint, delivery ledger or live webhook. |
-| INSIGHTS — timeline/metrics contract | MERGED — PROPOSED | PR #75; timeline source and metric denominator proposal only. Timeline and metric endpoints are not implemented. |
-| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core/operator APIs and PRs #68–#69 accepted. Integration-readiness report PR #92 is merged (documentation only). Contract proposals #72–#75 remain PROPOSED pending specialist review and owner decisions; no customer grants/session, message delivery, provider receipt, timeline or metrics runtime is accepted. |
-| Phase 5 — end-to-end orchestration | NOT STARTED | Requires accepted conversation reads, consent/message/provider boundaries and end-to-end evidence. |
+| IDENTITY — customer access/session contract | OWNER-APPROVED DESIGN INPUT | PR #72; owner-approved design. Phase 5 uses the narrower one-time link/session decision in #96; runtime grant/session work remains in progress. |
+| MESSAGING — message delivery/idempotency/consent contract | OWNER-APPROVED DESIGN INPUT | PR #73; owner-approved design. Phase 5 applies 24h message idempotency, customer-wide permanent STOP and the own-web-chat scope; persistence/runtime is pending. |
+| RECEIPTS — provider receipt contract | OWNER-APPROVED DESIGN INPUT; DEFERRED IN PHASE 5 | PR #74; approved design. External provider callbacks, receipt ledger and webhook integrations remain out of Phase 5 scope. |
+| INSIGHTS — timeline/metrics contract | OWNER-APPROVED DESIGN INPUT | PR #75; approved design. Phase 5 implements only the event persistence/read path and metric definitions needed for the vertical slice; SENTINEL/FORGE work is pending. |
+| Phase 4 — conversation and operator integration | CORE ACCEPTED; CONTRACT SET OWNER-APPROVED | Core/operator APIs #68–#69 accepted. The four design inputs #72–#75 are owner-approved; runtime capabilities are implemented only through the separately gated Phase 5 slice. |
+| Phase 5 — end-to-end orchestration | IN PROGRESS — INITIAL FORGE/PIXEL COMMITS | Shared branch is 3 ahead / 0 behind base. Evaluation-only backend routes and mock-backed customer chat/tests are present; SENTINEL persistence, live API integration and exact-head CI remain outstanding. |
 | Phase 6 — operations console | INCOMPLETE | PIXEL M1 and synthetic-only M2 workspace are merged; M2's exact-head frontend validation and desktop/tablet/mobile Playwright passed. Live API/session integration, broader console scope and Phase 6 acceptance remain outstanding. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
 | Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
-| Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or performed. |
+| Live TMS experiments | EXPERIMENT A ONLY; NOT RUN / BLOCKED ON LOCAL PREREQUISITES | Exactly one synthetic shipment is authorized for the dedup proof; B/C are not authorized. No TMS retry code before owner acceptance of Experiment A evidence. |
 
 ## Current governance and safety gates
 
-- The stable required PR workflow is present on main and passed its exact PR-head matrix in earlier accepted PRs. Owner enforcement of that check on `main` remains a separate repository-settings action.
-- The last recorded branch-protection inspection reported `main.protected=false`. A fresh protection read was denied by the GitHub integration (403), so the present enforcement state is **not independently reverified in this update**. Owner should verify the `main` ruleset and require exactly `RelayX / required-pr-gate`, with the chosen PR/review rules and force-push/deletion restrictions.
-- Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique tests.
-- Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by the contract merges.
-- No scheduler/worker/Compose service has been deployed or activated.
-- PRs #72–#75 are merged as **PROPOSED** contracts. Canonical docs PRs #86–#88, PIXEL M2 PRs #89–#91 and Phase 4 readiness report PR #92 are merged. PR #91 exact-head Frontend Validation #51741649354 and stable aggregate RelayX #51741649327 both passed, including desktop/tablet/mobile Playwright. PR #92's exact-head Phase 0/1/2 and aggregate suites all passed. No open PRs were visible at this checkpoint.
+- Phase 4 proposals #72–#75 are **owner-approved design inputs**. This approval does not bypass the implementation and validation requirements below.
+- Phase 5 is the active implementation priority on `phase/5-e2e-vertical-slice`, based on accepted main `0619a385b58ae21515d5c1978909ef940749646a`. All implementation, tests and documentation for this increment stay on this one branch; no separate agent PRs and no agent self-merge.
+- The latest verified branch head at this checkpoint is `157e6dc68f0f73d677a282d005f876d379ad592b`, three commits ahead and zero behind the accepted base. The visible diff contains FORGE evaluation routes/tests and PIXEL mock-backed customer chat/tests.
+- The latest head has no reported GitHub status or check runs. Do not claim tests/CI passed until exact-head evidence is available.
+- SENTINEL must reuse and validate the existing `ShipmentTimelineEvent` schema/RLS/append-only protections and coordinate the one-time link/session, message-idempotency, permanent STOP and timeline interfaces before FORGE wires customer chat persistence.
+- STOP-01 through STOP-10 are mandatory acceptance tests. STOP is permanent across the customer’s shipments; no re-opt-in, no post-STOP acknowledgement or reminder, and in-flight external sends must not be described as recallable.
+- TMS Experiment A is the only authorized sandbox write experiment. Use one synthetic shipment, demonstrate the upstream successful response before the proxy drop, replay only the identical key and payload within the approved bound, then verify through authoritative GET. If credentials or endpoint contract are absent, report BLOCKED. No retry loop/write-client recovery code before owner acceptance of evidence.
+- No production TMS effects, real customer data/messages, provider receipt callbacks/ledger, Telegram, or external WhatsApp integration in this slice.
+- The latest observed branch-protection metadata previously reported `main.protected=false`; a fresh administrative ruleset read is not available through the connected GitHub integration. Do not treat required-gate enforcement as confirmed until the owner checks repository settings.
 
-## Active coordination and dependency gates
+## Phase 5 workstream coordination
 
-**Accepted main:** `41f3446652e0cd2fc34679aee08a36392bedbd12`. PR #72 (IDENTITY), #73 (MESSAGING), #74 (RECEIPTS) and #75 (INSIGHTS) remain merged **PROPOSED contracts**, not implementation approvals. PR #86–#88 refreshed canonical coordination records; PR #92 added the integrated Phase 4 readiness matrix; PR #89–#91 delivered and validated the synthetic PIXEL M2 workspace.
+| Workstream | Current evidence | Immediate next action |
+|---|---|---|
+| FORGE #27 | Evaluation-only routes + five route tests visible on the shared branch; API/interface sketch posted in #96. Customer-chat route/persistence is not yet present. | Run exact-head backend tests; coordinate persistence with SENTINEL; finalize customer-chat schemas; continue non-retry implementation; keep retry code gated. |
+| PIXEL #28 | Customer chat UI, typed mock contracts, in-memory mock adapter, unit test and two Playwright journeys visible on the shared branch. | Run exact-head frontend checks; keep mock disclosure; integrate only against finalized FORGE/SENTINEL contracts; add the operational timeline view when its API/event contract is ready. |
+| SENTINEL #30 | No SENTINEL-owned files are visible in the latest shared-branch diff. | Deliver model/RLS/migration/persistence interface for link/session, message idempotency, STOP/send linearization and timeline; add PostgreSQL-backed STOP/RLS/append-only tests. |
+| Orchestrator / Agent Tower #32 | Shared branch and dependencies checked; status updates routed to #27, #28, #30, #32 and #96. | Review cross-path compatibility, enforce the one-branch policy, monitor acknowledgements/commits, then run the complete exact-head acceptance matrix and prepare one consolidated PR. |
 
-- **FORGE #27:** PR #68 operator conversation detail GET is completed and accepted. FORGE is available for source-backed, read-only API/service review of the new contract set; no additional route, messaging or worker implementation has been authorized in this update.
-- **SENTINEL #30:** PR #69 eight-table PostgreSQL RLS isolation matrix is completed and accepted. SENTINEL is available for schema, migration, RLS, auth/session and platform-feasibility reviews; no new migration or platform implementation is inferred.
-- **PIXEL #28:** M1 and synthetic-only M2 are merged. M2 implementation PR #89 and test/layout corrections PRs #90/#91 are merged; exact-head Frontend Validation #51741649354 and aggregate gate #51741649327 passed, including Chromium desktop/tablet/mobile Playwright. The M2 workspace remains disconnected from live RelayX data and APIs; no auth/session or takeover/release controls are enabled.
-- **IDENTITY:** PR #72 customer access/session proposal remains PROPOSED. Follow-up review and owner decision packet: [PR #72](https://github.com/Praneeth0910/RelayX/pull/72) (comments on the merged proposal).
-- **MESSAGING:** PR #73 message idempotency/consent proposal remains PROPOSED. Contract cross-review: [PR #73](https://github.com/Praneeth0910/RelayX/pull/73) (comments on the merged proposal).
-- **RECEIPTS:** PR #74 provider receipt proposal and eight offline synthetic fixtures remain PROPOSED. Evidence/fixture review: [PR #74](https://github.com/Praneeth0910/RelayX/pull/74) (comments on the merged proposal).
-- **INSIGHTS:** PR #75 timeline/metrics proposal remains PROPOSED. Source/denominator review: [PR #75](https://github.com/Praneeth0910/RelayX/pull/75) (comments on the merged proposal).
-- **PHASE4-COORD:** dependency graph, review tracker and owner-decision register: [#80](https://github.com/Praneeth0910/RelayX/issues/80).
-- **Control Tower #32:** owner instructions, agent progress and cross-workstream decisions remain centralized here. Each agent reports branch/head, files, tests, CI, blockers/complaints, risks and next action on its primary or assigned linked issue.
+## Phase 5 execution order
 
-Phase 4 remains partially accepted. The four contract documents are design proposals only. Customer grant and operator browser-session decisions, message idempotency/effective consent, provider callback trust and delivery persistence, timeline source availability, metric definitions and owner decisions remain gated. Phase 5 is not started, Phase 6 is not complete, and Phases 7–8 remain incomplete.
-
-No live TMS writes, shipment changes, customer messages, webhook registrations, payment actions, polling, workers, schedulers or other external provider side effects were performed.
-
-## Phase 4 current implementation and review sequence
-
-1. **PIXEL M2 synthetic workspace is complete and browser-validated:** PR #89–#91 are merged; exact-head frontend and stable aggregate validation passed. Preserve the persistent disclosure `DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX`. Do not add live API calls, auth/session, real data or takeover/release controls until the separate contracts and implementation scope are accepted.
-2. **IDENTITY review:** validate the customer-grant and operator-session proposal; prepare the owner decision packet. Do not select an IdP/BFF topology or grant TTL on the owner's behalf.
-3. **MESSAGING + RECEIPTS review:** reconcile idempotency, atomic Message+Outbox, consent withdrawal/suppression, provider event authentication/deduplication and delivery-state ordering against actual schema and provider evidence. SENTINEL reviews persistence; FORGE reviews API/service semantics.
-4. **INSIGHTS review:** validate timeline source fields and metric cohorts/denominators against actual models and current evidence. Treat unavailable capabilities as unavailable, never as zero or fabricated values.
-5. **PHASE4-COORD consolidates dependencies and owner decisions** and keeps one authoritative decision/status register. Owner review is required before any proposal becomes an accepted contract.
-6. After owner decisions, allocate bounded implementation in dependency order: SENTINEL schema/platform foundations where required → FORGE application/API services → PIXEL contract-backed UI integration. One branch and one consolidated PR per workstream; owner alone accepts and merges.
+1. **Persistence contract first:** SENTINEL publishes existing/reused model fields and the minimal migration/helper contract; FORGE confirms service interfaces and ownership; PIXEL keeps a typed mock adapter until those schemas stabilize.
+2. **Non-retry backend:** FORGE completes customer access/session/message routes and STOP/service behavior through the accepted Action/Outbox path. Keep ambiguous TMS writes on the current one-shot/HUMAN_REVIEW behavior.
+3. **Customer chat integration:** PIXEL replaces the mock adapter only after FORGE publishes the finalized request/response/error contract and the persistence path is available; add real integration tests without secrets or production data.
+4. **Timeline/evaluation:** SENTINEL adds only required persistence/index/RLS tests and aggregate evaluation extensions; FORGE adds event producers/read routes; PIXEL renders the canonical operational statuses without inferring delivery or rescue.
+5. **Sandbox dedup proof:** reconcile the stale harness, run exactly Experiment A with one synthetic shipment, and stop as BLOCKED if prerequisites are unavailable. Retry work remains prohibited until the owner accepts evidence.
+6. **Closeout:** run STOP-01..STOP-10, fresh/repeated PostgreSQL migrations, tenant isolation, backend unit/contract tests, frontend lint/typecheck/unit/build/Playwright, privacy checks and stable required gate on the exact shared head. Open one consolidated PR only after all blockers are resolved; owner reviews/merges.
 
 ## Phase 1 delivered
 
