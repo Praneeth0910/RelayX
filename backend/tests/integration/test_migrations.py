@@ -50,7 +50,6 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "human_interventions",
         "audit_events",
         "operator_request_idempotency",
-        "operator_request_idempotency",
         "customer_access_grants",
         "customer_sessions",
         "customer_communication_suppressions",
