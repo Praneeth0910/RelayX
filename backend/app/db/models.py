@@ -738,7 +738,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
         ),
         CheckConstraint(
             "jsonb_typeof(payload_redacted) = 'object' "
-            "AND jsonb_object_length(payload_redacted) = 2 "
+            "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
             "AND payload_redacted ? 'date' AND payload_redacted ? 'slot' "
             "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
     __tablename__ = "shipment_timeline_events"
