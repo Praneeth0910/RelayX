@@ -372,11 +372,12 @@ def test_customer_turn_claim_reclaim_and_stale_fence_rejection(
             now=reclaim_time,
         )
 
+    stale_result = result_for(original)
     result = result_for(reclaimed)
     with pytest.raises(CustomerChatRequestError) as stale:
         persistence.complete_customer_turn(
             claim=original,
-            result=result,
+            result=stale_result,
             now=reclaim_time,
         )
     assert stale.value.code == "CUSTOMER_TURN_CLAIM_STALE"
