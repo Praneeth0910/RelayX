@@ -158,6 +158,13 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
     }.issubset(proposal_uniques)
     proposal_indexes = {item["name"] for item in inspector.get_indexes("customer_proposals")}
     assert "uq_customer_proposals_one_pending_per_conversation" in proposal_indexes
+    completion_foreign_keys = {
+        item["name"] for item in inspector.get_foreign_keys("customer_turn_completions")
+    }
+    assert {
+        "fk_customer_turn_completions_source_message",
+        "fk_customer_turn_completions_reply_message",
+    }.issubset(completion_foreign_keys)
 
     outbox_model_index = next(
         index

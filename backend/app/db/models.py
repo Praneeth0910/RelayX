@@ -821,6 +821,7 @@ class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
         ForeignKeyConstraint(
             ["tenant_id", "source_message_id"],
             ["messages.tenant_id", "messages.id"],
+            name="fk_customer_turn_completions_source_message",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
