@@ -9,6 +9,7 @@ idempotency is backed by persisted key/hash replay semantics.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -79,6 +80,7 @@ class HumanOwnershipResult:
     intervention_id: UUID
     intervention_status: str
     reason_code: str
+    released_at: datetime | None = None
 
 
 def _require_transaction_tenant(session: Session, tenant_id: UUID) -> None:
@@ -339,7 +341,10 @@ def release_conversation(
     conversation.human_owner_id = None
     intervention.status = RELEASED_INTERVENTION_STATUS
     intervention.resolution_note_redacted = reason_code.value
-    intervention.resolved_at = func.now()
+    released_at = session.scalar(select(func.clock_timestamp()))
+    if released_at is None:
+        raise RuntimeError("database release timestamp is unavailable")
+    intervention.resolved_at = released_at
 
     session.add(
         AuditEvent(
@@ -372,4 +377,5 @@ def release_conversation(
         intervention_id=intervention.id,
         intervention_status=RELEASED_INTERVENTION_STATUS,
         reason_code=reason_code.value,
+        released_at=released_at,
     )
