@@ -63,6 +63,8 @@ jobs:
         run: ruff format --check --config backend/pyproject.toml backend
 
       - name: Run unit and TMS contract tests
+        env:
+          AUTH_JWT_SECRET: ci-phase2-tms-jwt-secret-with-at-least-32-chars
         run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract backend/tests/platform -v
 
       - name: Fetch base branch
