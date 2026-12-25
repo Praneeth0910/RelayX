@@ -338,6 +338,13 @@ class PostgresCustomerChatPersistence:
             with db.begin():
                 set_tenant_context(db, context.tenant_id)
                 scope = _scope(db, context, now=command.now, lock=True)
+                replay = _replay_message_idempotency(
+                    db,
+                    context=context,
+                    command=command,
+                )
+                if replay is not None:
+                    return replay
                 suppressed = db.scalar(
                     select(CustomerCommunicationSuppression.id).where(
                         CustomerCommunicationSuppression.tenant_id == context.tenant_id,
@@ -351,13 +358,6 @@ class PostgresCustomerChatPersistence:
                         "This customer has permanently opted out of chat messages.",
                         409,
                     )
-                replay = _replay_message_idempotency(
-                    db,
-                    context=context,
-                    command=command,
-                )
-                if replay is not None:
-                    return replay
 
                 message = _new_inbound_message(
                     tenant_id=context.tenant_id,
