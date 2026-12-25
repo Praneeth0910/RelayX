@@ -530,21 +530,25 @@ class EvaluationPersistence:
                 proposal.confirmation_key_expires_at = current + timedelta(hours=24)
                 proposal.confirmation_request_id = request_id
                 try:
-                    action = self.proposal_action_factory.build_confirmed_proposal_action(
-                        session=db,
-                        context=type(
-                            "TrustedCustomerContext",
-                            (),
-                            {
-                                "tenant_id": identity.tenant_id,
-                                "customer_reference_id": customer.id,
-                                "conversation_id": conversation.id,
-                            },
-                        )(),
-                        proposal=proposal,
-                        now=current,
-                        prepared_action=prepared,
-                    )
+                    # Validation reads must not autoflush this partially populated
+                    # CONFIRMED proposal. The DB trigger requires the Action FK and
+                    # all confirmation evidence in the same guarded row transition.
+                    with db.no_autoflush:
+                        action = self.proposal_action_factory.build_confirmed_proposal_action(
+                            session=db,
+                            context=type(
+                                "TrustedCustomerContext",
+                                (),
+                                {
+                                    "tenant_id": identity.tenant_id,
+                                    "customer_reference_id": customer.id,
+                                    "conversation_id": conversation.id,
+                                },
+                            )(),
+                            proposal=proposal,
+                            now=current,
+                            prepared_action=prepared,
+                        )
                 except CustomerProposalActionError as exc:
                     # Factory errors are fixed, sanitized reason strings; logging them
                     # preserves diagnosis while the persistence/API boundary stays generic.
@@ -552,7 +556,13 @@ class EvaluationPersistence:
                     raise EvaluationPersistenceError(
                         "confirmed proposal Action is invalid"
                     ) from None
-                action_intent = enqueue_action_intent(db, action, now=current)
+                # Assign the Action FK before enqueue_action_intent performs its
+                # explicit flush. Its idempotency reads must not autoflush the
+                # partially confirmed proposal; the explicit flush then inserts
+                # the Action before updating the now-complete proposal row.
+                proposal.action_id = action.id
+                with db.no_autoflush:
+                    action_intent = enqueue_action_intent(db, action, now=current)
                 if action_intent.outbox_id is None:
                     raise EvaluationPersistenceError("confirmed Action Outbox is unavailable")
                 proposal.action_id = action_intent.action_id

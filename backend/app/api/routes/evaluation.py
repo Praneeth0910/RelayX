@@ -901,7 +901,7 @@ def _initial_prompt(reason_code: NdrReasonCode, language: SupportedLanguage) -> 
     templates = {
         NdrReasonCode.CUSTOMER_NOT_REACHABLE: ReplyTemplate.ASK_AVAILABILITY,
         NdrReasonCode.FUTURE_DELIVERY_REQUESTED: ReplyTemplate.ASK_REATTEMPT_DATE,
-        NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_ADDRESS_LINE1,
+        NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_PINCODE,
         NdrReasonCode.CUSTOMER_REFUSED: ReplyTemplate.CLARIFY_REFUSAL,
         NdrReasonCode.COD_NOT_READY: ReplyTemplate.ASK_PREPAID_CHOICE,
     }
@@ -954,6 +954,8 @@ def start_evaluation_conversation(
     del payload
 
     try:
+        if not isinstance(record.reason_code, str) or not record.reason_code.strip():
+            raise ValueError("missing NDR reason code")
         reason_code = NdrReasonCode(record.reason_code)
     except ValueError:
         raise HTTPException(
@@ -1180,7 +1182,7 @@ def evaluate_customer_message(
                 template = {
                     NdrReasonCode.CUSTOMER_NOT_REACHABLE: ReplyTemplate.ASK_AVAILABILITY,
                     NdrReasonCode.FUTURE_DELIVERY_REQUESTED: ReplyTemplate.ASK_REATTEMPT_DATE,
-                    NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_ADDRESS_LINE1,
+                    NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_PINCODE,
                     NdrReasonCode.CUSTOMER_REFUSED: ReplyTemplate.CLARIFY_REFUSAL,
                     NdrReasonCode.COD_NOT_READY: ReplyTemplate.ASK_PREPAID_CHOICE,
                 }[NdrReasonCode(saved.context.reason_code)]

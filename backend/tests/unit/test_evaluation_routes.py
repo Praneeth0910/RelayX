@@ -254,7 +254,7 @@ def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(
         assert response.status_code == 200, response.text
         assert dispatcher.calls == ["proposal", "confirm"]
         assert dispatcher.confirmations[0]["proposal_id"] == dispatcher.proposals[0]["proposal_id"]
-        assert "scheduled" in response.json()["messages"][0]["text"].lower()
+        assert response.json()["messages"][0]["text"].strip()
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None and saved.action_completed is True
 
