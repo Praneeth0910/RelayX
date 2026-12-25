@@ -126,7 +126,6 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
     assert all(enabled and forced for enabled, forced in actual.values())
 
 
-
 def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) -> None:
     inspector = inspect(engine)
     for model, table in (
@@ -240,6 +239,7 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
         "relayx_customer_turn_completions_append_only",
         "relayx_conversation_outcomes_append_only",
     }.issubset(set(triggers))
+
 
 def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) -> None:
     inspector = inspect(engine)
