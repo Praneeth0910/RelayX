@@ -1,0 +1,14 @@
+fastapi==0.168.4
+uvicorn[standard]<1,>=0.38
+SQLAlchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]<4,>=3.3
+pydantic==2.14.4
+pydantic-settings<3,>=2.12
+PyJWT[crypto]<3,>=2.14.0
+python-dotenv<2,>=1
+httpx<1,>=0.28
+
+[dev]
+pytest<10,>=8.4
+ruff<1,>=0.14
