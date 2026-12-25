@@ -2940,6 +2940,15 @@ def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
         for event in timeline
     )
 
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                event_row = session.get(ShipmentTimelineEvent, timeline[0].id)
+                assert event_row is not None
+                event_row.detail_redacted = {"tampered": "operator supplied customer text"}
+                session.flush()
+
 
 def test_customer_grant_expired_and_revoked_tokens_cannot_resolve(
     postgres_engine: Engine,
