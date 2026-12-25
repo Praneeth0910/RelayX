@@ -23,7 +23,7 @@ class TmsNdrRecord(_TmsReadModel):
     ndr_id: str | None = Field(default=None, min_length=1, max_length=160)
     awb: str = Field(min_length=1, max_length=64)
     brand: str | None = Field(default=None, min_length=1, max_length=160)
-    reason_code: str = Field(min_length=1, max_length=80)
+    reason_code: str | None = Field(default=None, min_length=1, max_length=80)
     attempt_no: int | None = Field(default=None, ge=0)
     attempted_at: datetime | None = None
     payment_mode: str | None = Field(default=None, max_length=40)

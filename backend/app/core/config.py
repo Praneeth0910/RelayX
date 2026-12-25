@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     operator_jwt_algorithms: str = "RS256"
     operator_idempotency_hmac_secret: SecretStr | None = None
     enable_eval_endpoints: bool = False
+    evaluation_global_writes_enabled: bool = False
     customer_chat_acceptance_enabled: bool = False
     customer_chat_allowed_origins: list[str] = Field(default_factory=list)
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
@@ -125,10 +126,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_eval_endpoint_environment(self) -> "Settings":
-        """Keep synthetic evaluation hooks disabled outside non-production environments."""
+        """Keep evaluation hooks non-production and fail closed by default."""
         if self.enable_eval_endpoints and self.app_env not in {"local", "test", "staging"}:
             raise ValueError(
                 "ENABLE_EVAL_ENDPOINTS is allowed only in local, test, or staging environments"
+            )
+        if self.enable_eval_endpoints and (self.tms_writes_enabled or not self.tms_dry_run):
+            raise ValueError(
+                "ENABLE_EVAL_ENDPOINTS requires TMS_WRITES_ENABLED=false and TMS_DRY_RUN=true"
+            )
+        if self.evaluation_global_writes_enabled:
+            raise ValueError(
+                "EVALUATION_GLOBAL_WRITES_ENABLED is reserved; evaluation cannot enable live TMS writes"
             )
         return self
 

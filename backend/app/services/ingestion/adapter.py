@@ -116,6 +116,9 @@ def build_poll_ingestion_candidate(
         raise ValueError("NDR attempted_at must be timezone-aware")
     if record.attempt_no is None:
         raise ValueError("NDR attempt_no is required for fallback event identity")
+    if not isinstance(record.reason_code, str) or not record.reason_code.strip():
+        raise ValueError("NDR reason_code is required")
+    reason_code = record.reason_code.strip()
 
     occurred_at = attempted_at.astimezone(UTC)
     normalized_attempted_at = occurred_at.isoformat()
@@ -127,7 +130,7 @@ def build_poll_ingestion_candidate(
     canonical_identity = json.dumps(
         {
             "awb_lookup_hmac": awb_token.hex(),
-            "reason_code": record.reason_code.strip(),
+            "reason_code": reason_code,
             "attempt_no": record.attempt_no,
             "attempted_at": normalized_attempted_at,
         },
@@ -141,7 +144,7 @@ def build_poll_ingestion_candidate(
         primary_key_version=key_material.primary_fingerprint_key_version,
     )
     payload_hash = normalized_payload_hash(
-        reason_code=record.reason_code.strip(),
+        reason_code=reason_code,
         attempt_no=record.attempt_no,
         attempted_at=occurred_at,
         occurred_at=occurred_at,
@@ -150,7 +153,7 @@ def build_poll_ingestion_candidate(
         tenant_id=tenant_id,
         shipment_id=shipment_id,
         source="POLL",
-        reason_code=record.reason_code,
+        reason_code=reason_code,
         attempt_no=record.attempt_no,
         attempted_at=occurred_at,
         occurred_at=occurred_at,
