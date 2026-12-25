@@ -7,7 +7,7 @@ Revises: 0007_customer_chat_persistence
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0008_customer_chat_runtime_guards"
+revision = "0008_customer_chat_guards"
 down_revision = "0007_customer_chat_persistence"
 branch_labels = None
 depends_on = None
