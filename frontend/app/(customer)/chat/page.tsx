@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUp, Check, Clock3, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Clock3, ShieldCheck, Sparkles } from "lucide-react";
+import { AiOrb } from "@/components/motion/ai-orb";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
@@ -91,7 +92,10 @@ export default function CustomerChatPage(){
     :data?<Panel className="customer-chat-panel">
       <div className="customer-chat-panel__header">
         <div className="customer-chat-panel__identity">
-          <span className="customer-chat-avatar"><MessageCircle size={19} aria-hidden="true"/></span>
+          <AiOrb
+            size="sm"
+            state={optedOut ? "escalated" : sending ? "thinking" : "idle"}
+          />
           <div><strong>RelayX delivery support</strong><span>Conversation preview · no contact details shown</span></div>
         </div>
         <Badge tone={optedOut?"danger":"success"} dot>{optedOut?"Opted out":"Active"}</Badge>

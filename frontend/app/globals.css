@@ -443,3 +443,332 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .case-timeline__observed{margin:0;color:#98a29a;font-size:8px}
 .case-timeline__inline-error{margin:0;color:#984c42;font-size:9px}
 @media(max-width:640px){.case-timeline__summary{grid-template-columns:repeat(2,minmax(0,1fr))}.case-timeline__summary>div{padding:9px}}
+
+
+/* ==========================================================================
+   RelayX Studio Polish — OrbUI, affectUI, beUI & Originkit-inspired layers
+   Zero external runtime deps; full prefers-reduced-motion compliance.
+   ========================================================================== */
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-elevated: 0 1px 2px rgba(23, 33, 30, 0.04), 0 12px 32px rgba(23, 33, 30, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --shadow-card-hover: 0 1px 2px rgba(23, 33, 30, 0.05), 0 16px 36px rgba(13, 118, 109, 0.085), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  box-shadow: var(--shadow-elevated);
+  transition: border-color 240ms var(--ease-spring), box-shadow 260ms var(--ease-spring), transform 260ms var(--ease-spring);
+}
+
+.foundation-card:hover {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.nav-link {
+  transition: background 200ms var(--ease-spring), color 200ms var(--ease-spring), border-color 200ms var(--ease-spring), transform 180ms var(--ease-spring);
+}
+
+.nav-link:active {
+  transform: scale(0.985);
+}
+
+/* Originkit / beUI — Pointer-aware elevated CommandSurface */
+.rx-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.rx-surface--spotlight::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  content: "";
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--rx-spot-x, 75%) var(--rx-spot-y, 40%),
+    rgba(13, 118, 109, 0.075),
+    transparent 62%
+  );
+  transition: opacity 320ms var(--ease-spring);
+}
+
+.rx-surface--spotlight:hover::before {
+  opacity: 1;
+}
+
+.rx-surface > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* beUI — Tactile ShimmerButton */
+.rx-shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  transition: background 200ms var(--ease-spring), border-color 200ms var(--ease-spring), transform 160ms var(--ease-spring), box-shadow 220ms var(--ease-spring);
+}
+
+.rx-shimmer-btn::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(108deg, transparent 30%, rgba(255, 255, 255, 0.24) 50%, transparent 70%);
+  transform: translateX(-110%);
+  transition: transform 620ms var(--ease-spring);
+}
+
+.rx-shimmer-btn:hover:not(:disabled)::after {
+  transform: translateX(110%);
+}
+
+.rx-shimmer-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* OrbUI — Multi-layer luminous AI state orb */
+.rx-orb {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 999px;
+}
+
+.rx-orb__halo {
+  position: absolute;
+  inset: -14%;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(13, 118, 109, 0.18) 0%, rgba(114, 205, 183, 0.08) 45%, transparent 72%);
+  animation: rx-orb-breathe 5.2s var(--ease-spring) infinite;
+}
+
+.rx-orb__ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 1px solid rgba(13, 118, 109, 0.18);
+}
+
+.rx-orb__ring--outer {
+  inset: 0;
+  border-color: rgba(13, 118, 109, 0.16);
+  background: conic-gradient(from 0deg, rgba(13, 118, 109, 0.22), transparent 36%, rgba(114, 205, 183, 0.28) 68%, transparent 100%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  animation: rx-orb-spin 16s linear infinite;
+}
+
+.rx-orb__ring--inner {
+  inset: 14%;
+  border-color: rgba(13, 118, 109, 0.14);
+  animation: rx-orb-spin-reverse 11s linear infinite;
+}
+
+.rx-orb__core {
+  position: relative;
+  width: 54%;
+  height: 54%;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(235, 252, 246, 0.95) 0%, rgba(92, 189, 166, 0.85) 36%, rgba(13, 118, 109, 0.95) 78%, rgba(9, 68, 63, 1) 100%);
+  box-shadow:
+    0 10px 26px rgba(13, 118, 109, 0.26),
+    inset 0 2px 6px rgba(255, 255, 255, 0.55);
+  animation: rx-orb-float 4.6s ease-in-out infinite;
+}
+
+.rx-orb__specular {
+  position: absolute;
+  top: 12%;
+  left: 16%;
+  width: 38%;
+  height: 28%;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.88), transparent 72%);
+  filter: blur(1px);
+}
+
+.rx-orb--thinking .rx-orb__ring--outer {
+  animation-duration: 3.4s;
+}
+
+.rx-orb--thinking .rx-orb__halo {
+  animation-duration: 1.8s;
+}
+
+.rx-orb--escalated .rx-orb__halo {
+  background: radial-gradient(circle, rgba(181, 71, 62, 0.2) 0%, rgba(213, 165, 75, 0.08) 45%, transparent 72%);
+}
+
+.rx-orb--escalated .rx-orb__core {
+  background: radial-gradient(circle at 32% 28%, #ffe7e4 0%, #d47a72 44%, #9c3d35 100%);
+  box-shadow: 0 10px 24px rgba(181, 71, 62, 0.24), inset 0 2px 6px rgba(255, 255, 255, 0.5);
+}
+
+.rx-orb--resolved .rx-orb__core {
+  background: radial-gradient(circle at 32% 28%, #e8fbf1 0%, #48a87e 44%, #18744f 100%);
+}
+
+@keyframes rx-orb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rx-orb-spin-reverse {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes rx-orb-breathe {
+  0%, 100% { transform: scale(0.95); opacity: 0.72; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes rx-orb-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+/* affectUI — Single-file Agent Execution Trace */
+.rx-trace {
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-elevated);
+}
+
+.rx-trace__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rx-trace__title {
+  margin: 5px 0 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 680;
+  letter-spacing: -0.35px;
+}
+
+.rx-trace__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.rx-trace__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rx-trace__item {
+  border: 1px solid #e6ece6;
+  border-radius: 12px;
+  background: #fbfcfa;
+  transition: border-color 200ms var(--ease-spring), background 200ms var(--ease-spring);
+}
+
+.rx-trace__item--open {
+  border-color: var(--accent-border);
+  background: #f6fbf8;
+}
+
+.rx-trace__trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rx-trace__node {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid #cfe3da;
+  background: #e9f5ef;
+  color: var(--accent-strong);
+}
+
+.rx-trace__item--pending .rx-trace__node {
+  border-color: #f0dfb8;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.rx-trace__item--guarded .rx-trace__node {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.rx-trace__meta {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.rx-trace__meta strong {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 660;
+}
+
+.rx-trace__meta small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.rx-trace__chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 220ms var(--ease-spring);
+}
+
+.rx-trace__chevron--open {
+  transform: rotate(180deg);
+  color: var(--accent-strong);
+}
+
+.rx-trace__detail {
+  padding: 0 13px 12px 46px;
+}
+
+.rx-trace__detail p {
+  margin: 0;
+  color: #46574f;
+  font-size: 11px;
+  line-height: 1.65;
+}

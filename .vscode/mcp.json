@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "horizonx": {
+      "type": "http",
+      "url": "https://horizonx.so/api/mcp"
+    }
+  }
+}
