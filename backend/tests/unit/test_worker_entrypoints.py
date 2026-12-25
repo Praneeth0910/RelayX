@@ -5,10 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
+import app.workers.entrypoints as entrypoints
 import pytest
 from sqlalchemy import create_engine
-
-import app.workers.entrypoints as entrypoints
 
 
 def test_worker_session_factory_requires_postgresql_engine() -> None:

@@ -3,7 +3,6 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from app.core.customer_auth import (
     CUSTOMER_SESSION_COOKIE_NAME,
     DEFAULT_GRANT_TTL_SECONDS,

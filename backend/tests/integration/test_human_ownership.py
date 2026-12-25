@@ -12,13 +12,6 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-from sqlalchemy import event, func, select, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.orm import Session
-
 from app.api.routes import operations as operations_routes
 from app.core.config import get_settings
 from app.core.operator_auth import (
@@ -92,6 +85,12 @@ from app.services.customer_chat import (
     CustomerChatRequestError,
     CustomerMessageCommand,
 )
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import event, func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True, slots=True)

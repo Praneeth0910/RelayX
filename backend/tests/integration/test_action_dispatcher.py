@@ -12,10 +12,6 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, func, select, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
-
 from app.core.config import get_settings
 from app.db.models import (
     Action,
@@ -49,6 +45,9 @@ from app.services.actions.dispatcher import (
 )
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.write_controls import WriteControlSnapshot
+from sqlalchemy import event, func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True, slots=True)

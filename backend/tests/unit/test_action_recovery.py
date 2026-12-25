@@ -1,7 +1,6 @@
 """Tests for conservative TMS recovery classification."""
 
 import pytest
-
 from app.domain.enums import ActionStatus
 from app.services.actions.recovery import (
     RECOVERY_HANDLERS,

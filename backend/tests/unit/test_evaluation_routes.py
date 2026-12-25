@@ -3,9 +3,6 @@
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
@@ -19,6 +16,8 @@ from app.domain.enums import ActionType
 from app.integrations.llm.redaction import is_redacted_text
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 
 class _DummyEngine:

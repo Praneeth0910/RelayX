@@ -16,14 +16,13 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
 
-from sqlalchemy.orm import Session
-
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.services.ingestion.adapter import (
     TenantNdrKeyResolver,
     build_tenant_poll_ingest_callback,
 )
+from sqlalchemy.orm import Session
 
 PollRecordDisposition = Literal["ACCEPTED", "DUPLICATE", "CONFLICT", "UNMATCHED"]
 

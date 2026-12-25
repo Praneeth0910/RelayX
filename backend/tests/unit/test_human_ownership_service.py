@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.domain.enums import ConversationStatus
 from app.services.conversations.human_ownership import (

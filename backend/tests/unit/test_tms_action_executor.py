@@ -8,8 +8,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from pydantic import SecretStr
-
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.write_client import TmsWriteAcknowledgement
 from app.services.actions.dispatcher import (
@@ -18,6 +16,7 @@ from app.services.actions.dispatcher import (
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
+from pydantic import SecretStr
 
 
 def make_lease(

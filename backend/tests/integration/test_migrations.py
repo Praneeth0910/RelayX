@@ -1,9 +1,6 @@
 """Database schema and migration invariants."""
 
 import pytest
-from sqlalchemy import CheckConstraint, inspect, text
-from sqlalchemy.engine import Engine
-
 from app.core.config import get_settings
 from app.db.models import (
     ConversationOutcome,
@@ -15,6 +12,8 @@ from app.db.models import (
     OutboxEvent,
 )
 from app.db.session import build_engine
+from sqlalchemy import CheckConstraint, inspect, text
+from sqlalchemy.engine import Engine
 
 
 @pytest.fixture(scope="module")

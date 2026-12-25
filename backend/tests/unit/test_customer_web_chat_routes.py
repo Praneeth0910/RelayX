@@ -6,9 +6,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from app.api.routes.customer_web_chat import CUSTOMER_SESSION_COOKIE, router
 from app.core.customer_origin import CustomerOriginPolicy
 from app.domain.customer_chat_contracts import (
@@ -27,6 +24,8 @@ from app.services.customer_chat import (
     CustomerMessageCommand,
     CustomerSessionContext,
 )
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class FakeSessionProvider:

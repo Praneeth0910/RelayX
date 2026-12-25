@@ -11,12 +11,6 @@ from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import SecretStr, ValidationError
-from sqlalchemy import delete, func, insert, select, text, update
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError, ProgrammingError
-from sqlalchemy.orm import Session
-
 from app.core.config import Settings, get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.core.operator_idempotency import (
@@ -48,6 +42,11 @@ from app.services.conversations.human_ownership import (
     HumanTakeoverReason,
     takeover_conversation,
 )
+from pydantic import SecretStr, ValidationError
+from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.orm import Session
 
 _TEST_HMAC_SECRET = SecretStr("test-operator-idempotency-hmac-secret-32chars-min")
 _TEST_JWT_SECRET = "test-only-signing-secret-not-for-production-0001"

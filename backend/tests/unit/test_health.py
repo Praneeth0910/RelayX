@@ -1,11 +1,10 @@
 from unittest.mock import MagicMock
 
+from app.core.config import Settings
+from app.main import create_app
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy.exc import OperationalError
-
-from app.core.config import Settings
-from app.main import create_app
 
 
 def make_test_settings() -> Settings:
