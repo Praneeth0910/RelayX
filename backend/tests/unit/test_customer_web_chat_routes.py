@@ -26,7 +26,6 @@ from app.services.customer_chat import (
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-
 class FakeSessionProvider:
     def __init__(self) -> None:
         now = datetime.now(UTC)
@@ -86,7 +85,6 @@ class FakeSessionProvider:
         self._csrf = f"csrf-token-version-{self.context.csrf_version}-" + ("c" * 40)
         return self.context
 
-
 class FakeKeyDigester:
     def digest(self, *, tenant_id, customer_reference_id, operation_namespace, raw_key):
         scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
@@ -96,7 +94,6 @@ class FakeKeyDigester:
                 b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
             ).digest(),
         )
-
 
 class FakePersistence:
     def __init__(self) -> None:
@@ -180,7 +177,6 @@ class FakePersistence:
             request_id=request_id,
         )
 
-
 def _client():
     app = FastAPI()
     app.include_router(router)
@@ -190,7 +186,6 @@ def _client():
     app.state.customer_chat_service = CustomerChatService(persistence, FakeKeyDigester())
     return TestClient(app, base_url="https://testserver"), provider, persistence
 
-
 def _exchange(client: TestClient):
     response = client.post(
         "/api/v1/customer/session/exchange",
@@ -198,7 +193,6 @@ def _exchange(client: TestClient):
     )
     assert response.status_code == 200, response.text
     return response
-
 
 def test_grant_exchange_sets_httponly_secure_cookie_and_returns_effective_expiry():
     client, provider, _persistence = _client()
@@ -209,7 +203,6 @@ def test_grant_exchange_sets_httponly_secure_cookie_and_returns_effective_expiry
     cookie = response.headers["set-cookie"].lower()
     assert CUSTOMER_SESSION_COOKIE in response.headers["set-cookie"]
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
-
 
 def test_get_session_returns_stable_derived_csrf_and_explicit_expiry_metadata():
     client, provider, _persistence = _client()
@@ -230,7 +223,6 @@ def test_get_session_returns_stable_derived_csrf_and_explicit_expiry_metadata():
     assert second_absolute == provider.context.absolute_expires_at
     assert second_csrf_expiry == provider.context.absolute_expires_at
     assert second_idle <= second_absolute
-
 
 def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_expiry():
     client, provider, _persistence = _client()
@@ -257,7 +249,6 @@ def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_ex
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
     assert "max-age=" in cookie and "expires=" in cookie
 
-
 def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     client, provider, _persistence = _client()
     _exchange(client)
@@ -275,7 +266,6 @@ def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     assert provider.context.idle_expires_at == idle_deadline
     assert "set-cookie" not in response.headers
 
-
 def test_idle_expired_customer_session_is_rejected():
     client, provider, _persistence = _client()
     _exchange(client)
@@ -288,7 +278,6 @@ def test_idle_expired_customer_session_is_rejected():
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "CUSTOMER_SESSION_EXPIRED"
-
 
 def test_explicit_csrf_rotation_immediately_invalidates_previous_token():
     client, provider, _persistence = _client()
@@ -314,7 +303,6 @@ def test_explicit_csrf_rotation_immediately_invalidates_previous_token():
     )
     assert accepted.status_code == 202
 
-
 def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued():
     client, provider, persistence = _client()
     _exchange(client)
@@ -332,7 +320,6 @@ def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued
     assert len(persistence.accepted[0].key_digest) == 32
     assert not hasattr(persistence.accepted[0], "idempotency_key")
 
-
 def test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply():
     client, _provider, persistence = _client()
     _exchange(client)
@@ -348,7 +335,6 @@ def test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply(
     assert persistence.stops[0].operation_namespace == "customer-message"
     assert persistence.accepted == []
 
-
 def test_render_ack_is_session_csrf_and_message_bound():
     client, _provider, persistence = _client()
     _exchange(client)
@@ -363,14 +349,11 @@ def test_render_ack_is_session_csrf_and_message_bound():
     assert ack.json()["status"] == "DISPLAYED"
     assert persistence.acks[0][1] == message_id
 
-
 def test_missing_session_fails_closed_with_sanitized_error():
     client, _provider, _persistence = _client()
     response = client.get("/api/v1/customer/session")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "CUSTOMER_SESSION_EXPIRED"
-
-
 
 def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     client, _provider, persistence = _client()
@@ -411,7 +394,6 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert len(command["request_hash"]) == 32
     assert command["request_id"]
     assert command["now"].tzinfo is not None
-
 
 def test_proposal_confirmation_rejects_missing_idempotency_key_without_persisting():
     client, _provider, persistence = _client()
