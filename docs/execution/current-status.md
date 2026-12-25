@@ -1,54 +1,86 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 UTC
-**Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** dcaa135028851c10535ea379f667a1e41fdd11dd
-**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105)
+**Last refreshed:** 2026-12-25 UTC  
+**Repository:** https://github.com/Praneeth0910/RelayX  
+**Current main:** abf46ce1cc33267a7544b56d90656db59fa19d75  
+**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108)  
 **Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
-> This opening section is the current status snapshot. Older checkpoint text is retained below as historical evidence only and must not be used as an active branch, test or implementation assignment. Always refresh GitHub before making a new status claim.
+> This is the current status ledger. Historical checkpoints below are retained for traceability only. Refresh live refs and exact-head workflows before every new assignment or release claim.
 
 ## Current accepted baseline
 
-- PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498; merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
-- PR #105 monitor-hardening merge commit: ea758c316df56672850789fd9c98054be3205982.
-- PR #107 Master Implementation Plan merge commit/current main: dcaa135028851c10535ea379f667a1e41fdd11dd. The MIP is the active source of truth for milestones M0–M10, ownership, dependencies and release gates.
-- Phase 5 exact-head CI before merge: P1 PostgreSQL/full backend 653 passed, zero failures; P2 TMS/unit/contract/platform passed (10 PostgreSQL-only skips covered by P1); dedicated evaluation API/pilot-pack suite 16 passed; P0 Ubuntu/Windows passed; frontend/browser passed; aggregate required gate passed.
-- PR #107 documentation-branch checks on its pre-merge head f263492e000393dabe93ac19169e8cdea13722a0: P2 TMS read-client **PASS** (run [51807698857](https://github.com/Praneeth0910/RelayX/actions/runs/51807698857)); P1 PostgreSQL **IN PROGRESS** at the last check (run [51807698841](https://github.com/Praneeth0910/RelayX/actions/runs/51807698841)); P0 Ubuntu/Windows and aggregate were **PENDING** at the last check (runs [51807698837](https://github.com/Praneeth0910/RelayX/actions/runs/51807698837) and [51807698930](https://github.com/Praneeth0910/RelayX/actions/runs/51807698930)). Refresh exact-head workflows before claiming the documentation PR's complete validation matrix is green.
-- A follow-up formatting correction removed trailing whitespace from the master plan. The source-of-truth document is merged, but the exact correction commit's checks must also be verified before treating that final textual revision as CI-validated.
+- Phase 5 PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498; merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- ORCHER monitor-hardening PR #105 merge commit: ea758c316df56672850789fd9c98054be3205982.
+- Master Implementation Plan PR #107 acceptance merge commit: dcaa135028851c10535ea379f667a1e41fdd11dd.
+- MIP activation/status sync PR #108 merge commit and current main: abf46ce1cc33267a7544b56d90656db59fa19d75.
+- The MIP at `docs/execution/master-implementation-plan.md` is the accepted source of truth for milestones M0–M10, ownership, dependencies and release gates.
+
+## PR #108 exact-head validation
+
+Tested PR head: `64650b95aa47b2b1d21e0a3cbee82849a9b7be0a`.
+
+| Gate | Result | Evidence |
+|---|---|---|
+| P1 PostgreSQL 16/backend foundation | PASS | [Run 51808023899](https://github.com/Praneeth0910/RelayX/actions/runs/51808023899) |
+| P2 TMS read-client/contract | PASS | [Run 51808023928](https://github.com/Praneeth0910/RelayX/actions/runs/51808023928) |
+| P0 offline Ubuntu + Windows | PASS | [Run 51808023897](https://github.com/Praneeth0910/RelayX/actions/runs/51808023897) |
+| Aggregate required PR gate | PASS | [Run 51808023916](https://github.com/Praneeth0910/RelayX/actions/runs/51808023916) |
+| Frontend + platform/Compose suites | SKIPPED BY PATH SELECTION | Documentation-only change; Phase 5 frontend/platform gates were independently green on PR #106's exact tested head. |
+
+The aggregate PR #108 gate completed successfully. This is documentation validation, not an application benchmark or production acceptance.
+
+## M0 governance blocker
+
+<badge>BLOCKED — OWNER ACTION REQUIRED</badge>
+
+The live GitHub branch object for `main` at this refresh reports `protected=false`. No branch protection is currently enabled. This is not just an integration visibility limitation.
+
+Owner must configure and verify:
+- Require pull requests before merge.
+- Require at least one owner-approved review.
+- Require the aggregate `required-pr-gate` status check from the exact head.
+- Dismiss stale approvals or require approval of the latest push.
+- Restrict direct pushes and force pushes to `main`.
+- Decide whether administrators can bypass these protections; safest default is no bypass for routine work.
+
+Until this is configured, treat repository governance as a release blocker. Agents must still follow PR discipline voluntarily; no one should push directly to main.
 
 ## Product readiness — do not conflate with CI
 
-Phase 5 is merged and code/CI accepted. The Master Implementation Plan is accepted as the execution source of truth. RelayX is **not yet benchmark-ready or production-ready**. Remaining work is organized as M0–M10 in the Master Implementation Plan:
+Phase 5 code/CI is accepted and the MIP is active. RelayX is **not yet benchmark-ready or production-ready**. Remaining work is organized in M0–M10:
 
-1. Source-of-truth/governance reconciliation and branch protection verification.
-2. Purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
-3. Bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
-4. Real PostgreSQL-backed customer reattempt vertical slice through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
-5. Owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
-6. Independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
-7. Real customer and operator frontend API integration; mock adapters cannot be considered live product.
-8. Security, STOP, concurrency, failure, load and performance validation.
-9. Staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
-10. Benchmark-ready owner signoff, followed by a separately approved controlled pilot and live-production decision.
+1. Complete M0 governance/source-of-truth reconciliation, including owner branch protection.
+2. M1: purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
+3. M2: bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
+4. M3: real PostgreSQL-backed customer reattempt journey through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
+5. M4: owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
+6. M5: independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
+7. M6: real customer and operator frontend API integration; mock adapters are not live product.
+8. M7: security, STOP, concurrency, failure, load and performance validation.
+9. M8: staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
+10. M9/M10: benchmark-ready signoff, then separately approved controlled pilot and live-production decision.
 
 Production customer traffic, real customer messages, external LLM provider activation, live TMS writes and production deployment remain disabled pending explicit owner decisions.
 
-## Governance status
+## Current agent handoff
 
-- PR #105 ORCHER monitor hardening: MERGED at ea758c316df56672850789fd9c98054be3205982.
-- PR #106 Phase 5 final acceptance: MERGED at 2404a060e3dce25479074a6879e5f8a9983d0c3c.
-- PR #107 Master Implementation Plan: MERGED at dcaa135028851c10535ea379f667a1e41fdd11dd.
-- Main branch protection is UNVERIFIED through the connected integration. The legacy branch protection endpoint returned 403 and the rulesets query returned an empty result. The owner must manually verify required review, required aggregate check and direct-push restrictions in GitHub Settings.
+- **ORCHER:** M0 reconciliation and M1 integration coordination.
+- **SENTINEL:** M1 security/key-custody decision packet and runtime contract; no concrete provider implementation until owner selection.
+- **FORGE:** M1 consumer requirements and M3 backend gap/contract inventory; no editing SENTINEL-owned paths.
+- **PIXEL:** remain blocked from M6 live integration until M1 runtime/session and M3 API contracts are frozen. Mock/fixture behavior remains explicit.
+- **Independent roles QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW and ML-EVAL:** not yet assigned; owner to identify qualified reviewers.
 
 ## Execution rules
 
-- Follow [Master Implementation Plan](master-implementation-plan.md) for sequence, agent ownership, dependencies and acceptance gates.
-- Use current main as the base for new work; record exact base and tested SHAs.
+- Follow [Master Implementation Plan](master-implementation-plan.md) for sequence, ownership, dependencies and acceptance gates.
+- Use exact current main as the base for new work; record exact base and tested SHAs.
 - Keep the accepted Phase 3B Action/Outbox dispatcher as the only TMS write path.
-- Preserve STOP-01..STOP-10, no-reopt-in, no false success and no address/phone/AWB sent to LLM.
+- Preserve STOP-01..STOP-10, no re-opt-in, no false success and no address/phone/AWB sent to an LLM.
 - One consolidated PR per authorized milestone; no agent self-merges; owner reviews and merges.
-- Distinguish PASS, FAIL, SKIPPED, NOT RUN, BLOCKED and NOT APPLICABLE. Do not infer untested provider or production behavior.
+- Distinguish PASS, FAIL, SKIPPED, NOT RUN, BLOCKED and NOT APPLICABLE.
+
+## Historical checkpoints
 
 ## Historical checkpoints
 
