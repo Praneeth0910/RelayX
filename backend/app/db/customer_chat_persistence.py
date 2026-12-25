@@ -16,7 +16,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -99,6 +99,36 @@ class CustomerOutboundMessageClaim:
 
 
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
+
+
+def _idempotency_key_candidate_predicate(
+    version_column,
+    digest_column,
+    *,
+    key_version: int,
+    key_digest: bytes,
+    key_candidates: tuple[tuple[int, bytes], ...],
+):
+    """Match an existing idempotency record under any retained HMAC key version."""
+    candidates = key_candidates or ((key_version, key_digest),)
+    if (
+        (key_version, key_digest) not in candidates
+        or len(candidates) != len(set(version for version, _ in candidates))
+        or any(
+            isinstance(version, bool)
+            or version < 1
+            or not isinstance(digest, bytes)
+            or len(digest) != 32
+            for version, digest in candidates
+        )
+    ):
+        raise ValueError("customer idempotency key candidates are invalid")
+    return or_(
+        *(
+            and_(version_column == version, digest_column == digest)
+            for version, digest in candidates
+        )
+    )
 
 
 def _turn_completion_from_record(
@@ -685,6 +715,7 @@ class PostgresCustomerChatPersistence:
         key_digest: bytes,
         request_id: str,
         now: datetime,
+        key_candidates: tuple[tuple[int, bytes], ...] = (),
     ) -> CustomerRenderAckResponse:
         current_time = _utc(now)
         if (
@@ -1606,6 +1637,7 @@ class PostgresCustomerChatPersistence:
         request_hash: bytes,
         request_id: str,
         now: datetime,
+        key_candidates: tuple[tuple[int, bytes], ...] = (),
     ) -> CustomerProposalConfirmation:
         """Convert one explicit, idempotent button confirmation into Action + Outbox."""
         if operation_namespace != CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE:
