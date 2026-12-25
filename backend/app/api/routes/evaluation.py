@@ -464,7 +464,7 @@ def evaluate_customer_message(
     payload: EvaluationMessageRequest,
     request: Request,
 ) -> EvaluationTurnResponse:
-    """Run the decision engine and delegate confirmed writes to the Action/Outbox adapter."""
+    """Run the decision engine with ephemeral proposals and no operational side effects."""
 
     store = _session_store(request)
     input_hash = hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
