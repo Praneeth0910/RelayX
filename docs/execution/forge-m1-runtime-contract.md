@@ -37,6 +37,8 @@ Phase 5 CI evidence is preserved in the current-status ledger. It is evidence of
 - Source references in this report are pinned to the M1.2 base where possible. The audit is static repository inspection; it did not launch an application, provision a database, exercise an identity provider, access customer data, call an LLM, send a customer message, or call/write to TMS.
 - No credentials, sample secrets, customer conversation text, phone numbers, AWBs or addresses are included.
 
+**Evidence classification:** this is a static source/contract audit. Application behavior and all application tests are **NOT RUN by FORGE for this report**. A route declaration or schema is not proof that a route is mounted in the normal app or usable with a trusted runtime identity. The customer router is conditional and absent from default `create_app()` composition; the operations router is included, but its handlers still fail closed without a configured trusted JWKS verifier/principal. Worker functions are callable source units, not proof of deployed/running workers. Documentation CI is reported separately from application test evidence.
+
 ### 2.1 Important source files
 
 | Surface | Source |
@@ -169,10 +171,25 @@ The current boundary is `StructuredCompletionProvider.complete_json(system_promp
 The worker claim exposes `customer_text_redacted`, not raw address fields. It includes only address-readiness booleans and serviceability flags; the current worker builds `ConversationContext` with `validated_pincode=None`, `address_fields=None`, and calls the processor with `sensitive_values=()`. The existing redactor masks common patterns and known server values, but its own module documentation explicitly says it is not a complete NER/DLP system.
 
 Consequences:
-- Do not send an address-bearing customer turn to an external model.
+- Do not send an address-bearing customer turn to an external model. Before any interpreter invocation, apply a local deterministic address-bearing classifier/capture/bypass. For this first REATTEMPT slice, do not collect or change addresses; safely clarify or escalate.
 - M3's first reattempt path should be deterministic and local: validated NDR context, closed action allowlist, server-side date/slot policy, local address parsing only if explicitly needed by a separately scoped action (not needed for reattempt), and safe clarification/escalation.
 - A complete trusted address extraction/validation contract and upstream PII/DLP acceptance remain independent gates before any external provider call.
 - M5 external 300-case model scoring remains BLOCKED until the provider, secret custody, upstream detector, processing/retention and independent privacy approval are in place. Do not claim model accuracy, latency or cost without a real approved run.
+
+### 6.3 Mandatory M3 test contract — ADDR-01: address-bearing turns bypass the interpreter
+
+The first REATTEMPT slice does not collect, change or promise an address. Any address-bearing input is handled locally before the interpreter boundary. If the turn is not safely classifiable without address processing, return a safe clarification or route to human review; do not pass the address-bearing turn to the interpreter as a fallback.
+
+**Required test:** `test_address_bearing_customer_turn_has_zero_interpreter_calls`.
+
+1. Use synthetic address-bearing customer turns covering English, Hindi, Hinglish and Tamil scripts. Never use a real customer's address in the test fixture or CI output.
+2. Run the normal M3 customer-turn claim/worker/complete path with PostgreSQL-backed persistence and an injected spy `ConversationInterpreter` / `StructuredCompletionProvider`. The local deterministic address classifier/capture/bypass must execute before any interpreter call.
+3. Assert `interpret_call_count == 0` **and** `complete_json_call_count == 0` for every address-bearing turn. The spy must make no network request.
+4. Assert the turn is clarified safely or escalated; it does not produce an address update, a reattempt proposal whose correctness depends on an address change, or an Action. Assert no outbound customer bubble includes the address.
+5. Assert the raw address is absent from the spy's captured provider requests (empty), application logs, trace attributes, exception text, Outbox/evidence payloads and Action payloads. Any local-only address capture must not be serialized into those surfaces.
+6. Add a regression case showing that generic regex redaction alone does not satisfy this contract: if the deterministic local classifier cannot prove a turn is address-free, interpreter invocation remains blocked.
+
+**M3 exit evidence:** include this exact test name, parameterized language/script cases, test result, exact tested commit SHA and proof that both call counters are zero. Do not report ADDR-01 as passed until it has run in the PostgreSQL-backed application suite. M3's deterministic REATTEMPT baseline must use no external interpreter/provider for the full first-slice path; ADDR-01 is an explicit, high-signal privacy regression gate.
 
 ## 7. M3 implementation gap map
 
@@ -184,8 +201,8 @@ M3 is FORGE-led, SENTINEL-backed and requires independent QA-REDTEAM review. Its
 | Operator identity | Token verifier and permission dependencies exist. Detail/takeover/release/timeline routes exist. | Implement/configure the existing provider-neutral OIDC/JWKS verifier under OD-04; document the actual existing issuer, audience, token lifetime and browser token handoff. No new OIDC/BFF. | SENTINEL + owner; FORGE consumes |
 | Inbound message acceptance | Session-bound POST route, message idempotency, message/Outbox persistence and tenant-scoped path exist. | Connect accepted runtime to M2 process; verify duplicate/same-payload replay and changed-payload conflict through the full composition. Ensure no hidden fallback to fixture router. | FORGE + SENTINEL |
 | Durable turn worker | Claim/completion protocol, persisted work claim, lease/fencing and one-shot worker exist. | M2 separately deployable customer-turn lane; prove duplicate invocation, crash/reclaim, stale-fence rejection and exact result projection on PostgreSQL 16. | SENTINEL runtime + FORGE worker |
-| Deterministic NDR-to-policy path | Pure turn processor, reason-code/domain policy, STOP detection, allowlist and safe templates exist. | Implement/verify the first no-LLM deterministic reattempt path with strict slot/date, IST, non-Sunday and no-promise validation. Remove the false `interpreter_used` signal. Fail closed on unsupported/missing data. | FORGE |
-| Local sensitive/address handling | Claim carries redacted text and readiness flags; redactor masks common patterns. | Do not use regex redaction as NER/DLP. For first reattempt, avoid collecting address fields. Define local-only parser/validator before any future address action; no raw address to LLM. | FORGE + SENTINEL + PRIVACY-REVIEW |
+| Deterministic NDR-to-policy path | Pure turn processor, reason-code/domain policy, STOP detection, allowlist and safe templates exist. | Implement/verify the first no-LLM deterministic reattempt path with strict slot/date, IST, non-Sunday and no-promise validation. Remove the false `interpreter_used` signal. Fail closed on unsupported/missing data. Include ADDR-01 zero-interpreter-call proof for address-bearing turns. | FORGE |
+| Local sensitive/address handling / ADDR-01 | Claim carries redacted text and readiness flags; redactor masks common patterns. | Implement local deterministic address-bearing classifier/capture/bypass before interpreter. For reattempt, do not collect/change addresses; safely clarify/escalate. Add `test_address_bearing_customer_turn_has_zero_interpreter_calls` and assert both interpreter/provider counters are zero across synthetic EN/HI/Hinglish/TA cases plus no address in logs/trace/Outbox/Action/outbound text. | FORGE + SENTINEL; QA-REDTEAM/PRIVACY-REVIEW review |
 | Proposal and explicit confirmation | Pending proposal persistence/projection, opaque proposal DTO, explicit session/CSRF/idempotent confirm and original request-ID replay are present. | Prove the API -> persistence -> single Action/Outbox transaction with STOP, ownership, expiry and policy revalidation on PostgreSQL; no Action before confirmation. | FORGE + SENTINEL |
 | Customer response lifecycle | QUEUED, PUBLISHED/read-model available, DISPLAYED render-ACK contracts exist. | Compose the web-chat publisher lane; prove GET/read visibility, render ACK binding/replay and that Contacted is set only by committed render ACK. This is web chat, not external carrier message delivery. | FORGE + SENTINEL; PIXEL later |
 | Action / Outbox dispatch | Phase 3B durable dispatcher, leases, attempts, permits, fencing and executor boundary exist. | M3 fake-executor end-to-end test must create exactly one logical reattempt Action and use only the accepted dispatcher. Current convenience entrypoint is hard-coded write-disabled/dry-run; tests must use an isolated test-only fake-executor composition without introducing a live writer. | FORGE + SENTINEL |
