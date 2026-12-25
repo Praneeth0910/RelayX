@@ -68,7 +68,7 @@ def upgrade() -> None:
         ondelete="RESTRICT",
     )
     op.create_check_constraint(
-        "ck_conversation_outcomes_redaction_replacements_nonnegative",
+        "redaction_replacements_nonnegative",
         "conversation_outcomes",
         "redaction_replacements >= 0",
     )
@@ -172,11 +172,11 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "action_type = 'REATTEMPT'",
-            name="ck_customer_proposals_action_type_reattempt",
+            name="action_type_reattempt",
         ),
         sa.CheckConstraint(
             "status IN ('PENDING','CONFIRMED','EXPIRED','CANCELLED','SUPERSEDED')",
-            name="ck_customer_proposals_status_valid",
+            name="status_valid",
         ),
         sa.CheckConstraint(
             "jsonb_typeof(payload_redacted) = 'object' "
@@ -184,11 +184,11 @@ def upgrade() -> None:
             "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
             "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
             "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
-            name="ck_customer_proposals_payload_allowlisted",
+            name="payload_allowlisted",
         ),
         sa.CheckConstraint(
             "expires_at > created_at",
-            name="ck_customer_proposals_expiry_after_creation",
+            name="expiry_after_creation",
         ),
         sa.CheckConstraint(
             "(status = 'CONFIRMED' AND confirmed_by = 'CUSTOMER_EXPLICIT_CONFIRMATION' "
@@ -203,14 +203,14 @@ def upgrade() -> None:
             "AND action_id IS NULL AND confirmation_key_version IS NULL "
             "AND confirmation_key_digest IS NULL AND confirmation_request_hash IS NULL "
             "AND confirmation_key_expires_at IS NULL)",
-            name="ck_customer_proposals_confirmation_fields_match_status",
+            name="confirmation_fields_match_status",
         ),
         sa.CheckConstraint(
             "(confirmation_key_digest IS NULL AND confirmation_key_version IS NULL "
             "AND confirmation_request_hash IS NULL AND confirmation_key_expires_at IS NULL) "
             "OR (confirmation_key_digest IS NOT NULL AND confirmation_key_version > 0 "
             "AND confirmation_request_hash IS NOT NULL AND confirmation_key_expires_at IS NOT NULL)",
-            name="ck_customer_proposals_confirmation_idempotency_complete",
+            name="confirmation_idempotency_complete",
         ),
     )
     op.create_index(
@@ -366,15 +366,15 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "octet_length(result_hash) = 32",
-            name="ck_customer_turn_completions_result_hash_sha256",
+            name="result_hash_sha256",
         ),
         sa.CheckConstraint(
             "jsonb_typeof(completion_projection) = 'object'",
-            name="ck_customer_turn_completions_projection_object",
+            name="projection_object",
         ),
         sa.CheckConstraint(
             "length(trim(decision_kind)) BETWEEN 1 AND 80",
-            name="ck_customer_turn_completions_decision_kind_valid",
+            name="decision_kind_valid",
         ),
     )
     op.create_index(
@@ -420,7 +420,7 @@ def downgrade() -> None:
         table_name="conversation_outcomes",
     )
     op.drop_constraint(
-        "ck_conversation_outcomes_redaction_replacements_nonnegative",
+        "redaction_replacements_nonnegative",
         "conversation_outcomes",
         type_="check",
     )
