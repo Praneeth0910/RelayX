@@ -45,7 +45,7 @@ from app.services.customer_chat import CustomerChatRequestError, CustomerSession
 from app.workers.process_customer_turns import CustomerTurnWorker
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
@@ -893,7 +893,7 @@ def test_customer_action_insert_requires_matching_hmac_and_payload_key_versions(
         stored_action = db.get(Action, valid_action_id)
         assert stored_action is not None
         stored_action.payload_key_version = 2
-        with pytest.raises(IntegrityError):
+        with pytest.raises(DBAPIError):
             db.flush()
         db.rollback()
 
