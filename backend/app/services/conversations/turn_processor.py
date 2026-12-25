@@ -22,8 +22,8 @@ from app.integrations.llm.client import (
     InvalidLLMOutput,
     LLMNotConfigured,
 )
-from app.integrations.llm.redaction import redact_customer_text
 from app.integrations.llm.prompt_assets import PROMPT_VERSION
+from app.integrations.llm.redaction import redact_customer_text
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
