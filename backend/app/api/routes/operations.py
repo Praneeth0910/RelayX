@@ -1,6 +1,6 @@
 """Tenant-scoped operator operations endpoints."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -24,7 +24,6 @@ from app.core.operator_idempotency import (
 )
 from app.db.models import Brand, Conversation, HumanIntervention
 from app.db.session import get_operator_session
-from app.domain.enums import ConversationStatus
 from app.schemas import (
     OperatorBrandListResponse,
     OperatorBrandResponse,
@@ -58,11 +57,11 @@ def _request_id(request: Request) -> str:
     return str(request.state.request_id)
 
 
-def _correlation_uuid(request: Request) -> UUID | None:
+def _correlation_uuid(request: Request) -> UUID:
     try:
         return UUID(_request_id(request))
     except (TypeError, ValueError):
-        return None
+        return uuid4()
 
 
 def _error_response(
@@ -294,13 +293,6 @@ def _begin_idempotent_operation(
             code="INVALID_IDEMPOTENCY_KEY",
             message="Idempotency-Key must be a valid 256-bit base64url token.",
         )
-    except OperatorIdempotencyError:
-        return _error_response(
-            request,
-            http_status=status.HTTP_400_BAD_REQUEST,
-            code="INVALID_REQUEST",
-            message="The idempotency request is invalid.",
-        )
     except OperatorIdempotencyStateError:
         return _error_response(
             request,
@@ -308,6 +300,13 @@ def _begin_idempotent_operation(
             code="IDEMPOTENCY_UNAVAILABLE",
             message="Operator request idempotency is temporarily unavailable.",
             retryable=True,
+        )
+    except OperatorIdempotencyError:
+        return _error_response(
+            request,
+            http_status=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_REQUEST",
+            message="The idempotency request is invalid.",
         )
     return decision
 
@@ -379,15 +378,7 @@ def takeover_operator_conversation(
 ) -> OperatorConversationOwnershipResponse | JSONResponse:
     """Atomically claim a conversation and persist its complete replay result."""
 
-    try:
-        reason = HumanTakeoverReason(body.reason).value
-    except ValueError:
-        return _error_response(
-            request,
-            http_status=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            code="POLICY_VALIDATION_FAILED",
-            message="The takeover reason code is not supported.",
-        )
+    reason = body.reason.value
 
     decision = _begin_idempotent_operation(
         request,
@@ -482,15 +473,7 @@ def release_operator_conversation(
 ) -> OperatorConversationOwnershipResponse | JSONResponse:
     """Explicitly return an owned conversation to automation with durable replay."""
 
-    try:
-        reason = HumanReleaseReason(body.reason).value
-    except ValueError:
-        return _error_response(
-            request,
-            http_status=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            code="POLICY_VALIDATION_FAILED",
-            message="The release reason code is not supported.",
-        )
+    reason = body.reason.value
 
     decision = _begin_idempotent_operation(
         request,
