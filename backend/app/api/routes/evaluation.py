@@ -189,7 +189,6 @@ class EvaluationActionDispatcher(Protocol):
         awb: str,
         write_request: ReattemptWriteRequest,
         idempotency_key: str,
-        tms_api_key: SecretStr,
     ) -> TmsWriteAcknowledgement:
         ...
 
@@ -201,7 +200,6 @@ class _EvaluationSession:
     awb: str
     language_hint: SupportedLanguage
     created_at: datetime
-    tms_api_key: SecretStr = field(repr=False)
     pending_reattempt: ReattemptWriteRequest | None = None
     pending_extraction: ConversationExtraction | None = None
     opted_out: bool = False
@@ -462,7 +460,6 @@ def start_evaluation_conversation(
         awb=payload.awb,
         language_hint=trusted.language_hint,
         created_at=datetime.now(UTC),
-        tms_api_key=payload.tms_api_key,
         opted_out=opted_out,
     )
     try:
@@ -610,7 +607,6 @@ def evaluate_customer_message(
                             awb=saved.awb,
                             write_request=saved.pending_reattempt,
                             idempotency_key=idempotency_key,
-                            tms_api_key=saved.tms_api_key,
                         )
                     except Exception:
                         response = _safe_text_response(
