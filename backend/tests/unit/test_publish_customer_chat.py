@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import app.workers.publish_customer_chat as publisher
 import pytest
+from sqlalchemy.dialects import postgresql
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
@@ -24,6 +25,7 @@ class _FakeSession:
         self.candidates = list(candidates)
         self.outbox = outbox
         self.flushed = False
+        self.statements = []
 
     def __enter__(self):
         return self
@@ -34,7 +36,8 @@ class _FakeSession:
     def begin(self):
         return nullcontext()
 
-    def execute(self, _statement):
+    def execute(self, statement):
+        self.statements.append(statement)
         return _Rows(self.candidates)
 
     def scalar(self, _statement):
@@ -122,6 +125,27 @@ def test_publish_customer_outbound_messages_does_not_publish_failed_claim(
 
     assert published == 0
     assert claim_session.flushed is False
+
+
+
+def test_publish_customer_outbound_messages_filters_future_available_events(
+    monkeypatch,
+) -> None:
+    discovery_session = _FakeSession()
+    monkeypatch.setattr(publisher, "set_tenant_context", lambda *_args: None)
+
+    published = publisher.publish_customer_outbound_messages(
+        lambda: discovery_session,
+        uuid4(),
+        worker_id="web-chat-publisher",
+        now=NOW,
+    )
+
+    assert published == 0
+    statement = discovery_session.statements[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert "outbox_events.available_at <=" in str(compiled)
+    assert NOW in compiled.params.values()
 
 
 def test_publish_customer_outbound_messages_validates_worker_input() -> None:
