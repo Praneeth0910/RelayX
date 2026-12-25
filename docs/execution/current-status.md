@@ -2,12 +2,26 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `be3473b2b903134fc7d61724cafeaf4edce95d74` (PR #98 merged at 07:42:50Z).
-**Active integration branch:** `phase/5-e2e-vertical-slice` — fast-forwarded to the same current main SHA; ready for fix-forward work.
+**Current main:** `053504d590b8c13a1ae88c7d87a166ba0bd345e2` (PR #100 migration-test correction merged by the owner).
+**Active integration branch:** `phase/5-e2e-vertical-slice` — latest verified head `7f7dba4eca2c97114d85ca7703737b84c633f930`, 32 commits ahead / 0 behind current main.
 
 This status document contains historical phase notes below. The latest checkpoint and governance sections supersede older snapshots wherever they conflict.
 
-## Latest checkpoint — Phase 5 fix-forward after PR #97/#98 merges (2026-12-25)
+## Latest checkpoint — Phase 5 evaluation/dispatcher vertical slice (2026-12-25)
+
+- **Current main:** `053504d590b8c13a1ae88c7d87a166ba0bd345e2`; PR #100 (migration-head assertion correction) was merged by the owner.
+- **Shared Phase 5 branch:** `phase/5-e2e-vertical-slice`, verified head `7f7dba4eca2c97114d85ca7703737b84c633f930`, 32 commits ahead / 0 behind main. Keep all work on this shared branch; no separate implementation PRs.
+- **FORGE evaluation API:** exact competition contract implemented: start `{awb,tms_api_key}` → `{conversation_id,messages:[{text}]}`; turn `{text}` → `{messages:[{text}]}`. Feature flag remains disabled by default. TMS key is request-scoped, SecretStr, not persisted in evaluation sessions, not sent to the interpreter or Action adapter; AWB is redacted before interpreter input.
+- **FORGE durable action boundary:** `DurableEvaluationActionDispatcher` now persists a validated proposal transition through tenant RLS, requires `AWAITING_CONFIRMATION`, moves the Conversation to `ACTION_PENDING` atomically with Action+Outbox, and calls the accepted targeted `dispatch_next_action` worker / `TmsActionExecutor`. It returns success only after a stored ACCEPTED Action with matching provider status/date/slot/hash.
+- **Action targeting:** `claim_next_action` and `dispatch_next_action` accept an optional exact `outbox_id`; normal worker behavior is unchanged when omitted. Evaluation dispatch therefore cannot accidentally claim another pending tenant Action.
+- **Authored tests (not run on this head):** exact evaluation contract, feature flag, no key retention, AWB redaction, proposal persistence failure → 503/no prompt, silent STOP, fake TMS one-write-after-confirmation, PostgreSQL Action/Outbox worker integration, pre-confirmation dispatch rejection, same-key replay and changed-payload conflict.
+- **Credential custody blocker:** the adapter is dependency-injected but is not wired by default into `create_app`. ADR-008 is still PROPOSED; a real tenant KMS payload encrypt/decrypt adapter, AWB resolver and tenant-secret-backed TMS writer factory have not been selected/configured. Missing adapters fail closed. No request-provided TMS key is used for writes.
+- **SENTINEL blocker:** no new implementation acknowledgement has been posted after FORGE's Phase 5 request in issue #30 comment #8060375135. The shared branch still lacks the complete safe RLS grant bootstrap, 30m idle / 8h absolute session lifecycle, CSRF, durable customer-wide permanent STOP and send-claim serialization, 24h message idempotency and atomic Message+Outbox acceptance. Keep customer chat labelled mock-only.
+- **PIXEL:** timeline component now supports an injected typed loader while preview/mock remains the default and retains its synthetic disclosure. Customer chat remains a local preview, not connected to production session/CSRF APIs.
+- **Validation:** no push-triggered or PR workflow run/combined status is available for this exact shared head. P1/P2 passing on PR #100 applies only to the narrow migration-head correction; it does not validate this 32-commit Phase 5 branch. Do not claim new tests green.
+- **TMS/LLM safety:** no live TMS write, retry, customer message or external LLM invocation was made. Experiment A remains blocked without the required local sandbox credential/evidence; do not implement retry logic before owner acceptance. The 300-case benchmark and privacy/DLP approval remain open.
+
+## Historical checkpoint — Phase 5 fix-forward after PR #97/#98 merges (2026-12-25)
 
 - **Owner approvals:** IDENTITY #72, MESSAGING #73, RECEIPTS #74 and INSIGHTS #75 are explicitly approved design inputs. Their technical compatibility/security findings remain implementation constraints.
 - **PR #97:** merged to main at `8bf08eff9a3baa65fbcbf7384346f240b855fe79` before required CI was green.
@@ -47,7 +61,7 @@ This status document contains historical phase notes below. The latest checkpoin
 | RECEIPTS — provider receipt contract | OWNER-APPROVED DESIGN INPUT; DEFERRED IN PHASE 5 | PR #74; approved design. External provider callbacks, receipt ledger and webhook integrations remain out of Phase 5 scope. |
 | INSIGHTS — timeline/metrics contract | OWNER-APPROVED DESIGN INPUT | PR #75; approved design. Phase 5 implements only the event persistence/read path and metric definitions needed for the vertical slice; SENTINEL/FORGE work is pending. |
 | Phase 4 — conversation and operator integration | CORE ACCEPTED; CONTRACT SET OWNER-APPROVED | Core/operator APIs #68–#69 accepted. The four design inputs #72–#75 are owner-approved; runtime capabilities are implemented only through the separately gated Phase 5 slice. |
-| Phase 5 — end-to-end orchestration | IN PROGRESS — PR #97/#98 MERGED RED; FIX-FORWARD REQUIRED | Main `be3473b2...`; P1/P2 stopped at Ruff `I001` in customer_chat.py and frontend stopped at React setState-in-effect in case-timeline.tsx. PostgreSQL migrations/backend tests and frontend typecheck/unit/build/Playwright remain unverified. Persistent customer chat, STOP/idempotency and eval API contract gaps remain. |
+| Phase 5 — end-to-end orchestration | IN PROGRESS — SINGLE SHARED BRANCH; NO FINAL PR | Main `053504d5...`; shared branch `phase/5-e2e-vertical-slice` is 32 ahead / 0 behind as of `7f7dba4e...`. Exact evaluation API and durable reattempt adapter/tests are authored but not run on this head. Customer session/CSRF/Message+Outbox/STOP persistence remains incomplete; real KMS/tenant-secret wiring remains blocked by ADR-008. |
 | Phase 6 — operations console | INCOMPLETE | PIXEL M1 and synthetic-only M2 workspace are merged; M2's exact-head frontend validation and desktop/tablet/mobile Playwright passed. Live API/session integration, broader console scope and Phase 6 acceptance remain outstanding. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
 | Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
@@ -57,7 +71,7 @@ This status document contains historical phase notes below. The latest checkpoin
 
 - Phase 4 proposals #72–#75 are owner-approved design inputs; their source-backed compatibility and security findings remain implementation constraints.
 - PR #97 and PR #98 have both been merged to main before required CI passed. Treat them as early merges, not acceptance. Do not open another PR until the exact final slice is validated.
-- The shared branch `phase/5-e2e-vertical-slice` is fast-forwarded to main `be3473b2b903134fc7d61724cafeaf4edce95d74`. All continued Phase 5 changes stay on this branch; no agent-specific PRs or self-merge.
+- The shared branch `phase/5-e2e-vertical-slice` is based on current main `053504d590b8c13a1ae88c7d87a166ba0bd345e2` and is 32 commits ahead / 0 behind at head `7f7dba4eca2c97114d85ca7703737b84c633f930`. All continued Phase 5 changes stay on this branch; no agent-specific PRs or self-merge.
 - PR #98 P1/P2 failed at Ruff `I001` in `backend/app/api/routes/customer_chat.py:3`; frontend failed at `react-hooks/set-state-in-effect` in `frontend/components/timeline/case-timeline.tsx:72`. The jobs skipped migrations, backend tests, frontend typecheck, unit tests, build and Playwright.
 - The competition evaluation API contract is fixed by the supplied master prompt: start request `{awb,tms_api_key}` → `{conversation_id,messages:[{text}]}`; turn request `{text}` → `{messages:[{text}]}`. Keep eval endpoints disabled by default; key is ephemeral and must never be stored/logged/traced/echoed or sent to an LLM.
 - SENTINEL must fix migration 0005 to canonical `relayx.tenant_id`, provide RLS-safe token-digest grant lookup and tenant-composite FK, enforce 30m idle/8h absolute session lifetime, and add durable customer-wide irreversible STOP + 24h idempotency/send-claim serialization with PostgreSQL tests.
