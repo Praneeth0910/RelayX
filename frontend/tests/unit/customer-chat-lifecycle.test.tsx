@@ -55,7 +55,10 @@ describe("customer chat frontend lifecycle boundaries", () => {
       jsonResponse({
         conversation_id: "conversation-session-1",
         expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
         csrf_token: "csrf-from-session",
+        csrf_expires_at: "2026-12-25T16:00:00Z",
         request_id: "session-request-1",
       }),
     );
@@ -81,7 +84,10 @@ describe("customer chat frontend lifecycle boundaries", () => {
       memory.setFromSessionResponse({
         conversation_id: "conversation-session-1",
         expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
         csrf_token: "  ",
+        csrf_expires_at: "2026-12-25T16:00:00Z",
         request_id: "session-request-1",
       }),
     ).toThrow("did not contain a CSRF token");

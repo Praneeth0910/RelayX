@@ -25,7 +25,7 @@ function outbound(messageId: string): CustomerMessage {
     text: `${messageId} text`,
     language: "en",
     created_at: "2026-12-25T09:00:00Z",
-    processing_state: "QUEUED",
+    display_state: "QUEUED",
   };
 }
 
@@ -195,7 +195,8 @@ describe("useOutboundMessageRenderAcknowledgements", () => {
         text: null,
         language: null,
         created_at: "2026-12-25T09:00:00Z",
-        processing_state: null,
+        display_state: null,
+        displayed_at: null,
       },
       {
         id: "inbound-1",
@@ -203,7 +204,8 @@ describe("useOutboundMessageRenderAcknowledgements", () => {
         text: "Customer reply",
         language: "en",
         created_at: "2026-12-25T09:00:01Z",
-        processing_state: null,
+        display_state: null,
+        displayed_at: null,
       },
     ];
     const acknowledge = vi.fn().mockResolvedValue(displayed("unused"));
