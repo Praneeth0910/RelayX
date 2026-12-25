@@ -956,3 +956,140 @@ def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
             now=scenario.now + timedelta(seconds=3),
         )
     assert conflict.value.code == "IDEMPOTENCY_KEY_CONFLICT"
+
+
+def test_stop_cancels_pending_proposal_and_takeover_does_not_clear_suppression(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    source_message_id = uuid4()
+    proposal_id = uuid4()
+    expires_at = scenario.now + timedelta(minutes=30)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = ConversationStatus.HUMAN_ACTIVE.value
+        conversation.human_owner_id = "op-takeover-1"
+        db.add(
+            Message(
+                id=source_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow morning.",
+                pii_scrubbed=True,
+                display_state="AVAILABLE",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=source_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "morning"},
+                expires_at=expires_at,
+                created_at=scenario.now,
+            )
+        )
+
+    before = scenario.runtime.chat_service.get_conversation(
+        context=scenario.context,
+        request_id=f"req-before-stop-{uuid4()}",
+    )
+    assert before.conversation.pending_proposal is not None
+    assert before.conversation.pending_proposal.proposal_id == proposal_id
+    assert before.conversation.pending_proposal.status == "PENDING"
+
+    scenario.runtime.chat_service.submit_message(
+        context=scenario.context,
+        command=_message_command(
+            text="STOP",
+            request_id=f"req-stop-{uuid4()}",
+            idempotency_key=f"stop-takeover-{uuid4()}",
+            now=scenario.now + timedelta(seconds=1),
+        ),
+    )
+
+    after = scenario.runtime.chat_service.get_conversation(
+        context=scenario.context,
+        request_id=f"req-after-stop-{uuid4()}",
+    )
+    assert after.conversation.opted_out is True
+    assert after.conversation.pending_proposal is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        stored_proposal = db.get(CustomerProposal, proposal_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert stored_proposal is not None
+        assert stored_proposal.status == "CANCELLED"
+        assert suppression is not None
+
+
+def test_get_conversation_does_not_lazily_expire_pending_proposal(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    source_message_id = uuid4()
+    proposal_id = uuid4()
+    expired_at = scenario.now - timedelta(minutes=5)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=source_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow afternoon.",
+                pii_scrubbed=True,
+                display_state="AVAILABLE",
+                created_at=scenario.now - timedelta(minutes=20),
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=source_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "afternoon"},
+                expires_at=expired_at,
+                created_at=scenario.now - timedelta(minutes=19),
+            )
+        )
+
+    view = scenario.runtime.chat_service.get_conversation(
+        context=scenario.context,
+        request_id=f"req-expired-proposal-{uuid4()}",
+    )
+    assert view.conversation.pending_proposal is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        stored_proposal = db.get(CustomerProposal, proposal_id)
+        assert stored_proposal is not None
+        assert stored_proposal.status == "PENDING"

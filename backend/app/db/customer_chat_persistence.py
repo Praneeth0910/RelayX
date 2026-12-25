@@ -695,6 +695,19 @@ class PostgresCustomerChatPersistence:
                             conversation_row.status = ConversationStatus.OPTED_OUT.value
                             conversation_row.closed_at = command.now
 
+                    pending_proposals = db.scalars(
+                        select(CustomerProposal)
+                        .where(
+                            CustomerProposal.tenant_id == context.tenant_id,
+                            CustomerProposal.customer_reference_id == context.customer_reference_id,
+                            CustomerProposal.status == "PENDING",
+                        )
+                        .order_by(CustomerProposal.id)
+                        .with_for_update()
+                    ).all()
+                    for pending_proposal in pending_proposals:
+                        pending_proposal.status = "CANCELLED"
+
                     try:
                         action = self._opt_out_action_factory.build_opt_out_action(
                             session=db,
