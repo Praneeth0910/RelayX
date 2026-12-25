@@ -317,3 +317,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .transcript-message__meta { font-size: 8px; }
   .context-list > div, .outcome-fields > div { align-items: flex-start; }
 }
+
+
+/* PIXEL M2 — mobile operations topbar fit */
+@media (max-width: 640px) {
+  .ops-topbar {
+    gap: 8px;
+  }
+
+  .ops-topbar__left {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .ops-topbar__right {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .ops-topbar__right > .badge {
+    max-width: 126px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  .session-indicator {
+    flex: 0 0 auto;
+  }
+}
