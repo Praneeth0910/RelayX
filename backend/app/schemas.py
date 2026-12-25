@@ -46,3 +46,51 @@ class OperatorBrandListResponse(BaseModel):
 class OperatorBrandResponse(BaseModel):
     brand: OperatorBrandRead
     request_id: str
+
+class OperatorHumanOwnerRef(BaseModel):
+    """Opaque self-reference; never expose an identity-provider subject."""
+
+    operator_ref: str
+
+
+class OperatorOwnershipConversationRead(BaseModel):
+    id: UUID
+    status: str
+    human_owner: OperatorHumanOwnerRef | None
+
+
+class OperatorOwnershipInterventionRead(BaseModel):
+    id: UUID
+    status: str
+    reason_code: str
+    released_at: datetime | None = None
+
+
+class OperatorConversationOwnershipResponse(BaseModel):
+    conversation: OperatorOwnershipConversationRead
+    intervention: OperatorOwnershipInterventionRead
+    request_id: str
+
+
+class OperatorOwnershipErrorDetail(BaseModel):
+    code: str
+    message: str
+    retryable: bool
+    request_id: str
+    field_errors: list[dict[str, str]] = []
+
+
+class OperatorOwnershipErrorResponse(BaseModel):
+    error: OperatorOwnershipErrorDetail
+
+
+class OperatorTakeoverRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str
+
+
+class OperatorReleaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str
