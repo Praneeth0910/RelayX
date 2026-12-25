@@ -257,7 +257,7 @@ export default function DashboardPage() {
           <span className="eyebrow">{isConnected ? "LIVE SESSION CONNECTED" : "PREVIEW WORKSPACE"}</span>
           <h2>Recovery operations, without invented numbers.</h2>
           <p>{isConnected ? "Operator token is held in memory. Brand count and recovery counts are queried live from /api/v1/ops/brands and /api/v1/ops/metrics." : "The navigation, queue filters and case workspace use typed synthetic fixtures. Connect an operator session to query live APIs."}</p>
-          <div className="workspace-intro__foot"><Badge tone={isConnected ? "success" : "warning"}>{isConnected ? "Live session" : "Synthetic preview"}</Badge><span className="muted-inline">{isConnected ? "Unavailable metrics return null and are never estimated." : "Only the fixture count is derived. Operational KPIs remain Not yet known."}</span></div>
+          <div className="workspace-intro__foot"><Badge tone={isConnected ? "success" : "warning"}>{isConnected ? "Live session" : "Synthetic preview"}</Badge><span className="muted-inline">{isConnected ? "Unavailable metrics return null and are never estimated." : "Operational KPIs remain Not yet known until summary endpoints exist."}</span></div>
         </div>
         <div className="workspace-intro__mark" aria-hidden="true">
           <div className="orbit orbit--outer" /><div className="orbit orbit--inner" />
