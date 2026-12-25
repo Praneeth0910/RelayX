@@ -95,8 +95,9 @@ class SubmitCustomerMessageResponse(BaseModel):
 class CustomerChatStore:
     """In-memory synthetic store for Phase 5 customer web-chat vertical slice."""
 
-    def __init__(self, secret: str = "relayx-dev-customer-secret") -> None:
-        self._secret = secret.encode("utf-8")
+    def __init__(self, secret: str | None = None) -> None:
+        resolved = secret if secret is not None else secrets.token_urlsafe(32)
+        self._secret = resolved.encode("utf-8")
         self._tokens: dict[str, dict] = {}
         self._sessions: dict[str, dict] = {}
         self._conversations: dict[str, dict] = {}

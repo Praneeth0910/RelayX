@@ -59,6 +59,7 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutActionFactory,
     CustomerOptOutHmacKeyMaterial,
 )
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.actions.customer_proposal import (
     CustomerProposalActionFactory,
     CustomerProposalHmacKeyMaterial,
@@ -1532,12 +1533,12 @@ def test_operator_conversation_detail_handles_empty_related_data_and_is_read_onl
     ) -> None:
         statements.append(statement)
 
-    event.listen(app.state.engine, "before_cursor_execute", capture_sql)
+    event.listen(postgres_engine, "before_cursor_execute", capture_sql)
     try:
         with TestClient(app) as client:
             response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
     finally:
-        event.remove(app.state.engine, "before_cursor_execute", capture_sql)
+        event.remove(postgres_engine, "before_cursor_execute", capture_sql)
 
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -2142,9 +2143,10 @@ def _customer_chat_persistence(
 
     factory = CustomerOptOutActionFactory(
         key_resolver=_Resolver(),
-        payload_encryptor=lambda _tenant_id, plaintext: (
-            b"test-encrypted:" + plaintext,
-            "kms://test/customer-opt-out",
+        payload_encryptor=lambda _tenant_id, plaintext: EncryptedCustomerPayload(
+            ciphertext=b"test-encrypted:" + plaintext,
+            key_ref="kms://test/customer-opt-out",
+            key_version=1,
         ),
     )
     proposal_factory = None
@@ -2160,9 +2162,10 @@ def _customer_chat_persistence(
 
         proposal_factory = CustomerProposalActionFactory(
             key_resolver=_ProposalResolver(),
-            payload_encryptor=lambda _tenant_id, plaintext: (
-                b"test-encrypted-proposal:" + plaintext,
-                "kms://test/customer-proposal",
+            payload_encryptor=lambda _tenant_id, plaintext: EncryptedCustomerPayload(
+                ciphertext=b"test-encrypted-proposal:" + plaintext,
+                key_ref="kms://test/customer-proposal",
+                key_version=1,
             ),
         )
     return PostgresCustomerChatPersistence(
@@ -3256,9 +3259,10 @@ def test_stop_factory_prepares_crypto_before_database_session_and_builds_inside(
 
     delegate = CustomerOptOutActionFactory(
         key_resolver=_Resolver(),
-        payload_encryptor=lambda _tenant_id, plaintext: (
-            b"prepared:" + plaintext,
-            "kms://test/customer-stop",
+        payload_encryptor=lambda _tenant_id, plaintext: EncryptedCustomerPayload(
+            ciphertext=b"prepared:" + plaintext,
+            key_ref="kms://test/customer-stop",
+            key_version=1,
         ),
     )
     phases: list[str] = []

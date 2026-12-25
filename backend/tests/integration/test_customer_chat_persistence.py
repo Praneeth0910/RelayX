@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
 from app.core.config import get_settings
+from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.models import (
     Action,
@@ -33,12 +34,18 @@ from app.db.models import (
 )
 from app.db.session import build_engine, set_tenant_context
 from app.domain.customer_chat_contracts import CustomerTurnWorkClaim
+from app.domain.enums import ConversationStatus
+from app.services.conversations.human_ownership import (
+    HumanClaimConflict,
+    HumanTakeoverReason,
+    takeover_conversation,
+)
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
 from app.workers.process_customer_turns import CustomerTurnWorker
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
@@ -150,7 +157,7 @@ def _seed_customer_scenario(
                 ndr_event_id=ndr_event_id,
                 status=conversation_status,
                 language="en",
-                script="neutral",
+                script="LATIN",
                 reminder_count=0,
                 started_at=now,
             )
@@ -439,6 +446,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         proposal = db.get(CustomerProposal, proposal_id)
         assert proposal is not None
         assert proposal.confirmation_key_version == 1
+        assert proposal.confirmation_request_id == confirmation_request_id
         original_action = db.get(Action, proposal.action_id)
         assert original_action is not None
         assert original_action.idempotency_key_version == 1
@@ -456,17 +464,22 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
             message_current_version=2,
         ),
     )
+    replay_request_id = f"confirm-replay-{uuid4()}"
     replay = rotated_runtime.chat_service.confirm_proposal(
         context=scenario.context,
         proposal_id=proposal_id,
         idempotency_key=idempotency_key,
-        request_id=f"confirm-replay-{uuid4()}",
+        request_id=replay_request_id,
         now=scenario.now + timedelta(seconds=1),
     )
     assert confirmed.status == "CONFIRMED"
     assert confirmed.replayed is False
+    assert confirmed.request_id == confirmation_request_id
     assert replay.replayed is True
+    assert replay.status == "CONFIRMED"
+    assert replay.action_id == confirmed.action_id
     assert replay.request_id == confirmation_request_id
+    assert replay.request_id != replay_request_id
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
@@ -485,7 +498,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         assert proposal is not None
         action = db.get(Action, proposal.action_id)
         assert action is not None
-        with pytest.raises(IntegrityError):
+        with pytest.raises(DBAPIError):
             with db.begin_nested():
                 action.idempotency_key_version = 2
                 action.payload_key_version = 2
@@ -856,6 +869,40 @@ def test_customer_action_insert_requires_matching_hmac_and_payload_key_versions(
             db.flush()
         db.rollback()
 
+    valid_action_id = uuid4()
+    valid_action = Action(
+        id=valid_action_id,
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type="REATTEMPT",
+        idempotency_key=f"customer-proposal:v1:{uuid4().hex}",
+        idempotency_key_version=1,
+        payload_hash=b"v" * 64,
+        payload_ciphertext=b"test-only-ciphertext",
+        payload_key_ref="test-only:key-reference:v1",
+        payload_key_version=1,
+        authorization_evidence_redacted={"explicit_confirmation": True},
+        authorized_by="CUSTOMER_EXPLICIT_CONFIRMATION",
+        authorized_at=scenario.now,
+        policy_version="customer-chat-reattempt-v1",
+        status="PENDING",
+        confirmed_at=scenario.now,
+    )
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(valid_action)
+
+    with Session(postgres_engine) as db:
+        db.begin()
+        set_tenant_context(db, scenario.tenant_id)
+        stored_action = db.get(Action, valid_action_id)
+        assert stored_action is not None
+        stored_action.payload_key_version = 2
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
 
 def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
     postgres_engine: Engine,
@@ -956,3 +1003,464 @@ def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
             now=scenario.now + timedelta(seconds=3),
         )
     assert conflict.value.code == "IDEMPOTENCY_KEY_CONFLICT"
+
+
+def test_stop_cancels_pending_proposal_and_queued_message_and_rejects_post_stop_takeover(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    source_message_id = uuid4()
+    proposal_id = uuid4()
+    outbound_message_id = uuid4()
+    outbound_outbox_id = uuid4()
+    expires_at = scenario.now + timedelta(minutes=30)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = ConversationStatus.HUMAN_ACTIVE.value
+        conversation.human_owner_id = "op-takeover-1"
+        db.add(
+            Message(
+                id=source_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow morning.",
+                pii_scrubbed=True,
+                display_state="NOT_APPLICABLE",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            Message(
+                id=outbound_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Your delivery update is ready.",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbound_outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=outbound_message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"customer-chat-outbound:{outbound_message_id}",
+                payload_reference={"message_id": str(outbound_message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=source_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "morning"},
+                expires_at=expires_at,
+                created_at=scenario.now,
+            )
+        )
+
+    before = scenario.runtime.persistence.get_customer_conversation(
+        context=scenario.context,
+        request_id=f"req-before-stop-{uuid4()}",
+    )
+    assert before.conversation.pending_proposal is not None
+    assert before.conversation.pending_proposal.proposal_id == proposal_id
+    assert before.conversation.pending_proposal.status == "PENDING"
+
+    _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=1),
+    )
+
+    after = scenario.runtime.persistence.get_customer_conversation(
+        context=scenario.context,
+        request_id=f"req-after-stop-{uuid4()}",
+    )
+    assert after.conversation.opted_out is True
+    assert after.conversation.pending_proposal is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        stored_proposal = db.get(CustomerProposal, proposal_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert stored_proposal is not None
+        outbound_message = db.get(Message, outbound_message_id)
+        outbound_outbox = db.get(OutboxEvent, outbound_outbox_id)
+        assert stored_proposal.status == "CANCELLED"
+        assert suppression is not None
+        assert suppression.source_message_id is not None
+        assert outbound_message is not None
+        assert outbound_message.display_state == "SUPPRESSED"
+        assert outbound_outbox is not None
+        assert outbound_outbox.status == "CANCELLED"
+
+    principal = OperatorPrincipal(
+        tenant_id=scenario.tenant_id,
+        subject="operator-after-stop",
+        permissions=frozenset({OperatorPermission.CONVERSATION_TAKEOVER}),
+        expires_at=scenario.now + timedelta(hours=1),
+        issuer="https://identity.example.test",
+    )
+    with pytest.raises(HumanClaimConflict):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            takeover_conversation(
+                db,
+                principal,
+                scenario.conversation_id,
+                HumanTakeoverReason.CUSTOMER_REQUEST,
+            )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        conversation = db.get(Conversation, scenario.conversation_id)
+        assert suppression is not None
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.OPTED_OUT.value
+
+
+def test_get_conversation_does_not_lazily_expire_pending_proposal(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    source_message_id = uuid4()
+    proposal_id = uuid4()
+    expired_at = scenario.now - timedelta(minutes=5)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=source_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow afternoon.",
+                pii_scrubbed=True,
+                display_state="NOT_APPLICABLE",
+                created_at=scenario.now - timedelta(minutes=20),
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=source_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "afternoon"},
+                expires_at=expired_at,
+                created_at=scenario.now - timedelta(minutes=19),
+            )
+        )
+
+    view = scenario.runtime.persistence.get_customer_conversation(
+        context=scenario.context,
+        request_id=f"req-expired-proposal-{uuid4()}",
+    )
+    assert view.conversation.pending_proposal is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        stored_proposal = db.get(CustomerProposal, proposal_id)
+        assert stored_proposal is not None
+        assert stored_proposal.status == "PENDING"
+
+
+def test_pending_proposal_projection_is_scope_bound_and_read_only(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    foreign_tenant = _seed_customer_scenario(postgres_engine)
+    matching_message_id = uuid4()
+    matching_proposal_id = uuid4()
+    foreign_conversation_id = uuid4()
+    foreign_ndr_id = uuid4()
+    foreign_conversation_message_id = uuid4()
+    foreign_conversation_proposal_id = uuid4()
+    foreign_tenant_message_id = uuid4()
+    foreign_tenant_proposal_id = uuid4()
+    expires_at = scenario.now + timedelta(minutes=30)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=matching_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow morning.",
+                pii_scrubbed=True,
+                display_state="NOT_APPLICABLE",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            NdrEvent(
+                id=foreign_ndr_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                dedupe_fingerprint=uuid4().bytes * 4,
+                reason_code="CUSTOMER_UNAVAILABLE",
+                attempt_no=2,
+                attempted_at=scenario.now,
+                occurred_at=scenario.now,
+                source="POLL",
+                payload_hash=uuid4().bytes * 4,
+            )
+        )
+        db.flush()
+        db.add(
+            Conversation(
+                id=foreign_conversation_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                ndr_event_id=foreign_ndr_id,
+                status=ConversationStatus.ACTIVE.value,
+                language="en",
+                script="LATIN",
+                reminder_count=0,
+                started_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            Message(
+                id=foreign_conversation_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=foreign_conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="Please deliver tomorrow afternoon.",
+                pii_scrubbed=True,
+                display_state="NOT_APPLICABLE",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=matching_proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=matching_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "morning"},
+                expires_at=expires_at,
+                created_at=scenario.now,
+            )
+        )
+        db.add(
+            CustomerProposal(
+                id=foreign_conversation_proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=foreign_conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=foreign_conversation_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "afternoon"},
+                expires_at=expires_at,
+                created_at=scenario.now,
+            )
+        )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, foreign_tenant.tenant_id)
+        foreign_message = Message(
+            id=foreign_tenant_message_id,
+            tenant_id=foreign_tenant.tenant_id,
+            conversation_id=foreign_tenant.conversation_id,
+            direction="INBOUND",
+            channel="RELAYX_WEB_CHAT",
+            body_redacted="Please deliver tomorrow evening.",
+            pii_scrubbed=True,
+            display_state="NOT_APPLICABLE",
+            created_at=foreign_tenant.now,
+        )
+        db.add(foreign_message)
+        db.flush()
+        db.add(
+            CustomerProposal(
+                id=foreign_tenant_proposal_id,
+                tenant_id=foreign_tenant.tenant_id,
+                customer_reference_id=foreign_tenant.customer_reference_id,
+                conversation_id=foreign_tenant.conversation_id,
+                shipment_id=foreign_tenant.shipment_id,
+                source_message_id=foreign_tenant_message_id,
+                action_type="REATTEMPT",
+                status="PENDING",
+                payload_redacted={"date": "2026-12-26", "slot": "evening"},
+                expires_at=foreign_tenant.now + timedelta(minutes=30),
+                created_at=foreign_tenant.now,
+            )
+        )
+
+    dml_statements: list[str] = []
+
+    def capture_dml(_connection, _cursor, statement, _parameters, _context, _executemany):
+        operation = statement.lstrip().split(None, 1)[0].upper()
+        if operation in {"INSERT", "UPDATE", "DELETE", "MERGE"}:
+            dml_statements.append(operation)
+
+    event.listen(postgres_engine, "before_cursor_execute", capture_dml)
+    try:
+        view = scenario.runtime.persistence.get_customer_conversation(
+            context=scenario.context,
+            request_id=f"req-proposal-scope-{uuid4()}",
+        )
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", capture_dml)
+
+    assert view.conversation.pending_proposal is not None
+    assert view.conversation.pending_proposal.proposal_id == matching_proposal_id
+    assert view.conversation.pending_proposal.status == "PENDING"
+    assert dml_statements == []
+
+    forged_customer_context = replace(
+        scenario.context,
+        customer_reference_id=uuid4(),
+    )
+    with pytest.raises(CustomerChatRequestError, match="no longer valid"):
+        scenario.runtime.persistence.get_customer_conversation(
+            context=forged_customer_context,
+            request_id=f"req-proposal-foreign-customer-{uuid4()}",
+        )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        matching_proposal = db.get(CustomerProposal, matching_proposal_id)
+        foreign_proposal = db.get(CustomerProposal, foreign_conversation_proposal_id)
+        assert matching_proposal is not None
+        assert foreign_proposal is not None
+        matching_proposal.status = "CANCELLED"
+
+    terminal_view = scenario.runtime.persistence.get_customer_conversation(
+        context=scenario.context,
+        request_id=f"req-terminal-proposal-{uuid4()}",
+    )
+    assert terminal_view.conversation.pending_proposal is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        foreign_proposal = db.get(CustomerProposal, foreign_conversation_proposal_id)
+        assert foreign_proposal is not None
+        assert foreign_proposal.status == "PENDING"
+
+    # A proposal in another tenant must not enter this tenant's projection.
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, foreign_tenant.tenant_id)
+        foreign_proposal = db.get(CustomerProposal, foreign_tenant_proposal_id)
+        assert foreign_proposal is not None
+        assert foreign_proposal.status == "PENDING"
+
+
+@pytest.mark.parametrize(
+    "message_text",
+    [
+        "unsubscribe",
+        "बंद करो",
+        "mujhe message mat bhejo",
+        "நிறுத்து",
+        "செய்தி அனுப்பாதீர்கள்",
+    ],
+)
+def test_multilingual_stop_persists_suppression_and_v2_action_key_versions(
+    postgres_engine: Engine,
+    message_text: str,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    runtime = build_customer_chat_runtime(
+        postgres_engine,
+        keys=deterministic_customer_chat_key_providers(
+            opt_out_keys={
+                1: b"test-optout-hmac-key-v1-material-00000",
+                2: b"test-optout-hmac-key-v2-material-00000",
+            },
+            opt_out_current_version=2,
+            payload_key_version=2,
+        ),
+    )
+    response = runtime.chat_service.submit_message(
+        context=scenario.context,
+        text=message_text,
+        language_hint=None,
+        idempotency_key=f"multilingual-stop-{uuid4()}",
+        request_id=f"req-multilingual-stop-{uuid4()}",
+        now=scenario.now,
+    )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        stop_message = db.get(Message, response.message_id)
+        action = db.scalar(
+            select(Action).where(
+                Action.tenant_id == scenario.tenant_id,
+                Action.shipment_id == scenario.shipment_id,
+                Action.action_type == "OPT_OUT",
+            )
+        )
+        assert suppression is not None
+        assert suppression.source_message_id == response.message_id
+        assert stop_message is not None
+        assert stop_message.body_redacted == "STOP"
+        assert action is not None
+        assert action.idempotency_key.startswith("customer-opt-out:v2:")
+        assert action.idempotency_key_version == 2
+        assert action.payload_key_version == 2
+        assert action.payload_key_ref == "test-only:key-reference:v2"

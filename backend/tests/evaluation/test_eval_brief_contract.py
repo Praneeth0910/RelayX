@@ -207,9 +207,7 @@ def test_eval_routes_are_off_by_default_even_in_production_like() -> None:
     )
     assert settings.enable_eval_endpoints is False
     application = create_app(settings)
-    assert not any(
-        getattr(route, "path", None) == "/api/eval/conversations" for route in application.routes
-    )
+    assert "/api/eval/conversations" not in application.openapi()["paths"]
 
 
 @pytest.mark.parametrize("app_env", ["local", "test", "staging"])
@@ -219,10 +217,7 @@ def test_eval_routes_can_be_explicitly_enabled_only_in_approved_environments(
     settings = _settings(app_env=app_env, enabled=True)
     application = create_app(settings)
     assert settings.enable_eval_endpoints is True
-    assert any(
-        getattr(route, "path", None) == "/api/eval/conversations"
-        for route in application.routes
-    )
+    assert "/api/eval/conversations" in application.openapi()["paths"]
 
 
 def test_eval_enabled_is_rejected_in_production_like() -> None:
@@ -265,9 +260,7 @@ def test_request_key_is_ephemeral_redaction_precedes_interpreter_and_proposals_n
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    client, application, readers, lifecycle, observed_inputs, forbidden = _build_client(
-        monkeypatch
-    )
+    client, application, readers, lifecycle, observed_inputs, forbidden = _build_client(monkeypatch)
     message_text = (
         f"AWB: {_TEST_AWB}. My phone is {_TEST_PHONE}; "
         f"my email is {_TEST_EMAIL}; my address is {_TEST_ADDRESS}. "

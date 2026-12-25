@@ -765,19 +765,24 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             "AND confirmation_key_version > 0 "
             "AND octet_length(confirmation_key_digest) = 32 "
             "AND octet_length(confirmation_request_hash) = 32 "
+            "AND confirmation_request_id IS NOT NULL "
+            "AND length(btrim(confirmation_request_id)) BETWEEN 1 AND 160 "
             "AND confirmation_key_expires_at = confirmed_at + INTERVAL '24 hours') "
             "OR (status <> 'CONFIRMED' AND confirmed_by IS NULL "
             "AND confirmation_source IS NULL AND confirmed_at IS NULL "
             "AND action_id IS NULL AND confirmation_key_version IS NULL "
             "AND confirmation_key_digest IS NULL AND confirmation_request_hash IS NULL "
-            "AND confirmation_key_expires_at IS NULL)",
+            "AND confirmation_key_expires_at IS NULL AND confirmation_request_id IS NULL)",
             name="confirmation_fields_match_status",
         ),
         CheckConstraint(
             "(confirmation_key_digest IS NULL AND confirmation_key_version IS NULL "
-            "AND confirmation_request_hash IS NULL AND confirmation_key_expires_at IS NULL) "
+            "AND confirmation_request_hash IS NULL AND confirmation_key_expires_at IS NULL "
+            "AND confirmation_request_id IS NULL) "
             "OR (confirmation_key_digest IS NOT NULL AND confirmation_key_version > 0 "
-            "AND confirmation_request_hash IS NOT NULL AND confirmation_key_expires_at IS NOT NULL)",
+            "AND confirmation_request_hash IS NOT NULL AND confirmation_key_expires_at IS NOT NULL "
+            "AND confirmation_request_id IS NOT NULL "
+            "AND length(btrim(confirmation_request_id)) BETWEEN 1 AND 160)",
             name="confirmation_idempotency_complete",
         ),
         Index(
@@ -812,6 +817,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
     confirmation_key_digest: Mapped[bytes | None] = mapped_column(LargeBinary(32))
     confirmation_request_hash: Mapped[bytes | None] = mapped_column(LargeBinary(32))
     confirmation_key_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmation_request_id: Mapped[str | None] = mapped_column(String(160))
     action_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
 
 

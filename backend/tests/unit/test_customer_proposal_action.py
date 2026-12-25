@@ -237,7 +237,10 @@ def test_preparation_failure_is_sanitized_and_contains_no_ciphertext() -> None:
     encryptor = _Encryptor(result=(b"", " "))
     factory = _factory(resolver=resolver, encryptor=encryptor)
 
-    with pytest.raises(CustomerProposalActionError, match="invalid data"):
+    with pytest.raises(
+        CustomerProposalActionError,
+        match="customer proposal payload protection is unavailable",
+    ):
         factory.prepare_confirmed_proposal(
             tenant_id=context.tenant_id,
             customer_reference_id=context.customer_reference_id,

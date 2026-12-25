@@ -95,11 +95,13 @@ class FakeSessionProvider:
 class FakeKeyDigester:
     def digest(self, *, tenant_id, customer_reference_id, operation_namespace, raw_key):
         scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
+        digest = hmac.new(
+            b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
+        ).digest()
         return CustomerIdempotencyKey(
             key_version=1,
-            key_digest=hmac.new(
-                b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
-            ).digest(),
+            key_digest=digest,
+            candidate_digests=((1, digest),),
         )
 
 
@@ -108,7 +110,10 @@ class FakePersistence:
         self.accepted: list[CustomerMessageCommand] = []
         self.stops: list[CustomerMessageCommand] = []
         self.acks: list[tuple] = []
+        self.ack_key_candidates: list[tuple[tuple[int, bytes], ...]] = []
         self.confirmations: list[dict] = []
+        self.confirmation_request_id: str | None = None
+        self.pending_proposal = None
 
     def accept_customer_message(
         self, *, context: CustomerSessionContext, command: CustomerMessageCommand
@@ -127,11 +132,21 @@ class FakePersistence:
         )
 
     def record_render_ack(
-        self, *, context, message_id, operation_namespace, key_version, key_digest, request_id, now
+        self,
+        *,
+        context,
+        message_id,
+        operation_namespace,
+        key_version,
+        key_digest,
+        key_candidates=(),
+        request_id,
+        now,
     ):
         self.acks.append(
             (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
         )
+        self.ack_key_candidates.append(key_candidates)
         return CustomerRenderAckResponse(
             message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id
         )
@@ -144,6 +159,7 @@ class FakePersistence:
         operation_namespace,
         key_version,
         key_digest,
+        key_candidates=(),
         request_hash,
         request_id,
         now,
@@ -155,6 +171,7 @@ class FakePersistence:
                 "operation_namespace": operation_namespace,
                 "key_version": key_version,
                 "key_digest": key_digest,
+                "key_candidates": key_candidates,
                 "request_hash": request_hash,
                 "request_id": request_id,
                 "now": now,
@@ -167,6 +184,7 @@ class FakePersistence:
             status="CONFIRMED",
             confirmed_at=now,
             replayed=False,
+            request_id=self.confirmation_request_id or request_id,
         )
 
     def get_customer_conversation(self, *, context, request_id):
@@ -180,6 +198,7 @@ class FakePersistence:
                 "last_message_at": None,
                 "opted_out": False,
                 "pending_prompt": None,
+                "pending_proposal": self.pending_proposal,
             },
             messages=[],
             request_id=request_id,
@@ -269,7 +288,6 @@ def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_ex
     )
 
     response = _post(
-
         client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
@@ -292,7 +310,6 @@ def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     provider.context = replace(provider.context, idle_expires_at=idle_deadline)
 
     response = _post(
-
         client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
@@ -351,7 +368,7 @@ def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued
     client, provider, persistence = _client()
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
-    missing = _post(client,"/api/v1/customer/conversation/messages", json={"text": "hello"})
+    missing = _post(client, "/api/v1/customer/conversation/messages", json={"text": "hello"})
     assert missing.status_code == 403
     accepted = _post(
         client,
@@ -397,6 +414,7 @@ def test_render_ack_is_session_csrf_and_message_bound():
     assert ack.status_code == 200, ack.text
     assert ack.json()["status"] == "DISPLAYED"
     assert persistence.acks[0][1] == message_id
+    assert persistence.ack_key_candidates == [((1, persistence.acks[0][4]),)]
 
 
 def test_missing_session_fails_closed_with_sanitized_error():
@@ -411,10 +429,10 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
     proposal_id = uuid4()
+    persistence.confirmation_request_id = "persisted-original-confirmation-request"
     path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
 
     missing_csrf = _post(
-
         client,
         path,
         headers={"Idempotency-Key": "p" * 40},
@@ -423,7 +441,6 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert persistence.confirmations == []
 
     confirmed = _post(
-
         client,
         path,
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "p" * 40},
@@ -433,7 +450,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert payload["proposal_id"] == str(proposal_id)
     assert payload["status"] == "CONFIRMED"
     assert payload["replayed"] is False
-    assert payload["request_id"] == "test-customer-chat-request"
+    assert payload["request_id"] == "persisted-original-confirmation-request"
     assert "action_id" not in payload
     assert "outbox_id" not in payload
     assert isinstance(
@@ -447,6 +464,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert command["operation_namespace"] == "customer-proposal-confirm"
     assert command["key_version"] == 1
     assert len(command["key_digest"]) == 32
+    assert command["key_candidates"] == ((1, command["key_digest"]),)
     assert len(command["request_hash"]) == 32
     assert command["request_id"]
     assert command["now"].tzinfo is not None
@@ -544,3 +562,27 @@ def test_all_unsafe_mutations_reject_missing_duplicate_and_disallowed_origin_bef
                 assert persistence.confirmations == []
             finally:
                 client.close()
+
+
+def test_conversation_read_returns_session_bound_opaque_pending_proposal() -> None:
+    client, provider, persistence = _client()
+    _exchange(client)
+    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    proposal_id = uuid4()
+    persistence.pending_proposal = {
+        "proposal_id": proposal_id,
+        "status": "PENDING",
+        "expires_at": expires_at,
+    }
+
+    response = client.get("/api/v1/customer/conversation")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["conversation"]["id"] == str(provider.context.conversation_id)
+    assert payload["conversation"]["pending_proposal"] == {
+        "proposal_id": str(proposal_id),
+        "status": "PENDING",
+        "expires_at": expires_at.isoformat().replace("+00:00", "Z"),
+    }
+    assert "date" not in payload["conversation"]["pending_proposal"]
+    assert "slot" not in payload["conversation"]["pending_proposal"]

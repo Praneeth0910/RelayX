@@ -436,7 +436,13 @@ class CustomerChatService:
                 context=context,
                 command=command,
             )
-        except CustomerChatRequestError:
+        except CustomerChatRequestError as exc:
+            if exc.code == "IDEMPOTENCY_KEY_CONFLICT":
+                raise CustomerChatRequestError(
+                    "IDEMPOTENCY_CONFLICT",
+                    str(exc),
+                    exc.status_code,
+                ) from None
             raise
         except Exception:
             raise CustomerChatPersistenceError() from None
@@ -458,10 +464,11 @@ class CustomerChatService:
             raise ValueError("now must be timezone-aware")
 
         raw_key = self._validate_idempotency_key(idempotency_key)
-        # Render-ACK replay must survive session re-exchange. Tenant and verified
-        # CustomerReference are already included in the HMAC scope; only the
-        # outbound message identity is needed in the operation namespace.
-        operation_namespace = f"{self.RENDER_ACK_NAMESPACE}:{message_id}"
+        # Render-ACK idempotency is operation-scoped, not message-scoped.
+        # Reusing a key for a different message must find the original receipt;
+        # persistence then detects the changed message_id/request_hash and
+        # returns IDEMPOTENCY_KEY_CONFLICT rather than MESSAGE_NOT_FOUND.
+        operation_namespace = self.RENDER_ACK_NAMESPACE
         key = self._digest_key(
             context=context,
             operation_namespace=operation_namespace,
@@ -554,6 +561,16 @@ class CustomerChatService:
             or result.proposal_id != proposal_id
             or result.status != "CONFIRMED"
             or result.action_id.int == 0
+        ):
+            raise CustomerChatPersistenceError()
+
+        # Persistence must return the original correlation ID for both the
+        # initial confirmation and every idempotent replay. Never substitute
+        # the retry's request ID when the stored value is missing.
+        if (
+            not isinstance(result.request_id, str)
+            or not result.request_id.strip()
+            or len(result.request_id) > 160
         ):
             raise CustomerChatPersistenceError()
         return result

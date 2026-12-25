@@ -32,19 +32,21 @@ def upgrade() -> None:
         SET idempotency_key_version =
             (regexp_match(
                 idempotency_key,
-                '^customer-(proposal|opt-out):v([1-9][0-9]*):'
+                '^customer-(proposal|opt-out)' || chr(58) || 'v([1-9][0-9]*):'
             ))[2]::integer
-        WHERE idempotency_key ~ '^customer-(proposal|opt-out):v[1-9][0-9]*:'
+        WHERE idempotency_key ~ (
+            '^customer-(proposal|opt-out)' || chr(58) || 'v[1-9][0-9]*:'
+        )
         """
     )
 
     op.create_check_constraint(
-        "ck_actions_idempotency_key_version_positive",
+        "idempotency_key_version_positive",
         "actions",
         "idempotency_key_version IS NULL OR idempotency_key_version > 0",
     )
     op.create_check_constraint(
-        "ck_actions_payload_key_version_positive",
+        "payload_key_version_positive",
         "actions",
         "payload_key_version IS NULL OR payload_key_version > 0",
     )
@@ -69,11 +71,11 @@ def upgrade() -> None:
                 RETURN NEW;
             END IF;
 
-            IF NEW.idempotency_key LIKE 'customer-proposal:v%'
-               OR NEW.idempotency_key LIKE 'customer-opt-out:v%' THEN
+            IF NEW.idempotency_key LIKE 'customer-proposal' || chr(58) || 'v%'
+               OR NEW.idempotency_key LIKE 'customer-opt-out' || chr(58) || 'v%' THEN
                 version_match := regexp_match(
                     NEW.idempotency_key,
-                    '^customer-(proposal|opt-out):v([1-9][0-9]*):'
+                    '^customer-(proposal|opt-out)' || chr(58) || 'v([1-9][0-9]*):'
                 );
                 IF version_match IS NULL THEN
                     RAISE EXCEPTION 'customer Action idempotency key version is invalid'
@@ -109,12 +111,12 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS relayx_customer_action_key_versions_guard ON actions")
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_action_key_versions()")
     op.drop_constraint(
-        "ck_actions_payload_key_version_positive",
+        "payload_key_version_positive",
         "actions",
         type_="check",
     )
     op.drop_constraint(
-        "ck_actions_idempotency_key_version_positive",
+        "idempotency_key_version_positive",
         "actions",
         type_="check",
     )

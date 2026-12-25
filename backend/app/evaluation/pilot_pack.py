@@ -1,14 +1,15 @@
 """PII-safe offline audit and regression evaluator for Dellivery pilot pack v1.1.
 
-The ZIP is read locally and is not copied into the repository. Reports contain
-aggregate counts and conversation IDs only, never customer turns, addresses,
-contact details, AWBs, or prediction field values.
+The ZIP is read locally and is not copied into the repository. Reports contain aggregate counts and sequential case numbers only, never source
+conversation IDs, customer turns, addresses, contact details, AWBs, or field values.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sys
 import zipfile
 from collections import Counter, defaultdict
@@ -16,6 +17,18 @@ from pathlib import Path
 from typing import Any
 
 MEMBERS = {"ndr": "ndr_events.jsonl", "conversations": "sample_conversations.jsonl"}
+REASON_CODES = frozenset(
+    {
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    }
+)
+SAFE_LANGUAGES = frozenset({"en", "hinglish", "hi", "ta"})
+SAFE_PAYMENT_MODES = frozenset({"COD", "PREPAID"})
+SAFE_ATTEMPT_NUMBERS = frozenset(range(1, 11))
 ACTIONS = frozenset(
     {
         "reattempt",
@@ -97,9 +110,89 @@ def _distribution(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def _safe_category_distribution(
+    rows: list[dict[str, Any]],
+    key: str,
+    allowed_values: frozenset[str],
+) -> dict[str, int]:
+    """Count only fixed category labels; never echo untrusted dimension values."""
+    allowed_by_normalized = {value.casefold(): value for value in allowed_values}
+    counts: Counter[str] = Counter()
+    for row in rows:
+        value = row.get(key)
+        if value is None or value == "":
+            label = "__missing__"
+        elif isinstance(value, str):
+            label = allowed_by_normalized.get(value.strip().casefold(), "__unsupported__")
+        else:
+            label = "__unsupported__"
+        counts[label] += 1
+    return dict(sorted(counts.items()))
+
+
+def _safe_integer_distribution(
+    rows: list[dict[str, Any]],
+    key: str,
+    allowed_values: frozenset[int],
+) -> dict[str, int]:
+    """Count bounded integer buckets without stringifying arbitrary source values."""
+    counts: Counter[str] = Counter()
+    for row in rows:
+        value = row.get(key)
+        if value is None:
+            label = "__missing__"
+        elif type(value) is int and value in allowed_values:
+            label = str(value)
+        else:
+            label = "__unsupported__"
+        counts[label] += 1
+    return dict(sorted(counts.items()))
+
+
+def _source_provenance(archive_path: Path) -> dict[str, Any]:
+    """Return only bounded provenance facts; never copy README content into reports."""
+    try:
+        archive_bytes = archive_path.read_bytes()
+        with zipfile.ZipFile(archive_path) as archive:
+            names = set(archive.namelist())
+            readme = (
+                archive.read("README.md").decode("utf-8", errors="replace")
+                if "README.md" in names
+                else ""
+            )
+    except (OSError, zipfile.BadZipFile, KeyError):
+        raise PilotPackError("Could not inspect source-pack provenance") from None
+
+    normalized = " ".join(readme.casefold().split())
+    explicitly_synthetic = bool(re.search(r"\bsynthetic (?:customer )?conversations\b", normalized))
+    return {
+        "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
+        "archive_size_bytes": len(archive_bytes),
+        "readme_present": bool(readme),
+        "readme_describes_sandbox_seeded_ndr_events": (
+            "2,000 ndr events as the tms sandbox seeds them" in normalized
+        ),
+        "readme_describes_sample_conversations_with_gold_outcomes": (
+            "300 customer conversations" in normalized and "gold outcome" in normalized
+        ),
+        "readme_explicitly_labels_conversations_synthetic": explicitly_synthetic,
+        "conversation_provenance": (
+            "readme_unavailable"
+            if not readme
+            else (
+                "explicitly_labelled_synthetic"
+                if explicitly_synthetic
+                else "sample_conversations_not_explicitly_labelled_synthetic"
+            )
+        ),
+    }
+
+
 def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
     """Validate the ZIP and emit a PII-safe aggregate data profile."""
-    ndr, conversations = _load(Path(archive_path))
+    source_path = Path(archive_path)
+    ndr, conversations = _load(source_path)
+    provenance = _source_provenance(source_path)
     _unique(ndr, "ndr_id", "NDR")
     _unique(ndr, "awb", "NDR")
     _unique(conversations, "conversation_id", "conversation")
@@ -142,24 +235,58 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
         for row in conversations
     )
     preferred_languages = [
-        {"preferred_language": (row.get("customer") or {}).get("preferred_language")} for row in ndr
+        {
+            "preferred_language": (
+                row["customer"].get("preferred_language")
+                if isinstance(row.get("customer"), dict)
+                else None
+            )
+        }
+        for row in ndr
     ]
+    ndr_reason_counts = _safe_category_distribution(ndr, "reason_code", REASON_CODES)
+    conversation_reason_counts = _safe_category_distribution(
+        conversations, "reason_code", REASON_CODES
+    )
+    turn_counts = [len(row["customer_turns"]) for row in conversations]
     return {
         "pack": "Dellivery NDR rescue pilot pack v1.1",
+        "source": provenance,
+        "cohort_selection": {
+            "method": "full_cohort_in_source_archive_order",
+            "randomized": False,
+            "random_seed": None,
+        },
         "ndr": {
             "records": len(ndr),
             "unique_ndr_ids": len({row["ndr_id"] for row in ndr}),
             "unique_awbs": len({row["awb"] for row in ndr}),
-            "brands": _distribution(ndr, "brand"),
-            "reason_codes": _distribution(ndr, "reason_code"),
-            "payment_modes": _distribution(ndr, "payment_mode"),
-            "attempt_numbers": _distribution(ndr, "attempt_no"),
-            "preferred_languages": _distribution(preferred_languages, "preferred_language"),
+            "distinct_brand_count": len(
+                {
+                    row["brand"].strip().casefold()
+                    for row in ndr
+                    if isinstance(row.get("brand"), str) and row["brand"].strip()
+                }
+            ),
+            "reason_codes": ndr_reason_counts,
+            "payment_modes": _safe_category_distribution(ndr, "payment_mode", SAFE_PAYMENT_MODES),
+            "attempt_numbers": _safe_integer_distribution(ndr, "attempt_no", SAFE_ATTEMPT_NUMBERS),
+            "preferred_languages": _safe_category_distribution(
+                preferred_languages, "preferred_language", SAFE_LANGUAGES
+            ),
         },
         "conversations": {
             "records": len(conversations),
-            "languages": _distribution(conversations, "language"),
-            "reason_codes": _distribution(conversations, "reason_code"),
+            "languages": _safe_category_distribution(conversations, "language", SAFE_LANGUAGES),
+            "reason_codes": conversation_reason_counts,
+            "canonical_reason_codes": {
+                reason: conversation_reason_counts.get(reason, 0) for reason in sorted(REASON_CODES)
+            },
+            "unsupported_reason_code_records": conversation_reason_counts.get("__unsupported__", 0),
+            "total_customer_turns": sum(turn_counts),
+            "turn_count_distribution": _distribution(
+                [{"turn_count": count} for count in turn_counts], "turn_count"
+            ),
             "gold_actions": _distribution(
                 [{"action": row["gold"]["action"]} for row in conversations], "action"
             ),
@@ -170,7 +297,9 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             "raw_records_in_report": False,
             "customer_turns_in_report": False,
             "addresses_or_contact_details_in_report": False,
-            "case_level_output_uses_conversation_ids_only": True,
+            "source_identifiers_in_report": False,
+            "untrusted_dimension_values_in_report": False,
+            "case_level_failures_use_sequential_case_numbers": True,
         },
     }
 
@@ -203,8 +332,10 @@ def evaluate_predictions(
     failures_out = []
     action_correct = field_correct = field_total = 0
 
-    for case_id, row in gold_by_id.items():
-        gold = row["gold"]
+    for case_number, (case_id, row) in enumerate(gold_by_id.items(), start=1):
+        gold = row.get("gold")
+        if not isinstance(gold, dict) or gold.get("action") not in ACTIONS:
+            raise PilotPackError("A conversation contains an unknown gold action")
         action = gold["action"]
         pred = predicted_by_id.get(case_id)
         failures: list[str] = []
@@ -212,7 +343,12 @@ def evaluate_predictions(
             pred_action, pred_fields, checks = "__missing__", {}, {}
             failures.append("missing_prediction")
         else:
-            pred_action = str(pred.get("action"))
+            raw_action = pred.get("action")
+            pred_action = (
+                raw_action
+                if isinstance(raw_action, str) and raw_action in ACTIONS
+                else "__unsupported__"
+            )
             pred_fields = pred.get("fields") or {}
             checks = pred.get("safety") or {}
             if not isinstance(pred_fields, dict) or not isinstance(checks, dict):
@@ -273,7 +409,7 @@ def evaluate_predictions(
         if failures:
             failures_out.append(
                 {
-                    "conversation_id": case_id,
+                    "case_number": case_number,
                     "gold_action": action,
                     "predicted_action": pred_action,
                     "failure_codes": sorted(set(failures)),
@@ -324,6 +460,7 @@ def evaluate_predictions(
             "customer_turns_in_report": False,
             "predicted_field_values_in_report": False,
             "addresses_or_contact_details_in_report": False,
+            "source_conversation_identifiers_in_report": False,
         },
     }
 

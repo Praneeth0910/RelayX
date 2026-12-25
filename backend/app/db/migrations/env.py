@@ -1,5 +1,6 @@
 """Alembic environment for RelayX PostgreSQL migrations."""
 
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -13,12 +14,14 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-settings = get_settings()
-migration_url = (
-    settings.migration_database_url.get_secret_value()
-    if settings.migration_database_url is not None
-    else settings.database_url
-)
+migration_url = os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL")
+if migration_url is None:
+    settings = get_settings()
+    migration_url = (
+        settings.migration_database_url.get_secret_value()
+        if settings.migration_database_url is not None
+        else settings.database_url
+    )
 config.set_main_option("sqlalchemy.url", migration_url.replace("%", "%%"))
 target_metadata = Base.metadata
 

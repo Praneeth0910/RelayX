@@ -7,9 +7,12 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
 import type { CustomerConversationResponse } from "@/lib/customer-chat/contracts";
+import { CustomerProposalCard } from "@/components/customer-chat/customer-proposal-card";
 import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
 import { CustomerMessageSubmissionCoordinator } from "@/lib/customer-chat/submission-coordinator";
+import { CustomerProposalConfirmationCoordinator } from "@/lib/customer-chat/proposal-confirmation";
+import { confirmCustomerProposalWithCsrfRecovery } from "@/lib/customer-chat/confirm-proposal-with-csrf-recovery";
 import { submitCustomerMessageWithCsrfRecovery } from "@/lib/customer-chat/submit-with-csrf-recovery";
 import { useOutboundMessageRenderAcknowledgements } from "@/lib/customer-chat/render-ack";
 import { createCustomerRenderAcknowledgementHandler } from "@/lib/customer-chat/render-ack-recovery";
@@ -46,6 +49,7 @@ export function LiveCustomerChatPage() {
   const client = useMemo(() => new CustomerApiClient(), []);
   const session = useMemo(() => new CustomerSessionMemory(), []);
   const submission = useMemo(() => new CustomerMessageSubmissionCoordinator(), []);
+  const proposalConfirmation = useMemo(() => new CustomerProposalConfirmationCoordinator(), []);
   const acknowledge = useMemo(
     () => createCustomerRenderAcknowledgementHandler(client, session),
     [client, session],
@@ -58,6 +62,7 @@ export function LiveCustomerChatPage() {
   const [needsNewLink, setNeedsNewLink] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [confirmingProposal, setConfirmingProposal] = useState(false);
   const [pendingSubmission, setPendingSubmission] = useState(false);
   const [acceptedMessageIds, setAcceptedMessageIds] = useState<Set<string>>(() => new Set());
   const [stopSubmitted, setStopSubmitted] = useState(false);
@@ -249,12 +254,45 @@ export function LiveCustomerChatPage() {
     }
   }
 
+  async function confirmProposal(proposalId: string) {
+    if (!sessionReady || !data || optedOut || confirmingProposal || sending) return;
+    setConfirmingProposal(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await confirmCustomerProposalWithCsrfRecovery({
+        client,
+        session,
+        coordinator: proposalConfirmation,
+        proposalId,
+      });
+      if (result.status !== "CONFIRMED") {
+        throw new Error("CUSTOMER_PROPOSAL_CONFIRMATION_RESPONSE_INVALID");
+      }
+      await refreshConversation();
+      setNotice(
+        "Your explicit confirmation was recorded. This does not mean the TMS accepted or completed the reattempt.",
+      );
+      setPollTick((value) => value + 1);
+    } catch (cause) {
+      if (isSessionFailure(cause)) requireNewLink(cause);
+      else setError(cause instanceof Error ? cause.message : "The proposal could not be confirmed.");
+      if (cause instanceof CustomerApiError && cause.status === 409) {
+        void refreshConversation().catch(() => {
+          setPollError("The proposal state could not be refreshed yet.");
+        });
+      }
+    } finally {
+      setConfirmingProposal(false);
+    }
+  }
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void submitMessage(draft);
   }
 
-  const composerDisabled = sending || !sessionReady || optedOut || stopSubmitted || pendingSubmission;
+  const composerDisabled = sending || confirmingProposal || !sessionReady || optedOut || stopSubmitted || pendingSubmission;
 
   return (
     <main className="customer-page customer-chat-page" id="customer-main" tabIndex={-1}>
@@ -318,6 +356,15 @@ export function LiveCustomerChatPage() {
           ) : null}
           {error ? <div className="customer-chat-error" role="alert">{error}</div> : null}
           {pollError ? <p className="muted-note" role="status">{pollError}</p> : null}
+
+          {data.conversation.pending_proposal && !optedOut ? (
+            <CustomerProposalCard
+              proposal={data.conversation.pending_proposal}
+              prompt={data.conversation.pending_prompt}
+              busy={confirmingProposal || sending}
+              onConfirm={confirmProposal}
+            />
+          ) : null}
 
           {pendingSubmission ? (
             <div className="customer-chat-notice" role="status">

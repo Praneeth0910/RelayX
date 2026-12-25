@@ -55,6 +55,7 @@ from app.schemas.customer_chat import (
     CustomerConversationView,
     CustomerMessageQueuedResponse,
     CustomerMessageView,
+    CustomerPendingProposal,
     CustomerRenderAckResponse,
 )
 from app.services.actions.customer_opt_out import (
@@ -522,8 +523,8 @@ class PostgresCustomerChatPersistence:
         _require_command(command)
         if command.operation_namespace != "customer-message":
             raise ValueError("STOP must share the customer-message idempotency namespace")
-        if command.text.strip().upper() != "STOP":
-            raise ValueError("record_customer_stop accepts only deterministic STOP messages")
+        if not detect_opt_out(command.text):
+            raise ValueError("record_customer_stop accepts only deterministic opt-out messages")
 
         # HMAC key resolution and payload encryption may call external
         # secret-manager/KMS services. Prepare immutable material before
@@ -693,6 +694,19 @@ class PostgresCustomerChatPersistence:
                         }:
                             conversation_row.status = ConversationStatus.OPTED_OUT.value
                             conversation_row.closed_at = command.now
+
+                    pending_proposals = db.scalars(
+                        select(CustomerProposal)
+                        .where(
+                            CustomerProposal.tenant_id == context.tenant_id,
+                            CustomerProposal.customer_reference_id == context.customer_reference_id,
+                            CustomerProposal.status == "PENDING",
+                        )
+                        .order_by(CustomerProposal.id)
+                        .with_for_update()
+                    ).all()
+                    for pending_proposal in pending_proposals:
+                        pending_proposal.status = "CANCELLED"
 
                     try:
                         action = self._opt_out_action_factory.build_opt_out_action(
@@ -926,6 +940,26 @@ class PostgresCustomerChatPersistence:
                     )
                     for message in message_rows
                 ]
+                pending_proposal: CustomerPendingProposal | None = None
+                if not opted_out:
+                    proposal_row = db.execute(
+                        select(CustomerProposal.id, CustomerProposal.expires_at)
+                        .where(
+                            CustomerProposal.tenant_id == context.tenant_id,
+                            CustomerProposal.customer_reference_id == context.customer_reference_id,
+                            CustomerProposal.conversation_id == context.conversation_id,
+                            CustomerProposal.status == "PENDING",
+                            CustomerProposal.expires_at > current_time,
+                        )
+                        .order_by(CustomerProposal.created_at.desc(), CustomerProposal.id.desc())
+                        .limit(1)
+                    ).first()
+                    if proposal_row is not None:
+                        pending_proposal = CustomerPendingProposal(
+                            proposal_id=proposal_row.id,
+                            status="PENDING",
+                            expires_at=proposal_row.expires_at,
+                        )
                 conversation = CustomerConversationView(
                     id=scope.conversation.id,
                     status=scope.conversation.status,
@@ -935,6 +969,7 @@ class PostgresCustomerChatPersistence:
                     last_message_at=scope.conversation.last_message_at,
                     opted_out=opted_out,
                     pending_prompt=None,
+                    pending_proposal=pending_proposal,
                 )
                 return CustomerConversationResponse(
                     conversation=conversation,
@@ -1680,7 +1715,7 @@ class PostgresCustomerChatPersistence:
             or len(request_hash) != 32
         ):
             raise ValueError("customer proposal confirmation idempotency data is invalid")
-        if not request_id or len(request_id) > 160:
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 160:
             raise ValueError("customer proposal confirmation request id is invalid")
         candidates = _validated_idempotency_key_candidates(
             key_version=key_version,
@@ -1741,6 +1776,7 @@ class PostgresCustomerChatPersistence:
         with Session(self._engine, expire_on_commit=False) as db:
             with db.begin():
                 set_tenant_context(db, context.tenant_id)
+                _scope(db, context, now=now, lock=True)
                 customer = db.scalar(
                     select(CustomerReference)
                     .where(
@@ -1838,7 +1874,7 @@ class PostgresCustomerChatPersistence:
                                 .order_by(OutboxEvent.created_at.desc())
                                 .limit(1)
                             )
-                        if action is None:
+                        if action is None or not proposal.confirmation_request_id:
                             raise CustomerChatPersistenceError()
                         replay_response = CustomerProposalConfirmation(
                             proposal_id=proposal.id,
@@ -1846,6 +1882,7 @@ class PostgresCustomerChatPersistence:
                             outbox_id=outbox_id,
                             status="CONFIRMED",
                             confirmed_at=proposal.confirmed_at,
+                            request_id=proposal.confirmation_request_id,
                             replayed=True,
                         )
                     else:
@@ -1854,6 +1891,24 @@ class PostgresCustomerChatPersistence:
                             "This proposal was already confirmed with a different request.",
                             409,
                         )
+                elif (
+                    db.scalar(
+                        select(CustomerCommunicationSuppression.id).where(
+                            CustomerCommunicationSuppression.tenant_id == context.tenant_id,
+                            CustomerCommunicationSuppression.customer_reference_id
+                            == context.customer_reference_id,
+                        )
+                    )
+                    is not None
+                ):
+                    # Permanent customer-wide STOP takes precedence over a
+                    # cancelled pending proposal's terminal status. Preserve
+                    # idempotent replay of proposals confirmed before STOP.
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_COMMUNICATION_SUPPRESSED",
+                        "This customer confirmation can no longer be used.",
+                        409,
+                    )
                 elif proposal.status != "PENDING":
                     raise CustomerChatRequestError(
                         "CUSTOMER_PROPOSAL_NOT_PENDING",
@@ -1951,6 +2006,9 @@ class PostgresCustomerChatPersistence:
                         proposal.confirmation_key_digest = key_digest
                         proposal.confirmation_request_hash = request_hash
                         proposal.confirmation_key_expires_at = now + timedelta(hours=24)
+                        proposal.confirmation_request_id = request_id
+                        if not proposal.confirmation_request_id:
+                            raise CustomerChatPersistenceError()
                         proposal.action_id = intent.action_id
                         try:
                             conversation.status = transition_conversation(
@@ -1987,6 +2045,7 @@ class PostgresCustomerChatPersistence:
                             outbox_id=intent.outbox_id,
                             status="CONFIRMED",
                             confirmed_at=now,
+                            request_id=proposal.confirmation_request_id,
                             replayed=False,
                         )
                         db.flush()

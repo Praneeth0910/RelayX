@@ -55,7 +55,9 @@ def create_app(
             if runtime_settings.customer_chat_acceptance_enabled:
                 try:
                     if runtime_settings.app_env not in {"local", "test", "staging"}:
-                        raise ValueError("customer chat acceptance is not allowed in this environment")
+                        raise ValueError(
+                            "customer chat acceptance is not allowed in this environment"
+                        )
                     if runtime_settings.tms_writes_enabled or not runtime_settings.tms_dry_run:
                         raise ValueError(
                             "customer chat acceptance requires TMS writes disabled and dry-run"

@@ -6,7 +6,6 @@ import app.main as main_module
 import pytest
 from app.core.config import Settings
 from app.db.customer_runtime import CustomerChatKeyProviders
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine
@@ -38,7 +37,9 @@ def _postgres_engine(monkeypatch):
 
 
 def _route_paths(application) -> list[str]:
-    return [route.path for route in application.routes if isinstance(route, APIRoute)]
+    # FastAPI may retain included routers as lazy route containers. OpenAPI
+    # materializes the effective route table consistently for composition tests.
+    return list(application.openapi()["paths"])
 
 
 def test_persistent_customer_router_is_not_mounted_by_default(monkeypatch) -> None:
@@ -79,7 +80,10 @@ def test_persistent_router_is_mounted_with_explicit_acceptance_dependencies(monk
             application.state.customer_chat_persistence
             is application.state.customer_chat_runtime.persistence
         )
-        assert application.state.customer_chat_service is application.state.customer_chat_runtime.chat_service
+        assert (
+            application.state.customer_chat_service
+            is application.state.customer_chat_runtime.chat_service
+        )
         assert application.state.customer_origin_policy is not None
         assert application.state.customer_chat_worker_session_factory is not None
         assert not hasattr(application.state, "customer_chat_store")

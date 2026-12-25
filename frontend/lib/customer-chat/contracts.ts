@@ -25,6 +25,13 @@ export interface CustomerPendingPrompt {
   allowed_values: readonly ("morning" | "afternoon" | "evening")[];
 }
 
+/** Opaque server-owned projection of one currently confirmable proposal. */
+export interface CustomerPendingProposal {
+  proposal_id: string;
+  status: "PENDING";
+  expires_at: string;
+}
+
 export interface CustomerConversation {
   id: string;
   status: CustomerConversationStatus;
@@ -34,6 +41,8 @@ export interface CustomerConversation {
   last_message_at: string | null;
   opted_out: boolean;
   pending_prompt?: CustomerPendingPrompt | null;
+  /** Present only while a session-bound proposal is pending and unexpired. */
+  pending_proposal?: CustomerPendingProposal | null;
 }
 
 export interface CustomerMessage {
