@@ -810,3 +810,15 @@ Agents must branch from the exact current main above, not from another unmerged 
 - The evaluation route's STOP/suppress branches still update only process-local `EvaluationSessionStore`; the trusted evaluation context lacks `customer_reference_id`. This does not satisfy permanent customer-wide STOP, cross-shipment suppression, queued-message cancellation or one stable OPT_OUT Action/Outbox. FORGE must add verified identity + durable fail-closed STOP integration; direct TMS opt-out is forbidden.
 - SENTINEL still has no concrete DB-backed `CustomerChatPersistence` or `CustomerSessionProvider` implementation in the tracked backend tree. Digest-only grant bootstrap, 30m/8h session lifecycle, CSRF, atomic Message+Idempotency+Outbox, customer-first claim/STOP/cancel and PostgreSQL STOP-01..10/RLS/race coverage are unverified. Migration 0007 is not validated until exact-head PostgreSQL jobs pass.
 - Phase 5 remains **IN PROGRESS / NOT ACCEPTED**. No ambiguous TMS retry until Experiment A evidence is owner-accepted. One consolidated PR only after exact-head P0/P1/P2/frontend/platform checks, DB/race suite, independent review and owner approval.
+
+---
+
+## 2026-12-25 — Phase 5 durable customer-chat vertical slice checkpoint
+
+- Shared branch tip: `32f6a924c772d11e836204cc42c8484a711c59b0`; current main: `8ab74649b34c27448a071781882f9f34257149c3`; compare: 284 ahead / 4 behind; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
+- P1 PostgreSQL [51774771133](https://github.com/Praneeth0910/RelayX/actions/runs/51774771133): PASS, 538 passed, zero skips, one warning. Fresh PG16 migration, repeat migration, Alembic head, Ruff lint/format and full backend/PostgreSQL suite passed.
+- P2 TMS [51774771094](https://github.com/Praneeth0910/RelayX/actions/runs/51774771094): PASS on the same SHA.
+- The Phase 5 branch now has concrete customer session/chat persistence, permanent STOP and send/claim serialization, durable inbound turn leasing/fencing, idempotent completion, pending REATTEMPT proposals, and explicit-confirmation Action/Outbox creation with PostgreSQL replay/conflict/STOP tests.
+- P0 and frontend must still rerun on the post-documentation SHA. The aggregate required PR gate has not run because no consolidated PR exists.
+- The customer router remains deliberately unmounted pending production key custody/KMS and deployment wiring. PIXEL remains LOCAL MOCK. Experiment A, 300-case evaluation, PII/redaction review and end-to-end TMS authoritative reconciliation remain open.
+- Do not wholesale merge the four main-only changes to the evaluation route/provider; inspect and reconcile safe pieces selectively. One consolidated PR only after exact-head gates and independent review; owner merges.

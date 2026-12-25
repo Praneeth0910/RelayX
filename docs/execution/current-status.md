@@ -1,62 +1,49 @@
-# LIVE PHASE 5 CHECKPOINT — 2026-12-25
+# LIVE PHASE 5 CHECKPOINT — 2026-12-25 (updated)
 
-> This is the authoritative live checkpoint and supersedes older snapshots below. Refresh branch refs before every new assignment or acceptance statement.
+> Authoritative Phase 5 execution record. This opening checkpoint supersedes all older snapshots retained below. Refresh the live branch and exact-head CI before making any new acceptance claim.
 
 ## Exact repository baseline
 
-- Shared branch: phase/5-e2e-vertical-slice
-- Verified tip: 61376658edfde6f97b59ea29163921c6964b8f07
-- Main: 8ab74649b34c27448a071781882f9f34257149c3
-- Compare: 232 commits ahead / 4 behind; merge base 053504d590b8c13a1ae88c7d87a166ba0bd345e2.
-- Branch API currently reports protected=false for main and the Phase 5 branch.
-- No consolidated Phase 5 PR exists. No merge or production activation is authorized.
-- Phase 5 disposition: HOLD / NOT ACCEPTED.
+- Repository: [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
+- Shared branch: `phase/5-e2e-vertical-slice`
+- Verified branch tip: `32f6a924c772d11e836204cc42c8484a711c59b0`
+- Current `main`: `8ab74649b34c27448a071781882f9f34257149c3`
+- Compare: **284 commits ahead / 4 behind**; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
+- No consolidated Phase 5 PR exists. The branch remains **IN PROGRESS / NOT ACCEPTED**; no merge or production activation is authorized.
+- The four main-only commits touch `backend/app/api/routes/evaluation.py`, `backend/app/integrations/llm/provider.py`, and `backend/tests/contract/test_eval_contract.py`. The evaluation-route changes have a separate credential/direct-write risk; do not merge these commits wholesale. Reconcile only reviewed, safe changes.
 
 ## Exact-head CI evidence
 
-Both backend workflows completed successfully on exactly 61376658edfde6f97b59ea29163921c6964b8f07:
+- **P1 PostgreSQL — PASS:** [run 51774771133](https://github.com/Praneeth0910/RelayX/actions/runs/51774771133), exact SHA `32f6a924c772d11e836204cc42c8484a711c59b0`. Compile, Ruff lint/format, fresh PostgreSQL 16 migration, repeat migration, Alembic head and full backend/PostgreSQL suite passed. Pytest: **538 passed, 0 skipped, 1 warning**.
+- **P2 TMS — PASS:** [run 51774771094](https://github.com/Praneeth0910/RelayX/actions/runs/51774771094), same exact SHA. Compile, lint, format and TMS/unit/contract workflow succeeded.
+- **P0 offline/docs — NOT YET RUN on this SHA.** Earlier green evidence is [run 51762396042](https://github.com/Praneeth0910/RelayX/actions/runs/51762396042) on an older commit.
+- **Frontend — NOT YET RUN on this SHA.** Earlier responsive evidence is [run 51762470679](https://github.com/Praneeth0910/RelayX/actions/runs/51762470679) on an older commit. The customer UI remains LOCAL MOCK; it has not been live-wired.
+- **Aggregate required PR gate — NOT RUN.** It runs on `pull_request` to `main`; no consolidated PR is open. It must validate the exact final PR head.
+- Therefore green P1/P2 is a backend milestone, **not Phase 5 acceptance**.
 
-- P1 PostgreSQL: [run 51770259292](https://github.com/Praneeth0910/RelayX/actions/runs/51770259292) — compile, Ruff lint, Ruff format, fresh PostgreSQL 16 migration, repeat/idempotence, Alembic head, backend + PostgreSQL integration and patch-whitespace checks all PASS. Pytest: 526 passed, 0 skipped, 1 warning.
-- P2 TMS: [run 51770259244](https://github.com/Praneeth0910/RelayX/actions/runs/51770259244) — compile, Ruff lint, Ruff format and unit/TMS contract/fault checks all PASS. Pytest: 401 passed, 10 skipped, 1 warning. The 10 skips are PostgreSQL-only platform tests in the non-PostgreSQL P2 lane; P1 ran the database suite with zero skips.
-- P1 includes the customer RLS/session tests, STOP-01..STOP-10, both STOP/send transaction-order cases, render-ACK replay, immutable lifecycle and the prepared-STOP-before-transaction checks. The complete suite passed on this SHA.
-- P0 is not yet green on this exact SHA. The previously green P0 run 51762396042 tested older SHA 5b979253c70210847db048aad4c5dff15bbec3bb.
-- Frontend is not yet green on this exact SHA. The previously green responsive run 51762470679 tested older SHA c8d1ba029dd27843985c872c9dd7766ffd00b762. Comparing that UI baseline to 61376658 shows no intervening frontend file changes, but exact final-SHA validation is still required.
-- Aggregate required-pr-gate has not run because there is no PR. It is a pull_request-to-main gate and validates the exact PR head.
-- Do not confuse the green P1/P2 pair with full Phase 5 acceptance: P0, frontend, aggregate, complete end-to-end worker path and other safety gates remain open.
+## Verified implementation state
 
-## Runtime and architecture audit
-
-Verified in the current source tree:
-
-- SENTINEL has delivered concrete PostgreSQL-backed CustomerSessionProvider and CustomerChatPersistence, migrations 0005–0012, forced-RLS and append-only privilege handling, tenant-scoped grant/session operations, 30-minute idle / immutable 8-hour absolute session expiry, CSRF stability/rotation, atomic message/idempotency/outbox acceptance, permanent customer-wide STOP and queued cancellation, CustomerReference-first STOP/send serialization, and persisted render ACK. This database foundation is validated by the exact-head P1 run above.
-- The pure turn processor exists at backend/app/services/conversations/turn_processor.py as process_customer_turn(). It redacts, interprets, evaluates deterministic policy and renders a reply without side effects.
-- Durable turn orchestration is NOT implemented yet. Current persistence exposes accept_customer_message, record_customer_stop, record_render_ack, get_customer_conversation and claim_customer_outbound_message. It does not yet expose CustomerTurnWorkClaim / CustomerTurnCompletion, durable inbound turn leases/fencing, customer proposal persistence or explicit proposal confirmation transaction.
-- No CustomerTurnCompletion or CustomerProposal DB model/migration is present in the current tree; migrations currently end at 0012.
-- Current worker backend/app/workers/publish_customer_chat.py only publishes already-available outbound messages; it does not claim/process inbound customer turns or persist a proposal/reply lifecycle.
-- The customer web-chat API imports the shared app.domain.customer_chat_contracts types and its route-local duplicate types have been removed. However, backend/app/main.py still does not configure concrete providers/service in runtime or mount customer_web_chat.router. This remains an intentional fail-closed gate, not a completed production path.
-- PIXEL's customer page and client remain LOCAL MOCK / synthetic. No live API, TMS or customer messaging is enabled.
-- Runtime production key custody is not resolved: an approved secret-manager/KMS/workload-identity configuration is required for the customer HMAC/encryption providers. Do not use JWT/TMS secrets or a development fallback.
-- No owner-accepted Experiment A evidence, no completed 300-conversation evaluation, and no accepted PII/address-redaction assessment exist yet.
-
-## Workstream ownership and next steps
-
-1. SENTINEL (#30): add DB-owned inbound turn claim/completion and proposal persistence with forced RLS, lease/fencing, unique source-message and one-active-proposal guards, plus an authenticated confirmation transaction contract. Preserve CustomerReference → Shipment → Conversation → OutboxEvent → Message lock order. Claim commits before interpreter execution; completion revalidates lease/fence and is idempotent. Add PostgreSQL tests for duplicate/stale worker, exactly-once completion, one active proposal, RLS, explicit confirmation and rollback atomicity.
-2. FORGE (#27): build the inbound turn worker using process_customer_turn() outside database transactions, then complete idempotently through SENTINEL's agreed contract; persist the redacted decision, outbound reply Message and CUSTOMER_CHAT_OUTBOUND_READY event atomically; persist proposal and require a separate authenticated explicit confirmation before preparing/creating REATTEMPT Action/Outbox. STOP bypasses interpreter. All TMS writes remain through the Phase 3B dispatcher, followed by authoritative shipment GET and append-only timeline event. No ambiguous retries before owner-accepted Experiment A.
-3. PIXEL (#28): remain LOCAL MOCK while the route is unmounted. After provider/runtime configuration, exact-head P1 acceptance and stable API handoff, integrate session/CSRF/idempotency/proposal-confirmation/render-ACK contracts and run full install/audit, ESLint, TypeScript, unit/component, production build and desktop/tablet/mobile Playwright on the final SHA.
-4. Integration lead: keep one shared branch with exclusive file ownership; reconcile DB/API interfaces through #27/#30 before edits; update this checkpoint and #96/#32 after each material branch advance. Once functional integration is complete, run P0, P1/PostgreSQL (zero skips), P2 and frontend on one SHA. Then open one consolidated PR to trigger aggregate required-pr-gate and independent review.
+- PostgreSQL-backed customer grant/session and chat persistence are implemented, with tenant RLS, digest-only grant/session handling, CSRF lifecycle, 30-minute idle / immutable 8-hour absolute session expiry, atomic inbound Message + idempotency + Outbox acceptance, persistent customer-wide STOP, queued-message cancellation, render ACK and append-only timeline handling. Migrations extend through `0014_customer_msg_claim`.
+- STOP and send/claim use CustomerReference-first serialization. The STOP-01..STOP-10 and PostgreSQL lifecycle suite executes in P1 with zero skips.
+- Inbound turn work is durably claimed from the accepted-message OutboxEvent with lease expiry and monotonically increasing fencing token. Interpretation runs outside the DB transaction; completion revalidates the claim and persists outcome, optional reply/proposal and outbound event atomically.
+- The turn processor persists the exact extraction prompt version only when the interpreter runs; short-circuit decisions record no prompt version.
+- A pending REATTEMPT proposal is distinct from an Action. Explicit authenticated customer confirmation is required before Action/Outbox creation. Confirmation preparation is performed outside the lock transaction; identity, STOP, human ownership and policy are revalidated before commit.
+- Exact-head PostgreSQL tests cover two-worker claim serialization, lease reclaim and stale-fence rejection, exactly-once completion replay, explicit-confirmation replay/conflict, and STOP cancellation with no REATTEMPT Action.
+- The customer web-chat router remains intentionally unmounted in `backend/app/main.py`; no production key custody/KMS configuration is present. Do not add a production fallback or wire the frontend to an unmounted route.
 
 ## Remaining release gates
 
-- Complete durable inbound turn → reply → pending proposal → explicit customer confirmation → Action/Outbox → Phase 3B dispatch → authoritative shipment GET → append-only timeline.
-- Same-key idempotency and conflict semantics across the complete flow; customer-wide permanent STOP and send/STOP linearization.
-- P0 + P1/PostgreSQL zero skips + P2 + frontend + aggregate gate on one exact PR head.
-- Production secret-manager/KMS/workload identity selected and tested.
-- Experiment A: authorized sandbox lost-response-after-commit, same-key replay and authoritative GET evidence. Until owner accepts it, no ambiguous TMS retry.
-- 300-conversation evaluation and PII/address-redaction evidence.
-- Owner configures required PR review, required aggregate gate and no direct pushes to main in GitHub Settings; branch protection is currently unverified/false.
-- One consolidated PR only; owner retains final review and merge authority.
+1. Run P0, P1/PostgreSQL, P2, and frontend on one final exact SHA after the current documentation refresh; require zero PostgreSQL skips in P1.
+2. Prove the complete Action/Outbox → Phase 3B dispatcher → authoritative TMS GET → append-only timeline path. No customer-facing production messages or live TMS writes have been performed by this implementation.
+3. Complete owner-accepted Experiment A (sandbox post-commit response loss, same-key replay and authoritative GET). No ambiguous TMS retry before acceptance.
+4. Complete the 300-conversation evaluation and the independent PII/address-redaction assessment.
+5. Select and test production secret-manager/KMS/workload identity for customer HMAC/encryption keys. Until then the route remains unmounted and production customer sessions are disabled.
+6. Owner configures and verifies required PR review, required aggregate status check and no direct pushes to `main`; the branch API has previously reported protection disabled.
+7. Open one consolidated PR only after code/security/migration review and same-head checks pass. The owner retains final review and merge authority.
 
-# LIVE PHASE 5 CHECKPOINT — 2026-12-25
+## Historical checkpoint — earlier Phase 5 baseline (superseded) — 2026-12-25
+
+> Historical evidence only. The opening checkpoint above is authoritative; this older snapshot is retained to preserve the chronology of Phase 5 work.
 
 > This checkpoint is authoritative and supersedes the older Phase 5 snapshots retained below. Refresh the branch ref before every further assignment or release claim.
 
