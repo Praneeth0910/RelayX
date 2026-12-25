@@ -4,6 +4,7 @@ Revision ID: 0014_outbox_customer_message_claim
 Revises: 0013_customer_turn_durability
 """
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0014_outbox_customer_message_claim"
@@ -40,7 +41,7 @@ def upgrade() -> None:
         "outbox_events",
         ["tenant_id", "message_id"],
         unique=True,
-        postgresql_where=op.inline_literal(
+        postgresql_where=sa.text(
             "event_type = 'CUSTOMER_CHAT_MESSAGE_ACCEPTED' AND message_id IS NOT NULL"
         ),
     )
