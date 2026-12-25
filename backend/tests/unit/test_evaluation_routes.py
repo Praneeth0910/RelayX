@@ -259,6 +259,29 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert api_key not in repr(application.state.evaluation_sessions._sessions)
 
 
+def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fails(
+    monkeypatch,
+) -> None:
+    with _client(monkeypatch) as (client, _application, dispatcher, _readers):
+        def fail_proposal_persistence(*, trusted_context) -> None:
+            raise RuntimeError("persistence unavailable")
+
+        dispatcher.record_reattempt_proposal = fail_proposal_persistence
+        created = client.post(
+            "/api/eval/conversations",
+            json={"awb": "AWB-EVAL-001", "tms_api_key": "synthetic-key"},
+        )
+        conversation_id = created.json()["conversation_id"]
+        response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please reattempt delivery tomorrow afternoon."},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "The customer proposal could not be persisted safely."
+    assert dispatcher.reattempt_writes == 0
+
+
 def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None:
     with _client(monkeypatch) as (client, _application, dispatcher, _readers):
         created = client.post(
