@@ -74,6 +74,9 @@ Production customer traffic, real customer messages, external LLM provider activ
 ## Current agent handoff
 
 - **ORCHER:** M0 reconciliation and M1 integration coordination.
+- **SENTINEL:** M1.1 bounded readiness/architecture packet, exact base `08921b2e9793f369be23cdb6abcca5960f9ab120`; no concrete provider code until owner decisions.
+- **FORGE:** M1.2 consumer contract and M3 gap map, same exact base; no edits to SENTINEL-owned paths.
+- **PIXEL:** M6 implementation remains on hold pending accepted M1 runtime/session and M3 API contracts.
 - **SENTINEL:** M1 security/key-custody decision packet and runtime contract; no concrete provider implementation until owner selection.
 - **FORGE:** M1 consumer requirements and M3 backend gap/contract inventory; no editing SENTINEL-owned paths.
 - **PIXEL:** remain blocked from M6 live integration until M1 runtime/session and M3 API contracts are frozen. Mock/fixture behavior remains explicit.
