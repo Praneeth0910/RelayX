@@ -14,6 +14,51 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Normalize historical double-prefixed CHECK names created by 0005/0007
+    # under the metadata naming convention. These migrations are already
+    # deployed in shared environments, so only rename forward.
+    op.execute(
+        """
+        DO $relayx$
+        DECLARE
+            item record;
+        BEGIN
+            FOR item IN
+                SELECT * FROM (VALUES
+                    ('ck_customer_sessions_ck_customer_sessions_digest_sha256', 'ck_customer_sessions_digest_sha256'),
+                    ('ck_customer_sessions_ck_customer_sessions_status_valid', 'ck_customer_sessions_status_valid'),
+                    ('ck_customer_sessions_ck_customer_sessions_expiry_after_creation', 'ck_customer_sessions_expiry_after_creation'),
+                    ('ck_customer_sessions_ck_customer_sessions_idle_expiry_after_creation', 'ck_customer_sessions_idle_expiry_after_creation'),
+                    ('ck_customer_sessions_ck_customer_sessions_absolute_expiry_after_creation', 'ck_customer_sessions_absolute_expiry_after_creation'),
+                    ('ck_customer_sessions_ck_customer_sessions_idle_not_after_absolute', 'ck_customer_sessions_idle_not_after_absolute'),
+                    ('ck_customer_sessions_ck_customer_sessions_csrf_versions_positive', 'ck_customer_sessions_csrf_versions_positive'),
+                    ('ck_customer_sessions_ck_customer_sessions_effective_expiry_matches_deadlines', 'ck_customer_sessions_effective_expiry_matches_deadlines')
+                ) AS names(source_name, target_name)
+            LOOP
+                IF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.customer_sessions'::regclass
+                      AND conname = item.target_name
+                ) THEN
+                    CONTINUE;
+                ELSIF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.customer_sessions'::regclass
+                      AND conname = item.source_name
+                ) THEN
+                    EXECUTE format(
+                        'ALTER TABLE public.customer_sessions RENAME CONSTRAINT %I TO %I',
+                        item.source_name,
+                        item.target_name
+                    );
+                ELSE
+                    RAISE EXCEPTION 'customer session check constraint not found: %', item.target_name;
+                END IF;
+            END LOOP;
+        END
+        $relayx$;
+        """
+    )
     op.create_check_constraint(
         op.f("ck_customer_sessions_absolute_expiry_within_policy"),
         "customer_sessions",
