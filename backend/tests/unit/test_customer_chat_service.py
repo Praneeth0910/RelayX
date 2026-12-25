@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from app.db.customer_runtime import MappingCustomerHmacKeyResolver
 from app.domain.conversation import SupportedLanguage
+from app.domain.customer_chat_contracts import CustomerProposalConfirmation
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
@@ -16,6 +17,7 @@ from app.schemas.customer_chat import (
     CustomerRenderAckResponse,
 )
 from app.services.customer_chat import (
+    CustomerChatPersistenceError,
     CustomerChatRequestError,
     CustomerChatService,
     CustomerHmacKeyMaterial,
@@ -437,6 +439,77 @@ def test_message_request_requires_strong_idempotency_key(
                 request_id="request-message-2",
             )
         assert exc.value.code in {"IDEMPOTENCY_KEY_REQUIRED", "IDEMPOTENCY_KEY_INVALID"}
+
+
+def test_confirmation_request_id_is_preserved_or_fails_closed_on_replay(
+    identity: CustomerSessionContext,
+) -> None:
+    class ConfirmationPersistence:
+        def __init__(self, result: CustomerProposalConfirmation) -> None:
+            self.result = result
+
+        def confirm_customer_proposal(self, **_kwargs) -> CustomerProposalConfirmation:
+            return self.result
+
+    proposal_id = uuid4()
+    first_result = CustomerProposalConfirmation(
+        proposal_id=proposal_id,
+        action_id=uuid4(),
+        outbox_id=uuid4(),
+        status="CONFIRMED",
+        confirmed_at=datetime(2026, 12, 25, 9, 0, tzinfo=UTC),
+        replayed=False,
+    )
+    first_service = CustomerChatService(ConfirmationPersistence(first_result), FakeKeyDigester())
+    first = first_service.confirm_proposal(
+        context=identity,
+        proposal_id=proposal_id,
+        idempotency_key="proposal-confirm-first-request-" + ("p" * 12),
+        request_id="original-confirmation-request",
+    )
+    assert first.request_id == "original-confirmation-request"
+
+    replay_result = CustomerProposalConfirmation(
+        proposal_id=proposal_id,
+        action_id=first_result.action_id,
+        outbox_id=first_result.outbox_id,
+        status="CONFIRMED",
+        confirmed_at=first_result.confirmed_at,
+        replayed=True,
+        request_id="original-confirmation-request",
+    )
+    replay_service = CustomerChatService(
+        ConfirmationPersistence(replay_result),
+        FakeKeyDigester(),
+    )
+    replay = replay_service.confirm_proposal(
+        context=identity,
+        proposal_id=proposal_id,
+        idempotency_key="proposal-confirm-replay-request-" + ("p" * 10),
+        request_id="retry-request-must-not-replace-original",
+    )
+    assert replay.request_id == "original-confirmation-request"
+    assert replay.request_id != "retry-request-must-not-replace-original"
+
+    missing_replay_result = CustomerProposalConfirmation(
+        proposal_id=proposal_id,
+        action_id=first_result.action_id,
+        outbox_id=first_result.outbox_id,
+        status="CONFIRMED",
+        confirmed_at=first_result.confirmed_at,
+        replayed=True,
+    )
+    missing_replay_service = CustomerChatService(
+        ConfirmationPersistence(missing_replay_result),
+        FakeKeyDigester(),
+    )
+    with pytest.raises(CustomerChatPersistenceError):
+        missing_replay_service.confirm_proposal(
+            context=identity,
+            proposal_id=proposal_id,
+            idempotency_key="proposal-confirm-missing-replay-id-" + ("p" * 8),
+            request_id="retry-request-must-not-be-used",
+        )
 
 
 def test_message_conflict_code_is_normalized_at_service_boundary(
