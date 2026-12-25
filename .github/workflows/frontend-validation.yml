@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - phase/5-e2e-vertical-slice
+      - phase/5-acceptance-closure
     paths:
       - "frontend/**"
       - "docs/execution/**"

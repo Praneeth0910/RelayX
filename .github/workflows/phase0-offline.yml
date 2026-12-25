@@ -6,6 +6,7 @@ on:
       - phase/0-security-hardening
       - phase/3b-durable-action-dispatcher
       - phase/5-e2e-vertical-slice
+      - phase/5-acceptance-closure
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
