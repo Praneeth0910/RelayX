@@ -33,7 +33,7 @@ The suppression record is irreversible for the Phase 5 pilot:
 - Do not create `OPTED_IN` records from `pilot_client_instruction`; that field remains an operational assumption, not evidence of consent.
 - Existing `ConsentRecord` may retain its broader historical schema, but it is not the sole enforcement mechanism for this irreversible pilot invariant.
 
-**Idempotency for STOP:** require a stable `Idempotency-Key` for customer STOP submission. Store a keyed digest of the key, an operation namespace, a canonical request hash, and the immutable original acceptance projection for the approved 24-hour request window. Same key + same payload replays the original result; same key + different payload returns `409 Conflict`. Different request keys still converge on the unique suppression row and one logical TMS opt-out Action.
+**Idempotency for STOP:** STOP is an inbound customer message and uses the same dedicated 24-hour customer-message `Idempotency-Key` store defined in §2.4. Do not add a third, separate STOP request-idempotency store or namespace. Store a keyed digest of the key, the customer-message operation scope, a canonical request hash, and the immutable original acceptance projection. Same key + same payload replays the original result; same key + different payload returns `409 Conflict`. Distinct request keys may represent distinct inbound STOP messages, but they still converge on the unique suppression row and one logical TMS opt-out Action.
 
 The suppression row—not the request key—is the durable authority that prevents future communication.
 
@@ -71,7 +71,7 @@ This is a database serialization rule, not an application-level timing check. Po
 
 ### 2.4 Customer message acceptance is transactionally durable and separately idempotent
 
-Customer message submission requires `Idempotency-Key` and `X-CSRF-Token`. Customer-message request idempotency has its own namespace and 24-hour retention; it is distinct from operator request idempotency, STOP operation keys, and TMS Action idempotency.
+Customer message submission (including a STOP message) requires `Idempotency-Key` and `X-CSRF-Token`. Customer-message request idempotency has its own namespace and 24-hour retention; it is distinct from operator request idempotency and TMS Action idempotency. STOP does not create a second inbound-request idempotency store: its distinct-effect deduplication is provided by the unique permanent suppression row and the stable TMS opt-out Action key.
 
 The idempotency record stores at minimum:
 - tenant/customer/operation scope;
