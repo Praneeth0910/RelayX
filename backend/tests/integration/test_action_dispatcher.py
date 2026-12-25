@@ -172,7 +172,9 @@ def scenario(postgres_engine: Engine) -> ActionScenario:
                 conversation_id=conversation_id,
                 action_type=ActionType.REATTEMPT.value,
                 idempotency_key=idempotency_key,
+                idempotency_key_version=2,
                 payload_hash=payload_hash,
+                payload_key_version=2,
                 payload_ciphertext=b"encrypted-canonical-action-fixture",
                 payload_key_ref="kms://test-key-ref",
                 authorization_evidence_redacted={
@@ -279,6 +281,10 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
                 ).all()
             )
             assert action is not None and action.status == ActionStatus.DISPATCHING.value
+            assert action.idempotency_key_version == 2
+            assert action.payload_key_version == 2
+            assert lease.idempotency_key_version == action.idempotency_key_version
+            assert lease.payload_key_version == action.payload_key_version
             assert len(attempts) == 1
             assert attempts[0].fencing_token == lease.fencing_token
             assert len(permits) == 1
