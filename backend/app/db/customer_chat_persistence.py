@@ -1679,6 +1679,11 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer proposal confirmation idempotency data is invalid")
         if not request_id or len(request_id) > 160:
             raise ValueError("customer proposal confirmation request id is invalid")
+        candidates = _validated_idempotency_key_candidates(
+            key_version=key_version,
+            key_digest=key_digest,
+            key_candidates=key_candidates,
+        )
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer proposal confirmation timestamp must be timezone-aware")
         if self._proposal_action_factory is None:
@@ -1802,11 +1807,6 @@ class PostgresCustomerChatPersistence:
                     )
 
                 if proposal.status == "CONFIRMED":
-                    candidates = _validated_idempotency_key_candidates(
-                        key_version=key_version,
-                        key_digest=key_digest,
-                        key_candidates=key_candidates,
-                    )
                     same_key = (
                         proposal.confirmation_key_version,
                         proposal.confirmation_key_digest,
