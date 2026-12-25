@@ -2,8 +2,8 @@
 
 **Last refreshed:** 2026-12-25 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 08921b2e9793f369be23cdb6abcca5960f9ab120
-**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108), PIXEL readiness record (PR #109)
+**Current main:** d30cdef81b5be13efcb5522482c25597338fdcc5
+**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108), PIXEL readiness record (PR #109), M1 owner decisions (PR #111)
 **Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
 > This is the current status ledger. Historical checkpoints below are retained for traceability only. Refresh live refs and exact-head workflows before every new assignment or release claim.
@@ -14,7 +14,9 @@
 - ORCHER monitor-hardening PR #105 merge commit: ea758c316df56672850789fd9c98054be3205982.
 - Master Implementation Plan PR #107 acceptance merge commit: dcaa135028851c10535ea379f667a1e41fdd11dd.
 - MIP activation/status sync PR #108 merge commit: abf46ce1cc33267a7544b56d90656db59fa19d75.
-- PIXEL readiness-record PR #109 merge commit and current main: 08921b2e9793f369be23cdb6abcca5960f9ab120.
+- PIXEL readiness-record PR #109 merge commit: 08921b2e9793f369be23cdb6abcca5960f9ab120.
+- ORCHER M0 reconciliation PR #110 merge commit: 5c3d88b4072d0717564caa46a4b545fb845d69d9.
+- M1 owner decisions PR #111 merge commit and current main: d30cdef81b5be13efcb5522482c25597338fdcc5.
 - The MIP at `docs/execution/master-implementation-plan.md` is the accepted source of truth for milestones M0–M10, ownership, dependencies and release gates.
 
 ## PR #108 exact-head validation
@@ -53,6 +55,19 @@ Owner must configure and verify:
 - Decide whether administrators can bypass these protections; safest default is no bypass for routine work.
 
 Until this is configured, treat repository governance as a release blocker. Agents must still follow PR discipline voluntarily; no one should push directly to main.
+
+## M1 owner decisions accepted — PR #111
+
+The owner-approved decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md), merged at `d30cdef81b5be13efcb5522482c25597338fdcc5`.
+
+- **OD-01:** Local Docker Compose is the M1–M3 dev/test platform. Select cloud provider/workload identity before M8 staging.
+- **OD-02:** Use purpose-separated local/dev resolver interfaces for M1. Cloud KMS adapter is deferred until cloud target selection; no production key material.
+- **OD-03:** AWB envelope AES-GCM with tenant-bound AAD. Dual-read lookup-HMAC rotation is required before any re-key.
+- **OD-04:** Retain provider-neutral OIDC/JWKS verifier. No new OIDC/BFF for the first slice; operator access still needs a trusted externally issued short-lived token.
+- **OD-05:** HttpOnly; SameSite=Lax cookies (Secure on HTTPS), CSRF token memory-only and explicit development origin allow-list.
+- **OD-12:** Still **BLOCKED — OWNER ACTION**. GitHub reports `main.protected=false`; repository Settings must require PR review, `RelayX / required-pr-gate`, approval freshness and no force-push/deletion.
+
+These decisions authorize M1 local/dev contract and implementation work only. They do not enable customer acceptance, production secrets, real customer data, live TMS writes or deployment.
 
 ## Product readiness — do not conflate with CI
 
