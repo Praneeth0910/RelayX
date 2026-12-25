@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 import pytest
-from app.api.routes.evaluation import EvaluationTrustedContext
+from app.api.routes.evaluation import (
+    EvaluationSessionStore,
+    EvaluationTrustedContext,
+)
 from app.core.config import Settings
 from app.domain.conversation import NdrReasonCode
 from app.domain.enums import ActionType
@@ -24,6 +28,12 @@ EXPECTED_REASON_CODES = {
     "CUSTOMER_REFUSED",
     "COD_NOT_READY",
 }
+
+
+@asynccontextmanager
+async def _isolated_test_lifespan(_application):
+    """Run evaluation route contracts without DB-backed application composition."""
+    yield
 
 
 class _DummyEngine:
@@ -92,8 +102,9 @@ def _settings(*, app_env: str = "test", enabled: bool = True, **overrides) -> Se
 
 
 def _client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED"):
-    monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
     application = create_app(_settings())
+    application.router.lifespan_context = _isolated_test_lifespan
+    application.state.evaluation_sessions = EvaluationSessionStore()
     readers: list[_ReadOnlyTmsReader] = []
     tenant_id, customer_id, brand_id, shipment_id = (uuid4() for _ in range(4))
 
@@ -149,7 +160,9 @@ def test_eval_settings_allow_only_non_production_with_writes_disabled(app_env: s
 )
 def test_eval_settings_reject_production_or_live_write_configuration(overrides) -> None:
     with pytest.raises(ValidationError):
-        _settings(app_env=overrides.get("app_env", "staging"), enabled=True, **overrides)
+        settings_overrides = dict(overrides)
+        app_env = settings_overrides.pop("app_env", "staging")
+        _settings(app_env=app_env, enabled=True, **settings_overrides)
 
 
 def test_exact_five_canonical_ndr_reason_codes_have_no_aliases() -> None:

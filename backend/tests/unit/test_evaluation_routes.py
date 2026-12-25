@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from app.api.routes.evaluation import EvaluationTrustedContext
+from app.api.routes.evaluation import (
+    EvaluationSessionStore,
+    EvaluationTrustedContext,
+)
 from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.domain.enums import ActionStatus, ActionType
@@ -15,6 +19,12 @@ from app.main import create_app
 from app.services.actions.evaluation_dispatcher import EvaluationActionResult
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+
+
+@asynccontextmanager
+async def _isolated_test_lifespan(_application):
+    """Keep route unit tests isolated from PostgreSQL startup composition."""
+    yield
 
 
 class _DummyEngine:
@@ -116,7 +126,9 @@ def _build_client(
 ):
     monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
     app = create_app(_settings())
-    readers: list[_FakeTmsReader] = []
+    app.router.lifespan_context = _isolated_test_lifespan
+    app.state.evaluation_sessions = EvaluationSessionStore()
+    readers: list[_FakeTmsReader] =
     interpreter_calls: list[str] = []
     identity_ids = {
         "tenant_id": uuid4(),

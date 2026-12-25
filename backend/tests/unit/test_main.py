@@ -152,7 +152,7 @@ def test_fake_executor_is_rejected_outside_test_mode(monkeypatch) -> None:
         **_evaluation_adapters(),
         evaluation_executor_factory=lambda: lambda _lease: None,
     )
-    with pytest.raises(RuntimeError, match="fake executor is allowed only in test mode"):
+    with pytest.raises(RuntimeError, match="fake evaluation executor is allowed only in test mode"):
         with TestClient(application):
             pytest.fail("fake executor unexpectedly started outside test mode")
 

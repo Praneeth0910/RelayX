@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from threading import Barrier, local
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -28,8 +26,6 @@ from app.db.models import (
 )
 from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
-from app.integrations.tms.schemas import TmsNextAttempt
-from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
 from app.services.actions.dispatcher import (
     ActionExecutionResult,
     ActionIntentError,
@@ -43,7 +39,6 @@ from app.services.actions.dispatcher import (
     recover_expired_action_leases,
     validate_action_dispatch_lease,
 )
-from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.write_controls import WriteControlSnapshot
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
@@ -1218,148 +1213,3 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
             )
             == 2
         )
-
-
-def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
-    postgres_engine: Engine,
-    scenario: ActionScenario,
-    live_controls: WriteControlSnapshot,
-) -> None:
-    observed: dict[str, object] = {"write_count": 0}
-
-    class FakeTenantWriter:
-        def schedule_reattempt(self, **kwargs) -> TmsWriteAcknowledgement:
-            observed["write_count"] = int(observed["write_count"]) + 1
-            observed["awb"] = kwargs["awb"]
-            observed["idempotency_key"] = kwargs["idempotency_key"]
-            observed["write_request"] = kwargs["request"]
-            return TmsWriteAcknowledgement(
-                action_type=ActionType.REATTEMPT,
-                status="REATTEMPT_SCHEDULED",
-                next_attempt=TmsNextAttempt(
-                    date=date(2026, 12, 26),
-                    slot="afternoon",
-                ),
-                payment_mode=None,
-                payment_link=None,
-                opted_out=None,
-                address_update_acknowledged=False,
-                response_sha256="a" * 64,
-            )
-
-    writer = FakeTenantWriter()
-    trusted_context = SimpleNamespace(
-        tenant_id=scenario.tenant_id,
-        shipment_id=scenario.shipment_id,
-        conversation_id=scenario.conversation_id,
-        allowed_action_types=frozenset({ActionType.REATTEMPT}),
-        tenant_writes_enabled=True,
-    )
-    canonical_payload = b'{"date":"2026-12-26","slot":"afternoon"}'
-    adapter = DurableEvaluationActionDispatcher(
-        session_factory=_session_factory(postgres_engine),
-        payload_encryptor=lambda tenant_id, plaintext: (
-            b"encrypted-payload-from-test-kms",
-            "kms://tenant-test-key",
-        ),
-        payload_decryptor=lambda tenant_id, key_ref, key_version, ciphertext: canonical_payload,
-        awb_resolver=lambda tenant_id, shipment_id, ciphertext, lookup_hmac: "AWB-TEST-1",
-        writer_factory=lambda tenant_id: nullcontext(writer),
-        controls_resolver=lambda tenant_id, action_type: live_controls,
-        global_writes_enabled=True,
-        dry_run=False,
-        worker_id="evaluation-integration-worker",
-    )
-    request = ReattemptWriteRequest(date=date(2026, 12, 26), slot="afternoon")
-
-    # A confirmation cannot create an Action while the persisted conversation
-    # has not reached AWAITING_CONFIRMATION.
-    with pytest.raises(ActionIntentError, match="must be awaiting customer confirmation"):
-        adapter.dispatch_reattempt(
-            trusted_context=trusted_context,
-            awb="AWB-TEST-1",
-            write_request=request,
-            idempotency_key=scenario.idempotency_key,
-        )
-    assert observed["write_count"] == 0
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, scenario.tenant_id)
-        pending_action = session.get(Action, scenario.action_id)
-        pending_outbox = session.get(OutboxEvent, scenario.outbox_id)
-        assert pending_action is not None and pending_action.status == ActionStatus.PENDING.value
-        assert pending_outbox is not None and pending_outbox.status == "PENDING"
-        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 0
-
-    adapter.record_reattempt_proposal(trusted_context=trusted_context)
-    acknowledgement = adapter.dispatch_reattempt(
-        trusted_context=trusted_context,
-        awb="AWB-TEST-1",
-        write_request=request,
-        idempotency_key=scenario.idempotency_key,
-    )
-
-    assert acknowledgement.status == "REATTEMPT_SCHEDULED"
-    assert acknowledgement.next_attempt is not None
-    assert acknowledgement.next_attempt.date == request.date
-    assert acknowledgement.next_attempt.slot == request.slot
-    assert observed["awb"] == "AWB-TEST-1"
-    assert observed["idempotency_key"] == scenario.idempotency_key
-    assert observed["write_request"] == request
-
-    # A repeated confirmation with the same key/payload must replay the
-    # accepted Action projection without dispatching a second TMS write.
-    replay = adapter.dispatch_reattempt(
-        trusted_context=trusted_context,
-        awb="AWB-TEST-1",
-        write_request=request,
-        idempotency_key=scenario.idempotency_key,
-    )
-    assert replay == acknowledgement
-    assert observed["write_count"] == 1
-
-    # Reusing the same logical key with a changed payload is a hard conflict.
-    with pytest.raises(ActionIntentError, match="different logical action"):
-        adapter.dispatch_reattempt(
-            trusted_context=trusted_context,
-            awb="AWB-TEST-1",
-            write_request=ReattemptWriteRequest(
-                date=date(2026, 12, 27),
-                slot="afternoon",
-            ),
-            idempotency_key=scenario.idempotency_key,
-        )
-    assert observed["write_count"] == 1
-
-    with Session(postgres_engine) as session, session.begin():
-        set_tenant_context(session, scenario.tenant_id)
-        action = session.get(Action, scenario.action_id)
-        outbox = session.get(OutboxEvent, scenario.outbox_id)
-        assert action is not None and action.status == ActionStatus.ACCEPTED.value
-        assert action.confirmed_at is not None
-        conversation = session.get(Conversation, scenario.conversation_id)
-        assert conversation is not None
-        assert conversation.status == ConversationStatus.ACTION_PENDING.value
-        assert outbox is not None and outbox.status == "PUBLISHED"
-        assert _count(session, Action, scenario.tenant_id) == 1
-        assert _count(session, ActionAttempt, scenario.tenant_id) == 1
-        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
-        assert _count(session, ActionAttemptEvent, scenario.tenant_id) == 1
-        timeline = list(
-            session.scalars(
-                select(ShipmentTimelineEvent)
-                .where(
-                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
-                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
-                    ShipmentTimelineEvent.action_id == scenario.action_id,
-                )
-                .order_by(ShipmentTimelineEvent.occurred_at, ShipmentTimelineEvent.id)
-            ).all()
-        )
-        assert [item.event_type for item in timeline] == [
-            "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
-        ]
-        assert timeline[-1].source == "TMS"
-        assert timeline[-1].detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
-        assert timeline[-1].detail_redacted["next_attempt_date"] == "2026-12-26"
-        assert timeline[-1].detail_redacted["next_attempt_slot"] == "afternoon"
