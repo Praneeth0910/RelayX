@@ -124,7 +124,16 @@ class FakePersistence:
         self.accepted: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.stops: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.render_acks: list[
-            tuple[CustomerSessionContext, object, str, int, bytes, str, datetime]
+            tuple[
+                CustomerSessionContext,
+                object,
+                str,
+                int,
+                bytes,
+                str,
+                datetime,
+                tuple[tuple[int, bytes], ...],
+            ]
         ] = []
 
     def accept_customer_message(
