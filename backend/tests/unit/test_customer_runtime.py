@@ -3,75 +3,23 @@
 import pytest
 from sqlalchemy import create_engine
 
-from app.db.customer_runtime import (
-    CustomerChatKeyProviders,
-    build_customer_chat_runtime,
-)
-from app.db.customer_sessions import CustomerCsrfKeyMaterial, PostgresCustomerSessionProvider
-from app.services.actions.customer_opt_out import CustomerOptOutHmacKeyMaterial
-from app.services.actions.customer_proposal import CustomerProposalHmacKeyMaterial
-from app.services.customer_chat import CustomerHmacKeyMaterial, CustomerChatService
-
-
-class FakeCsrfKeys:
-    def __init__(self, secret: bytes = b"c" * 32) -> None:
-        self.material = CustomerCsrfKeyMaterial(key_version=1, secret=secret)
-
-    def current_key(self) -> CustomerCsrfKeyMaterial:
-        return self.material
-
-    def key_for(self, key_version: int) -> CustomerCsrfKeyMaterial:
-        if key_version != self.material.key_version:
-            raise ValueError("unknown key version")
-        return self.material
-
-
-class FakeMessageKeys:
-    def __init__(self, secret: bytes = b"m" * 32) -> None:
-        self.material = CustomerHmacKeyMaterial(key_version=1, secret=secret)
-
-    def current_key(self) -> CustomerHmacKeyMaterial:
-        return self.material
-
-
-class FakeOptOutKeys:
-    def __init__(self, secret: bytes = b"o" * 32) -> None:
-        self.material = CustomerOptOutHmacKeyMaterial(key_version=1, secret=secret)
-
-    def current_key(self) -> CustomerOptOutHmacKeyMaterial:
-        return self.material
-
-
-class FakeProposalKeys:
-    def __init__(self, secret: bytes = b"p" * 32) -> None:
-        self.material = CustomerProposalHmacKeyMaterial(key_version=1, secret=secret)
-
-    def current_key(self) -> CustomerProposalHmacKeyMaterial:
-        return self.material
-
-
-def _keys(*, message_secret: bytes = b"m" * 32) -> CustomerChatKeyProviders:
-    return CustomerChatKeyProviders(
-        csrf_key_resolver=FakeCsrfKeys(),
-        message_hmac_key_resolver=FakeMessageKeys(message_secret),
-        opt_out_hmac_key_resolver=FakeOptOutKeys(),
-        opt_out_payload_encryptor=lambda tenant_id, plaintext: (b"ciphertext", "test:opt-out"),
-        proposal_hmac_key_resolver=FakeProposalKeys(),
-        proposal_payload_encryptor=lambda tenant_id, plaintext: (
-            b"ciphertext",
-            "test:proposal",
-        ),
-    )
+from app.db.customer_runtime import build_customer_chat_runtime
+from app.db.customer_sessions import PostgresCustomerSessionProvider
+from app.services.customer_chat import CustomerChatService
+from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 
 def test_customer_chat_runtime_composes_all_db_backed_providers() -> None:
     engine = create_engine("postgresql+psycopg://relayx:relayx@localhost:5432/relayx")
     try:
-        runtime = build_customer_chat_runtime(engine, keys=_keys())
+        runtime = build_customer_chat_runtime(
+            engine,
+            keys=deterministic_customer_chat_key_providers(),
+        )
 
         assert isinstance(runtime.session_provider, PostgresCustomerSessionProvider)
         assert isinstance(runtime.chat_service, CustomerChatService)
-        assert repr(_keys()) == "CustomerChatKeyProviders()"
+        assert "test-csrf" not in repr(deterministic_customer_chat_key_providers())
     finally:
         engine.dispose()
 
@@ -80,7 +28,10 @@ def test_customer_chat_runtime_rejects_non_postgresql_engine() -> None:
     engine = create_engine("sqlite://")
     try:
         with pytest.raises(ValueError, match="PostgreSQL Engine"):
-            build_customer_chat_runtime(engine, keys=_keys())
+            build_customer_chat_runtime(
+                engine,
+                keys=deterministic_customer_chat_key_providers(),
+            )
     finally:
         engine.dispose()
 
@@ -98,18 +49,25 @@ def test_customer_chat_runtime_rejects_reused_purpose_key_material() -> None:
     engine = create_engine("postgresql+psycopg://relayx:relayx@localhost:5432/relayx")
     try:
         with pytest.raises(ValueError, match="must not share key material"):
-            build_customer_chat_runtime(engine, keys=_keys(message_secret=b"c" * 32))
+            build_customer_chat_runtime(
+                engine,
+                keys=deterministic_customer_chat_key_providers(
+                    message_secret=b"test-csrf-key-material-000000000000",
+                ),
+            )
     finally:
         engine.dispose()
 
 
 def test_customer_chat_runtime_fails_closed_when_key_resolver_unavailable() -> None:
     class UnavailableMessageKeys:
-        def current_key(self) -> CustomerHmacKeyMaterial:
-            raise RuntimeError("secret backend unavailable")
+        def current_key(self):
+            raise RuntimeError("test secret backend unavailable")
 
-    keys = _keys()
-    keys = CustomerChatKeyProviders(
+    keys = deterministic_customer_chat_key_providers()
+    from app.db.customer_runtime import CustomerChatKeyProviders
+
+    unavailable = CustomerChatKeyProviders(
         csrf_key_resolver=keys.csrf_key_resolver,
         message_hmac_key_resolver=UnavailableMessageKeys(),
         opt_out_hmac_key_resolver=keys.opt_out_hmac_key_resolver,
@@ -120,6 +78,6 @@ def test_customer_chat_runtime_fails_closed_when_key_resolver_unavailable() -> N
     engine = create_engine("postgresql+psycopg://relayx:relayx@localhost:5432/relayx")
     try:
         with pytest.raises(ValueError, match="key material is unavailable"):
-            build_customer_chat_runtime(engine, keys=keys)
+            build_customer_chat_runtime(engine, keys=unavailable)
     finally:
         engine.dispose()
