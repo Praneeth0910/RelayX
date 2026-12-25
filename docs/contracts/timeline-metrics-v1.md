@@ -57,6 +57,14 @@ This 4-tuple guarantees stable pagination across refreshes when multiple events 
 - **Permissions:** Requires `conversation:read` + `audit:read` (per API v1 §5.4).
 - **PII Redaction:** Only `*_redacted` columns (`Message.body_redacted`, `ShipmentTimelineEvent.detail_redacted`, `ActionAttemptEvent.evidence_redacted`, `HumanIntervention.resolution_note_redacted`, `AuditEvent.before_redacted`, `AuditEvent.after_redacted`) may be projected. `body_ciphertext` and `payload_ciphertext` must never be exposed.
 
+### A.6 Current Emission Coverage (`origin/main`)
+
+The unified timeline assumes append-only event records, but **not all `Conversation` and `Action` state transitions emit timeline events on `origin/main` today**:
+
+- **`Action` transitions:** `AuditEvent` is currently emitted in `backend/app/services/reconcile_actions.py` (reconciliation outcomes). Other `Action` state transitions (`PENDING`, `DISPATCHING`, `RETRY_SCHEDULED`, `ACCEPTED`, `REJECTED`, `HUMAN_REVIEW`, `CANCELLED`) do **not** yet emit `AuditEvent` or `ShipmentTimelineEvent` on `main` and are **`PROPOSED` / `UNAVAILABLE`** as timeline events until wired.
+- **`Conversation` transitions:** `Conversation` state transitions (`NDR_RECEIVED`, `CONTACT_PENDING`, `ACTIVE`, `REMINDER_SENT`, `NEEDS_CLARIFICATION`, `AWAITING_CONFIRMATION`, `ACTION_PENDING`, `HUMAN_QUEUE`, `HUMAN_ACTIVE`, `RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`) do **not** yet emit `AuditEvent` or `ShipmentTimelineEvent` on `main` (**`PROPOSED` / `UNAVAILABLE`**).
+- **`ShipmentTimelineEvent`:** No `ShipmentTimelineEvent` rows are currently emitted by `backend/app/services/`, `backend/app/workers/`, or `backend/app/api/` on `main` (**`UNAVAILABLE`**).
+
 ---
 
 ## B. Operational Metrics Catalogue
