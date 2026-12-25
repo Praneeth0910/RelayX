@@ -369,6 +369,7 @@ def test_operator_release_updates_intervention_and_audit_atomically(
             result = release_conversation(session, principal, scenario.conversation_id)
             assert result.status is ConversationStatus.ACTIVE
             assert result.human_owner_id is None
+            assert result.released_at is not None
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
@@ -392,6 +393,7 @@ def test_operator_release_updates_intervention_and_audit_atomically(
         assert intervention is not None
         assert intervention.status == "RELEASED"
         assert intervention.resolved_at is not None
+        assert intervention.resolved_at == result.released_at
         assert audit is not None
         assert audit.before_redacted["human_owner_ref"] == "operator-a"
         assert audit.after_redacted["human_owner_present"] is False
