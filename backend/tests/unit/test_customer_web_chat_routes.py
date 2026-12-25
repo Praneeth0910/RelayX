@@ -95,11 +95,13 @@ class FakeSessionProvider:
 class FakeKeyDigester:
     def digest(self, *, tenant_id, customer_reference_id, operation_namespace, raw_key):
         scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
+        digest = hmac.new(
+            b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
+        ).digest()
         return CustomerIdempotencyKey(
             key_version=1,
-            key_digest=hmac.new(
-                b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
-            ).digest(),
+            key_digest=digest,
+            candidate_digests=((1, digest),),
         )
 
 
@@ -108,6 +110,7 @@ class FakePersistence:
         self.accepted: list[CustomerMessageCommand] = []
         self.stops: list[CustomerMessageCommand] = []
         self.acks: list[tuple] = []
+        self.ack_key_candidates: list[tuple[tuple[int, bytes], ...]] = []
         self.confirmations: list[dict] = []
         self.pending_proposal = None
 
@@ -142,6 +145,7 @@ class FakePersistence:
         self.acks.append(
             (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
         )
+        self.ack_key_candidates.append(key_candidates)
         return CustomerRenderAckResponse(
             message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id
         )
@@ -166,6 +170,7 @@ class FakePersistence:
                 "operation_namespace": operation_namespace,
                 "key_version": key_version,
                 "key_digest": key_digest,
+                "key_candidates": key_candidates,
                 "request_hash": request_hash,
                 "request_id": request_id,
                 "now": now,
@@ -407,6 +412,7 @@ def test_render_ack_is_session_csrf_and_message_bound():
     assert ack.status_code == 200, ack.text
     assert ack.json()["status"] == "DISPLAYED"
     assert persistence.acks[0][1] == message_id
+    assert persistence.ack_key_candidates == [((1, persistence.acks[0][4]),)]
 
 
 def test_missing_session_fails_closed_with_sanitized_error():
@@ -455,6 +461,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert command["operation_namespace"] == "customer-proposal-confirm"
     assert command["key_version"] == 1
     assert len(command["key_digest"]) == 32
+    assert command["key_candidates"] == ((1, command["key_digest"]),)
     assert len(command["request_hash"]) == 32
     assert command["request_id"]
     assert command["now"].tzinfo is not None
