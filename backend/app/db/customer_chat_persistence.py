@@ -896,6 +896,7 @@ def claim_customer_outbound_message(
             OutboxEvent.message_id == message_id,
             OutboxEvent.event_type == "CUSTOMER_CHAT_OUTBOUND_READY",
             OutboxEvent.status == "PENDING",
+            OutboxEvent.available_at <= current_time,
         )
         .order_by(OutboxEvent.id)
         .with_for_update()
