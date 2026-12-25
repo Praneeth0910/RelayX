@@ -23,7 +23,13 @@ class CustomerOriginError(ValueError):
 def _normalize_origin(origin: str, *, app_env: str) -> str:
     if not isinstance(origin, str) or not origin or origin != origin.strip():
         raise CustomerOriginError("customer request Origin is invalid")
-    if origin.lower() == "null" or "," in origin or any(char.isspace() for char in origin):
+    if (
+        origin.lower() == "null"
+        or "," in origin
+        or "?" in origin
+        or "#" in origin
+        or any(char.isspace() for char in origin)
+    ):
         raise CustomerOriginError("customer request Origin is invalid")
 
     try:
@@ -42,6 +48,7 @@ def _normalize_origin(origin: str, *, app_env: str) -> str:
         or parsed.password is not None
         or "@" in parsed.netloc
         or "*" in parsed.netloc
+        or parsed.netloc.endswith(":")
         or parsed.path
         or parsed.query
         or parsed.fragment
