@@ -54,6 +54,8 @@ class CustomerCsrfKeyResolver(Protocol):
 
     def key_for(self, key_version: int) -> CustomerCsrfKeyMaterial: ...
 
+    def key_versions(self) -> tuple[int, ...]: ...
+
 
 class MappingCustomerCsrfKeyResolver:
     """Small immutable key ring suitable for injection from a secret manager."""
