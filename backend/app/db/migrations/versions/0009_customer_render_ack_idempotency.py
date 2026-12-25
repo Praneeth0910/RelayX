@@ -78,7 +78,10 @@ def upgrade() -> None:
             "AND completed_at IS NOT NULL",
             name="ck_customer_render_ack_idempotency_completed_response_valid",
         ),
-        sa.CheckConstraint("expires_at > created_at", name="ck_customer_render_ack_idempotency_expiry_after_creation"),
+        sa.CheckConstraint(
+            "expires_at > created_at",
+            name="ck_customer_render_ack_idempotency_expiry_after_creation",
+        ),
         sa.CheckConstraint(
             "expires_at <= created_at + INTERVAL '24 hours'",
             name="ck_customer_render_ack_idempotency_expiry_within_24_hours",
@@ -106,9 +109,7 @@ def upgrade() -> None:
         FOR EACH ROW EXECUTE FUNCTION relayx_reject_append_only_mutation()
         """
     )
-    op.execute(
-        "GRANT SELECT, INSERT ON customer_render_ack_idempotency TO relayx_app"
-    )
+    op.execute("GRANT SELECT, INSERT ON customer_render_ack_idempotency TO relayx_app")
 
 
 def downgrade() -> None:
