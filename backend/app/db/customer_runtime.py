@@ -63,8 +63,8 @@ class MappingCustomerHmacKeyResolver(Generic[HmacKeyMaterial]):
         *,
         current_version: int,
     ) -> None:
-        if not isinstance(keys, Mapping) or not keys:
-            raise ValueError("customer HMAC key ring must not be empty")
+        if not isinstance(keys, Mapping) or not keys or len(keys) > 8:
+            raise ValueError("customer HMAC key ring must contain between one and eight versions")
         copied = dict(keys)
         if (
             isinstance(current_version, bool)
@@ -160,6 +160,7 @@ class CustomerChatKeyProviders:
                     not isinstance(current, material_type)
                     or not isinstance(versions, tuple)
                     or not versions
+                    or len(versions) > 8
                     or len(versions) != len(set(versions))
                     or any(isinstance(version, bool) or version < 1 for version in versions)
                     or current.key_version != max(versions)
