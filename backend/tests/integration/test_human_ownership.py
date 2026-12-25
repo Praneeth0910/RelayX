@@ -1705,7 +1705,11 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
                 grant_id=grant_a.id,
                 session_digest=hashlib.sha256(b"tenant-a-customer-session").digest(),
                 status="ACTIVE",
-                expires_at=now + timedelta(hours=8),
+                expires_at=now + timedelta(minutes=30),
+                idle_expires_at=now + timedelta(minutes=30),
+                absolute_expires_at=now + timedelta(hours=8),
+                csrf_version=1,
+                csrf_key_version=1,
             )
         )
 
@@ -1729,7 +1733,11 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
                 grant_id=grant_b.id,
                 session_digest=hashlib.sha256(b"tenant-b-customer-session").digest(),
                 status="ACTIVE",
-                expires_at=now + timedelta(hours=8),
+                expires_at=now + timedelta(minutes=30),
+                idle_expires_at=now + timedelta(minutes=30),
+                absolute_expires_at=now + timedelta(hours=8),
+                csrf_version=1,
+                csrf_key_version=1,
             )
         )
 
@@ -1757,7 +1765,11 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
                     grant_id=grant_a_id,
                     session_digest=hashlib.sha256(b"cross-tenant-grant-session").digest(),
                     status="ACTIVE",
-                    expires_at=now + timedelta(hours=8),
+                    expires_at=now + timedelta(minutes=30),
+                    idle_expires_at=now + timedelta(minutes=30),
+                    absolute_expires_at=now + timedelta(hours=8),
+                    csrf_version=1,
+                    csrf_key_version=1,
                 )
             )
             session.flush()
