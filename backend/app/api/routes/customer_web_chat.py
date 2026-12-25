@@ -19,6 +19,7 @@ from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, 
 from fastapi.responses import JSONResponse
 
 from app.core.customer_origin import CustomerOriginError
+from app.core.customer_origin import CustomerOriginError
 from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
     CustomerChatErrorResponse,
@@ -44,6 +45,22 @@ CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
 
 def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", ""))
+
+
+def require_customer_origin(request: Request) -> None:
+    """Require one allowlisted raw Origin before any unsafe customer mutation."""
+
+    policy = getattr(request.app.state, "customer_origin_policy", None)
+    origin_values = request.headers.getlist("origin")
+    try:
+        if policy is None:
+            raise CustomerOriginError("customer Origin policy is unavailable")
+        policy.require_allowed(origin_values[0] if len(origin_values) == 1 else None)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Customer request Origin is not allowed.",
+        ) from None
 
 
 def require_customer_origin(request: Request) -> None:
