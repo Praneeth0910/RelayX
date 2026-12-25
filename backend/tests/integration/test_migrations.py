@@ -2,7 +2,14 @@
 
 import pytest
 from app.core.config import get_settings
-from app.db.models import CustomerRenderAckIdempotency, CustomerSession, Message
+from app.db.models import (
+    ConversationOutcome,
+    CustomerProposal,
+    CustomerRenderAckIdempotency,
+    CustomerSession,
+    CustomerTurnCompletion,
+    Message,
+)
 from app.db.session import build_engine
 from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
@@ -57,6 +64,8 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "customer_message_idempotency",
         "customer_token_bootstrap_index",
         "customer_render_ack_idempotency",
+        "customer_proposals",
+        "customer_turn_completions",
     }
     assert expected.issubset(tables)
 
@@ -100,6 +109,8 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "customer_communication_suppressions",
         "customer_message_idempotency",
         "customer_render_ack_idempotency",
+        "customer_proposals",
+        "customer_turn_completions",
     ]
     with engine.connect() as connection:
         rows = connection.execute(
@@ -114,6 +125,125 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
     assert set(actual) == set(expected)
     assert all(enabled and forced for enabled, forced in actual.values())
 
+
+
+def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) -> None:
+    inspector = inspect(engine)
+    for model, table in (
+        (ConversationOutcome, "conversation_outcomes"),
+        (CustomerProposal, "customer_proposals"),
+        (CustomerTurnCompletion, "customer_turn_completions"),
+    ):
+        metadata_checks = {
+            item.name
+            for item in model.__table__.constraints
+            if isinstance(item, CheckConstraint)
+        }
+        database_checks = {
+            item["name"] for item in inspector.get_check_constraints(table)
+        }
+        assert metadata_checks.issubset(database_checks)
+
+    outcome_columns = {
+        item["name"] for item in inspector.get_columns("conversation_outcomes")
+    }
+    assert {
+        "source_message_id",
+        "redaction_replacements",
+        "interpreter_used",
+        "prompt_version",
+    }.issubset(outcome_columns)
+
+    proposal_uniques = {
+        item["name"] for item in inspector.get_unique_constraints("customer_proposals")
+    }
+    assert {
+        "uq_customer_proposals_tenant_id",
+        "uq_customer_proposals_tenant_source_message",
+        "uq_customer_proposals_tenant_action",
+    }.issubset(proposal_uniques)
+    proposal_indexes = {
+        item["name"] for item in inspector.get_indexes("customer_proposals")
+    }
+    assert "uq_customer_proposals_one_pending_per_conversation" in proposal_indexes
+
+    with engine.connect() as connection:
+        proposal_rls = connection.execute(
+            text(
+                """
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class
+                WHERE oid = 'customer_proposals'::regclass
+                """
+            )
+        ).one()
+        completion_rls = connection.execute(
+            text(
+                """
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class
+                WHERE oid = 'customer_turn_completions'::regclass
+                """
+            )
+        ).one()
+        completion_privileges = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege('relayx_app', 'customer_turn_completions', 'SELECT'),
+                    has_table_privilege('relayx_app', 'customer_turn_completions', 'INSERT'),
+                    has_table_privilege('relayx_app', 'customer_turn_completions', 'UPDATE'),
+                    has_table_privilege('relayx_app', 'customer_turn_completions', 'DELETE')
+                """
+            )
+        ).one()
+        proposal_privileges = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege('relayx_app', 'customer_proposals', 'SELECT'),
+                    has_table_privilege('relayx_app', 'customer_proposals', 'INSERT'),
+                    has_table_privilege('relayx_app', 'customer_proposals', 'UPDATE'),
+                    has_table_privilege('relayx_app', 'customer_proposals', 'DELETE')
+                """
+            )
+        ).one()
+        outcome_privileges = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege('relayx_app', 'conversation_outcomes', 'SELECT'),
+                    has_table_privilege('relayx_app', 'conversation_outcomes', 'INSERT'),
+                    has_table_privilege('relayx_app', 'conversation_outcomes', 'UPDATE'),
+                    has_table_privilege('relayx_app', 'conversation_outcomes', 'DELETE')
+                """
+            )
+        ).one()
+        triggers = connection.execute(
+            text(
+                """
+                SELECT tgname
+                FROM pg_trigger
+                WHERE NOT tgisinternal
+                  AND tgname IN (
+                    'relayx_customer_proposal_transition_guard',
+                    'relayx_customer_turn_completions_append_only',
+                    'relayx_conversation_outcomes_append_only'
+                  )
+                """
+            )
+        ).scalars().all()
+
+    assert proposal_rls == (True, True)
+    assert completion_rls == (True, True)
+    assert completion_privileges == (True, True, False, False)
+    assert proposal_privileges == (True, True, True, False)
+    assert outcome_privileges == (True, True, False, False)
+    assert {
+        "relayx_customer_proposal_transition_guard",
+        "relayx_customer_turn_completions_append_only",
+        "relayx_conversation_outcomes_append_only",
+    }.issubset(set(triggers))
 
 def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) -> None:
     inspector = inspect(engine)
@@ -151,7 +281,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0012_customer_chat_privileges"
+    assert revision == "0013_customer_turn_durability"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
