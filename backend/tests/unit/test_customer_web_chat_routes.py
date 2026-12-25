@@ -22,7 +22,6 @@ from app.services.customer_chat import (
     CustomerMessageCommand,
     CustomerSessionContext,
 )
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
