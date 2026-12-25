@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
+import pytest
 from app.core.config import get_settings
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.models import (
@@ -35,7 +36,6 @@ from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
 from app.workers.process_customer_turns import CustomerTurnWorker
 
-import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
