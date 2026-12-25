@@ -376,6 +376,24 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         CheckConstraint("direction IN ('INBOUND','OUTBOUND','SYSTEM')", name="direction_valid"),
+        CheckConstraint(
+            "display_state IN ('NOT_APPLICABLE','QUEUED','AVAILABLE','DISPLAYED',"
+            "'SUPPRESSED','UNKNOWN_OUTCOME','FAILED')",
+            name="message_display_state_valid",
+        ),
+        CheckConstraint(
+            "(direction <> 'OUTBOUND' AND display_state = 'NOT_APPLICABLE' "
+            "AND available_at IS NULL AND displayed_at IS NULL) OR "
+            "(direction = 'OUTBOUND' AND "
+            "((display_state IN ('NOT_APPLICABLE','QUEUED','SUPPRESSED') "
+            "AND available_at IS NULL AND displayed_at IS NULL) OR "
+            "(display_state = 'AVAILABLE' AND available_at IS NOT NULL "
+            "AND displayed_at IS NULL) OR "
+            "(display_state = 'DISPLAYED' AND available_at IS NOT NULL "
+            "AND displayed_at IS NOT NULL AND displayed_at >= available_at) OR "
+            "(display_state IN ('UNKNOWN_OUTCOME','FAILED') AND displayed_at IS NULL)))",
+            name="message_display_timestamps_valid",
+        ),
         Index(
             "uq_messages_provider_dedupe",
             "tenant_id",
@@ -397,6 +415,11 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
     body_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
     language: Mapped[str | None] = mapped_column(String(20))
     intent: Mapped[str | None] = mapped_column(String(80))
+    display_state: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default="NOT_APPLICABLE"
+    )
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    displayed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_message_id: Mapped[str | None] = mapped_column(String(200))
     pii_scrubbed: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
 

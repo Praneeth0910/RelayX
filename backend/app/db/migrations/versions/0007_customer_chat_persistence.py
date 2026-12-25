@@ -27,6 +27,55 @@ def _tenant_rls(table: str, policy: str) -> None:
 
 
 def upgrade() -> None:
+    # Historical messages are NOT_APPLICABLE; do not infer prior delivery.
+    op.add_column(
+        "messages",
+        sa.Column("display_state", sa.String(length=24), server_default="NOT_APPLICABLE", nullable=False),
+    )
+    op.add_column("messages", sa.Column("available_at", sa.DateTime(timezone=True)))
+    op.add_column("messages", sa.Column("displayed_at", sa.DateTime(timezone=True)))
+    op.create_check_constraint(
+        "ck_messages_display_state_valid", "messages",
+        "display_state IN ('NOT_APPLICABLE','QUEUED','AVAILABLE','DISPLAYED','SUPPRESSED','UNKNOWN_OUTCOME','FAILED')",
+    )
+    op.create_check_constraint(
+        "ck_messages_display_timestamps_valid", "messages",
+        "(direction <> 'OUTBOUND' AND display_state = 'NOT_APPLICABLE' AND available_at IS NULL AND displayed_at IS NULL) OR "
+        "(direction = 'OUTBOUND' AND ((display_state IN ('NOT_APPLICABLE','QUEUED','SUPPRESSED') AND available_at IS NULL AND displayed_at IS NULL) OR "
+        "(display_state = 'AVAILABLE' AND available_at IS NOT NULL AND displayed_at IS NULL) OR "
+        "(display_state = 'DISPLAYED' AND available_at IS NOT NULL AND displayed_at IS NOT NULL AND displayed_at >= available_at) OR "
+        "(display_state IN ('UNKNOWN_OUTCOME','FAILED') AND displayed_at IS NULL)))",
+    )
+    op.execute(
+        """
+        CREATE FUNCTION relayx_guard_message_display_lifecycle()
+        RETURNS trigger LANGUAGE plpgsql AS $relayx$
+        BEGIN
+            IF OLD.display_state IS DISTINCT FROM NEW.display_state THEN
+                IF OLD.display_state = 'QUEUED'
+                   AND NEW.display_state NOT IN ('AVAILABLE','SUPPRESSED','UNKNOWN_OUTCOME','FAILED') THEN
+                    RAISE EXCEPTION 'invalid message display transition from QUEUED' USING ERRCODE = '23514';
+                ELSIF OLD.display_state = 'AVAILABLE'
+                   AND NEW.display_state NOT IN ('DISPLAYED','UNKNOWN_OUTCOME','FAILED') THEN
+                    RAISE EXCEPTION 'invalid message display transition from AVAILABLE' USING ERRCODE = '23514';
+                ELSIF OLD.display_state NOT IN ('QUEUED','AVAILABLE') THEN
+                    RAISE EXCEPTION 'message display state is terminal or not applicable' USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            IF OLD.available_at IS NOT NULL AND NEW.available_at IS DISTINCT FROM OLD.available_at THEN
+                RAISE EXCEPTION 'message available_at is immutable once recorded' USING ERRCODE = '55000';
+            END IF;
+            IF OLD.displayed_at IS NOT NULL AND NEW.displayed_at IS DISTINCT FROM OLD.displayed_at THEN
+                RAISE EXCEPTION 'message displayed_at is immutable once recorded' USING ERRCODE = '55000';
+            END IF;
+            RETURN NEW;
+        END;
+        $relayx$;
+        CREATE TRIGGER relayx_message_display_lifecycle_guard
+        BEFORE UPDATE ON messages FOR EACH ROW
+        EXECUTE FUNCTION relayx_guard_message_display_lifecycle();
+        """
+    )
     # Upgrade existing sessions without extending their original lifetime:
     # the existing expires_at is the legacy absolute deadline.
     op.add_column(
@@ -328,6 +377,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS relayx_message_display_lifecycle_guard ON messages")
+    op.execute("DROP FUNCTION IF EXISTS relayx_guard_message_display_lifecycle()")
+    op.drop_constraint("ck_messages_display_timestamps_valid", "messages", type_="check")
+    op.drop_constraint("ck_messages_display_state_valid", "messages", type_="check")
+    op.drop_column("messages", "displayed_at")
+    op.drop_column("messages", "available_at")
+    op.drop_column("messages", "display_state")
     op.execute(
         "DROP TRIGGER IF EXISTS relayx_customer_session_deadlines_guard ON customer_sessions"
     )
