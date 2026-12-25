@@ -134,7 +134,7 @@ class OperatorConversationDetailMessageRead(BaseModel):
 
     id: UUID
     direction: Literal["INBOUND", "OUTBOUND", "SYSTEM"]
-    channel: str
+    channel: Literal["WHATSAPP", "SMS", "WEB", "WEB_CHAT", "SYSTEM", "UNAVAILABLE"]
     text: str | None
     redaction_state: Literal[
         "PII_SCRUBBED",
@@ -142,7 +142,7 @@ class OperatorConversationDetailMessageRead(BaseModel):
         "BODY_UNAVAILABLE",
     ]
     text_truncated: bool
-    language: str | None
+    language: Literal["en", "hi", "hinglish", "ta"] | None
     processing_state: Literal["UNAVAILABLE"]
     created_at: datetime
 
@@ -165,8 +165,8 @@ class OperatorConversationDetailConversationRead(BaseModel):
 
     id: UUID
     status: ConversationStatus
-    language: str | None
-    script: str | None
+    language: Literal["en", "hi", "hinglish", "ta"] | None
+    script: Literal["LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"] | None
     started_at: datetime
     last_message_at: datetime | None
     closed_at: datetime | None
@@ -186,7 +186,7 @@ class OperatorConversationDetailShipmentRead(BaseModel):
     tms_status: str | None
     tms_status_state: Literal["LAST_RECORDED_SNAPSHOT", "UNAVAILABLE"]
     tms_status_as_of: datetime | None
-    payment_mode: Literal["COD", "PREPAID"] | None
+    payment_mode: Literal["COD", "PREPAID", "PREPAID_PENDING"] | None
 
 
 class OperatorConversationDetailNdrRead(BaseModel):
