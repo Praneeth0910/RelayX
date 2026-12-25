@@ -127,7 +127,6 @@ def test_publish_customer_outbound_messages_does_not_publish_failed_claim(
     assert claim_session.flushed is False
 
 
-
 def test_publish_customer_outbound_messages_filters_future_available_events(
     monkeypatch,
 ) -> None:
