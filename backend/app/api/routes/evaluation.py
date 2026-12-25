@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from collections.abc import Iterator
 from threading import RLock
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -39,7 +39,6 @@ from app.services.conversations.engine import ConversationContext, DecisionKind,
 from app.services.conversations.policy import detect_opt_out
 from app.services.conversations.templates import render_reply
 from app.services.conversations.turn_processor import process_customer_turn
-
 
 router = APIRouter(prefix="/api/eval", tags=["evaluation"])
 
