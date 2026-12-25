@@ -40,7 +40,6 @@ from app.services.customer_chat import (
     VersionedCustomerMessageKeyDigester,
 )
 
-
 HmacKeyMaterial = TypeVar(
     "HmacKeyMaterial",
     CustomerHmacKeyMaterial,
