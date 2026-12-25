@@ -10,6 +10,7 @@ import pytest
 from app.api.routes.evaluation import (
     EvaluationSessionStore,
     EvaluationTrustedContext,
+    _extract_reattempt_slot,
 )
 from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
@@ -331,6 +332,20 @@ def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reas
         "COD_NOT_READY",
     ],
 )
+@pytest.mark.parametrize(
+    ("message", "expected_slot"),
+    [
+        ("I am not sure what happened.", None),
+        ("Please try again tomorrow at 9 AM.", "morning"),
+        ("Tomorrow at noon would work.", "afternoon"),
+        ("Tomorrow after 8 PM would work.", "evening"),
+    ],
+)
+def test_reattempt_slot_requires_a_real_time_expression(message, expected_slot):
+    slot = _extract_reattempt_slot(message)
+    assert (slot.value if slot is not None else None) == expected_slot
+
+
 def test_five_reason_codes_take_their_deterministic_clarification_path(monkeypatch, reason_code):
     client, _app, dispatcher, _readers, interpreter_calls = _build_client(
         monkeypatch,

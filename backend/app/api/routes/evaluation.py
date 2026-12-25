@@ -582,14 +582,24 @@ def _local_today(now: datetime) -> date:
     return now.astimezone(BUSINESS_TIMEZONE).date()
 
 
+def _contains_eval_keyword(text: str, keyword: str) -> bool:
+    """Avoid matching short English time markers inside ordinary words."""
+    if keyword in {"am", "pm"}:
+        return re.search(rf"(?<!\\w)\\d{{1,2}}\\s*{keyword}\\b", text) is not None
+    if keyword.isascii():
+        pattern = rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])"
+        return re.search(pattern, text) is not None
+    return keyword in text
+
+
 def _extract_reattempt_date(text: str, now: datetime) -> date | None:
     lowered = text.casefold()
     today = _local_today(now)
-    if any(k in lowered for k in _DAY_AFTER_KEYWORDS):
+    if any(_contains_eval_keyword(lowered, k) for k in _DAY_AFTER_KEYWORDS):
         candidate = today + timedelta(days=2)
-    elif any(k in lowered for k in _TOMORROW_KEYWORDS):
+    elif any(_contains_eval_keyword(lowered, k) for k in _TOMORROW_KEYWORDS):
         candidate = today + timedelta(days=1)
-    elif any(k in lowered for k in _TODAY_KEYWORDS):
+    elif any(_contains_eval_keyword(lowered, k) for k in _TODAY_KEYWORDS):
         candidate = today
     else:
         return None
@@ -602,11 +612,11 @@ def _extract_reattempt_date(text: str, now: datetime) -> date | None:
 
 def _extract_reattempt_slot(text: str) -> ReattemptSlot | None:
     lowered = text.casefold()
-    if any(k in lowered for k in _MORNING_KEYWORDS):
+    if any(_contains_eval_keyword(lowered, k) for k in _MORNING_KEYWORDS):
         return ReattemptSlot.MORNING
-    if any(k in lowered for k in _AFTERNOON_KEYWORDS):
+    if any(_contains_eval_keyword(lowered, k) for k in _AFTERNOON_KEYWORDS):
         return ReattemptSlot.AFTERNOON
-    if any(k in lowered for k in _EVENING_KEYWORDS):
+    if any(_contains_eval_keyword(lowered, k) for k in _EVENING_KEYWORDS):
         return ReattemptSlot.EVENING
     return None
 
