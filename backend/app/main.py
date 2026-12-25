@@ -6,7 +6,8 @@ import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -46,6 +47,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = runtime_settings
     application.state.engine = build_engine(runtime_settings.database_url)
+
+    @application.exception_handler(HTTPException)
+    async def sanitized_operator_http_error(
+        request: Request,
+        exc: HTTPException,
+    ) -> JSONResponse:
+        """Keep takeover/release permission failures on the documented safe envelope."""
+
+        path = request.url.path
+        is_ownership_mutation = (
+            path.startswith("/api/v1/ops/conversations/")
+            and path.endswith(("/takeover", "/release"))
+        )
+        if is_ownership_mutation and exc.status_code == 403:
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={
+                    "error": {
+                        "code": "FORBIDDEN",
+                        "message": "Operator permission denied.",
+                        "retryable": False,
+                        "request_id": str(getattr(request.state, "request_id", "")),
+                        "field_errors": [],
+                    }
+                },
+                headers=exc.headers,
+            )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": jsonable_encoder(exc.detail)},
+            headers=exc.headers,
+        )
 
     @application.exception_handler(RequestValidationError)
     async def sanitized_validation_error(
