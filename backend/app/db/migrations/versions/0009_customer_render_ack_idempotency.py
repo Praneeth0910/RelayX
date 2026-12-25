@@ -8,8 +8,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0009_customer_render_ack_idempotency"
-down_revision = "0008_customer_chat_runtime_guards"
+revision = "0009_customer_render_ack"
+down_revision = "0008_customer_chat_guards"
 branch_labels = None
 depends_on = None
 
