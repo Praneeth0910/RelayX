@@ -124,8 +124,8 @@ def test_mapping_csrf_key_resolver_keeps_previous_session_versions_readable() ->
     resolver = MappingCustomerCsrfKeyResolver(
         current_version=2,
         keys={
-            1: CustomerCsrfKeyMaterial(1, old_secret),
-            2: CustomerCsrfKeyMaterial(2, current_secret),
+            1: old_secret,
+            2: current_secret,
         },
     )
 
