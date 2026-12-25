@@ -30,7 +30,6 @@ from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNextAttempt
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
-from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.dispatcher import (
     ActionExecutionResult,
     ActionIntentError,
@@ -44,6 +43,7 @@ from app.services.actions.dispatcher import (
     recover_expired_action_leases,
     validate_action_dispatch_lease,
 )
+from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.write_controls import WriteControlSnapshot
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
@@ -1357,4 +1357,3 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
         assert timeline[-1].detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
         assert timeline[-1].detail_redacted["next_attempt_date"] == "2026-12-26"
         assert timeline[-1].detail_redacted["next_attempt_slot"] == "afternoon"
-
