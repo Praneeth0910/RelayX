@@ -260,7 +260,10 @@ def test_factory_rejects_invalid_payload_encryption_output() -> None:
     context = _context()
     encryptor = _Encryptor(result=(b"", " "))
     factory = _factory(encryptor=encryptor)
-    with pytest.raises(CustomerOptOutActionError, match="invalid data"):
+    with pytest.raises(
+        CustomerOptOutActionError,
+        match="customer STOP payload protection is unavailable",
+    ):
         factory.prepare_opt_out_action(
             tenant_id=context.tenant_id,
             customer_reference_id=context.customer_reference_id,
