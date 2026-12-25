@@ -669,7 +669,7 @@ class PostgresCustomerChatPersistence:
                     .where(
                         OutboxEvent.tenant_id == context.tenant_id,
                         OutboxEvent.message_id == message_id,
-                        OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+                        OutboxEvent.event_type == "CUSTOMER_CHAT_OUTBOUND_READY",
                     )
                     .order_by(OutboxEvent.id)
                     .with_for_update()
@@ -889,7 +889,7 @@ def claim_customer_outbound_message(
         .where(
             OutboxEvent.tenant_id == tenant_id,
             OutboxEvent.message_id == message_id,
-            OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+            OutboxEvent.event_type == "CUSTOMER_CHAT_OUTBOUND_READY",
             OutboxEvent.status == "PENDING",
         )
         .order_by(OutboxEvent.id)
