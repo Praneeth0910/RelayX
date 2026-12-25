@@ -213,7 +213,8 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
     monkeypatch,
 ) -> None:
     api_key = "synthetic-tms-key-never-echo"
-    with _client(monkeypatch) as (client, application, dispatcher, readers):
+    client, application, dispatcher, readers = _client(monkeypatch)
+    with client:
         created = client.post(
             "/api/eval/conversations",
             json={"awb": "AWB-EVAL-001", "tms_api_key": api_key},
@@ -273,7 +274,8 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
 def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fails(
     monkeypatch,
 ) -> None:
-    with _client(monkeypatch) as (client, _application, dispatcher, _readers):
+    client, _application, dispatcher, _readers = _client(monkeypatch)
+    with client:
 
         def fail_proposal_persistence(*, trusted_context) -> None:
             raise RuntimeError("persistence unavailable")
@@ -295,7 +297,8 @@ def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fail
 
 
 def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None:
-    with _client(monkeypatch) as (client, _application, dispatcher, _readers):
+    client, _application, dispatcher, _readers = _client(monkeypatch)
+    with client:
         created = client.post(
             "/api/eval/conversations",
             json={"awb": "AWB-EVAL-001", "tms_api_key": "synthetic-tms-key"},
@@ -329,7 +332,8 @@ def test_start_rejects_missing_open_ndr_without_echoing_credentials(monkeypatch)
                 total=0,
             )
 
-    with _client(monkeypatch) as (client, application, _dispatcher, _readers):
+    client, application, _dispatcher, _readers = _client(monkeypatch)
+    with client:
         application.state.evaluation_tms_client_factory = lambda *, base_url, api_key: (
             MissingNdrReader(api_key=api_key, awb="AWB-EVAL-001")
         )

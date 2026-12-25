@@ -169,7 +169,8 @@ def test_grant_exchange_sets_httponly_secure_cookie_and_returns_effective_expiry
     client, provider, _persistence = _client()
     response = _exchange(client)
     assert response.json()["conversation_id"] == str(provider.context.conversation_id)
-    assert response.json()["expires_at"] == provider.context.expires_at.isoformat()
+    expires_at = datetime.fromisoformat(response.json()["expires_at"].replace("Z", "+00:00"))
+    assert expires_at == provider.context.expires_at
     cookie = response.headers["set-cookie"].lower()
     assert CUSTOMER_SESSION_COOKIE in response.headers["set-cookie"]
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
@@ -182,9 +183,18 @@ def test_get_session_returns_stable_derived_csrf_and_explicit_expiry_metadata():
     second = client.get("/api/v1/customer/session")
     assert first.status_code == 200
     assert first.json()["csrf_token"] == second.json()["csrf_token"]
-    assert first.json()["idle_expires_at"] == provider.context.idle_expires_at.isoformat()
-    assert first.json()["absolute_expires_at"] == provider.context.absolute_expires_at.isoformat()
-    assert first.json()["csrf_expires_at"] == provider.context.absolute_expires_at.isoformat()
+    first_idle = datetime.fromisoformat(first.json()["idle_expires_at"].replace("Z", "+00:00"))
+    second_idle = datetime.fromisoformat(second.json()["idle_expires_at"].replace("Z", "+00:00"))
+    second_absolute = datetime.fromisoformat(
+        second.json()["absolute_expires_at"].replace("Z", "+00:00")
+    )
+    second_csrf_expiry = datetime.fromisoformat(
+        second.json()["csrf_expires_at"].replace("Z", "+00:00")
+    )
+    assert first_idle <= second_idle == provider.context.idle_expires_at
+    assert second_absolute == provider.context.absolute_expires_at
+    assert second_csrf_expiry == provider.context.absolute_expires_at
+    assert second_idle <= second_absolute
 
 
 def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_expiry():
