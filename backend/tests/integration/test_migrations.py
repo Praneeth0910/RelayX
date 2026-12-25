@@ -300,7 +300,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0014_customer_msg_claim"
+    assert revision == "0015_customer_action_keys"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -786,3 +786,30 @@ def test_message_lifecycle_trigger_requires_ack_and_guards_initial_insert(
     assert trigger_type & 16
     assert "customer_render_ack_idempotency" in function_definition
     assert "persisted authenticated render acknowledgement" in function_definition
+
+
+def test_customer_action_key_versions_are_explicit_and_immutable(engine: Engine) -> None:
+    inspector = inspect(engine)
+    action_columns = {column["name"] for column in inspector.get_columns("actions")}
+    assert {"idempotency_key_version", "payload_key_version"}.issubset(action_columns)
+
+    action_checks = {
+        constraint["name"] for constraint in inspector.get_check_constraints("actions")
+    }
+    assert {
+        "ck_actions_idempotency_key_version_positive",
+        "ck_actions_payload_key_version_positive",
+    }.issubset(action_checks)
+
+    with engine.connect() as connection:
+        trigger_count = connection.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM pg_trigger
+                WHERE tgname = 'relayx_customer_action_key_versions_guard'
+                  AND NOT tgisinternal
+                """
+            )
+        ).scalar_one()
+    assert trigger_count == 1
