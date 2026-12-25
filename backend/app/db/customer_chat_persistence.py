@@ -110,6 +110,7 @@ def _validated_idempotency_key_candidates(
     candidates = key_candidates or ((key_version, key_digest),)
     if (
         (key_version, key_digest) not in candidates
+        or not 1 <= len(candidates) <= 8
         or len(candidates) != len(set(version for version, _ in candidates))
         or any(
             isinstance(version, bool)
