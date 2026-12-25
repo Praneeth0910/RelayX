@@ -478,6 +478,7 @@ def test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_o
         )
         assert len(local_events) == 1
         local_event = local_events[0]
+        local_event_id = local_event.id
         assert local_event.event_type == "CUSTOMER_STOP_SUPPRESSION_RECORDED"
         assert local_event.status == "PUBLISHED"
         assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 1
@@ -494,7 +495,7 @@ def test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_o
             controls=_live_controls(),
             global_writes_enabled=True,
             dry_run=False,
-            outbox_id=local_event.id,
+            outbox_id=local_event_id,
             now=scenario.now + timedelta(seconds=5),
         )
         assert local_claim.status is DispatchClaimStatus.EMPTY
@@ -518,7 +519,7 @@ def test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_o
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         tms_outbox = db.get(OutboxEvent, confirmation.outbox_id)
-        local_event_after = db.get(OutboxEvent, local_event.id)
+        local_event_after = db.get(OutboxEvent, local_event_id)
         assert tms_outbox is not None and tms_outbox.status == "CANCELLED"
         assert local_event_after is not None and local_event_after.status == "PUBLISHED"
         assert _count(db, ActionAttempt, scenario.tenant_id) == 0
@@ -626,10 +627,16 @@ def test_dispatcher_claim_is_committed_before_executor_and_ack_projects_authorit
                 )
             ).all()
         )
-        assert len(timeline) == 1
-        assert timeline[0].source == "TMS"
-        assert timeline[0].event_type == "REATTEMPT_ACCEPTED"
-        assert timeline[0].detail_redacted["next_attempt_slot"] == "afternoon"
+        assert {row.event_type for row in timeline} == {
+            "ACTION_ENQUEUED",
+            "REATTEMPT_ACCEPTED",
+        }
+        assert len(timeline) == 2
+        enqueue_event = next(row for row in timeline if row.event_type == "ACTION_ENQUEUED")
+        accepted_event = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
+        assert enqueue_event.source == "RELAYX"
+        assert accepted_event.source == "TMS"
+        assert accepted_event.detail_redacted["next_attempt_slot"] == "afternoon"
 
 
 def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
@@ -669,9 +676,17 @@ def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
                 )
             ).all()
         )
-        assert len(event_rows) == 1
-        assert event_rows[0].event_type == "REATTEMPT_OUTCOME_UNKNOWN"
-        assert event_rows[0].source == "RELAYX"
+        assert {row.event_type for row in event_rows} == {
+            "ACTION_ENQUEUED",
+            "REATTEMPT_OUTCOME_UNKNOWN",
+        }
+        assert len(event_rows) == 2
+        enqueue_event = next(row for row in event_rows if row.event_type == "ACTION_ENQUEUED")
+        unknown_event = next(
+            row for row in event_rows if row.event_type == "REATTEMPT_OUTCOME_UNKNOWN"
+        )
+        assert enqueue_event.source == "RELAYX"
+        assert unknown_event.source == "RELAYX"
 
 
 def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled(
@@ -776,7 +791,15 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
                 )
             ).all()
         )
-        assert len(timeline) == 1 and timeline[0].event_type == "REATTEMPT_ACCEPTED"
+        assert {row.event_type for row in timeline} == {
+            "ACTION_ENQUEUED",
+            "REATTEMPT_ACCEPTED",
+        }
+        assert len(timeline) == 2
+        enqueue_event = next(row for row in timeline if row.event_type == "ACTION_ENQUEUED")
+        accepted_event = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
+        assert enqueue_event.source == "RELAYX"
+        assert accepted_event.source == "TMS"
 
 
 def test_stop_wins_dispatcher_shipment_lock_race_without_attempt_or_permit(
