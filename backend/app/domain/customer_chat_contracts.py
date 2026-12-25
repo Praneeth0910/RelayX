@@ -123,8 +123,8 @@ class CustomerProposalConfirmation:
     outbox_id: UUID | None
     status: str
     confirmed_at: datetime
+    request_id: str
     replayed: bool = False
-    request_id: str | None = None
 
 
 class CustomerTurnPersistence(Protocol):
