@@ -41,8 +41,14 @@ from app.schemas.customer_chat import (
     CustomerMessageView,
     CustomerRenderAckResponse,
 )
+from app.services.actions.customer_opt_out import (
+    CustomerOptOutActionError,
+    CustomerOptOutActionFactory,
+    PreparedCustomerOptOutAction,
+)
 from app.services.actions.dispatcher import enqueue_action_intent
 from app.services.customer_chat import (
+    CustomerChatPersistenceError,
     CustomerChatRequestError,
     CustomerMessageCommand,
     CustomerSessionContext,
@@ -61,19 +67,6 @@ class CustomerOutboundMessageClaim:
     lease_owner: str
     fencing_token: int
     lease_expires_at: datetime
-
-
-class CustomerOptOutActionFactory(Protocol):
-    """Synchronous FORGE factory for a tenant-encrypted customer OPT_OUT Action."""
-
-    def build_opt_out_action(
-        self,
-        *,
-        session: Session,
-        context: CustomerSessionContext,
-        conversation: Conversation,
-        now: datetime,
-    ) -> Action: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,12 +320,11 @@ class PostgresCustomerChatPersistence:
         *,
         opt_out_action_factory: CustomerOptOutActionFactory,
     ) -> None:
-        factory_method = getattr(opt_out_action_factory, "build_opt_out_action", None)
-        self._opt_out_action_factory = (
-            factory_method if callable(factory_method) else opt_out_action_factory
-        )
-        if not callable(self._opt_out_action_factory):
-            raise ValueError("a transaction-local OPT_OUT Action factory is required")
+        prepare = getattr(opt_out_action_factory, "prepare_opt_out_action", None)
+        build = getattr(opt_out_action_factory, "build_opt_out_action", None)
+        if not callable(prepare) or not callable(build):
+            raise ValueError("a prepared OPT_OUT Action factory is required")
+        self._opt_out_action_factory = opt_out_action_factory
         self._engine = engine
 
     def accept_customer_message(
@@ -429,6 +421,25 @@ class PostgresCustomerChatPersistence:
             raise ValueError("STOP must share the customer-message idempotency namespace")
         if command.text.strip().upper() != "STOP":
             raise ValueError("record_customer_stop accepts only deterministic STOP messages")
+
+        # HMAC key resolution and payload encryption may call external
+        # secret-manager/KMS services. Prepare immutable material before
+        # opening a SQLAlchemy Session or acquiring any customer/tenant lock.
+        try:
+            prepared = self._opt_out_action_factory.prepare_opt_out_action(
+                tenant_id=context.tenant_id,
+                customer_reference_id=context.customer_reference_id,
+            )
+        except CustomerOptOutActionError:
+            raise CustomerChatPersistenceError() from None
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+        if (
+            not isinstance(prepared, PreparedCustomerOptOutAction)
+            or prepared.tenant_id != context.tenant_id
+            or prepared.customer_reference_id != context.customer_reference_id
+        ):
+            raise CustomerChatPersistenceError()
 
         with Session(self._engine, expire_on_commit=False) as db:
             with db.begin():
@@ -578,12 +589,18 @@ class PostgresCustomerChatPersistence:
                             conversation_row.status = ConversationStatus.OPTED_OUT.value
                             conversation_row.closed_at = command.now
 
-                    action = self._opt_out_action_factory(
-                        session=db,
-                        context=context,
-                        conversation=scope.conversation,
-                        now=command.now,
-                    )
+                    try:
+                        action = self._opt_out_action_factory.build_opt_out_action(
+                            session=db,
+                            context=context,
+                            conversation=scope.conversation,
+                            now=command.now,
+                            prepared=prepared,
+                        )
+                    except CustomerOptOutActionError:
+                        raise CustomerChatPersistenceError() from None
+                    except Exception:
+                        raise CustomerChatPersistenceError() from None
                     enqueue_action_intent(db, action, now=command.now)
 
                     db.add(
