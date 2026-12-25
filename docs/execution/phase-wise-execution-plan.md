@@ -781,4 +781,3 @@ Agents must branch from the exact current main above, not from another unmerged 
 - Phase 1 and Phase 2 counts overlap; do not sum them as unique tests. Phase 2 skips are PostgreSQL-backed platform tests because that job does not provision PostgreSQL; Phase 1 runs the complete backend suite on PostgreSQL.
 - **PIXEL M2** remains the only currently assigned implementation start not observed. It must branch from the new `9323e712cbe960bd631155e2c3c9d1bec51741d4` baseline and stay synthetic-only/disconnected.
 - **Governance:** live branch metadata continues to report `main.protected=false`; owner configuration of the stable required gate is still needed. No repository administration setting changed.
-
