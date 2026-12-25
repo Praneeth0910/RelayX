@@ -98,9 +98,7 @@ def downgrade() -> None:
         "DROP TRIGGER IF EXISTS relayx_customer_session_absolute_deadline_guard "
         "ON public.customer_sessions"
     )
-    op.execute(
-        "DROP FUNCTION IF EXISTS public.relayx_guard_customer_session_absolute_deadline()"
-    )
+    op.execute("DROP FUNCTION IF EXISTS public.relayx_guard_customer_session_absolute_deadline()")
     op.drop_constraint(
         op.f("ck_customer_sessions_absolute_expiry_within_policy"),
         "customer_sessions",
