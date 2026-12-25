@@ -12,7 +12,6 @@ from app.integrations.llm.prompt_assets import PROMPT_VERSION
 from app.services.conversations.turn_processor import ConversationTurnResult
 from app.workers.process_customer_turns import CustomerTurnWorker, CustomerTurnWorkerError
 
-
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 VALID_REATTEMPT = json.dumps(
     {
