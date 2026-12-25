@@ -45,8 +45,6 @@ class OperatorBrandRead(BaseModel):
 class OperatorBrandListResponse(BaseModel):
     brands: list[OperatorBrandRead]
     request_id: str
-
-
 class OperatorBrandResponse(BaseModel):
     brand: OperatorBrandRead
     request_id: str
@@ -237,4 +235,3 @@ class OperatorConversationDetailResponse(BaseModel):
     actions: list[OperatorConversationDetailActionRead]
     actions_truncated: bool
     request_id: str
-
