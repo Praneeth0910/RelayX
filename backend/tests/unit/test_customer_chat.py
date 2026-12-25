@@ -3,14 +3,16 @@
 from fastapi.testclient import TestClient
 
 from app.api.routes.customer_chat import CUSTOMER_SESSION_COOKIE, CustomerChatStore
+from app.core.config import get_settings
 from app.main import create_app
 
 
 def _build_client() -> tuple[TestClient, CustomerChatStore]:
-    app = create_app()
+    settings = get_settings().model_copy(update={"app_env": "test"})
+    app = create_app(settings)
     store = CustomerChatStore()
     app.state.customer_chat_store = store
-    return TestClient(app), store
+    return TestClient(app, base_url="https://testserver"), store
 
 
 def test_exchange_one_time_link_sets_httponly_cookie_and_rejects_reuse() -> None:
@@ -21,6 +23,7 @@ def test_exchange_one_time_link_sets_httponly_cookie_and_rejects_reuse() -> None
     assert first.status_code == 200
     body = first.json()
     assert body["conversation_id"] == "conv-synthetic-001"
+    assert body["mock_only"] is True
     assert CUSTOMER_SESSION_COOKIE in first.cookies
     assert "httponly" in first.headers.get("set-cookie", "").lower()
 
@@ -45,7 +48,8 @@ def test_customer_conversation_and_message_deduplication() -> None:
     conv_data = conv_resp.json()
     assert conv_data["conversation"]["id"] == "conv-synthetic-002"
     assert conv_data["conversation"]["status"] == "ACTIVE"
-    assert len(conv_data["messages"]) == 1
+    assert conv_data["messages"] == []
+    assert conv_data["mock_only"] is True
 
     payload = {"text": "morning", "client_message_id": "cmid-001"}
     first_msg = client.post("/api/v1/customer/conversation/messages", json=payload)
@@ -56,3 +60,11 @@ def test_customer_conversation_and_message_deduplication() -> None:
     dup_msg = client.post("/api/v1/customer/conversation/messages", json=payload)
     assert dup_msg.status_code == 200
     assert dup_msg.json()["message"]["id"] == first_data["message"]["id"]
+
+
+def test_customer_chat_mock_router_is_not_mounted_outside_test_environment() -> None:
+    settings = get_settings().model_copy(update={"app_env": "local"})
+    app = create_app(settings)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/customer/conversation")
+    assert response.status_code == 404
