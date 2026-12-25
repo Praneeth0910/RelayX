@@ -999,3 +999,115 @@ def _seed_other_tenant(engine: Engine) -> EvaluationScenario:
         runtime=runtime,
         now=now,
     )
+
+
+def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirmation-first is still cancellable when STOP wins before worker claim."""
+    import app.services.actions.evaluation_dispatcher as evaluation_dispatcher_module
+
+    proposal_id, _ = _record_proposal(scenario)
+    dispatcher_entered_dispatch = Event()
+    allow_dispatcher_claim = Event()
+    executor_calls: list[UUID] = []
+
+    def fake_executor(lease):
+        executor_calls.append(lease.action_id)
+        raise AssertionError("STOP-before-claim must prevent executor entry")
+
+    dispatcher = _fake_evaluation_dispatcher(scenario, fake_executor)
+    actual_dispatch_next_action = evaluation_dispatcher_module.dispatch_next_action
+
+    def wait_after_confirmation_commit(*args, **kwargs):
+        # confirm_reattempt_proposal() has already committed the proposal,
+        # Action and TMS_ACTION_DISPATCH Outbox before this function is called.
+        dispatcher_entered_dispatch.set()
+        assert allow_dispatcher_claim.wait(timeout=15), (
+            "test did not release dispatcher after STOP committed"
+        )
+        return actual_dispatch_next_action(*args, **kwargs)
+
+    monkeypatch.setattr(
+        evaluation_dispatcher_module,
+        "dispatch_next_action",
+        wait_after_confirmation_commit,
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        confirmation_future = pool.submit(
+            dispatcher.confirm_reattempt_proposal,
+            trusted_context=_identity(scenario),
+            proposal_id=proposal_id,
+            request_id="m3-confirmation-committed-before-stop",
+            now=scenario.now + timedelta(seconds=1),
+        )
+        assert dispatcher_entered_dispatch.wait(timeout=10), (
+            "confirmation did not commit before dispatcher entry"
+        )
+
+        # Independent observer proves confirmation committed, but no worker
+        # claim/Attempt/Permit was created while dispatch was gated.
+        with Session(postgres_engine) as observer, observer.begin():
+            set_tenant_context(observer, scenario.tenant_id)
+            proposal = observer.get(CustomerProposal, proposal_id)
+            assert proposal is not None and proposal.status == "CONFIRMED"
+            action = observer.get(Action, proposal.action_id)
+            assert action is not None and action.status == ActionStatus.PENDING.value
+            assert _count(
+                observer, ActionAttempt, scenario.tenant_id, action_id=action.id
+            ) == 0
+            assert _count(
+                observer, ActionDispatchPermit, scenario.tenant_id, action_id=action.id
+            ) == 0
+            action_id = action.id
+
+        stop_receipt = scenario.runtime.evaluation_persistence.record_stop(
+            identity=_identity(scenario, index=1),
+            now=scenario.now + timedelta(seconds=2),
+        )
+        assert stop_receipt.suppressed is True
+        assert action_id in stop_receipt.cancelled_action_ids
+
+        with Session(postgres_engine) as observer, observer.begin():
+            set_tenant_context(observer, scenario.tenant_id)
+            action = observer.get(Action, action_id)
+            assert action is not None and action.status == ActionStatus.CANCELLED.value
+            assert _count(
+                observer, ActionAttempt, scenario.tenant_id, action_id=action_id
+            ) == 0
+            assert _count(
+                observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id
+            ) == 0
+
+        allow_dispatcher_claim.set()
+        result = confirmation_future.result(timeout=15)
+
+    assert executor_calls == []
+    assert result.action_id == action_id
+    assert result.status is ActionStatus.CANCELLED
+    assert result.acknowledged is False
+
+    with Session(postgres_engine) as observer, observer.begin():
+        set_tenant_context(observer, scenario.tenant_id)
+        action = observer.get(Action, action_id)
+        assert action is not None and action.status == ActionStatus.CANCELLED.value
+        matching_outbox = list(
+            observer.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.action_id == action_id,
+                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                )
+            ).all()
+        )
+        assert len(matching_outbox) == 1
+        assert matching_outbox[0].status == "CANCELLED"
+        assert _count(
+            observer, ActionAttempt, scenario.tenant_id, action_id=action_id
+        ) == 0
+        assert _count(
+            observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id
+        ) == 0
