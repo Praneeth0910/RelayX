@@ -154,3 +154,16 @@ class CustomerChatErrorResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     error: CustomerChatErrorDetail
+
+
+
+class CustomerProposalConfirmationResponse(BaseModel):
+    """Persisted explicit confirmation; this is not a carrier execution receipt."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    proposal_id: UUID
+    status: Literal["CONFIRMED"]
+    confirmed_at: datetime
+    replayed: bool
+    request_id: str
