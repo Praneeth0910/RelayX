@@ -215,7 +215,8 @@ def _post(client: TestClient, path: str, **kwargs):
 
 
 def _exchange(client: TestClient):
-    response = _post(client,
+    response = _post(
+        client,
         "/api/v1/customer/session/exchange",
         json={"token": "g" * 48},
     )
@@ -267,7 +268,9 @@ def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_ex
         absolute_expires_at=absolute,
     )
 
-    response = _post(client,
+    response = _post(
+
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "m" * 40},
@@ -288,7 +291,9 @@ def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     idle_deadline = now + timedelta(minutes=2)
     provider.context = replace(provider.context, idle_expires_at=idle_deadline)
 
-    response = _post(client,
+    response = _post(
+
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
         headers={"X-CSRF-Token": "stale-csrf-token", "Idempotency-Key": "m" * 40},
@@ -318,20 +323,23 @@ def test_explicit_csrf_rotation_immediately_invalidates_previous_token():
     client, provider, _persistence = _client()
     _exchange(client)
     old = client.get("/api/v1/customer/session").json()["csrf_token"]
-    rotated = _post(client,
+    rotated = _post(
+        client,
         "/api/v1/customer/session/csrf/rotate",
         headers={"X-CSRF-Token": old},
     )
     assert rotated.status_code == 200, rotated.text
     assert rotated.json()["csrf_token"] != old
     assert provider.rotations == 1
-    rejected = _post(client,
+    rejected = _post(
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
         headers={"X-CSRF-Token": old, "Idempotency-Key": "k" * 40},
     )
     assert rejected.status_code == 403
-    accepted = _post(client,
+    accepted = _post(
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
         headers={"X-CSRF-Token": rotated.json()["csrf_token"], "Idempotency-Key": "k" * 40},
@@ -345,7 +353,8 @@ def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
     missing = _post(client,"/api/v1/customer/conversation/messages", json={"text": "hello"})
     assert missing.status_code == 403
-    accepted = _post(client,
+    accepted = _post(
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello", "language_hint": "en"},
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "m" * 40},
@@ -361,7 +370,8 @@ def test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply(
     client, _provider, persistence = _client()
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
-    stopped = _post(client,
+    stopped = _post(
+        client,
         "/api/v1/customer/conversation/messages",
         json={"text": "STOP"},
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "s" * 40},
@@ -378,7 +388,8 @@ def test_render_ack_is_session_csrf_and_message_bound():
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
     message_id = uuid4()
-    ack = _post(client,
+    ack = _post(
+        client,
         f"/api/v1/customer/conversation/messages/{message_id}/render-ack",
         json={},
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "a" * 40},
@@ -402,14 +413,18 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     proposal_id = uuid4()
     path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
 
-    missing_csrf = _post(client,
+    missing_csrf = _post(
+
+        client,
         path,
         headers={"Idempotency-Key": "p" * 40},
     )
     assert missing_csrf.status_code == 403
     assert persistence.confirmations == []
 
-    confirmed = _post(client,
+    confirmed = _post(
+
+        client,
         path,
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "p" * 40},
     )
@@ -441,7 +456,8 @@ def test_proposal_confirmation_rejects_missing_idempotency_key_without_persistin
     client, _provider, persistence = _client()
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
-    response = _post(client,
+    response = _post(
+        client,
         f"/api/v1/customer/conversation/proposals/{uuid4()}/confirm",
         headers={"X-CSRF-Token": csrf},
     )
@@ -450,16 +466,16 @@ def test_proposal_confirmation_rejects_missing_idempotency_key_without_persistin
     assert persistence.confirmations == []
 
 
-def test_all_unsafe_mutations_reject_missing_duplicate_and_disallowed_origin_before_side_effects() -> None:
+def test_all_unsafe_mutations_reject_missing_duplicate_and_disallowed_origin_before_side_effects() -> (
+    None
+):
     """Origin is checked before consuming grants, resolving sessions, CSRF or persistence."""
 
     def origin_headers(mode: str, base: dict[str, str] | None = None):
         pairs = list((base or {}).items())
         if mode == "missing":
             return pairs
-        encoded_pairs = [
-            (key.encode("ascii"), value.encode("ascii")) for key, value in pairs
-        ]
+        encoded_pairs = [(key.encode("ascii"), value.encode("ascii")) for key, value in pairs]
         if mode == "duplicate":
             return [
                 (b"origin", b"https://testserver"),
