@@ -156,7 +156,8 @@ def _success_response(
     status_value = projection.get("status")
     human_owned_value = projection.get("human_owned")
     if (
-        operation_value not in {
+        operation_value
+        not in {
             OperatorIdempotencyOperation.CONVERSATION_TAKEOVER.value,
             OperatorIdempotencyOperation.CONVERSATION_RELEASE.value,
         }
