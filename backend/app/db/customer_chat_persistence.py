@@ -651,8 +651,7 @@ class PostgresCustomerChatPersistence:
                 set_tenant_context(db, context.tenant_id)
                 scope = _scope(db, context, now=current_time, lock=True)
                 existing = db.scalar(
-                    select(CustomerRenderAckIdempotency)
-                    .where(
+                    select(CustomerRenderAckIdempotency).where(
                         CustomerRenderAckIdempotency.tenant_id == context.tenant_id,
                         CustomerRenderAckIdempotency.customer_reference_id
                         == context.customer_reference_id,
