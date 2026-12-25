@@ -690,6 +690,7 @@ class PostgresCustomerChatPersistence:
                         "Message was not found.",
                         404,
                     )
+                needs_display_transition = False
                 if message.display_state == "DISPLAYED" and message.displayed_at is not None:
                     displayed_at = message.displayed_at
                 elif message.display_state == "AVAILABLE" and outbox.status in {
@@ -697,6 +698,42 @@ class PostgresCustomerChatPersistence:
                     "PUBLISHED",
                 }:
                     displayed_at = _utc(db.scalar(select(func.clock_timestamp())))
+                    needs_display_transition = True
+                else:
+                    raise CustomerChatRequestError(
+                        "MESSAGE_NOT_AVAILABLE",
+                        "Message is not available for an authenticated render acknowledgement.",
+                        409,
+                    )
+
+                response = CustomerRenderAckResponse(
+                    message_id=message.id,
+                    status="DISPLAYED",
+                    displayed_at=displayed_at,
+                    request_id=request_id,
+                )
+                db.add(
+                    CustomerRenderAckIdempotency(
+                        id=uuid4(),
+                        tenant_id=context.tenant_id,
+                        customer_reference_id=context.customer_reference_id,
+                        message_id=message_id,
+                        operation_namespace=operation_namespace,
+                        key_digest=key_digest,
+                        key_version=key_version,
+                        request_hash=request_hash,
+                        status="COMPLETED",
+                        response_status_code=200,
+                        response_projection=response.model_dump(mode="json"),
+                        expires_at=current_time + timedelta(hours=24),
+                        completed_at=current_time,
+                        created_at=current_time,
+                    )
+                )
+                # The database trigger requires the ACK receipt to exist before
+                # DISPLAYED is assigned. Both writes commit atomically.
+                db.flush()
+                if needs_display_transition:
                     message.display_state = "DISPLAYED"
                     message.displayed_at = displayed_at
                     db.add(
@@ -714,39 +751,7 @@ class PostgresCustomerChatPersistence:
                             occurred_at=displayed_at,
                         )
                     )
-                else:
-                    raise CustomerChatRequestError(
-                        "MESSAGE_NOT_AVAILABLE",
-                        "Message is not available for an authenticated render acknowledgement.",
-                        409,
-                    )
-
-                response = CustomerRenderAckResponse(
-                    message_id=message.id,
-                    status="DISPLAYED",
-                    displayed_at=displayed_at,
-                    request_id=request_id,
-                )
-                projection = response.model_dump(mode="json")
-                db.add(
-                    CustomerRenderAckIdempotency(
-                        id=uuid4(),
-                        tenant_id=context.tenant_id,
-                        customer_reference_id=context.customer_reference_id,
-                        message_id=message_id,
-                        operation_namespace=operation_namespace,
-                        key_digest=key_digest,
-                        key_version=key_version,
-                        request_hash=request_hash,
-                        status="COMPLETED",
-                        response_status_code=200,
-                        response_projection=projection,
-                        expires_at=current_time + timedelta(hours=24),
-                        completed_at=current_time,
-                        created_at=current_time,
-                    )
-                )
-                db.flush()
+                    db.flush()
                 return response
 
     def get_customer_conversation(
