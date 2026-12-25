@@ -30,8 +30,6 @@ from app.services.conversations.policy import detect_opt_out
 
 
 @dataclass(frozen=True, slots=True)
-
-
 class CustomerSessionContext:
     """Server-derived identity and immutable session deadline metadata."""
 
@@ -69,16 +67,12 @@ class CustomerSessionContext:
 
 
 @dataclass(frozen=True, slots=True)
-
-
 class CustomerIdempotencyKey:
     key_version: int
     key_digest: bytes
 
 
 @dataclass(frozen=True, slots=True)
-
-
 class CustomerHmacKeyMaterial:
     """Dedicated idempotency HMAC secret and positive key version.
 
@@ -172,8 +166,6 @@ class CustomerMessageKeyDigester(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-
-
 class CustomerMessageCommand:
     text: str
     language_hint: SupportedLanguage | None
