@@ -131,7 +131,6 @@ def test_missing_predictions_are_counted_as_errors() -> None:
     assert "field_mismatch:pincode" in failures
 
 
-
 def test_case_failure_report_anonymizes_ids_and_untrusted_action_labels() -> None:
     case = _address_case()
     prediction = {
