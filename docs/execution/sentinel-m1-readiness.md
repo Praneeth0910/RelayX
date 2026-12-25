@@ -185,7 +185,26 @@ PR #121 was merged by the owner on 2026-12-25 at merge commit `a98c952b76993340a
 
 The aggregate frontend job was skipped by path selection because PR #121 changed no frontend paths; the separate frontend workflow passed on the exact PR head, and the merge-triggered frontend workflow passed on the resulting main commit. The aggregate run's platform/workflow/Compose job and required-pr-gate both completed successfully.
 
-This evidence validates the merged PR #121 baseline only. The post-merge canonical AES environment-alias defect was not covered by those runs; the corrective code/tests are in this follow-up branch and require their own exact-head P1/P2/aggregate validation before M1.1 can be accepted. This is not a staging deployment, customer acceptance, live provider use, production security certification, or ORCHER design sign-off.
+The PR #121 table above is historical baseline evidence. The post-merge canonical AES environment-alias defect was not covered by those runs; the correction is in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125).
+
+### PR #125 corrective evidence
+
+The corrective branch `agent/sentinel-m1-key-alias-correction` is based on `f4046af84a6fb1a025daa3721c3fae077bf35607`. Final validation below was run against exact PR head `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`.
+
+| Suite | Result | Exact evidence |
+|---|---|---|
+| P0 offline/docs (Ubuntu + Windows) | PASS | [run 51822345012](https://github.com/Praneeth0910/RelayX/actions/runs/51822345012) |
+| P1 PostgreSQL/backend | PASS — 682 passed, 2 warnings | [run 51822345013](https://github.com/Praneeth0910/RelayX/actions/runs/51822345013) |
+| P2 TMS/unit/contract | PASS — 514 passed, 10 skipped; evaluation regressions 16 passed | [run 51822345185](https://github.com/Praneeth0910/RelayX/actions/runs/51822345185) |
+| Aggregate P0/P1/P2 and `required-pr-gate` | PASS | [run 51822345006](https://github.com/Praneeth0910/RelayX/actions/runs/51822345006) |
+| Standalone frontend lint/typecheck/unit/build/browser journeys | PASS | [run 51822345039](https://github.com/Praneeth0910/RelayX/actions/runs/51822345039) |
+| Push-triggered P1/P2 on the same SHA | PASS | [P1 run 51822339784](https://github.com/Praneeth0910/RelayX/actions/runs/51822339784); [P2 run 51822339737](https://github.com/Praneeth0910/RelayX/actions/runs/51822339737) |
+
+The 10 P2 skips are PostgreSQL-only platform tests skipped because that isolated P2 job did not have a PostgreSQL server; the dedicated P1 PostgreSQL job completed successfully. In the aggregate, frontend and platform/Compose jobs were skipped by path selection because this PR changes neither frontend nor platform/Compose files; standalone frontend validation was run separately and passed.
+
+The corrected validator compares both the decoded 32-byte AES key and its canonical unpadded Base64url configured representation against retained HMAC/CSRF/AES materials using `hmac.compare_digest`. Regression tests cover AES→HMAC and HMAC→AES configured-value reuse, direct provider-graph validation, and retention of the six-distinct-purpose positive control. Errors remain sanitized.
+
+These runs validate the bounded local/dev correction and its tests. They do not constitute ORCHER's formal design sign-off, M1.1 milestone acceptance, a staging deployment, customer acceptance, live provider use, production security certification, or approval to activate customer/provider traffic, worker schedules, TMS writes or deployment.
 
 ## 8. Risks, open decisions and non-goals
 
@@ -217,4 +236,4 @@ Please record:
 - The final M1.1 status in the Master Implementation Plan and current-status ledger.
 - Any residual action assigned to SENTINEL, with exact base SHA, owned paths, acceptance criteria and required checks.
 
-**Current SENTINEL disposition:** PR #121 is merged, but M1.1 is **NOT ACCEPTED / BLOCKED** because the post-merge alias-reuse audit identified an uncovered cross-representation key collision. The corrective implementation and regression tests are in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125); its final exact-head P0/P1/P2/aggregate checks must pass before ORCHER records M1.1 acceptance. PR #123 contained only the earlier readiness-document synchronization and did not include the security fix. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
+**Current SENTINEL disposition:** PR #121 is merged, but M1.1 is **NOT ACCEPTED / BLOCKED** because the post-merge alias-reuse audit identified an uncovered cross-representation key collision. The corrective implementation and regression tests are in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125); exact-head P0/P1/P2/aggregate checks have passed, and ORCHER's formal review/disposition is now the remaining M1.1 gate. PR #123 contained only the earlier readiness-document synchronization and did not include the security fix. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
