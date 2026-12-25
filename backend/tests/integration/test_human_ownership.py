@@ -3128,11 +3128,14 @@ def test_customer_session_created_at_and_absolute_deadline_are_immutable(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    assert provider.resolve_session(
-        exchanged.cookie_value,
-        now=datetime.now(UTC),
-        touch_idle=False,
-    ) is not None
+    assert (
+        provider.resolve_session(
+            exchanged.cookie_value,
+            now=datetime.now(UTC),
+            touch_idle=False,
+        )
+        is not None
+    )
 
     with pytest.raises(DBAPIError):
         with Session(postgres_engine, expire_on_commit=False) as session:
