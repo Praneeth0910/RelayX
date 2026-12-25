@@ -16,8 +16,8 @@ CUSTOMER_KEY_NAMES = (
 
 
 def _service_section(compose: str, name: str, next_name: str) -> str:
-    marker = f"\\n  {name}:\\n"
-    end_marker = "\\nvolumes:\\n" if next_name == "volumes" else f"\\n  {next_name}:\\n"
+    marker = f"\n  {name}:\n"
+    end_marker = "\nvolumes:\n" if next_name == "volumes" else f"\n  {next_name}:\n"
     return compose.split(marker, 1)[1].split(end_marker, 1)[0]
 
 
@@ -26,8 +26,8 @@ def test_compose_maps_customer_runtime_secrets_only_to_api_allowlist() -> None:
     api = _service_section(compose, "api", "volumes")
     migrate = _service_section(compose, "migrate", "api")
 
-    assert not re.search(r"^\\s+env_file:", api, flags=re.MULTILINE)
-    assert not re.search(r"^\\s+env_file:", migrate, flags=re.MULTILINE)
+    assert not re.search(r"^\s+env_file:", api, flags=re.MULTILINE)
+    assert not re.search(r"^\s+env_file:", migrate, flags=re.MULTILINE)
     assert "MIGRATION_DATABASE_URL:" in migrate
     assert "DATABASE_URL:" in api
     assert "MIGRATION_DATABASE_URL:" not in api
@@ -40,13 +40,13 @@ def test_compose_maps_customer_runtime_secrets_only_to_api_allowlist() -> None:
     )
     for name in required_names:
         assert re.search(
-            rf"^\\s{{6}}{re.escape(name)}:\\s*\\$\\{{{re.escape(name)}:-.*\\}}$",
+            rf"^\s{{6}}{re.escape(name)}:\s*\$\{{{re.escape(name)}:-.*\}}$",
             api,
             flags=re.MULTILINE,
         ), f"{name} must be explicitly mapped with a safe empty/default value"
 
-    assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED: ${CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}" in api
-    assert "CUSTOMER_CHAT_ALLOWED_ORIGINS: ${CUSTOMER_CHAT_ALLOWED_ORIGINS:-[]}" in api
+    assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED: " + "$" + "{CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}" in api
+    assert "CUSTOMER_CHAT_ALLOWED_ORIGINS: " + "$" + "{CUSTOMER_CHAT_ALLOWED_ORIGINS:-[]}" in api
     assert not any(name in migrate for name in CUSTOMER_KEY_NAMES)
     assert "OPERATOR_IDEMPOTENCY_HMAC_SECRET" not in migrate
 
