@@ -2,21 +2,24 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Accepted main:** `0619a385b58ae21515d5c1978909ef940749646a` (PR #95 merge; latest accepted baseline for Phase 5).
-**Active integration branch:** `phase/5-e2e-vertical-slice` — latest checkpoint `157e6dc68f0f73d677a282d005f876d379ad592b` (3 commits ahead / 0 behind base).
+**Current main:** `be3473b2b903134fc7d61724cafeaf4edce95d74` (PR #98 merged at 07:42:50Z).
+**Active integration branch:** `phase/5-e2e-vertical-slice` — fast-forwarded to the same current main SHA; ready for fix-forward work.
 
-This status document contains historical phase notes below. The current checkpoint and governance sections supersede older snapshots wherever they conflict.
+This status document contains historical phase notes below. The latest checkpoint and governance sections supersede older snapshots wherever they conflict.
 
-## Latest checkpoint — Phase 5 implementation started (2026-12-25)
+## Latest checkpoint — Phase 5 fix-forward after PR #97/#98 merges (2026-12-25)
 
-- **Owner decisions:** IDENTITY #72, MESSAGING #73, RECEIPTS #74 and INSIGHTS #75 are explicitly owner-approved design inputs. This supersedes the earlier PROPOSED / NOT READY disposition. The findings in the review threads remain implementation constraints.
-- **FORGE initial backend increment:** `backend/app/api/routes/evaluation.py`, conditional registration/error handling in `backend/app/main.py`, and `backend/tests/unit/test_evaluation_routes.py`. Evaluation routes are mounted only when `enable_eval_endpoints=true`; they use a bounded in-memory synthetic session store and do not write to the database, create Actions, dispatch TMS, or send customer messages.
-- **PIXEL initial customer-chat increment:** `frontend/app/(customer)/chat/page.tsx`, customer-chat contracts and explicit in-memory mock adapter, plus unit and Playwright tests. The page clearly identifies itself as a local synthetic mock. It is not connected to the backend and does not send real messages or perform TMS operations.
-- **SENTINEL:** no SENTINEL-owned persistence/migration/RLS files are included in the latest branch diff. Its authorized Phase 5 database work is the critical dependency for real customer sessions, message idempotency, permanent STOP suppression/linearization and timeline persistence.
-- **Branch/PR:** shared branch `phase/5-e2e-vertical-slice` is 3 commits ahead / 0 behind `0619a385...`; one consolidated Phase 5 PR only after the complete slice and exact-head validation. No Phase 5 PR is open.
-- **Validation:** latest head `157e6dc68f0f73d677a282d005f876d379ad592b` has no GitHub commit statuses or check runs at this checkpoint. Code presence is not evidence of passing tests. Record exact commands, exit codes, test counts and CI URLs before marking any component validated.
-- **Retry gate:** no retry loop, retry policy or TMS write-client/recovery change until Experiment A proves same-key/same-payload deduplication with exactly one synthetic shipment, the upstream success-before-drop, and authoritative shipment GET; owner must review and accept the evidence.
-- **STOP/scope gates:** STOP-01..STOP-10 remain blocking. Synthetic data only. External WhatsApp/Telegram/provider receipt callbacks and receipt ledger are deferred. No live customer messages, production data or production TMS writes.
+- **Owner approvals:** IDENTITY #72, MESSAGING #73, RECEIPTS #74 and INSIGHTS #75 are explicitly approved design inputs. Their technical compatibility/security findings remain implementation constraints.
+- **PR #97:** merged to main at `8bf08eff9a3baa65fbcbf7384346f240b855fe79` before required CI was green.
+- **PR #98:** fix-forward PR merged at `be3473b2b903134fc7d61724cafeaf4edce95d74` (tested PR head `97ed5ad1a42b08638b0d7b8420e720f936c95930`) while its P1, P2 and frontend checks were still failing. Neither merge proves Phase 5 acceptance.
+- **Exact PR #98 validation:** P0 required-suite detection passed; P1 and P2 failed Ruff `I001` at `backend/app/api/routes/customer_chat.py:3`; frontend failed `react-hooks/set-state-in-effect` at `frontend/components/timeline/case-timeline.tsx:72`. Backend migration/tests, TMS tests, frontend typecheck/unit/build/Playwright were skipped after lint failures.
+- **Post-merge main validation:** frontend push workflow `51749416595` repeated the same React-hooks lint error on current main; no successful frontend matrix is recorded.
+- **FORGE:** timeline event producers/read route and evaluation/customer-chat scaffolds are present. The customer-chat route is still an in-memory test scaffold, not durable Message+Outbox integration. The evaluation route must be corrected to the supplied competition API contract and must treat `tms_api_key` as ephemeral server-side credential material.
+- **PIXEL:** the customer chat and operator timeline remain synthetic/mock preview. API-client/session/CSRF follow-ups are present, but the timeline loading effect still fails ESLint. No real backend customer-chat integration or delivery evidence is proven.
+- **SENTINEL:** grant/session migration `0005_customer_grant_sessions.py` is present but reviewed as blocked: wrong RLS GUC (`app.current_tenant_id` rather than `relayx.tenant_id`), missing safe RLS grant bootstrap/composite tenant FK, incomplete idle/absolute expiry, no durable message idempotency and no irreversible STOP/send-claim persistence. PostgreSQL migration tests have not run on this slice because Ruff halted CI.
+- **Branch state:** `phase/5-e2e-vertical-slice` was fast-forwarded normally to current main `be3473b2...`; no force update. No open PR is currently the acceptance vehicle. Continue fixes on this shared branch and do not open another PR until the full slice is ready for exact-head validation.
+- **TMS retry gate:** no retry loop, retry policy or write-client recovery until Experiment A proves deduplication with exactly one synthetic shipment, upstream success-before-drop, identical key/payload replay and authoritative GET; owner must review/accept evidence. Connected runtime still lacks a TMS sandbox key.
+- **STOP/scope gates:** STOP-01..STOP-10 remain blocking. Permanent customer-wide STOP, no re-opt-in and zero post-STOP outbound acknowledgement/reminder/message are mandatory. Synthetic data only; external provider callbacks/receipts, Telegram, external WhatsApp and production TMS/customer effects remain out of scope.
 
 ## At a glance — accepted-main checkpoint
 
@@ -44,7 +47,7 @@ This status document contains historical phase notes below. The current checkpoi
 | RECEIPTS — provider receipt contract | OWNER-APPROVED DESIGN INPUT; DEFERRED IN PHASE 5 | PR #74; approved design. External provider callbacks, receipt ledger and webhook integrations remain out of Phase 5 scope. |
 | INSIGHTS — timeline/metrics contract | OWNER-APPROVED DESIGN INPUT | PR #75; approved design. Phase 5 implements only the event persistence/read path and metric definitions needed for the vertical slice; SENTINEL/FORGE work is pending. |
 | Phase 4 — conversation and operator integration | CORE ACCEPTED; CONTRACT SET OWNER-APPROVED | Core/operator APIs #68–#69 accepted. The four design inputs #72–#75 are owner-approved; runtime capabilities are implemented only through the separately gated Phase 5 slice. |
-| Phase 5 — end-to-end orchestration | IN PROGRESS — INITIAL FORGE/PIXEL COMMITS | Shared branch is 3 ahead / 0 behind base. Evaluation-only backend routes and mock-backed customer chat/tests are present; SENTINEL persistence, live API integration and exact-head CI remain outstanding. |
+| Phase 5 — end-to-end orchestration | IN PROGRESS — PR #97/#98 MERGED RED; FIX-FORWARD REQUIRED | Main `be3473b2...`; P1/P2 stopped at Ruff `I001` in customer_chat.py and frontend stopped at React setState-in-effect in case-timeline.tsx. PostgreSQL migrations/backend tests and frontend typecheck/unit/build/Playwright remain unverified. Persistent customer chat, STOP/idempotency and eval API contract gaps remain. |
 | Phase 6 — operations console | INCOMPLETE | PIXEL M1 and synthetic-only M2 workspace are merged; M2's exact-head frontend validation and desktop/tablet/mobile Playwright passed. Live API/session integration, broader console scope and Phase 6 acceptance remain outstanding. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
 | Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
@@ -52,33 +55,37 @@ This status document contains historical phase notes below. The current checkpoi
 
 ## Current governance and safety gates
 
-- Phase 4 proposals #72–#75 are **owner-approved design inputs**. This approval does not bypass the implementation and validation requirements below.
-- Phase 5 is the active implementation priority on `phase/5-e2e-vertical-slice`, based on accepted main `0619a385b58ae21515d5c1978909ef940749646a`. All implementation, tests and documentation for this increment stay on this one branch; no separate agent PRs and no agent self-merge.
-- The latest verified branch head at this checkpoint is `157e6dc68f0f73d677a282d005f876d379ad592b`, three commits ahead and zero behind the accepted base. The visible diff contains FORGE evaluation routes/tests and PIXEL mock-backed customer chat/tests.
-- The latest head has no reported GitHub status or check runs. Do not claim tests/CI passed until exact-head evidence is available.
-- SENTINEL must reuse and validate the existing `ShipmentTimelineEvent` schema/RLS/append-only protections and coordinate the one-time link/session, message-idempotency, permanent STOP and timeline interfaces before FORGE wires customer chat persistence.
-- STOP-01 through STOP-10 are mandatory acceptance tests. STOP is permanent across the customer’s shipments; no re-opt-in, no post-STOP acknowledgement or reminder, and in-flight external sends must not be described as recallable.
-- TMS Experiment A is the only authorized sandbox write experiment. Use one synthetic shipment, demonstrate the upstream successful response before the proxy drop, replay only the identical key and payload within the approved bound, then verify through authoritative GET. If credentials or endpoint contract are absent, report BLOCKED. No retry loop/write-client recovery code before owner acceptance of evidence.
-- No production TMS effects, real customer data/messages, provider receipt callbacks/ledger, Telegram, or external WhatsApp integration in this slice.
-- The latest observed branch-protection metadata previously reported `main.protected=false`; a fresh administrative ruleset read is not available through the connected GitHub integration. Do not treat required-gate enforcement as confirmed until the owner checks repository settings.
+- Phase 4 proposals #72–#75 are owner-approved design inputs; their source-backed compatibility and security findings remain implementation constraints.
+- PR #97 and PR #98 have both been merged to main before required CI passed. Treat them as early merges, not acceptance. Do not open another PR until the exact final slice is validated.
+- The shared branch `phase/5-e2e-vertical-slice` is fast-forwarded to main `be3473b2b903134fc7d61724cafeaf4edce95d74`. All continued Phase 5 changes stay on this branch; no agent-specific PRs or self-merge.
+- PR #98 P1/P2 failed at Ruff `I001` in `backend/app/api/routes/customer_chat.py:3`; frontend failed at `react-hooks/set-state-in-effect` in `frontend/components/timeline/case-timeline.tsx:72`. The jobs skipped migrations, backend tests, frontend typecheck, unit tests, build and Playwright.
+- The competition evaluation API contract is fixed by the supplied master prompt: start request `{awb,tms_api_key}` → `{conversation_id,messages:[{text}]}`; turn request `{text}` → `{messages:[{text}]}`. Keep eval endpoints disabled by default; key is ephemeral and must never be stored/logged/traced/echoed or sent to an LLM.
+- SENTINEL must fix migration 0005 to canonical `relayx.tenant_id`, provide RLS-safe token-digest grant lookup and tenant-composite FK, enforce 30m idle/8h absolute session lifetime, and add durable customer-wide irreversible STOP + 24h idempotency/send-claim serialization with PostgreSQL tests.
+- FORGE must replace the in-memory customer-chat scaffold with real persisted grant/session, Message+Outbox and STOP policy only after SENTINEL's interfaces are available. STOP acknowledgement remains internal-only; STOP-09 requires no outbound message.
+- PIXEL must resolve frontend lint before typecheck/unit/build/Playwright can run; retain the synthetic preview disclosure until actual backend integration and evidence exist.
+- STOP-01 through STOP-10 remain mandatory. STOP is permanent across shipments; no re-opt-in and no acknowledgement/reminder/message after STOP. A send already in flight cannot be recalled.
+- TMS Experiment A is the only authorized sandbox write experiment. Exactly one synthetic shipment; prove upstream success before proxy drop, replay identical key/payload within the approved bound, then verify through authoritative GET. If local credentials/endpoints are absent, mark BLOCKED. No retry code before owner acceptance.
+- No production TMS effects, real customer data/messages, provider receipt callbacks/ledger, Telegram or external WhatsApp integration in this slice.
+- Last observed repository metadata showed `main.protected=false`; owner must configure and verify required checks/ruleset. Do not assume merge protection is active.
 
 ## Phase 5 workstream coordination
 
 | Workstream | Current evidence | Immediate next action |
 |---|---|---|
-| FORGE #27 | Evaluation-only routes + five route tests visible on the shared branch; API/interface sketch posted in #96. Customer-chat route/persistence is not yet present. | Run exact-head backend tests; coordinate persistence with SENTINEL; finalize customer-chat schemas; continue non-retry implementation; keep retry code gated. |
-| PIXEL #28 | Customer chat UI, typed mock contracts, in-memory mock adapter, unit test and two Playwright journeys visible on the shared branch. | Run exact-head frontend checks; keep mock disclosure; integrate only against finalized FORGE/SENTINEL contracts; add the operational timeline view when its API/event contract is ready. |
-| SENTINEL #30 | No SENTINEL-owned files are visible in the latest shared-branch diff. | Deliver model/RLS/migration/persistence interface for link/session, message idempotency, STOP/send linearization and timeline; add PostgreSQL-backed STOP/RLS/append-only tests. |
-| Orchestrator / Agent Tower #32 | Shared branch and dependencies checked; status updates routed to #27, #28, #30, #32 and #96. | Review cross-path compatibility, enforce the one-branch policy, monitor acknowledgements/commits, then run the complete exact-head acceptance matrix and prepare one consolidated PR. |
+| FORGE #27 | Eval route, timeline read/write and an in-memory customer-chat scaffold are present. Eval route has a critical required-payload mismatch. Ruff still fails on customer_chat.py import grouping. | Fix Ruff; add exact competition-contract tests; inject ephemeral server-side TMS client; maintain key redaction; replace in-memory chat with persisted Message+Outbox/STOP path after SENTINEL contract. |
+| PIXEL #28 | Customer chat and timeline UI remain mock/synthetic. Session client has CSRF/idempotency headers. ESLint fails on synchronous loading/error state updates inside timeline useEffect. | Fix state lifecycle without disabling lint; rerun typecheck, unit tests, production build and Playwright; integrate only against finalized backend contract. |
+| SENTINEL #30 | Migration 0005 and grant/session models exist but RLS GUC/bootstrap/composite FK/session expiry/permanent STOP/idempotency remain unresolved and untested on PostgreSQL. | Fix migration/persistence design, publish exact ORM/helper interfaces, and prove RLS, grant exchange, session expiry, STOP/send race and idempotency in PostgreSQL. Reuse ShipmentTimelineEvent. |
+| Orchestrator / Agent Tower #32 | Early merges #97/#98 and exact CI blockers recorded; branch fast-forwarded normally to main. | Enforce shared-branch workflow; monitor owner/workstream responses and fix commits; trigger final exact-head validation after fixes; prepare one consolidated PR only when complete. |
 
 ## Phase 5 execution order
 
-1. **Persistence contract first:** SENTINEL publishes existing/reused model fields and the minimal migration/helper contract; FORGE confirms service interfaces and ownership; PIXEL keeps a typed mock adapter until those schemas stabilize.
-2. **Non-retry backend:** FORGE completes customer access/session/message routes and STOP/service behavior through the accepted Action/Outbox path. Keep ambiguous TMS writes on the current one-shot/HUMAN_REVIEW behavior.
-3. **Customer chat integration:** PIXEL replaces the mock adapter only after FORGE publishes the finalized request/response/error contract and the persistence path is available; add real integration tests without secrets or production data.
-4. **Timeline/evaluation:** SENTINEL adds only required persistence/index/RLS tests and aggregate evaluation extensions; FORGE adds event producers/read routes; PIXEL renders the canonical operational statuses without inferring delivery or rescue.
-5. **Sandbox dedup proof:** reconcile the stale harness, run exactly Experiment A with one synthetic shipment, and stop as BLOCKED if prerequisites are unavailable. Retry work remains prohibited until the owner accepts evidence.
-6. **Closeout:** run STOP-01..STOP-10, fresh/repeated PostgreSQL migrations, tenant isolation, backend unit/contract tests, frontend lint/typecheck/unit/build/Playwright, privacy checks and stable required gate on the exact shared head. Open one consolidated PR only after all blockers are resolved; owner reviews/merges.
+1. **Restore CI first:** fix the remaining Ruff import ordering and React-hooks setState lint error. Re-run lint on the latest shared head.
+2. **Correct the evaluation contract:** add exact request/response contract tests; provide the injected TMS/read-client boundary; keep the supplied key ephemeral and redacted; do not introduce a parallel dispatcher or bypass explicit confirmation.
+3. **Complete persistence:** SENTINEL fixes RLS GUC/bootstrap/composite FK/session lifetime, permanent STOP and durable message idempotency; run fresh/repeated PostgreSQL migration, tenant isolation and STOP/send race tests.
+4. **Replace chat scaffold:** FORGE implements DB-backed grant/session and atomic Message+Outbox flow, CSRF verification and STOP suppression; preserve one-shot/HUMAN_REVIEW ambiguous TMS behavior.
+5. **Integrate frontend:** PIXEL consumes the finalized API and timeline response schema; prove unit/build/Playwright and retain explicit unknown/no-evidence behavior.
+6. **Sandbox dedup proof:** reconcile stale harness and run only Experiment A with one synthetic shipment; if credentials/endpoints are unavailable, report BLOCKED. Retry implementation remains prohibited.
+7. **Closeout:** run STOP-01..10, migrations/RLS, backend/TMS, frontend, privacy and required-gate suites on one exact shared head. Only then mark ready and open one consolidated PR; owner reviews and merges.
 
 ## Phase 1 delivered
 
