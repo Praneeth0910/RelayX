@@ -34,17 +34,17 @@ class CustomerTurnWorker:
         self,
         *,
         persistence: CustomerTurnPersistence,
-        interpreter: ConversationInterpreter | None = None,
+        interpreter: ConversationInterpreter,
         lease_seconds: int = 60,
     ) -> None:
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int):
             raise ValueError("lease_seconds must be an integer")
         if not 5 <= lease_seconds <= 300:
             raise ValueError("lease_seconds must be between 5 and 300 seconds")
+        if interpreter is None:
+            raise ValueError("customer turn worker requires an explicitly injected interpreter")
         self._persistence = persistence
-        # An absent provider is safe: ConversationInterpreter raises
-        # LLMNotConfigured and the pure processor escalates rather than guessing.
-        self._interpreter = interpreter or ConversationInterpreter()
+        self._interpreter = interpreter
         self._lease_seconds = lease_seconds
 
     @staticmethod
