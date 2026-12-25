@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
+from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Header, Request, Response, status
 from fastapi.responses import JSONResponse
