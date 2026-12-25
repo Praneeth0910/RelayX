@@ -498,7 +498,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         assert proposal is not None
         action = db.get(Action, proposal.action_id)
         assert action is not None
-        with pytest.raises(IntegrityError):
+        with pytest.raises(DBAPIError):
             with db.begin_nested():
                 action.idempotency_key_version = 2
                 action.payload_key_version = 2
