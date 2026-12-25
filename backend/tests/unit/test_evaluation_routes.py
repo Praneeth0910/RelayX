@@ -128,7 +128,7 @@ def _build_client(
     app = create_app(_settings())
     app.router.lifespan_context = _isolated_test_lifespan
     app.state.evaluation_sessions = EvaluationSessionStore()
-    readers: list[_FakeTmsReader] =
+    readers: list[_FakeTmsReader] = []
     interpreter_calls: list[str] = []
     identity_ids = {
         "tenant_id": uuid4(),
