@@ -9,7 +9,7 @@
 | Review base | 59cf57eafb018c927830ff512c0397dbd7536717 |
 | Review branch | agent/sentinel-m1-readiness |
 | Review PR | [#121](https://github.com/Praneeth0910/RelayX/pull/121) |
-| Document status | **PR #121 merged; M1.1 acceptance BLOCKED pending canonical AES environment-alias remediation** |
+| Document status | **PR #121 and PR #125 merged; canonical AES alias correction integrated; formal M1.1 disposition pending ORCHER** |
 | Prepared | 2026-12-25 |
 
 ---
@@ -28,7 +28,7 @@ The design follows owner decisions OD-01..OD-05:
 - OD-04: use the existing provider-neutral OIDC/JWKS verifier; do not add an OIDC/BFF implementation for this slice.
 - OD-05: use HttpOnly, SameSite=Lax cookies (Secure on HTTPS), in-memory CSRF state, and an explicit development Origin allow-list.
 
-**Review sequencing and disposition:** ORCHER's M1.1 handoff required this design artifact to be published and reviewed before implementation. The runtime/Compose code and tests were staged before this document was published; that sequencing deviation is disclosed here and in [issue #30 comment 8071491748](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071491748). The owner subsequently merged [PR #121](https://github.com/Praneeth0910/RelayX/pull/121) at `a98c952b76993340a4717ebfb87d02b54be2b25d`, from tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`; its exact-head checks passed. The code is integrated for the bounded local/dev scope. A post-merge audit then found that the same canonical 43-character AES environment string could be reused as HMAC/CSRF material without detection; ORCHER issued the bounded corrective task in [issue #30 comment 8072100527](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072100527), independently confirmed by FORGE in [comment 8072125941](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072125941). M1.1 remains unaccepted until that correction passes its exact-head gate and ORCHER records the formal milestone disposition. This merge does not authorize customer/provider traffic, worker schedules, TMS writes, or deployment.
+**Review sequencing and disposition:** ORCHER's M1.1 handoff required this design artifact to be published and reviewed before implementation. The runtime/Compose code and tests were staged before this document was published; that sequencing deviation is disclosed here and in [issue #30 comment 8071491748](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071491748). The owner subsequently merged [PR #121](https://github.com/Praneeth0910/RelayX/pull/121) at `a98c952b76993340a4717ebfb87d02b54be2b25d`, from tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`; its exact-head checks passed. The code is integrated for the bounded local/dev scope. A post-merge audit then found that the same canonical 43-character AES environment string could be reused as HMAC/CSRF material without detection; ORCHER issued the bounded corrective task in [issue #30 comment 8072100527](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072100527), independently confirmed by FORGE in [comment 8072125941](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072125941). The owner merged the correction in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125) at `7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f` on 2026-12-25 17:52:52 UTC; live `main` was verified at that exact merge SHA, and the exact tested PR head passed P0/P1/P2/aggregate and standalone frontend validation. The canonical alias defect is therefore corrected in the bounded local/dev implementation. Formal M1.1 milestone acceptance remains pending ORCHER's design review and ledger disposition. This merge does not authorize customer/provider traffic, worker schedules, TMS writes, or deployment.
 
 ## 2. Runtime interface map
 
@@ -189,7 +189,7 @@ The PR #121 table above is historical baseline evidence. The post-merge canonica
 
 ### PR #125 corrective evidence
 
-The corrective branch `agent/sentinel-m1-key-alias-correction` is based on `f4046af84a6fb1a025daa3721c3fae077bf35607`. Final validation below was run against exact PR head `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`.
+The corrective branch `agent/sentinel-m1-key-alias-correction` was based on `f4046af84a6fb1a025daa3721c3fae077bf35607`. PR #125 was merged by the owner at `7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f` on 2026-12-25 17:52:52 UTC; the live `main` ref was independently verified at that exact SHA. Final validation below was run against merged PR head `b161edcb3b53fb1a18227b9b5f7686ec46158926`.
 
 | Suite | Result | Exact evidence |
 |---|---|---|
@@ -216,7 +216,7 @@ These runs validate the bounded local/dev correction and its tests. They do not 
 6. **Distributed scheduling/throttling:** worker processes are not deployed; the NDR limiter is process-local, and scheduler-level mutual exclusion, heartbeat, retries, deadlines and global per-tenant rate enforcement remain M2/deployment decisions.
 7. **M3/M6 prerequisites:** ADDR-01, STOP-01..10, independent QA/red-team review, and operator live-session/ownership UX contracts remain separate acceptance requirements. M1.1 does not authorize them.
 8. **M8 cloud selection:** cloud KMS, workload identity, secret manager, production key rotation and cloud deployment are deferred until M8 decisions.
-9. **M1.1 corrective gate:** the post-merge review found a canonical encoded-AES/HMAC alias case. M1.1 remains BLOCKED until the bounded cross-representation comparison and regression tests pass on the final corrective PR head.
+9. **M1.1 formal disposition:** the canonical encoded-AES/HMAC alias correction and its regression tests are merged and passed exact-head CI in PR #125. M1.1 formal acceptance remains pending ORCHER's design review, acknowledgement of the disclosed sequencing deviation, and current-status/MIP ledger update.
 
 ### Explicit non-goals
 
@@ -228,7 +228,7 @@ No schema migration, cloud KMS adapter, production credential, customer-chat act
 
 FORGE completed a post-merge technical review and recommended accepting the bounded M1.1 local/dev implementation, subject to ORCHER's formal design review and MIP bookkeeping: [issue #30 comment 8071640860](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071640860).
 
-The exact PR #121 implementation is merged and its exact-head acceptance workflows passed. The remaining ORCHER action is to record the disclosed design-before-implementation sequencing deviation and the formal M1.1 milestone disposition in the master plan/current-status ledger.
+PR #121's local/dev runtime composition and PR #125's canonical AES/HMAC alias correction are both merged. PR #125 merged at `7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f`; its exact tested head `b161edcb3b53fb1a18227b9b5f7686ec46158926` passed all required exact-head gates. The remaining ORCHER action is to record the disclosed design-before-implementation sequencing deviation and formal M1.1 milestone disposition in the master plan/current-status ledger.
 
 Please record:
 
@@ -236,4 +236,4 @@ Please record:
 - The final M1.1 status in the Master Implementation Plan and current-status ledger.
 - Any residual action assigned to SENTINEL, with exact base SHA, owned paths, acceptance criteria and required checks.
 
-**Current SENTINEL disposition:** PR #121 is merged, but M1.1 is **NOT ACCEPTED / BLOCKED** because the post-merge alias-reuse audit identified an uncovered cross-representation key collision. The corrective implementation and regression tests are in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125); exact-head P0/P1/P2/aggregate checks have passed, and ORCHER's formal review/disposition is now the remaining M1.1 gate. PR #123 contained only the earlier readiness-document synchronization and did not include the security fix. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
+**Current SENTINEL disposition:** PR #121 and PR #125 are merged. The post-merge canonical AES/HMAC alias defect is corrected in `main`; PR #125 merged at `7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f` after its exact tested head passed all required gates. There is no remaining code/CI blocker for this bounded correction. M1.1 is **PENDING FORMAL ORCHER DISPOSITION**, including acknowledgement of the disclosed design-before-implementation sequencing deviation and updating the Master Implementation Plan/current-status ledger. PR #123 remains a documentation-only historical synchronization and did not contain the security fix. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from these merges.
