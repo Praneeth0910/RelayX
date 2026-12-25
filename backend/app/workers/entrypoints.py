@@ -12,9 +12,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
-
 from app.domain.customer_chat_contracts import CustomerTurnCompletion, CustomerTurnPersistence
 from app.integrations.llm.client import ConversationInterpreter
 from app.services.actions.dispatcher import ActionDispatchRun
@@ -26,6 +23,9 @@ from app.workers.reconcile_actions import (
     recover_tenant_action_leases,
     route_old_unknown_actions_to_human_review,
 )
+
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 SessionFactory = Callable[[], Session]
 
@@ -104,7 +104,11 @@ def publish_customer_messages_once(
 ) -> int:
     """Publish at most 100 queued web-chat messages into the authenticated read model."""
 
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 100:
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or not 1 <= batch_size <= 100
+    ):
         raise ValueError("batch_size must be an integer between 1 and 100")
     return publish_customer_outbound_messages(
         session_factory,
