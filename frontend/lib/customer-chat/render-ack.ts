@@ -68,6 +68,7 @@ export class CustomerMessageRenderAckQueue {
     }
 
     const pending = Promise.resolve()
+      .then(() => acknowledge(id, idempotencyKey))
       .then((response) => {
         if (response.message_id !== id || response.status !== "DISPLAYED" || !response.displayed_at) {
           throw new Error("RENDER_ACK_RESPONSE_INVALID");
