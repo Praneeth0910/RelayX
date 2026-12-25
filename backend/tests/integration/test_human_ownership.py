@@ -1406,6 +1406,7 @@ def test_operator_conversation_detail_paginates_messages_stably_by_created_at_an
             params={"message_cursor": "not-a-valid-cursor!"},
         )
         wrong_scope_cursor = operations_routes._encode_detail_message_cursor(
+            scenario.tenant_id,
             uuid4(),
             tied_timestamp,
             uuid4(),
@@ -1413,6 +1414,16 @@ def test_operator_conversation_detail_paginates_messages_stably_by_created_at_an
         wrong_scope = client.get(
             f"/api/v1/ops/conversations/{scenario.conversation_id}",
             params={"message_cursor": wrong_scope_cursor},
+        )
+        wrong_tenant_cursor = operations_routes._encode_detail_message_cursor(
+            uuid4(),
+            scenario.conversation_id,
+            tied_timestamp,
+            uuid4(),
+        )
+        wrong_tenant = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_cursor": wrong_tenant_cursor},
         )
         invalid_low_limit = client.get(
             f"/api/v1/ops/conversations/{scenario.conversation_id}",
@@ -1426,6 +1437,7 @@ def test_operator_conversation_detail_paginates_messages_stably_by_created_at_an
     assert malformed.status_code == 400
     assert "not-a-valid-cursor" not in malformed.text
     assert wrong_scope.status_code == 400
+    assert wrong_tenant.status_code == 400
     assert invalid_low_limit.status_code == 422
     assert invalid_high_limit.status_code == 422
 
@@ -1488,13 +1500,16 @@ def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads
     created_at = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
     conversation_id = uuid4()
     message_id = uuid4()
+    tenant_id = uuid4()
     encoded = operations_routes._encode_detail_message_cursor(
+        tenant_id,
         conversation_id,
         created_at,
         message_id,
     )
     decoded_time, decoded_id = operations_routes._decode_detail_message_cursor(
         encoded,
+        tenant_id,
         conversation_id,
     )
 
@@ -1503,5 +1518,6 @@ def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads
     with pytest.raises(ValueError):
         operations_routes._decode_detail_message_cursor(
             encoded + "=",
+            tenant_id,
             conversation_id,
         )
