@@ -515,6 +515,81 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     assert action_count == 1
 
 
+def test_new_customer_actions_persist_active_hmac_and_payload_versions(
+    postgres_engine: Engine,
+) -> None:
+    proposal_scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        proposal_scenario,
+        now=proposal_scenario.now,
+    )
+    rotated_keys = deterministic_customer_chat_key_providers(
+        opt_out_keys={
+            1: b"test-optout-hmac-key-material-00000000",
+            2: b"test-optout-hmac-key-material-v2-00000000",
+        },
+        opt_out_current_version=2,
+        proposal_keys={
+            1: b"test-proposal-hmac-key-material-000000",
+            2: b"test-proposal-hmac-key-material-v2-000000",
+        },
+        proposal_current_version=2,
+        payload_key_version=2,
+    )
+    rotated_runtime = build_customer_chat_runtime(postgres_engine, keys=rotated_keys)
+
+    confirmation = rotated_runtime.chat_service.confirm_proposal(
+        context=proposal_scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=f"proposal-key-v2-{uuid4()}",
+        request_id=f"proposal-v2-{uuid4()}",
+        now=proposal_scenario.now,
+    )
+    assert confirmation.status == "CONFIRMED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, proposal_scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None
+        action = db.get(Action, proposal.action_id)
+        assert action is not None
+        assert action.idempotency_key.startswith("customer-proposal:v2:")
+        assert action.idempotency_key_version == 2
+        assert action.payload_key_version == 2
+        assert action.payload_key_ref == "test-only:key-reference:v2"
+        assert action.payload_ciphertext == b"test-only-ciphertext-v2"
+
+    stop_scenario = _seed_customer_scenario(postgres_engine)
+    stop_runtime = build_customer_chat_runtime(postgres_engine, keys=rotated_keys)
+    stop_runtime.chat_service.submit_message(
+        context=stop_scenario.context,
+        text="STOP",
+        language_hint=None,
+        idempotency_key=f"stop-key-v2-{uuid4()}",
+        request_id=f"stop-v2-{uuid4()}",
+        now=stop_scenario.now,
+    )
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, stop_scenario.tenant_id)
+        stop_action = db.scalar(
+            select(Action).where(
+                Action.tenant_id == stop_scenario.tenant_id,
+                Action.conversation_id == stop_scenario.conversation_id,
+                Action.action_type == "OPT_OUT",
+            )
+        )
+        assert stop_action is not None
+        assert stop_action.idempotency_key.startswith("customer-opt-out:v2:")
+        assert stop_action.idempotency_key_version == 2
+        assert stop_action.payload_key_version == 2
+        assert stop_action.payload_key_ref == "test-only:key-reference:v2"
+        assert stop_action.payload_ciphertext == b"test-only-ciphertext-v2"
+
+
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     postgres_engine: Engine,
 ) -> None:
