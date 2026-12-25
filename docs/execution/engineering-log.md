@@ -975,3 +975,12 @@ The owner confirmed that the five additional roles were already provisioned with
 - **PR #126:** ORCHER status/log refresh remains documentation-only on branch `docs/status-after-pr124-ready-2026-12-25`. Previous head `724f95c...` exact P0/P1/P2/aggregate all passed, but PR #126 is being updated to replace obsolete PR #124 references with PR #125; fresh-head CI required for the new update.
 - **External operations:** no customer/provider traffic, production secrets, worker schedule, live TMS writes or deployment were performed or authorized by this work.
 
+## 2026-12-25 — PR #125 final exact-head validation passed; PR #126 status correction
+
+- **Current main:** `f4046af84a6fb1a025daa3721c3fae077bf35607`; no merge of PR #125 has occurred.
+- **PR #125:** open, ready for owner review, not merged. Fresh base `f4046af84a6fb1a025daa3721c3fae077bf35607`, exact final head `b161edcb3b53fb1a18227b9b5f7686ec46158926`, 5 commits ahead / 0 behind, three changed paths: customer runtime validator, unit tests and SENTINEL readiness document.
+- **Final exact-head evidence:** P0 run 51822840130 PASS (20 tests on Ubuntu and Windows); P1 run 51822840117 PASS (682 passed, 2 warnings); P2 run 51822840117 PASS (514 passed, 10 PostgreSQL-only skipped, 1 warning); aggregate `required-pr-gate` run 51822840117 PASS; standalone frontend run 51822840113 PASS. Aggregate frontend and platform/Compose skipped by path selection.
+- **Regression evidence:** AES→HMAC, HMAC→AES and direct provider-graph alias cases appear as passed in the final P1/P2 logs. The six-purpose positive control and sanitization checks remain.
+- ORCHER posted final review disposition on PR #125 comment [8072476846](https://github.com/Praneeth0910/RelayX/pull/125#issuecomment-8072476846): code/test/doc slice is technically review-complete and ready for owner review. The design-before-implementation deviation remains disclosed. PR #124 is closed unmerged/superseded; PR #123 is docs-only and did not contain the fix.
+- **PR #126:** status/log refresh continues on branch `docs/status-after-pr124-ready-2026-12-25`, head `3eee8279f27c976d639275a6710455c4f04e4948`; this update now identifies PR #125 as corrective and #124 as superseded. Previous head `724f95c...` passed P0/P1/P2/aggregate; fresh-head checks required for the current commit.
+- **Milestone:** M1.1 remains NOT ACCEPTED / BLOCKED in main until the owner merges PR #125 and ORCHER records formal acceptance. No customer/provider activation, worker schedule, TMS write, KMS/rotation or deployment.
