@@ -148,9 +148,18 @@ def upgrade() -> None:
         sa.Column("tenant_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("customer_reference_id", sa.Uuid(as_uuid=True), nullable=False),
         sa.Column("source_message_id", sa.Uuid(as_uuid=True), nullable=True),
-        sa.Column("reason_code", sa.String(length=32), server_default="CUSTOMER_STOP", nullable=False),
-        sa.Column("channel", sa.String(length=32), server_default="RELAYX_WEB_CHAT", nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "reason_code", sa.String(length=32), server_default="CUSTOMER_STOP", nullable=False
+        ),
+        sa.Column(
+            "channel", sa.String(length=32), server_default="RELAYX_WEB_CHAT", nullable=False
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["tenant_id", "customer_reference_id"],
@@ -168,8 +177,14 @@ def upgrade() -> None:
             "customer_reference_id",
             name="uq_customer_suppression_tenant_customer",
         ),
-        sa.CheckConstraint("reason_code = 'CUSTOMER_STOP'", name="ck_customer_communication_suppressions_reason_code_is_customer_stop"),
-        sa.CheckConstraint("channel = 'RELAYX_WEB_CHAT'", name="ck_customer_communication_suppressions_channel_is_relayx_web_chat"),
+        sa.CheckConstraint(
+            "reason_code = 'CUSTOMER_STOP'",
+            name="ck_customer_communication_suppressions_reason_code_is_customer_stop",
+        ),
+        sa.CheckConstraint(
+            "channel = 'RELAYX_WEB_CHAT'",
+            name="ck_customer_communication_suppressions_channel_is_relayx_web_chat",
+        ),
     )
     op.create_index(
         "ix_customer_suppression_tenant_created",
@@ -217,11 +232,25 @@ def upgrade() -> None:
             "key_digest",
             name="uq_cmi_scope_key",
         ),
-        sa.CheckConstraint("length(trim(operation_namespace)) BETWEEN 1 AND 80", name="ck_customer_message_idempotency_namespace_valid"),
-        sa.CheckConstraint("key_version > 0", name="ck_customer_message_idempotency_key_version_positive"),
-        sa.CheckConstraint("octet_length(key_digest) = 32", name="ck_customer_message_idempotency_key_digest_sha256"),
-        sa.CheckConstraint("octet_length(request_hash) = 32", name="ck_customer_message_idempotency_request_hash_sha256"),
-        sa.CheckConstraint("status IN ('IN_PROGRESS', 'COMPLETED')", name="ck_customer_message_idempotency_status_valid"),
+        sa.CheckConstraint(
+            "length(trim(operation_namespace)) BETWEEN 1 AND 80",
+            name="ck_customer_message_idempotency_namespace_valid",
+        ),
+        sa.CheckConstraint(
+            "key_version > 0", name="ck_customer_message_idempotency_key_version_positive"
+        ),
+        sa.CheckConstraint(
+            "octet_length(key_digest) = 32",
+            name="ck_customer_message_idempotency_key_digest_sha256",
+        ),
+        sa.CheckConstraint(
+            "octet_length(request_hash) = 32",
+            name="ck_customer_message_idempotency_request_hash_sha256",
+        ),
+        sa.CheckConstraint(
+            "status IN ('IN_PROGRESS', 'COMPLETED')",
+            name="ck_customer_message_idempotency_status_valid",
+        ),
         sa.CheckConstraint(
             "(status = 'COMPLETED' AND completed_at IS NOT NULL "
             "AND response_status_code = 202 AND response_projection IS NOT NULL "
@@ -230,7 +259,10 @@ def upgrade() -> None:
             "AND response_status_code IS NULL AND response_projection IS NULL)",
             name="ck_customer_message_idempotency_completion_fields_match_status",
         ),
-        sa.CheckConstraint("expires_at > created_at", name="ck_customer_message_idempotency_expiry_after_creation"),
+        sa.CheckConstraint(
+            "expires_at > created_at",
+            name="ck_customer_message_idempotency_expiry_after_creation",
+        ),
         sa.CheckConstraint(
             "expires_at <= created_at + INTERVAL '24 hours'",
             name="ck_customer_message_idempotency_expiry_within_24_hours",
@@ -291,16 +323,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP TRIGGER IF EXISTS relayx_customer_session_deadlines_guard ON customer_sessions")
+    op.execute(
+        "DROP TRIGGER IF EXISTS relayx_customer_session_deadlines_guard ON customer_sessions"
+    )
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_session_deadlines()")
-    op.execute("DROP TRIGGER IF EXISTS relayx_customer_message_idempotency_guard ON customer_message_idempotency")
+    op.execute(
+        "DROP TRIGGER IF EXISTS relayx_customer_message_idempotency_guard ON customer_message_idempotency"
+    )
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_message_idempotency()")
     op.drop_table("customer_message_idempotency")
-    op.execute("DROP TRIGGER IF EXISTS relayx_append_only_guard ON customer_communication_suppressions")
+    op.execute(
+        "DROP TRIGGER IF EXISTS relayx_append_only_guard ON customer_communication_suppressions"
+    )
     op.drop_table("customer_communication_suppressions")
     op.drop_index("ix_customer_sessions_tenant_idle_expires", table_name="customer_sessions")
     op.drop_constraint(
-        "ck_customer_sessions_csrf_version_positive",
+        "ck_customer_sessions_csrf_versions_positive",
         "customer_sessions",
         type_="check",
     )

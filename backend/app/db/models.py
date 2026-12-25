@@ -1014,8 +1014,12 @@ class CustomerCommunicationSuppression(Base, UUIDPrimaryKey, CreatedAt):
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     source_message_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
-    reason_code: Mapped[str] = mapped_column(String(32), nullable=False, server_default="CUSTOMER_STOP")
-    channel: Mapped[str] = mapped_column(String(32), nullable=False, server_default="RELAYX_WEB_CHAT")
+    reason_code: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="CUSTOMER_STOP"
+    )
+    channel: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="RELAYX_WEB_CHAT"
+    )
 
 
 class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
@@ -1023,7 +1027,7 @@ class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
 
     __tablename__ = "customer_message_idempotency"
     __table_args__ = (
-        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "customer_reference_id"],
             ["customer_references.tenant_id", "customer_references.id"],
@@ -1036,7 +1040,9 @@ class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
             "key_digest",
             name="uq_cmi_scope_key",
         ),
-        CheckConstraint("length(trim(operation_namespace)) BETWEEN 1 AND 80", name="namespace_valid"),
+        CheckConstraint(
+            "length(trim(operation_namespace)) BETWEEN 1 AND 80", name="namespace_valid"
+        ),
         CheckConstraint("key_version > 0", name="key_version_positive"),
         CheckConstraint("octet_length(key_digest) = 32", name="key_digest_sha256"),
         CheckConstraint("octet_length(request_hash) = 32", name="request_hash_sha256"),
