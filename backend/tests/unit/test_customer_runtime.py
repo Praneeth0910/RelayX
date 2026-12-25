@@ -277,7 +277,11 @@ def test_environment_loader_rejects_cross_purpose_key_reuse(
     environment = _valid_customer_chat_environment()
     if other_name.endswith("ENCRYPTION_KEY"):
         decoded = base64.urlsafe_b64decode(environment[other_name] + "=")
-        environment[duplicate_name] = decoded.decode("ascii")
+        environment[duplicate_name] = (
+            base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
+            if duplicate_name.endswith("ENCRYPTION_KEY")
+            else decoded.decode("ascii")
+        )
     elif duplicate_name.endswith("ENCRYPTION_KEY"):
         decoded = base64.urlsafe_b64decode(environment[duplicate_name] + "=")
         environment[other_name] = decoded.decode("ascii")
