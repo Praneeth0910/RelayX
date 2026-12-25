@@ -6,9 +6,9 @@
 | Owner | FORGE |
 | Accepted plan | [RelayX Master Implementation Plan](master-implementation-plan.md), MIP v1.0 |
 | Repository | `Praneeth0910/RelayX` |
-| Exact base | `d30cdef81b5be13efcb5522482c25597338fdcc5` |
-| Branch | `agent/forge-m1-runtime-contract-current` |
-| Scope | Documentation/readiness only; no runtime or application code changed |
+| Exact base | `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c` |
+| Branch | `agent/forge-m1-runtime-contract-post-pr115` |
+| Scope | Documentation/readiness follow-up only; records merged PR #115; no runtime/application code changed by this branch |
 | Prepared | 2026-12-25 |
 
 ---
@@ -17,7 +17,7 @@
 
 This report freezes the current application-facing contract and identifies the work needed to reach the MIP's M3 deterministic reattempt vertical slice.
 
-**Finding:** Phase 5 provides a substantial persistence and API foundation. The owner has now accepted the M1 local/dev defaults (OD-01 through OD-05); M1 is therefore no longer waiting on those product choices. M1 implementation still needs SENTINEL's purpose-separated local/dev resolver and application-lifespan composition. M2 must turn the one-shot worker callables into bounded Compose-managed processes. The persistent customer router remains default-off and cannot be enabled by setting an environment flag alone.
+**Finding:** Phase 5 provides the persistence/API foundation and PR #115 has added a local environment-backed customer key-provider loader plus conditional live customer and operator UI seams. The customer router remains default-off. The default Compose API service does not pass the customer acceptance flag, Origin allow-list or six provider-key variables to the API container, so the merged loader does not make the ordinary local Compose profile runnable. The operator token UI is a memory-only manual paste seam, not authentication/issuer integration. M2 still has no separately deployed worker lanes. M3 remains unimplemented and is a hard dependency for completing M6 live journeys.
 
 **The backend has these implemented surfaces:**
 - Session-bound customer link exchange, session/CSRF read and rotation, conversation read, inbound message acceptance, render acknowledgement, and explicit proposal confirmation.
@@ -25,40 +25,41 @@ This report freezes the current application-facing contract and identifies the w
 - Durable message/idempotency/Outbox, customer-turn claim/completion, pending proposal and confirmation persistence, and the accepted Action/Outbox dispatcher foundations.
 - Bounded one-shot worker functions for NDR polling, customer-turn processing, web-chat read-model publication, Action dispatch and reconciliation.
 
-**The following are not established by the merged code/CI:** a running persistent customer runtime, trusted operator token issuance/handoff, deployed worker/scheduler processes, a real external customer-channel sender, live operator queue/dashboard API, complete address-local parsing, an accepted upstream DLP layer, or an end-to-end M3 journey against PostgreSQL plus a fake TMS executor.
+**The following are not established by the merged code/CI:** a runnable persistent customer runtime through default local Compose; trusted operator login/token issuance/refresh (the UI only accepts a manually pasted externally issued bearer token); deployed worker/scheduler processes; a real external customer-channel sender; a live operator queue-list or dashboard-aggregate API; complete address-local parsing; an accepted upstream DLP layer; or an end-to-end M3 journey against PostgreSQL plus a fake TMS executor. PR #115's live UI paths are code integration seams, not evidence that M1/M3 prerequisites or M6 acceptance have passed.
 
 Phase 5 CI evidence is preserved in the current-status ledger. It is evidence of code and test acceptance, not evidence that a running staging deployment or live customer/provider flow exists.
 
 ## 2. Baseline and audit method
 
-- M1.2 was first dispatched on `5c3d88b4072d0717564caa46a4b545fb845d69d9`; PR #111 then merged the owner-approved M1 decision record at `d30cdef81b5be13efcb5522482c25597338fdcc5`. This refreshed revision is based on that current main SHA.
-- Comparing the earlier M1.2 dispatch base to the refreshed base shows only the owner-decision record was added. The relevant application/runtime code is unchanged from the audited Phase 5 code.
+- M1.2 was first dispatched on `5c3d88b4072d0717564caa46a4b545fb845d69d9`; PR #111 merged the owner decisions at `d30cdef81b5be13efcb5522482c25597338fdcc5`.
+- PR #115 merged live-wiring changes at `916b648ee4cb91fb78aaf17c0c91d1e1e6a84258` (exact PR head `be1fedb053701873b4af2f4177d37b6e6d639d68`); FORGE's M1.2 report PR #114 then merged at `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`. This follow-up is based on that current main SHA and documents PR #115's runtime/UI delta and remaining blockers.
+- Comparing the previous M1.2 base `d30cdef...` to `2241ec5...` includes PR #115 live-mode changes and the M1.2 report merge. Source references below are refreshed to `2241ec5...`.
 - Binding owner decisions are recorded in [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md): OD-01 local Docker Compose for M1–M3 dev/test; OD-02 purpose-separated local/dev resolver interface with cloud KMS deferred; OD-03 tenant-bound AES-GCM and dual-read lookup-HMAC rotation before re-key; OD-04 existing provider-neutral OIDC/JWKS, no new OIDC/BFF; OD-05 HttpOnly/SameSite=Lax, Secure on HTTPS, in-memory CSRF and explicit development Origin allow-list. OD-12 branch protection remains an owner action.
-- Source references in this report are pinned to the M1.2 base where possible. The audit is static repository inspection; it did not launch an application, provision a database, exercise an identity provider, access customer data, call an LLM, send a customer message, or call/write to TMS.
+- Source references in this follow-up are pinned to current main `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`. The audit is static repository inspection; it did not launch an application, provision a database, exercise an identity provider, access customer data, call an LLM, send a customer message, or call/write to TMS.
 - No credentials, sample secrets, customer conversation text, phone numbers, AWBs or addresses are included.
 
-**Evidence classification:** this is a static source/contract audit. Application behavior and all application tests are **NOT RUN by FORGE for this report**. A route declaration or schema is not proof that a route is mounted in the normal app or usable with a trusted runtime identity. The customer router is conditional and absent from default `create_app()` composition; the operations router is included, but its handlers still fail closed without a configured trusted JWKS verifier/principal. Worker functions are callable source units, not proof of deployed/running workers. Documentation CI is reported separately from application test evidence.
+**Evidence classification:** this is a static source/contract audit. Application behavior and all application tests are **NOT RUN by FORGE for this report**. A route declaration or schema is not proof that a route is mounted in the normal app or usable with a trusted runtime identity. The customer router is conditional and remains absent from default `create_app()` composition because acceptance defaults false; when enabled without an explicitly injected graph it now attempts the env loader, which fails closed if required variables are missing. The operations router is included, but its handlers fail closed without a configured trusted JWKS verifier/principal. Worker functions are callable source units, not proof of deployed/running workers. Documentation CI is reported separately from application test evidence.
 
 ### 2.1 Important source files
 
 | Surface | Source |
 |---|---|
-| Persistent customer routes | [customer_web_chat.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/api/routes/customer_web_chat.py) |
-| Customer request/response schemas | [customer_chat.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/schemas/customer_chat.py) |
-| Customer runtime composition | [customer_runtime.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/db/customer_runtime.py) |
-| Application/lifespan composition | [main.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/main.py) |
-| Runtime settings | [config.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/core/config.py) |
-| Operator routes | [operations.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/api/routes/operations.py) |
-| Operator schemas | [schemas/__init__.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/schemas/__init__.py) |
-| One-shot worker entrypoints | [entrypoints.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/entrypoints.py) |
-| Durable turn worker | [process_customer_turns.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/process_customer_turns.py) |
-| NDR poll | [poll_ndr.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/poll_ndr.py) |
-| Customer web-chat publisher | [publish_customer_chat.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/publish_customer_chat.py) |
-| Action dispatch worker | [process_outbox.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/process_outbox.py) |
-| Action reconciliation | [reconcile_actions.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/workers/reconcile_actions.py) |
-| Turn interpreter | [client.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/integrations/llm/client.py) |
-| Redaction boundary | [redaction.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/integrations/llm/redaction.py) |
-| Turn processor | [turn_processor.py](https://github.com/Praneeth0910/RelayX/blob/5c3d88b4072d0717564caa46a4b545fb845d69d9/backend/app/services/conversations/turn_processor.py) |
+| Persistent customer routes | [customer_web_chat.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/api/routes/customer_web_chat.py) |
+| Customer request/response schemas | [customer_chat.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/schemas/customer_chat.py) |
+| Customer runtime composition | [customer_runtime.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/db/customer_runtime.py) |
+| Application/lifespan composition | [main.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/main.py) |
+| Runtime settings | [config.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/core/config.py) |
+| Operator routes | [operations.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/api/routes/operations.py) |
+| Operator schemas | [schemas/__init__.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/schemas/__init__.py) |
+| One-shot worker entrypoints | [entrypoints.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/entrypoints.py) |
+| Durable turn worker | [process_customer_turns.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/process_customer_turns.py) |
+| NDR poll | [poll_ndr.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/poll_ndr.py) |
+| Customer web-chat publisher | [publish_customer_chat.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/publish_customer_chat.py) |
+| Action dispatch worker | [process_outbox.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/process_outbox.py) |
+| Action reconciliation | [reconcile_actions.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/workers/reconcile_actions.py) |
+| Turn interpreter | [client.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/integrations/llm/client.py) |
+| Redaction boundary | [redaction.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/integrations/llm/redaction.py) |
+| Turn processor | [turn_processor.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/services/conversations/turn_processor.py) |
 
 ## 3. Customer web-chat contract
 
@@ -92,13 +93,13 @@ The persistent router is in `backend/app/api/routes/customer_web_chat.py`. It is
 - The customer error envelope is `{error:{code,message,retryable,request_id,field_errors}}`; validation does not echo submitted values. Relevant classes are invalid/expired session or grant (401), bad Origin/CSRF (403), missing idempotency key (400), schema validation (422), conflict (409) and persistence unavailable (503).
 - Never automatically retry an ambiguous customer submit/confirmation with a new business idempotency key. The browser may recover only the explicitly documented CSRF-invalid case while retaining the same operation key.
 
-### 3.4 Runtime activation boundary — implementation pending M1; remains default-off
+### 3.4 Runtime activation boundary — env loader merged; local Compose wiring and verification still pending
 
-OD-01 approves local Docker Compose for M1–M3 development/test. OD-02 approves a purpose-separated local/dev resolver interface for M1, while deferring a cloud KMS adapter until the cloud target is selected. OD-05 approves explicit development Origin allow-listing and the cookie/CSRF posture. These choices remove the product-decision hold; they do not mean the resolver graph or runtime composition has already been implemented.
+OD-01 approves local Docker Compose for M1–M3 development/test. OD-02 approves a purpose-separated local/dev resolver interface for M1, while deferring a cloud KMS adapter until the cloud target is selected. OD-05 approves explicit development Origin allow-listing and the cookie/CSRF posture. PR #115 adds a first env-backed provider loader, but the standard API Compose service does not pass its required values; the accepted local runtime is not yet composed or verified.
 
 `CUSTOMER_CHAT_ACCEPTANCE_ENABLED` defaults to false. The settings validator restricts it to local/test/staging, requires TMS writes disabled and dry-run true, and requires a non-empty unique exact-Origin allowlist.
 
-More importantly, `create_app(settings, customer_chat_keys=...)` requires the complete `CustomerChatKeyProviders` graph when persistent customer chat is enabled. The module-level `app = create_app()` does not inject that graph. The lifespan builds the customer runtime only after validating the provider graph and Origin policy; missing dependencies result in a sanitized fail-closed startup error. Setting the flag alone does not enable a usable route.
+More importantly, when persistent chat is enabled, `create_app(settings, customer_chat_keys=...)` requires the complete `CustomerChatKeyProviders` graph. PR #115 now makes the application lifespan use an explicitly injected graph if present, otherwise calls `load_customer_chat_key_providers_from_env()`. The env loader is reached only when `CUSTOMER_CHAT_ACCEPTANCE_ENABLED=true`; the existing local/test/staging, TMS-writes-off, dry-run and exact-Origin checks still apply. The module-level app remains disabled by default. If the flag is enabled but any key/origin/provider is absent or invalid, startup fails closed with a sanitized error.
 
 The six purpose-specific provider dependencies currently required by `CustomerChatKeyProviders` are:
 1. Customer session CSRF key resolver.
@@ -108,7 +109,9 @@ The six purpose-specific provider dependencies currently required by `CustomerCh
 5. Customer proposal-confirmation HMAC key resolver.
 6. Customer proposal payload encryptor.
 
-The current mapping key resolvers consume caller-supplied versioned material; they do not retrieve secrets from a KMS/secret manager. SENTINEL should implement the accepted purpose-separated local/dev resolver interface and its safe local development material loading contract. FORGE must consume SENTINEL's accepted resolver construction/import contract. Do not create keys in application code, add ad hoc plaintext fallbacks, select a cloud KMS before the cloud target is chosen, or weaken startup checks.
+PR #115's `load_customer_chat_key_providers_from_env()` currently reads four HMAC values (minimum 32 UTF-8 bytes) and two AES-GCM values (base64url decoding to exactly 32 bytes). Each HMAC resolver is instantiated at version 1 only; the env loader does not expose a configurable retained-version keyring/rotation input. `CustomerChatKeyProviders.validate()` checks distinctness among the four HMAC resolver materials, including CSRF, but the AES keys are hidden behind encryptor closures and validation only checks that the encryptors are callable; it does not prove that AES keys are distinct from each other or from the HMAC purposes. The loader docstring says reused keys are rejected, but this is not demonstrated for both AES purposes. Add explicit construction-time purpose separation and regression tests before marking OD-02 complete.
+
+The loader reads process `os.environ`. The Compose `api` service uses an explicit environment allow-list and does not pass `CUSTOMER_CHAT_ACCEPTANCE_ENABLED`, `CUSTOMER_CHAT_ALLOWED_ORIGINS`, any of the six `RELAYX_CUSTOMER_*` values, or `OPERATOR_IDEMPOTENCY_HMAC_SECRET`. `.env.example` contains the acceptance flag and Origin list but does not document the six key variables or operator HMAC secret; the API service also has no `env_file`. Consequently, host `.env` values do not reach the API container through the standard Compose path. SENTINEL must add a purpose-separated local/dev config path and safe Compose mappings, while preserving default-off and no committed key material. Cloud KMS remains deferred until cloud-target selection.
 
 The exchange endpoint consumes a grant, but this route family is not itself a grant-issuance service. The trusted non-production grant/bootstrap source and one-time-link distribution still need an explicit safe local/dev composition path; OD-05 does not itself create or issue grants.
 
@@ -128,9 +131,10 @@ The operations router is mounted by the application, but each operation requires
 - Detail transcript pagination uses `message_limit` (1–100) and opaque `message_cursor`. Message text is included only when `pii_scrubbed=true`, with explicit redaction/truncation metadata. AWB display is explicitly unavailable; provider processing state is not inferred.
 - Timeline pagination uses `limit` (1–100) and opaque `cursor`. Progress states are `CONTACTED`, `RECOVERY_SECURED`, `RESOLVED`, `RESCUED`, and `NOT_YET_KNOWN`. Queued messages or Action creation do not prove Contacted/Recovery secured/Rescued.
 - The timeline has TMS, RelayX and audit source types; audit-only records remain permission-gated separately. A lack of `audit:read` must not remove the rest of the operational timeline.
-- **No queue-list endpoint and no dashboard-aggregate/metrics endpoint are registered in the current operations router.** PIXEL must not wire a fixture to a guessed route or infer queue counts/business KPIs from detail calls. Keep these views visibly synthetic or unavailable until a separate owner-approved API contract is implemented.
+- **No queue-list endpoint and no dashboard-aggregate/metrics endpoint are registered in the current operations router.** PR #115's connected queue is a manual conversation-UUID lookup, not a queue list. Its connected dashboard queries `GET /api/v1/ops/brands` for a live brand count only; Contacted/Recovery secured/Resolved/Rescued/cost metrics remain Not yet known because there is no authoritative summary API. Do not infer queue counts or business KPIs from detail calls.
 - OD-04 selects the existing provider-neutral OIDC/JWKS verification pattern and explicitly rejects a new OIDC/BFF layer for the first slice. The backend remains a token verifier, not a token issuer/login/BFF. The expected token is a signed bearer token from the existing trusted JWKS issuer with `principal_type="operator"`, tenant, subject, issue/expiry, issuer, audience and permission claims. Accepted algorithms are RS256/ES256. Issuer/JWKS/audience settings are all-or-nothing; `OPERATOR_IDEMPOTENCY_HMAC_SECRET` is mandatory when operator auth is enabled and must be separate from `AUTH_JWT_SECRET`.
-- The exact existing issuer configuration, audience, token lifetime and browser token acquisition handoff still need to be documented/connected. Do not create a local token-minting endpoint or store bearer credentials in browser storage.
+- PR #115 adds a manual “paste externally issued bearer token” handoff stored in React memory only. It does not implement OIDC login, token acquisition or refresh. `isConnected` currently becomes true for any non-empty pasted string before a protected API call validates signature, expiry, tenant and permissions; do not treat token presence as authenticated session state.
+- The API Compose service does not map `OPERATOR_IDEMPOTENCY_HMAC_SECRET`, which is mandatory whenever operator auth is enabled, so the standard Compose path cannot enable the verifier until SENTINEL wires it. Do not create a local token-minting endpoint or store bearer credentials in browser storage.
 
 ## 5. Worker invocation contract for M2 consumers
 
@@ -197,8 +201,8 @@ M3 is FORGE-led, SENTINEL-backed and requires independent QA-REDTEAM review. Its
 
 | M3 slice | Existing foundation | Remaining work / dependency | Owner |
 |---|---|---|---|
-| Non-production app/runtime composition | Customer route, session provider protocol, six-provider aggregate and runtime factory exist. Fail-closed lifespan validation exists. | Implement OD-02's purpose-separated local/dev resolver contract; wire it into the accepted app lifespan; provide a safe local synthetic grant/bootstrap path; map OD-05's explicit development Origin allow-list into local Compose. Keep router off by default and TMS writes disabled. Cloud KMS remains deferred. | SENTINEL + FORGE consumes |
-| Operator identity | Token verifier and permission dependencies exist. Detail/takeover/release/timeline routes exist. | Implement/configure the existing provider-neutral OIDC/JWKS verifier under OD-04; document the actual existing issuer, audience, token lifetime and browser token handoff. No new OIDC/BFF. | SENTINEL + owner; FORGE consumes |
+| Non-production app/runtime composition | Customer route, six-provider aggregate, runtime factory and env-backed loader now exist; lifespan calls the loader only behind the explicit acceptance flag. | Map acceptance flag, exact Origins and all six purpose materials into API Compose safely; add six-key purpose-separation tests including both AES keys; add retained-version config and safe rotation tests; provide synthetic grant issuance/distribution; prove full app startup and session/message path against PostgreSQL. Keep default off and TMS writes disabled. | SENTINEL + FORGE consumes |
+| Operator identity | Token verifier and permission dependencies plus manual in-memory bearer-token paste UI exist. Detail/takeover/release/timeline routes exist. | Configure the existing provider-neutral OIDC/JWKS verifier and operator HMAC env in Compose; document actual issuer/audience/token lifetime and approved token acquisition source; prove token accepted/expired/wrong-tenant/permission-denied cases. Manual paste is not login or verified connection. No new OIDC/BFF. | SENTINEL + owner; FORGE consumes |
 | Inbound message acceptance | Session-bound POST route, message idempotency, message/Outbox persistence and tenant-scoped path exist. | Connect accepted runtime to M2 process; verify duplicate/same-payload replay and changed-payload conflict through the full composition. Ensure no hidden fallback to fixture router. | FORGE + SENTINEL |
 | Durable turn worker | Claim/completion protocol, persisted work claim, lease/fencing and one-shot worker exist. | M2 separately deployable customer-turn lane; prove duplicate invocation, crash/reclaim, stale-fence rejection and exact result projection on PostgreSQL 16. | SENTINEL runtime + FORGE worker |
 | Deterministic NDR-to-policy path | Pure turn processor, reason-code/domain policy, STOP detection, allowlist and safe templates exist. | Implement/verify the first no-LLM deterministic reattempt path with strict slot/date, IST, non-Sunday and no-promise validation. Remove the false `interpreter_used` signal. Fail closed on unsupported/missing data. Include ADDR-01 zero-interpreter-call proof for address-bearing turns. | FORGE |
@@ -208,7 +212,7 @@ M3 is FORGE-led, SENTINEL-backed and requires independent QA-REDTEAM review. Its
 | Action / Outbox dispatch | Phase 3B durable dispatcher, leases, attempts, permits, fencing and executor boundary exist. | M3 fake-executor end-to-end test must create exactly one logical reattempt Action and use only the accepted dispatcher. Current convenience entrypoint is hard-coded write-disabled/dry-run; tests must use an isolated test-only fake-executor composition without introducing a live writer. | FORGE + SENTINEL |
 | Authoritative fake result and timeline | Operator timeline projection and Action/TMS timeline sources exist. | Add end-to-end fake-executor result and authoritative fake shipment read/reconciliation evidence; verify progress labels never infer success from queue/Outbox/HTTP alone. | FORGE + SENTINEL |
 | STOP-01–STOP-10 | Permanent customer-wide STOP suppression, cancellation/suppression and core persistence protections exist. | Run the complete multilingual, cross-shipment, send race, in-flight, duplicate, queued work, takeover and cross-tenant STOP matrix through actual customer-chat services and PostgreSQL. | FORGE + SENTINEL; QA-REDTEAM reviews |
-| Operator path | Conversation detail, takeover/release and timeline APIs exist. | Use the real verified principal in tests; prove takeover pauses automated work, release is explicit/audited, and neither changes permanent STOP. Queue listing/metrics remain out of M3 and currently have no API. | FORGE + SENTINEL |
+| Operator path | Conversation detail/timeline/takeover/release APIs exist; PR #115 adds live detail UI and manual session-token seam. | Fix frontend idempotency-key format (43 canonical base64url chars encoding 32 CSPRNG bytes), retain same key/payload for ambiguous replay, and add explicit confirmation before ownership mutations. Add live tests for 401/403, success, replay and timeline evidence. Use verified principals; prove takeover pauses automation and release is explicit/audited without changing permanent STOP. Queue listing/metrics remain absent. | FORGE + SENTINEL + PIXEL |
 | M3 evidence / acceptance | Phase 5 P1/P2/P0/frontend and aggregate code gates passed. | Run the M3 suite on current accepted main-derived candidate; PostgreSQL 16 mandatory with zero DB skips; evidence exact SHA, commands, tests, fake executor result, STOP matrix and no external effects. Obtain independent QA-REDTEAM review. | FORGE + SENTINEL + QA-REDTEAM + ORCHER |
 
 ### 7.1 M3 must not expand scope
@@ -238,10 +242,10 @@ SENTINEL owns the following interfaces and implementation boundaries. The produc
 | Decision / effect | Current status | Required authority |
 |---|---|---|
 | Deployment platform, region and workload identity | Local Docker Compose accepted for M1–M3 dev/test; cloud provider/region/workload identity deferred until before M8 | Owner |
-| KMS/secret manager and key lifecycle | Purpose-separated local/dev resolver interface accepted for M1; cloud KMS adapter deferred until cloud target selection | Owner decision accepted; SENTINEL implementation |
+| KMS/secret manager and key lifecycle | Purpose-separated local/dev env loader merged; Compose config, AES-key uniqueness verification and retained-key rotation contract remain outstanding; cloud KMS deferred | Owner decision accepted; SENTINEL implementation |
 | AWB encryption and lookup-HMAC rotation/reindex strategy | Envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation before any re-key | Owner decision accepted; SENTINEL implementation/evidence |
-| Trusted operator issuer and browser token handoff | Existing provider-neutral OIDC/JWKS verifier selected; no new OIDC/BFF. Actual existing issuer, audience, token lifetime and browser acquisition handoff still need configuration/evidence | Owner decision accepted; SENTINEL implementation/owner identifies issuer |
-| Non-production Origin/cookie host and customer link bootstrap | Explicit development Origin allow-list and HttpOnly/SameSite=Lax (Secure on HTTPS)/in-memory CSRF posture approved; synthetic grant issuance/distribution still needs implementation | Owner decision accepted; SENTINEL implementation |
+| Trusted operator issuer and browser token handoff | Existing provider-neutral OIDC/JWKS verifier selected; PR #115 adds manual memory-only token paste, not login/acquisition/refresh or server-verified connected state. Compose HMAC secret is missing | Owner decision accepted; SENTINEL implementation/owner identifies issuer |
+| Non-production Origin/cookie host and customer link bootstrap | Explicit development Origin allow-list and cookie/CSRF posture approved; Compose does not pass the Origin list or customer keys; synthetic grant issuance/distribution still needs implementation | Owner decision accepted; SENTINEL implementation |
 | QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW, ML-EVAL or qualified human equivalents | Assignment/availability must be confirmed | Owner + ORCHER |
 | External LLM provider and upstream PII/DLP | BLOCKED | Owner + independent privacy review |
 | 300-case model benchmark | BLOCKED; no accepted model result | Owner + PRIVACY-REVIEW + ML-EVAL |
@@ -254,7 +258,7 @@ OD-12 branch protection remains a governance blocker. The owner-approved decisio
 
 ### 9.1 Owner-approved M1 defaults (binding)
 
-The following decisions were approved by the project owner and merged in PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`; this is part of the current M1.2 base. The binding decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md).
+The following decisions were approved by the project owner and merged in PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`; they remain binding in current main `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`. The binding decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md).
 
 - **OD-01:** Local Docker Compose for M1–M3 development/test. Cloud provider, region and workload identity are selected before M8 staging.
 - **OD-02:** Purpose-separated local/dev resolver interface for M1. The cloud KMS adapter is deferred until OD-01 cloud selection.
@@ -265,13 +269,49 @@ The following decisions were approved by the project owner and merged in PR #111
 
 These are accepted product choices. SENTINEL owns implementation in its paths; FORGE consumes the stable runtime/provider interfaces. M1/M2 remain subject to their technical exit criteria and CI evidence; no production or external-effect permission is implied.
 
+### 9.2 PR #115 live-wiring merge — current implementation delta and exact-head evidence
+
+PR #115, `feat(m1,m6): wire env-backed customer runtime, live chat mode, and operator token handoff`, merged at `916b648ee4cb91fb78aaf17c0c91d1e1e6a84258`. Its exact tested head was `be1fedb053701873b4af2f4177d37b6e6d639d68`; current main also includes FORGE's M1.2 report merge #114 at `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`.
+
+#### Current UI/API behavior introduced by PR #115
+
+- Customer chat page has an explicit `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` switch. The live client uses same-origin cookie credentials and in-memory CSRF/idempotency state for session exchange, message submission, render ACK and proposal confirmation. It does not silently convert live API failures into fixture success. This is UI wiring, not proof that customer runtime/Compose/grant issuance is ready.
+- Operator shell has a manual externally-issued bearer-token paste field; token storage is React memory only. It does not implement OIDC login, issuer integration, token acquisition or refresh. `isConnected` tracks non-empty token presence, not authenticated state.
+- Conversation detail/timeline/ownership screens call the existing operator APIs. Queue has no server list route and connected mode is manual conversation-UUID lookup. Dashboard queries live brand count from `GET /api/v1/ops/brands`; operational outcome and cost KPIs remain unavailable because no summary API exists.
+- No worker/scheduler services or external customer-channel sender were added to Compose. The customer one-time grant issuer/distribution path remains unimplemented.
+
+#### Verified M6 frontend blockers
+
+1. **Ownership Idempotency-Key is rejected by the API.** The UI builds `takeover-${crypto.randomUUID()}` / `release-${crypto.randomUUID()}`. Backend `normalize_idempotency_key()` at [operator_idempotency.py](https://github.com/Praneeth0910/RelayX/blob/2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c/backend/app/core/operator_idempotency.py) requires exactly 43 canonical unpadded base64url characters encoding 32 CSPRNG bytes. The prefixed UUID is invalid and ownership POSTs are rejected before transition. The UI must generate 32 random bytes, encode canonical base64url, and preserve the same key plus payload when retrying an ambiguous mutation.
+2. **Takeover/release lacks explicit confirmation.** The current workspace calls mutation directly from the button handler. MIP M6 step 12 explicitly requires permission checks, explicit confirmation, ownership expiry and auditable timeline.
+3. **Token-presence state is not authentication.** A non-empty pasted token makes `isConnected=true` before a protected API call validates signature/expiry/tenant/permissions; the UI can show a connected state for malformed or expired tokens. Add server-verified connection state and 401/403/expiry coverage.
+4. No live-mode browser journeys prove token validation, detail/timeline, ownership confirmation, same-key replay, timeout ambiguity, 401/403 or timeline result.
+
+#### Exact-head CI and review evidence for PR #115
+
+| Suite | Run | Result |
+|---|---:|---|
+| P0 offline (Ubuntu + Windows) | [51810281873](https://github.com/Praneeth0910/RelayX/actions/runs/51810281873) | PASS |
+| P1 PostgreSQL 16/backend | [51810281877](https://github.com/Praneeth0910/RelayX/actions/runs/51810281877) | PASS |
+| P2 TMS/unit/contract | [51810281843](https://github.com/Praneeth0910/RelayX/actions/runs/51810281843) | PASS |
+| Frontend validation | [51810281894](https://github.com/Praneeth0910/RelayX/actions/runs/51810281894) | **FAIL** |
+| Aggregate required gate | [51810281875](https://github.com/Praneeth0910/RelayX/actions/runs/51810281875) | **FAIL** |
+
+Frontend lint, TypeScript, unit/component tests and production build passed. Playwright reported 51 passed and 3 failed: desktop, tablet and mobile disconnected-preview journeys all failed the same stale copy assertion at `frontend/tests/e2e/shell.spec.ts:8`. The test expected “Only the fixture count is derived. Operational KPIs remain Not yet known.” while the dashboard rendered “Operational KPIs remain Not yet known until summary endpoints exist.” The merge-triggered frontend validation also failed in [run 51810602725](https://github.com/Praneeth0910/RelayX/actions/runs/51810602725).
+
+The only PR review event was Copilot's `COMMENTED` notice that it could not review because of insufficient quota; no human approval or inline review thread was recorded. Branch-protection metadata remained `protected=false`; the failed aggregate did not block merge. This is a governance/acceptance blocker, not a reason to relabel merged code as accepted.
+
+#### M6 disposition
+
+PR #115 is merged code, but **M6 is not accepted**. The MIP makes M6 dependent on stable M1/M3 contracts and requires tested backend API integration. Customer runtime remains default-off and is not configured through default Compose; M3 has not supplied the end-to-end deterministic customer journey; and current live operator ownership mutation cannot pass its backend idempotency contract. ORCHER/owner must reconcile the early UI wiring with the milestone sequence and issue a bounded remediation assignment. FORGE does not modify PIXEL or SENTINEL paths under this documentation assignment.
+
 ## 10. FORGE disposition and next handoff
 
-**M1.2 documentation deliverable complete on its bounded branch.** The next FORGE implementation milestone is M3, but the accepted MIP orders it after M1 and M2. This report is not permission to bypass those dependencies.
+**M1.2's original consumer-contract deliverable was merged in PR #114.** This post-merge addendum refreshes application/runtime/UI facts to current main `2241ec5...`. The next FORGE implementation milestone remains M3, but the accepted MIP orders it after M1 and M2; PR #115 did not establish those dependencies or make M6 accepted. This report is not permission to bypass the MIP sequence.
 
 Requested next actions:
 - SENTINEL: publish the M1.1 stable consumer contract and M2 runtime-lane interface/acceptance plan; implement the approved local/dev resolver and Compose composition defaults, while keeping cloud KMS and M8 deployment decisions deferred.
 - ORCHER: review this contract against SENTINEL M1.1, confirm the M1/M2 exit dependencies and issue M3 only on a fresh owner-authorized base/branch.
-- PIXEL: continue explicit mock/disconnected mode until M1 runtime and M3 API behavior are accepted. Existing detail/timeline/ownership client methods should map only to the actual routes above; no queue/metrics endpoint should be assumed.
+- PIXEL: treat PR #115 as merged code, not M6 acceptance. Correct the stale Playwright dashboard disclosure assertion; generate canonical 32-byte base64url idempotency keys for takeover/release; require explicit confirmation; retain keys across ambiguous retries; and prove token authentication before labelling a session connected. Queue and metrics APIs remain absent.
 
 **Change/evidence statement:** this branch changes only this FORGE-owned documentation file. No backend/runtime/frontend/DB/infra/workflow changes, no tests run for application behavior, no database/provider access, no customer messages, no LLM request, no TMS write, no deployment and no scheduler activation.
