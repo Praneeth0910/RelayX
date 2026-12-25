@@ -207,6 +207,8 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert start_payload["messages"] and isinstance(start_payload["messages"][0]["text"], str)
         assert api_key not in created.text
         assert readers[0].closed is True
+        assert readers[0].key_was_supplied is True
+        assert api_key not in repr(readers[0])
 
         conversation_id = start_payload["conversation_id"]
         proposal = client.post(
