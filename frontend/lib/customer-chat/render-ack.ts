@@ -135,6 +135,7 @@ export function useOutboundMessageRenderAcknowledgements(
       return;
     }
 
+    let effectIsActive = true;
     const renderedConversationId = activeConversationId;
     for (const message of messages) {
       if (message.direction !== "OUTBOUND") continue;
@@ -151,14 +152,21 @@ export function useOutboundMessageRenderAcknowledgements(
           );
         })
         .then((response) => {
-          if (activeConversationRef.current === renderedConversationId) {
+          if (
+            effectIsActive &&
+            activeConversationRef.current === renderedConversationId
+          ) {
             onAcknowledgedRef.current?.(message.id, response);
           }
         })
         .catch((error: unknown) => {
-          if (error instanceof StaleRenderAcknowledgementError) return;
+          if (!effectIsActive || error instanceof StaleRenderAcknowledgementError) return;
           onErrorRef.current?.(message.id, error);
         });
     }
+
+    return () => {
+      effectIsActive = false;
+    };
   }, [activeConversationId, messagesConversationId, messages, queue]);
 }
