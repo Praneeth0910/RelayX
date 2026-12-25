@@ -38,9 +38,13 @@ class CustomerOptOutHmacKeyMaterial:
 
 
 class CustomerOptOutHmacKeyResolver(Protocol):
-    """Return a dedicated key, separate from JWT/operator/message/TMS secrets."""
+    """Resolve active and retained opt-out HMAC keys, separate from other purposes."""
 
     def current_key(self) -> CustomerOptOutHmacKeyMaterial: ...
+
+    def key_for(self, key_version: int) -> CustomerOptOutHmacKeyMaterial: ...
+
+    def key_versions(self) -> tuple[int, ...]: ...
 
 
 class CustomerOptOutPayloadEncryptor(Protocol):
