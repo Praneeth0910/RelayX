@@ -1,8 +1,8 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 16:02 UTC
+**Last refreshed:** 2026-12-25 16:08 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c
+**Current main:** 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
 **Branch protection:** BLOCKED — live GitHub branch metadata reports protected=false.
 
@@ -19,8 +19,10 @@
 - PR #111 OD-01..OD-05 owner decisions merged at d30cdef81b5be13efcb5522482c25597338fdcc5.
 - PR #112 MIP decision reconciliation merged at a186bf26c0d8e24bf821f14914e389f8dd68e5bf.
 - PR #115 owner-merged local customer-runtime loader and frontend live wiring is an ancestor of main; its merge commit is 916b648ee4cb91fb78aaf17c0c91d1e1e6a84258.
-- PR #114 FORGE M1.2 consumer contract merged after PR #115; its merge commit is current main 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c. PR #114 changed only docs/execution/forge-m1-runtime-contract.md.
-- No open PRs were returned at this refresh.
+- PR #114 FORGE M1.2 consumer contract merged at 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c; it changed only docs/execution/forge-m1-runtime-contract.md.
+- PR #117 ORCHER status/log synchronization merged at 24d20fd227b3650dd44204cd972e39f526ccc961.
+- PR #118 FORGE post-PR115 M1.2 audit addendum merged at 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7; it changed only docs/execution/forge-m1-runtime-contract.md.
+- The only open PR at this refresh is PIXEL PR #116, a one-file E2E test correction.
 
 ## Exact-head validation and current CI state
 
@@ -55,6 +57,27 @@ Tested PR head be1fedb053701873b4af2f4177d37b6e6d639d68:
 - Latest current-main frontend validation at SHA 2241ec5: FAIL — run 51810634627.
 
 All three Playwright failures are the same preview-state assertion in frontend/tests/e2e/shell.spec.ts:8. Desktop Chromium, tablet and mobile Chromium expected the old dashboard sentence “Only the fixture count is derived. Operational KPIs remain Not yet known.”, which PR #115 replaced with new dashboard wording. This is a test/copy contract mismatch; it still leaves the current-main frontend gate red until fixed and rerun. Do not report PR #115 or current main as aggregate-green.
+
+### PR #118 — FORGE post-PR115 audit addendum (documentation-only)
+
+Tested head dced68a062d0eab9f552bdd48002d951e67488dc:
+- P0 offline Ubuntu + Windows: PASS — run 51811742470.
+- P1 PostgreSQL/backend: PASS — run 51811742468.
+- P2 TMS/unit/contract: PASS — run 51811742474.
+- Aggregate required-pr-gate: PASS — run 51811742479.
+- Frontend and platform/Compose: SKIPPED BY PATH SELECTION.
+- PR #118 merged at 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7.
+
+### PR #116 — PIXEL preview E2E correction (still open / failed)
+
+Tested head 35a4fe80c71e8533bd9c605a8d77a64963b5aa9d:
+- Frontend validation: FAIL — run 51811297513.
+- Aggregate required-pr-gate: FAIL — run 51811297401.
+- Root cause: `getByText("Synthetic preview", { exact: true })` resolves to two elements (intro disclosure badge and first metric-card badge), producing a Playwright strict-mode violation on desktop/tablet/mobile.
+- Branch is 1 commit ahead / 7 behind current main (merge base 2241ec5...). PIXEL must sync latest main non-force, scope selector to `.workspace-intro__foot` or a unique test ID, then rerun frontend and aggregate on one exact head.
+- This PR changes only the test; it does not resolve the separate M6 ownership key, confirmation, or token-verification blockers.
+
+Current main frontend validation run [51812033010](https://github.com/Praneeth0910/RelayX/actions/runs/51812033010) was PENDING at this status refresh. It is not a green current-main frontend gate.
 
 ## M1 runtime status — PARTIAL, not accepted
 
@@ -102,8 +125,8 @@ The dashboard live path reads a tenant brand list/count only; authoritative KPI 
 
 - **ORCHER:** refreshed this ledger and reissued bounded M1.1 / M6 corrective assignments against current main.
 - **FORGE:** M1.2 contract merged in PR #114; M3 coding remains on hold until M1/M2 technical exit criteria and a fresh assignment.
-- **SENTINEL:** acknowledged M1.1 and reported PR #115 residuals; no agent/sentinel-m1-readiness branch exists at this refresh. New assignment: local Compose pass-through, six-purpose key uniqueness, sanitized config and lifespan/Compose tests only.
-- **PIXEL:** corrective M6 task assigned on frontend-only paths: update the three stale Playwright assertions without weakening the preview state, and distinguish pasted-but-unverified tokens from API-verified sessions. No fresh fix branch exists at this refresh.
+- **SENTINEL:** acknowledged the earlier M1.1 assignment and reported PR #115 residuals; no agent/sentinel-m1-readiness branch exists at this refresh. The assignment has been reissued at current main 733ee9dc...; local Compose pass-through, six-purpose key uniqueness, sanitized config and lifespan/Compose tests remain outstanding.
+- **PIXEL:** PR #116 contains a test-only E2E correction but remains failed because its new Synthetic preview locator is ambiguous; branch is 1 ahead / 7 behind current main. PIXEL has been asked to sync and scope the locator. The separate M6 token-verification, canonical idempotency-key, explicit-confirmation and live-E2E issues remain unimplemented.
 - Independent QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW and ML-EVAL roles are still not confirmed as assigned.
 
 ## M0 governance blocker — OD-12
