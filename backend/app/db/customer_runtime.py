@@ -328,6 +328,16 @@ class _AesGcmCustomerPayloadEncryptor:
             key_version=self.__key_version,
         )
 
+    @property
+    def key_version(self) -> int:
+        """Non-secret version metadata for tests and diagnostics."""
+        return self.__key_version
+
+    @property
+    def key_ref(self) -> str:
+        """Non-secret logical key reference."""
+        return self.__key_ref
+
     def _key_material_for_validation(self) -> bytes:
         """Internal construction-time check; never include this value in logs/repr."""
         return self.__key_bytes
