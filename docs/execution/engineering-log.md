@@ -911,3 +911,15 @@ The owner confirmed that the five additional roles were already provisioned with
 - OD-05 accepted: HttpOnly/SameSite=Lax cookies, Secure on HTTPS, in-memory CSRF and explicit dev origin allow-list.
 - OD-12 remains owner action: GitHub still reports `main.protected=false`; configure required PR review, aggregate `RelayX / required-pr-gate`, approval freshness and push/deletion restrictions.
 - M1.1 SENTINEL and M1.2 FORGE are readiness/design assignments only. M1 implementation may proceed against local/dev defaults, fail-closed and disabled by default; no production keys or real customer data.
+
+## 2026-12-25 — PR #112 / #114 / #115 live audit and M1/M6 handoff
+
+- Current main at this refresh: 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c. PR #115 merge commit 916b648ee4cb91fb78aaf17c0c91d1e1e6a84258 is an ancestor of main; PR #114 merged on top and changed only the FORGE M1.2 contract document.
+- PR #112 exact-head required gate passed. PR #114 exact-head P0/P1/P2/aggregate passed; frontend and platform suites were path-skipped because the PR was documentation-only.
+- PR #115 exact-head P0/P1/P2 passed, but frontend Playwright failed 51/54 (3 failures, same preview-copy assertion at frontend/tests/e2e/shell.spec.ts:8 on desktop/tablet/mobile); aggregate required-pr-gate failed. Merge-triggered frontend run 51810602725 and latest current-main frontend run 51810634627 also failed on the same assertion.
+- PR #115 added an env-backed customer key-provider loader and opt-in frontend live wiring. The customer feature remains default-off. Local Compose does not pass CUSTOMER_CHAT_ACCEPTANCE_ENABLED, CUSTOMER_CHAT_ALLOWED_ORIGINS, the six RELAYX_CUSTOMER_* key materials or OPERATOR_IDEMPOTENCY_HMAC_SECRET to the API; .env.example does not document the six materials. The customer route is therefore not ready through the approved Compose path.
+- SENTINEL found the loader's HMAC-key uniqueness validation does not include the AES-GCM key material captured inside encryptor closures. Dedicated cross-purpose uniqueness, loader, lifespan and Compose tests are required. Current loader is version-1-only and is not a rotation/KMS implementation.
+- Operator frontend currently treats any pasted non-empty bearer token as connected before a protected API call verifies it. Corrective PIXEL assignment: distinguish pending verification from verified session and clear invalid token on 401; preserve permission-denied 403.
+- FORGE M1.2 consumer contract merged via PR #114. M3 remains blocked on M1/M2 technical acceptance and an explicit implementation assignment. ADDR-01 remains a required zero-interpreter/provider-call test for address-bearing turns.
+- ORCHER reissued SENTINEL M1.1 and PIXEL M6 corrective work against current main. No production/customer/TMS/LLM/scheduler/deployment side effects were authorized or performed.
+- GitHub still reports main.protected=false; OD-12 owner Settings task remains open.
