@@ -1,18 +1,16 @@
 # RelayX — Master Implementation Plan
 
-**Document ID:** RELAYX-MIP-001
-
-**Version:** 1.0
-
-**Status:** Draft for owner review; becomes the active planning authority when accepted and merged
-
-**Prepared:** 2026-12-25
-
-- **Project owner:** Praneeth Gupta
-- **Technical coordinator:** ORCHER
-- **Repository:** https://github.com/Praneeth0910/RelayX
-- **Planning baseline:** main at merge commit ea758c316df56672850789fd9c98054be3205982 (PR #105; includes Phase 5 PR #106)
-- **Target outcome:** a reproducible, secure, end-to-end RelayX build that is ready for controlled sandbox benchmarking, independent testing and a later owner-approved pilot.
+| Field | Value |
+|---|---|
+| Document ID | RELAYX-MIP-001 |
+| Version | 1.0 |
+| Status | Draft for owner review; becomes the active planning authority when accepted and merged |
+| Prepared | 2026-12-25 |
+| Project owner | Praneeth Gupta |
+| Technical coordinator | ORCHER |
+| Repository | https://github.com/Praneeth0910/RelayX |
+| Planning baseline | `ea758c316df56672850789fd9c98054be3205982` — main after PR #105, including Phase 5 PR #106 |
+| Target outcome | Reproducible secure end-to-end RelayX build ready for controlled sandbox benchmarking and independent testing |
 
 ---
 
