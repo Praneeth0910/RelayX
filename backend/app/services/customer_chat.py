@@ -91,9 +91,13 @@ class CustomerHmacKeyMaterial:
 
 
 class CustomerMessageHmacKeyResolver(Protocol):
-    """Resolve the active dedicated key; never return credentials from a browser."""
+    """Resolve active and retained dedicated keys; never return browser credentials."""
 
     def current_key(self) -> CustomerHmacKeyMaterial: ...
+
+    def key_for(self, key_version: int) -> CustomerHmacKeyMaterial: ...
+
+    def key_versions(self) -> tuple[int, ...]: ...
 
 
 class VersionedCustomerMessageKeyDigester:
