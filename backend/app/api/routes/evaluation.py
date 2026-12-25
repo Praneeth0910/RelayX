@@ -15,8 +15,9 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from collections.abc import Iterator
 from threading import RLock
-from typing import Iterator, Protocol
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, status
