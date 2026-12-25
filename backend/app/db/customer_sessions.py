@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -126,20 +126,6 @@ class PostgresCustomerSessionProvider:
     def _lookup_bootstrap_id(
         session: Session, token_kind: str, token_digest: bytes
     ) -> tuple[UUID, UUID] | None:
-        row = session.execute(
-            select(
-                func.relayx_customer_token_lookup(
-                    token_kind,
-                    token_digest,
-                )
-            )
-        ).first()
-        # PostgreSQL set-returning functions cannot be selected as scalar values.
-        # Use text SQL so the returned tenant and opaque entity id remain explicit.
-        if row is not None and row[0] is not None:
-            raise RuntimeError("unexpected scalar result from customer token lookup")
-        from sqlalchemy import text
-
         result = session.execute(
             text(
                 "SELECT tenant_id, entity_id "
@@ -374,7 +360,7 @@ class PostgresCustomerSessionProvider:
                     db,
                     context=context,
                     now=_utc(now),
-                    lock=False,
+                    lock=True,
                 )
                 if loaded is None:
                     return False
