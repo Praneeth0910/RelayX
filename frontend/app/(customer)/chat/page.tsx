@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
+import { LiveCustomerChatPage } from "@/components/customer-chat/live-customer-chat";
+import { isCustomerChatLiveMode } from "@/lib/customer-chat/live-mode";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
 import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
 import {
@@ -36,7 +38,7 @@ function stateLabel(message: CustomerMessage, queuedMessageId: string | null): s
       : "Status not yet known";
 }
 
-export default function CustomerChatPage(){
+function MockCustomerChatPage(){
   const [data,setData]=useState<Awaited<ReturnType<typeof getMockCustomerConversation>>|null>(null);
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState<string|null>(null);
@@ -159,4 +161,13 @@ export default function CustomerChatPage(){
     </Panel>:null}
     <p className="customer-page__footnote"><Clock3 size={13} aria-hidden="true"/>A requested reattempt stays pending until the delivery service verifies the outcome.</p>
   </main>;
+}
+
+
+/**
+ * The synthetic preview remains the default. Live mode is opt-in and never
+ * falls back to a mock when the connected service returns an error.
+ */
+export default function CustomerChatPage() {
+  return isCustomerChatLiveMode() ? <LiveCustomerChatPage /> : <MockCustomerChatPage />;
 }
