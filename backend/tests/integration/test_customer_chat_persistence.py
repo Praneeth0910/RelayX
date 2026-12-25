@@ -639,3 +639,52 @@ def test_customer_message_idempotency_replays_acceptance_and_rejects_changed_pay
     assert inbound_count == 1
     assert accepted_outbox_count == 1
     assert idempotency_count == 1
+
+
+def test_customer_message_idempotency_replays_after_hmac_key_rotation(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    idempotency_key = f"customer-message-rotation-{uuid4()}"
+    original_request_id = f"before-rotation-{uuid4()}"
+    first = scenario.runtime.chat_service.submit_message(
+        context=scenario.context,
+        text="Please help me reschedule this delivery.",
+        language_hint=None,
+        idempotency_key=idempotency_key,
+        request_id=original_request_id,
+        now=scenario.now,
+    )
+
+    rotated_runtime = build_customer_chat_runtime(
+        postgres_engine,
+        keys=deterministic_customer_chat_key_providers(
+            message_keys={
+                1: b"test-message-hmac-key-000000000000",
+                2: b"test-message-hmac-key-v2-000000000000",
+            },
+            message_current_version=2,
+        ),
+    )
+    replay = rotated_runtime.chat_service.submit_message(
+        context=scenario.context,
+        text="Please help me reschedule this delivery.",
+        language_hint=None,
+        idempotency_key=idempotency_key,
+        request_id=f"after-rotation-{uuid4()}",
+        now=scenario.now + timedelta(seconds=1),
+    )
+
+    assert replay.message_id == first.message_id
+    assert replay.request_id == original_request_id
+    stored_version = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count())
+        .select_from(CustomerMessageIdempotency)
+        .where(
+            CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id,
+            CustomerMessageIdempotency.key_version == 1,
+        ),
+    )
+    assert stored_version == 1
