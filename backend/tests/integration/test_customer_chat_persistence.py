@@ -21,6 +21,7 @@ from app.db.models import (
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
     CustomerProposal,
+    CustomerRenderAckIdempotency,
     CustomerReference,
     CustomerSession,
     Message,
