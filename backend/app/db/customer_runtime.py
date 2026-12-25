@@ -211,8 +211,7 @@ class CustomerChatKeyProviders:
                 if isinstance(encryptor, _AesGcmCustomerPayloadEncryptor):
                     material = encryptor._key_material_for_validation()
                     if len(material) != 32 or any(
-                        hmac.compare_digest(material, previous)
-                        for previous in retained_secrets
+                        hmac.compare_digest(material, previous) for previous in retained_secrets
                     ):
                         raise ValueError(f"{label} key material is reused or invalid")
                     retained_secrets.append(material)
@@ -298,7 +297,9 @@ def _decode_aesgcm_key(env: Mapping[str, str], name: str) -> bytes:
     try:
         key_bytes = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
     except Exception:
-        raise ValueError(f"{name} must be canonical unpadded base64url for exactly 32 bytes") from None
+        raise ValueError(
+            f"{name} must be canonical unpadded base64url for exactly 32 bytes"
+        ) from None
     canonical = base64.urlsafe_b64encode(key_bytes).decode("ascii").rstrip("=")
     if len(key_bytes) != 32 or not hmac.compare_digest(canonical, raw):
         raise ValueError(f"{name} must be canonical unpadded base64url for exactly 32 bytes")
