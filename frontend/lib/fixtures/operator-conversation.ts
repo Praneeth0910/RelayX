@@ -32,6 +32,15 @@ export type DemoMessage = {
   text: string;
 };
 
+export const DEMO_NDR_REASON_CODES = [
+  "CUSTOMER_NOT_REACHABLE",
+  "FUTURE_DELIVERY_REQUESTED",
+  "ADDRESS_ISSUE",
+  "CUSTOMER_REFUSED",
+  "COD_NOT_READY",
+] as const;
+export type DemoNdrReasonCode = (typeof DEMO_NDR_REASON_CODES)[number];
+
 export type DemoAction = {
   id: string;
   type: "REATTEMPT" | "ADDRESS_CORRECTION" | "PREPAID";
@@ -63,7 +72,7 @@ export type DemoConversation = {
     tmsSnapshotAt: string;
   };
   ndr: {
-    reasonCode: string;
+    reasonCode: DemoNdrReasonCode;
     reasonLabel: string;
     attemptedAt: string;
     courierRemark: string;
@@ -98,7 +107,7 @@ const primaryConversation: DemoConversation = {
     tmsSnapshotAt: "24 Dec 2026 · 9:10 AM",
   },
   ndr: {
-    reasonCode: "CUSTOMER_UNAVAILABLE",
+    reasonCode: "CUSTOMER_NOT_REACHABLE",
     reasonLabel: "Customer unavailable",
     attemptedAt: "24 Dec 2026 · 9:08 AM",
     courierRemark: "Recipient not reached · redacted",

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getQueueFixtures } from "@/lib/fixtures/operator-conversation";
+import {
+  DEMO_NDR_REASON_CODES,
+  getQueueFixtures,
+} from "@/lib/fixtures/operator-conversation";
 
 describe("synthetic operations queue fixtures", () => {
   it("returns a bounded set of synthetic cases with masked shipment identifiers", () => {
@@ -31,5 +34,20 @@ describe("synthetic queue ordering", () => {
       "demo-conversation-1043",
       "demo-conversation-1042",
     ]);
+  });
+});
+
+
+describe("canonical NDR reason fixtures", () => {
+  it("uses only the accepted five NDR reason codes", () => {
+    const accepted = new Set<string>(DEMO_NDR_REASON_CODES);
+    expect(DEMO_NDR_REASON_CODES).toEqual([
+      "CUSTOMER_NOT_REACHABLE",
+      "FUTURE_DELIVERY_REQUESTED",
+      "ADDRESS_ISSUE",
+      "CUSTOMER_REFUSED",
+      "COD_NOT_READY",
+    ]);
+    expect(getQueueFixtures().every((item) => accepted.has(item.ndr.reasonCode))).toBe(true);
   });
 });
