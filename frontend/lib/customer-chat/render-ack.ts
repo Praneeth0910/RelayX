@@ -45,7 +45,10 @@ export class CustomerMessageRenderAckQueue {
 
   acknowledgeRendered(
     messageId: string,
-    acknowledge: (messageId: string, idempotencyKey: string) => Promise<void>,
+    acknowledge: (
+      messageId: string,
+      idempotencyKey: string,
+    ) => Promise<AcknowledgeRenderedCustomerMessageResponse>,
   ): Promise<AcknowledgeRenderedCustomerMessageResponse> {
     const id = messageId.trim();
     if (!id) return Promise.reject(new Error("MESSAGE_ID_REQUIRED"));
