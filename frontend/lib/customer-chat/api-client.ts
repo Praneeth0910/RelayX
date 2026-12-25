@@ -93,7 +93,7 @@ async function parseErrorResponse(response: Response): Promise<CustomerApiError>
 export class CustomerApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
-  private readonly idempotencyKeyFactory: IdempotencyKeyFactory;
+  private readonly idempotencyKeyFactory: IdempotencyKeyFactory | undefined;
 
   constructor(options: CustomerApiClientOptions = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
