@@ -12,8 +12,8 @@ from uuid import UUID
 from app.db.customer_runtime import CustomerChatKeyProviders, MappingCustomerHmacKeyResolver
 from app.db.customer_sessions import CustomerCsrfKeyMaterial
 from app.services.actions.customer_opt_out import CustomerOptOutHmacKeyMaterial
-from app.services.actions.customer_proposal import CustomerProposalHmacKeyMaterial
 from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
+from app.services.actions.customer_proposal import CustomerProposalHmacKeyMaterial
 from app.services.customer_chat import CustomerHmacKeyMaterial
 
 
@@ -105,10 +105,14 @@ class DeterministicProposalHmacKeys:
 def deterministic_payload_encryptor(
     tenant_id: UUID,
     plaintext: bytes,
-) -> tuple[bytes, str]:
+) -> EncryptedCustomerPayload:
     if not isinstance(tenant_id, UUID) or not plaintext:
         raise ValueError("test payload encryption input is invalid")
-    return b"test-only-ciphertext", "test-only:key-reference"
+    return EncryptedCustomerPayload(
+        ciphertext=b"test-only-ciphertext",
+        key_ref="test-only:key-reference:v1",
+        key_version=1,
+    )
 
 
 def deterministic_customer_chat_key_providers(
