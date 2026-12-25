@@ -157,7 +157,7 @@ def _seed_customer_scenario(
                 ndr_event_id=ndr_event_id,
                 status=conversation_status,
                 language="en",
-                script="neutral",
+                script="LATIN",
                 reminder_count=0,
                 started_at=now,
             )
@@ -1256,7 +1256,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
                 ndr_event_id=foreign_ndr_id,
                 status=ConversationStatus.ACTIVE.value,
                 language="en",
-                script="neutral",
+                script="LATIN",
                 reminder_count=0,
                 started_at=scenario.now,
             )
