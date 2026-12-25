@@ -111,7 +111,9 @@ class CustomerOptOutActionFactory:
         self._key_resolver = key_resolver
         self._payload_encryptor = payload_encryptor
 
-    def _idempotency_key(self, *, tenant_id: UUID, customer_reference_id: UUID) -> tuple[str, int]:
+    def _idempotency_key(
+        self, *, tenant_id: UUID, customer_reference_id: UUID
+    ) -> tuple[str, int]:
         try:
             material = self._key_resolver.current_key()
         except Exception:
