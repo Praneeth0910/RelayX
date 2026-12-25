@@ -13,6 +13,7 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutHmacKeyMaterial,
 )
 from app.services.customer_chat import CustomerSessionContext
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
@@ -56,9 +57,24 @@ class _KeyResolver:
         self.calls += 1
         return self.material
 
+    def key_for(self, key_version: int) -> CustomerOptOutHmacKeyMaterial:
+        if key_version != self.material.key_version:
+            raise ValueError("unknown opt-out key version")
+        return self.material
+
+    def key_versions(self) -> tuple[int, ...]:
+        return (self.material.key_version,)
+
 
 class _Encryptor:
-    def __init__(self, result=(b"ciphertext", "kms://optout-v3")) -> None:
+    def __init__(
+        self,
+        result=EncryptedCustomerPayload(
+            ciphertext=b"ciphertext",
+            key_ref="kms://optout-v3",
+            key_version=3,
+        ),
+    ) -> None:
         self.result = result
         self.calls = 0
 
@@ -95,7 +111,11 @@ def _conversation(context: CustomerSessionContext) -> Conversation:
 
 
 def _default_encryptor(_tenant, plaintext):
-    return b"ciphertext", "kms://optout-v3"
+    return EncryptedCustomerPayload(
+        ciphertext=b"ciphertext",
+        key_ref="kms://optout-v3",
+        key_version=3,
+    )
 
 
 def _factory(*, encryptor=None, resolver=None) -> CustomerOptOutActionFactory:
@@ -133,6 +153,8 @@ def test_factory_builds_customer_scoped_encrypted_opt_out_action() -> None:
     assert action.payload_hash == hashlib.sha256(b"{}").hexdigest().encode("ascii")
     assert action.payload_ciphertext == b"ciphertext"
     assert action.payload_key_ref == "kms://optout-v3"
+    assert action.idempotency_key_version == 3
+    assert action.payload_key_version == 3
     assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
     assert action.authorized_at == NOW
     assert action.confirmed_at == NOW
