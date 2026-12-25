@@ -22,7 +22,7 @@ from app.domain.conversation import (
     SupportedLanguage,
 )
 from app.domain.enums import ActionType, ConversationStatus
-from app.services.conversations.engine import DecisionKind, ConversationContext
+from app.services.conversations.engine import ConversationContext, DecisionKind
 from app.services.conversations.turn_processor import process_customer_turn
 
 router = APIRouter(prefix="/api/eval", tags=["evaluation"])
@@ -119,7 +119,7 @@ class EvaluationMessageRequest(BaseModel):
     now: datetime | None = None
 
     @model_validator(mode="after")
-    def validate_turn_shape(self) -> "EvaluationMessageRequest":
+    def validate_turn_shape(self) -> EvaluationMessageRequest:
         message = (self.customer_message or "").strip()
         if self.customer_has_replied and not message:
             raise ValueError("customer_message is required when customer_has_replied is true")
