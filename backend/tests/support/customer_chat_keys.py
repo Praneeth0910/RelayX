@@ -58,15 +58,19 @@ class DeterministicMessageHmacKeys:
 
 
 class DeterministicOptOutHmacKeys:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        keys: Mapping[int, bytes] | None = None,
+        *,
+        current_version: int = 1,
+    ) -> None:
+        material = dict(keys or {1: b"test-optout-hmac-key-material-00000000"})
         self._resolver = MappingCustomerHmacKeyResolver(
             {
-                1: CustomerOptOutHmacKeyMaterial(
-                    key_version=1,
-                    secret=b"test-optout-hmac-key-material-00000000",
-                )
+                version: CustomerOptOutHmacKeyMaterial(key_version=version, secret=value)
+                for version, value in material.items()
             },
-            current_version=1,
+            current_version=current_version,
         )
 
     def current_key(self) -> CustomerOptOutHmacKeyMaterial:
@@ -80,15 +84,19 @@ class DeterministicOptOutHmacKeys:
 
 
 class DeterministicProposalHmacKeys:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        keys: Mapping[int, bytes] | None = None,
+        *,
+        current_version: int = 1,
+    ) -> None:
+        material = dict(keys or {1: b"test-proposal-hmac-key-material-000000"})
         self._resolver = MappingCustomerHmacKeyResolver(
             {
-                1: CustomerProposalHmacKeyMaterial(
-                    key_version=1,
-                    secret=b"test-proposal-hmac-key-material-000000",
-                )
+                version: CustomerProposalHmacKeyMaterial(key_version=version, secret=value)
+                for version, value in material.items()
             },
-            current_version=1,
+            current_version=current_version,
         )
 
     def current_key(self) -> CustomerProposalHmacKeyMaterial:
@@ -105,13 +113,17 @@ class DeterministicProposalHmacKeys:
 def deterministic_payload_encryptor(
     tenant_id: UUID,
     plaintext: bytes,
+    *,
+    key_version: int = 1,
 ) -> EncryptedCustomerPayload:
     if not isinstance(tenant_id, UUID) or not plaintext:
         raise ValueError("test payload encryption input is invalid")
+    if isinstance(key_version, bool) or key_version < 1:
+        raise ValueError("test payload key version must be positive")
     return EncryptedCustomerPayload(
-        ciphertext=b"test-only-ciphertext",
-        key_ref="test-only:key-reference:v1",
-        key_version=1,
+        ciphertext=f"test-only-ciphertext-v{key_version}".encode("ascii"),
+        key_ref=f"test-only:key-reference:v{key_version}",
+        key_version=key_version,
     )
 
 
@@ -120,6 +132,11 @@ def deterministic_customer_chat_key_providers(
     message_secret: bytes = b"test-message-hmac-key-000000000000",
     message_keys: Mapping[int, bytes] | None = None,
     message_current_version: int = 1,
+    opt_out_keys: Mapping[int, bytes] | None = None,
+    opt_out_current_version: int = 1,
+    proposal_keys: Mapping[int, bytes] | None = None,
+    proposal_current_version: int = 1,
+    payload_key_version: int = 1,
 ) -> CustomerChatKeyProviders:
     """Return explicitly injected deterministic test-only key dependencies."""
     return CustomerChatKeyProviders(
@@ -129,8 +146,22 @@ def deterministic_customer_chat_key_providers(
             keys=message_keys,
             current_version=message_current_version,
         ),
-        opt_out_hmac_key_resolver=DeterministicOptOutHmacKeys(),
-        opt_out_payload_encryptor=deterministic_payload_encryptor,
-        proposal_hmac_key_resolver=DeterministicProposalHmacKeys(),
-        proposal_payload_encryptor=deterministic_payload_encryptor,
+        opt_out_hmac_key_resolver=DeterministicOptOutHmacKeys(
+            opt_out_keys,
+            current_version=opt_out_current_version,
+        ),
+        opt_out_payload_encryptor=lambda tenant_id, plaintext: deterministic_payload_encryptor(
+            tenant_id,
+            plaintext,
+            key_version=payload_key_version,
+        ),
+        proposal_hmac_key_resolver=DeterministicProposalHmacKeys(
+            proposal_keys,
+            current_version=proposal_current_version,
+        ),
+        proposal_payload_encryptor=lambda tenant_id, plaintext: deterministic_payload_encryptor(
+            tenant_id,
+            plaintext,
+            key_version=payload_key_version,
+        ),
     )
