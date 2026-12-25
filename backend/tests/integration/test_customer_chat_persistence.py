@@ -473,7 +473,8 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     assert confirmed.status == "CONFIRMED"
     assert confirmed.replayed is False
     assert replay.replayed is True
-    assert replay.request_id == confirmation_request_id
+    assert replay.status == "CONFIRMED"
+    assert replay.action_id == confirmed.action_id
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
