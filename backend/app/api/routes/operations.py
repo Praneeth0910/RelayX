@@ -1054,6 +1054,7 @@ def release_operator_conversation(
     )
     return _success_response(request, session, principal, projection)
 
+
 _TIMELINE_CURSOR_MAX_LENGTH = 512
 _TIMELINE_PROGRESS_LABELS = {
     "CONTACTED": "Contacted",
@@ -1403,7 +1404,8 @@ def get_operator_conversation_timeline(
         for source, event_type in progress_events
     )
     contacted = any(
-        source == "RELAYX" and event_type in {"CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED"}
+        source == "RELAYX"
+        and event_type in {"CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED"}
         for source, event_type in progress_events
     )
     if delivered:

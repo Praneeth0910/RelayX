@@ -273,11 +273,11 @@ def evaluate_customer_message(
         saved.context,
         status=next_status,
         reminder_count=(
-            1 if decision.kind is DecisionKind.SEND_SINGLE_REMINDER else saved.context.reminder_count
+            1
+            if decision.kind is DecisionKind.SEND_SINGLE_REMINDER
+            else saved.context.reminder_count
         ),
-        customer_opted_out=(
-            saved.context.customer_opted_out or decision.suppress_outbound
-        ),
+        customer_opted_out=(saved.context.customer_opted_out or decision.suppress_outbound),
         customer_has_replied=payload.customer_has_replied,
         explicit_confirmation_recorded=context.explicit_confirmation_recorded,
         customer_message="",

@@ -16,6 +16,13 @@ export interface ExchangeCustomerSessionResponse {
   mock_only?: boolean;
 }
 
+export interface CustomerSessionResponse {
+  conversation_id: string;
+  expires_at: string;
+  csrf_token: string;
+  request_id: string;
+}
+
 export interface SubmitCustomerMessageOptions {
   idempotencyKey: string;
   csrfToken: string;
@@ -93,6 +100,13 @@ export class CustomerApiClient {
     return this.request<ExchangeCustomerSessionResponse>("/api/v1/customer/session/exchange", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  }
+
+  /** Read the cookie-backed session and CSRF token for in-memory use by the caller. */
+  async getSession(): Promise<CustomerSessionResponse> {
+    return this.request<CustomerSessionResponse>("/api/v1/customer/session", {
+      method: "GET",
     });
   }
 

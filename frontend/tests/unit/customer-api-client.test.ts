@@ -32,6 +32,27 @@ describe("CustomerApiClient", () => {
     );
   });
 
+  it("reads the authenticated session and CSRF token with the HttpOnly cookie", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        conversation_id: "conv_123",
+        expires_at: "2026-12-26T00:00:00Z",
+        csrf_token: "csrf-in-memory",
+        request_id: "req_session",
+      }),
+    );
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    const session = await client.getSession();
+
+    expect(session.csrf_token).toBe("csrf-in-memory");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/session", {
+      method: "GET",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
   it("reads the conversation from the cookie-bound singular route without a client conversation ID", async () => {
     const payload = {
       conversation: {

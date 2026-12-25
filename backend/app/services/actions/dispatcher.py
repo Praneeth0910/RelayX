@@ -1186,10 +1186,11 @@ def record_action_outcome(
     ):
         timeline_detail["next_attempt_date"] = next_attempt_date
     next_attempt_slot = evidence.get("next_attempt_slot")
-    if (
-        isinstance(next_attempt_slot, str)
-        and next_attempt_slot in {"morning", "afternoon", "evening"}
-    ):
+    if isinstance(next_attempt_slot, str) and next_attempt_slot in {
+        "morning",
+        "afternoon",
+        "evening",
+    }:
         timeline_detail["next_attempt_slot"] = next_attempt_slot
     session.add(
         ShipmentTimelineEvent(

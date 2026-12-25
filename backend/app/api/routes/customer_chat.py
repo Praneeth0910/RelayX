@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
 import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
@@ -171,7 +171,9 @@ class CustomerChatStore:
             )
         return record["conversation_id"]
 
-    def get_conversation(self, conversation_id: str, request_id: str) -> CustomerConversationResponse:
+    def get_conversation(
+        self, conversation_id: str, request_id: str
+    ) -> CustomerConversationResponse:
         conv = self._ensure_conversation(conversation_id, datetime.now(UTC))
         return CustomerConversationResponse(
             conversation=CustomerConversationView(

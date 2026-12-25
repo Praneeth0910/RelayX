@@ -39,7 +39,9 @@ def test_customer_conversation_requires_session_cookie() -> None:
 def test_customer_conversation_and_message_deduplication() -> None:
     client, store = _build_client()
     token = store.issue_one_time_link("conv-synthetic-002", ttl_hours=72)
-    exchange = client.post("/api/v1/customer/session/exchange", json={"token": token, "ttl_hours": 72})
+    exchange = client.post(
+        "/api/v1/customer/session/exchange", json={"token": token, "ttl_hours": 72}
+    )
     assert exchange.status_code == 200
 
     conv_resp = client.get("/api/v1/customer/conversation")
