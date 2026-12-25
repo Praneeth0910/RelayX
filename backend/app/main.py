@@ -80,7 +80,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "field_errors": [
                         {
                             "field": str(location[-1]) if location else "request",
-                            "code": "MISSING_HEADER" if missing_idempotency_key else "INVALID_FIELD",
+                            "code": "MISSING_HEADER"
+                            if missing_idempotency_key
+                            else "INVALID_FIELD",
                         }
                         for location in locations
                     ],
