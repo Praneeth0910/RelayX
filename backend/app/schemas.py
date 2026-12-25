@@ -68,6 +68,7 @@ class OperatorOwnershipConversationRead(BaseModel):
     id: UUID
     status: ConversationStatus
     human_owner: OperatorHumanOwnerRef | None
+    updated_at: datetime
 
 
 class OperatorOwnershipInterventionRead(BaseModel):
