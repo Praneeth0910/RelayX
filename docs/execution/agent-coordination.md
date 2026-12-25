@@ -1,5 +1,25 @@
 # RelayX Multi-Agent Coordination Agreement
 
+
+## PHASE 5 OVERRIDE — owner-authorized shared integration branch (2026-12-25)
+
+This addendum supersedes generic branch/PR guidance above only for the authorized Phase 5 vertical slice. The project owner has explicitly authorized parallel Phase 5 implementation on one shared branch:
+
+- Shared branch: phase/5-e2e-vertical-slice. Do not create agent-specific implementation branches or agent PRs for Phase 5.
+- FORGE owns backend APIs, services, conversation/turn orchestration, workers, evaluation safety, Action/Outbox integration, and backend unit/contract/safety tests.
+- SENTINEL owns database models/migrations, PostgreSQL providers/persistence, RLS/grants, transaction boundaries, lock ordering, concurrency and PostgreSQL integration tests.
+- PIXEL owns frontend/** and keeps customer chat LOCAL MOCK/synthetic until backend runtime/API and DB gates are accepted.
+- Cross-owner edits require an explicit interface handoff in #27/#30/#28 before either side changes the shared boundary. Do not make convenience edits in another workstream's paths.
+- No agent PRs, self-merges, direct main pushes or production activation. One consolidated PR only after every required exact-head gate passes; project owner alone approves and merges.
+- Every implementation report must give start/result SHAs, changed paths and symbols, real test commands/counts, exact Actions URLs, transaction/locking guarantees and blockers.
+- Acceptance is evidence-based and fail-closed: P1 must run on PostgreSQL 16 with zero DB skips; P0, P1, P2, frontend and aggregate required gate must all be green on one exact PR head. The aggregate gate runs on PR-to-main; it does not run merely because a workflow file exists.
+- Phase 5 safety gates remain Experiment A owner acceptance, 300-conversation evaluation, PII/address-redaction assessment, production secret-manager/KMS/workload identity, and owner-configured main branch protection.
+
+### Current accepted checkpoint for this addendum
+
+Phase 5 SHA 61376658edfde6f97b59ea29163921c6964b8f07; main 8ab74649b34c27448a071781882f9f34257149c3; 232 ahead / 4 behind; merge base 053504d590b8c13a1ae88c7d87a166ba0bd345e2. P1 run 51770259292: 526 passed, zero skips; P2 51770259244: 401 passed, 10 PostgreSQL-only skips in its non-DB lane. This validates the core customer-chat persistence/security layer, not the complete vertical slice. Durable turn claim/complete/proposal/confirmation persistence and worker are still outstanding; customer router stays unmounted; P0/frontend/aggregate exact-head evidence is pending.
+
+
 - **Status:** Active engineering operating agreement
 - **Created:** 2026-12-24
 - **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
