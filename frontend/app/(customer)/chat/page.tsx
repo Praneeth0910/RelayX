@@ -55,9 +55,10 @@ export default function CustomerChatPage(){
     setSending(true);setError(null);setNotice(null);
     try{
       const result=await postMockCustomerMessage({text:text.trim()},crypto.randomUUID());
-      setData(await getMockCustomerConversation());
+      const refreshed=await getMockCustomerConversation();
+      setData(refreshed);
       if(clearDraft)setDraft("");
-      if(result.conversation.status==="OPTED_OUT"){
+      if(refreshed.conversation.status==="OPTED_OUT"){
         // STOP must not produce a customer-facing acknowledgement or queued-success marker.
         setQueuedMessageId(null);
         setNotice(null);
