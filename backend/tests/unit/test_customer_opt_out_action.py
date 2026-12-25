@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+
 from app.db.models import Conversation
 from app.domain.enums import ActionStatus, ActionType
 from app.services.actions.customer_opt_out import (
