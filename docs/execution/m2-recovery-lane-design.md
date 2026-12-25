@@ -3,8 +3,8 @@
 - **Document owner:** SENTINEL
 - **Review partners:** FORGE (worker/source audit), ORCHER (architecture / milestone decision), SRE-REVIEW (operational review after design reconciliation)
 - **Status:** DESIGN ONLY — owner-approved recovery-first study; no implementation authorization
-- **Exact source baseline:** `main` at `6b615ebfa3da0515ac498fe5d5f2df969ad43e00` (PR #128 merge, 2026-12-25 18:01:14 UTC)
-- **Prepared on:** 2026-12-25
+- **Exact source baseline:** `main` at `c1ea1e625462d375aa51b784fd580e706734e81b` (after the documentation-only M4 design merge; M2 worker source paths are unchanged from the inspected baseline)
+- **Prepared on:** 2026-12-26
 - **Scope:** first M2 lane only — database-only expired action-dispatch lease recovery and stale `UNKNOWN_OUTCOME` escalation
 - **Related authority:** `docs/execution/master-implementation-plan.md` §M2 and OD-06; ORCHER authorization in [issue #30 comment 8072988164](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072988164)
 - **Related accepted decisions:** [ADR-002 — Durable Action Execution](adr-002-durable-action-execution.md), [ADR-004 — Canonical Conversation States](adr-004-canonical-conversation-states.md), [P7 deployment/observability proposal](p7-sentinel-deployment-observability-design.md)
@@ -28,7 +28,7 @@ This packet is not an M2 acceptance, a runtime deployment plan, or authorization
 
 ## 2. Verified source baseline
 
-All observations below are tied to exact `main` SHA `6b615ebfa3da0515ac498fe5d5f2df969ad43e00`.
+All observations below were rechecked against exact current `main` SHA `c1ea1e625462d375aa51b784fd580e706734e81b`. The intervening changes since the original inspection were limited to evaluation/operator/frontend/docs paths; the worker, dispatcher-recovery, database-session and privilege source paths cited here are unchanged.
 
 | Source | Verified behavior | Design consequence |
 |---|---|---|
@@ -69,14 +69,14 @@ The current `recover_expired_action_leases()` behavior is not purely lease metad
 
 FORGE's read-only source audit confirms this exact call graph and the scope distinction: `reconcile_customer_actions_once()` calls two independent DB transactions (expired-lease recovery, then age-based UNKNOWN escalation); it has no TMS, executor, LLM or customer-channel client/call. It does not create a retry or new permit. The evidence-backed ACCEPTED/REJECTED repair is therefore not an external side effect, but it is a business-result projection and must be an explicit, narrowly bounded recovery exception—not described as lease metadata.
 
-**SENTINEL recommendation — separate two operations, with an explicit repair exception:**
+**SENTINEL recommendation — keep the first M2 recovery invocation strictly lease-only:**
 
-1. **Lease-only reap** handles the expired Outbox lease and fencing metadata. Its normal disposition is `UNKNOWN_OUTCOME`; missing/mismatched linkage becomes `HUMAN_REVIEW`. It cannot infer provider success or rejection.
-2. **Persisted-response projection repair** may be invoked in the same locked recovery transaction, but as a separately named helper with its own tests and audit classification. It may repair a projection only when the exact pre-existing response evidence satisfies every predicate in §5.1. It does not read the network, call the executor, or create a new Action/Attempt/Permit/Outbox item.
+1. **Lease-only reap** handles the expired Outbox lease and fencing metadata. Its normal disposition is `UNKNOWN_OUTCOME`; missing/mismatched linkage becomes `HUMAN_REVIEW`. It cannot infer provider success or rejection, and it cannot project a previously stored provider response into an Action result.
+2. **Persisted-response projection repair** is a separate, future operation. It is not called by `reconcile_customer_actions_once()`, is not a Stage A sub-operation, and must not run in the same M2 invocation or recovery transaction. It remains outside this first M2 lane and requires its own explicit owner/ORCHER authorization, entrypoint/privilege design, and independent PostgreSQL tests before implementation. If separately authorized, it may project a result only when the exact pre-existing response evidence satisfies every predicate in §5.1; it performs no network call, executor call, retry, or creation of a new Action/Attempt/Permit/Outbox item.
 
-The repair exception is limited to an outcome already returned by the provider, validated by the typed executor, and durably appended for the *same* Action Attempt before the recovery transaction resolves the expired permit. It is not permission to treat lease expiry, an unchanged GET, a timeout, a transport failure, or an uncorrelated timeline event as proof of success/non-application.
+The possible future projection operation is limited to an outcome already returned by the provider, validated by the typed executor, and durably appended for the *same* Action Attempt before the lease-only recovery closes the expired permit. Lease expiry, an unchanged GET, timeout, transport failure, or an uncorrelated timeline event is never proof of success or non-application.
 
-This is a **pre-implementation acceptance blocker**: FORGE's audit is complete, but the exact predicates, state transitions and regression cases below must be frozen in the M2 design and independently reviewed before an implementation task.
+This is a **pre-implementation acceptance blocker** for the M2 recovery lane: before implementation, its entrypoint must be limited to lease-only reap and stale-`UNKNOWN_OUTCOME` escalation. Any persisted-response projection remains a separately authorized and separately tested future capability.
 
 ## 3. First-lane scope and state contract
 
@@ -105,6 +105,7 @@ The first lane must not:
 - Reclaim customer inbound-turn leases, customer-message publication rows or NDR-ingestion Outbox items.
 - Turn on a scheduler, recurring cadence or any live TMS write.
 - Resolve `UNKNOWN_OUTCOME` by inferring success, failure or non-application from an absent/unchanged shipment projection.
+- Project a previously persisted `RESPONSE_RECEIVED` event into Action `ACCEPTED` or `REJECTED`; that is outside this M2 lane and requires a separate future operation/authorization.
 - Perform read-only TMS reconciliation. The MIP's future reconciliation worker is a distinct TMS-GET lane with separate authorization.
 
 ### 3.3 Allowed state transitions
@@ -114,12 +115,10 @@ The first lane must not:
 | Action dispatch Outbox | `LEASED` | `PUBLISHED` | Lease expired by DB clock; exact Attempt/Permit linkage inspected; lease owner/expiry cleared; fencing token preserved; no redispatch. |
 | Action dispatch Outbox | `LEASED` | `DEAD_LETTER` | Only a confirmed irrecoverable parent/linkage integrity anomaly with a safe reason code and audit record. Never use DEAD_LETTER as a proxy for an ambiguous provider result. |
 | Action | `DISPATCHING` | `UNKNOWN_OUTCOME` | No qualifying persisted response proof exists. Lease expiry is not proof that the provider did not apply the write. |
-| Action | `DISPATCHING` | `ACCEPTED` | **Narrow projection-repair exception only:** same tenant/Action/Outbox/Attempt/Permit/fence/Action-version linkage, and a qualifying pre-existing `RESPONSE_RECEIVED` event meeting every ACCEPTED predicate in §5.1. No new provider call. |
-| Action | `DISPATCHING` | `REJECTED` | **Narrow projection-repair exception only:** same exact linkage and a qualifying definitive-rejection `RESPONSE_RECEIVED` event meeting every REJECTED predicate in §5.1. No new provider call. |
 | Action | `PENDING` or `DISPATCHING` | `HUMAN_REVIEW` | Required Attempt/Permit evidence missing, Action version/fence/linkage inconsistent, or persisted response evidence malformed/contradictory. Fail closed and audit. |
 | Action | `UNKNOWN_OUTCOME` | `HUMAN_REVIEW` | The configured minimum age has elapsed and an authoritative correlated read/result cannot prove an outcome. This lane performs no TMS GET. |
 
-The two ACCEPTED/REJECTED rows are a deliberately narrow **projection repair of an already-recorded outcome**, not a retry, reconciliation GET, or new business operation. Any event type other than a qualifying `RESPONSE_RECEIVED` is insufficient. A late result arriving *after* recovery has closed the Outbox lease is not promoted by a later recovery pass; it remains unresolved for a separately authorized reconciliation/human workflow.
+No Action `ACCEPTED` or `REJECTED` transition is allowed in this M2 recovery lane. The evidence predicates in §5.1 describe only a possible future, separately authorized projection operation; they do not amend this table and are not part of the one-shot recovery invocation. A late result arriving *after* lease-only recovery has closed the Outbox lease is not promoted by a later recovery pass; it remains unresolved for a separately authorized reconciliation or human workflow.
 
 The worker must not alter the `Conversation` state. ADR-004 places Action uncertainty in the Action lifecycle; any operator queue projection to a Conversation state is a separate application/persistence contract.
 
@@ -153,8 +152,10 @@ A run is one tenant and at most two bounded database stages: expired-lease recov
 4. Resolve `clock_timestamp()` inside PostgreSQL (or capture one database timestamp for all eligibility checks in this transaction).
 5. Select at most `batch_size` eligible Action Outbox rows using tenant, event type, Action aggregate and expiry predicates; order deterministically and use `FOR UPDATE SKIP LOCKED`.
 6. Lock and verify corresponding Action, Attempt and Permit linkage, including the exact fencing token, permit identity and expected Action version.
-7. Apply only the state/metadata transitions in §3.3. Do not project ACCEPTED/REJECTED and do not create a new attempt/permit/outbox row.
+7. Apply only the state/metadata transitions in §3.3. This stage must not invoke any persisted-response projection helper and must not create a new Attempt/Permit/Outbox row.
 8. Flush and commit. The helper does not commit internally; the invocation transaction owns commit/rollback.
+
+Persisted-response projection is not a sub-operation of Stage A and does not share its transaction or row-lock scope.
 
 **Stage B — stale unknown escalation**
 
@@ -186,10 +187,10 @@ This section is a design finding, not a request to edit code now.
 
 ### 5.1 Split lease reaping from persisted-response projection repair
 
-The present `recover_expired_action_leases()` contains two logically distinct operations. The implementation design must give them separate names/contracts and tests, even if the M2 recovery invocation composes them in one short transaction while holding the same row locks:
+The present `recover_expired_action_leases()` contains two logically distinct operations. The implementation design must give them separate names, entrypoints/contracts and tests. The M2 recovery invocation may call only lease-only reap; it must not compose response projection in the same command, transaction or row-lock scope:
 
 - **Lease-only reap:** select an expired Action-dispatch Outbox row; validate tenant + Action + Attempt + Permit + fence; clear lease owner/expiry; preserve the fence; close the Outbox row; set unresolved Action to `UNKNOWN_OUTCOME` or an integrity/version anomaly to `HUMAN_REVIEW`. This helper cannot set `ACCEPTED` or `REJECTED`.
-- **Persisted-response projection repair:** optionally repair the Action projection only from a validated response event already stored for the exact Attempt before the recovery transaction. This helper cannot make network calls, invoke the executor, create a new attempt/permit, or authorize a retry.
+- **Persisted-response projection repair (outside M2):** a future, separately authorized operation may repair the Action projection only from a validated response event already stored for the exact Attempt. It must have a distinct entrypoint, privilege boundary and PostgreSQL suite. It cannot make network calls, invoke the executor, create a new attempt/permit, or authorize a retry. No implementation or invocation is authorized by this design packet.
 
 #### Exact ACCEPTED repair predicate
 
@@ -212,7 +213,7 @@ The same tenant/Action/Outbox/Attempt/Permit/fence/payload-hash/Action-version/c
 
 #### Mandatory fallback and idempotency
 
-If *any* predicate is absent, invalid, inconsistent, stale or contradictory, do not repair the outcome. Preserve `UNKNOWN_OUTCOME` where the provider may have applied the write; use `HUMAN_REVIEW` for corrupt/missing linkage or unsafe evidence. Close the expired Outbox lease, preserve the fencing token and never create a new permit/attempt/Action or resend the request.
+If *any* predicate is absent, invalid, inconsistent, stale or contradictory, the separate future projection operation must not repair the outcome. The M2 lease-only lane instead preserves `UNKNOWN_OUTCOME` where the provider may have applied the write and uses `HUMAN_REVIEW` for corrupt/missing linkage or unsafe evidence. It closes the expired Outbox lease, preserves the fencing token and never creates a new permit/attempt/Action or resends the request.
 
 The repair operation must not select a response event belonging to another tenant, Action, Outbox, Attempt or fence. It must not accept a bare `result_status` field from a free-form `RECONCILIATION_RESULT`; only the typed foreground `RESPONSE_RECEIVED` event and its exact linkage can satisfy the evidence contract. The current helper's broad “latest event among RESPONSE_RECEIVED / TRANSPORT_ERROR / RECONCILIATION_RESULT” selection must be narrowed accordingly.
 
@@ -393,7 +394,7 @@ Before any implementation can be called accepted, a dedicated PostgreSQL 16 suit
 ### State and idempotency
 - Unknown outcome remains UNKNOWN until age threshold; after threshold one transition to HUMAN_REVIEW with one bounded audit event.
 - Repeated invocation does not duplicate transition/audit evidence or alter already-escalated status.
-- Recovery never transitions Action to ACCEPTED or REJECTED; tests prove any existing durable-result finalizer is outside the recovery entrypoint and separately authorized.
+- The M2 recovery entrypoint never transitions Action to ACCEPTED or REJECTED; tests prove any future durable-result projection helper is not called by that entrypoint and is separately authorized.
 - Recovery never changes Action identity/payload/key versions, shipment, conversation, Message, consent or suppression rows.
 - No expired lease path calls retry authorization, dispatch claim, executor or TMS client.
 
