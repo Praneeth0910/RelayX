@@ -245,7 +245,7 @@ export function CaseTimeline(props: Readonly<CaseTimelineProps>) {
           ) : null}
         </>
       )}
-      <p className="case-timeline__audit-note">
+      <p className="case-timeline__audit-note" data-testid="timeline-audit-note">
         Audit-only entries are available only to audit-authorized operators.
         {preview
           ? " This local preview hides them."
