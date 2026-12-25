@@ -29,15 +29,8 @@ from app.db.models import (
     Shipment,
 )
 from app.db.session import set_tenant_context
+from app.domain.customer_chat_contracts import CustomerGrantExchangeResult
 from app.services.customer_chat import CustomerSessionContext
-
-
-@dataclass(frozen=True, slots=True)
-class CustomerGrantExchangeResult:
-    """Transient response containing a newly minted HttpOnly bearer cookie."""
-
-    context: CustomerSessionContext
-    cookie_value: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
