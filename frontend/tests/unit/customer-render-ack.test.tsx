@@ -170,10 +170,12 @@ describe("useOutboundMessageRenderAcknowledgements", () => {
     );
     await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
 
+    // The rendered list still belongs to the previous conversation while
+    // the new one is active; the old messages must not be acknowledged.
     view.rerender(
       <ChatFixture
         activeConversationId="conversation-new"
-        messagesConversationId="conversation-new"
+        messagesConversationId="conversation-old"
       />,
     );
     await waitFor(() => {
