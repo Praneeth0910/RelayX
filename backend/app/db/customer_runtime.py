@@ -70,9 +70,7 @@ class MappingCustomerHmacKeyResolver(Generic[HmacKeyMaterial]):
             or not isinstance(current_version, int)
             or current_version < 1
             or any(
-                isinstance(version, bool)
-                or not isinstance(version, int)
-                or version < 1
+                isinstance(version, bool) or not isinstance(version, int) or version < 1
                 for version in copied
             )
             or current_version != max(copied)
@@ -169,9 +167,7 @@ class CustomerChatKeyProviders:
                     or len(versions) > 8
                     or len(versions) != len(set(versions))
                     or any(
-                        isinstance(version, bool)
-                        or not isinstance(version, int)
-                        or version < 1
+                        isinstance(version, bool) or not isinstance(version, int) or version < 1
                         for version in versions
                     )
                     or current.key_version != max(versions)
