@@ -1859,3 +1859,98 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 assert message is not None
                 message.displayed_at = displayed_at + timedelta(seconds=1)
                 session.flush()
+
+
+
+def test_customer_token_bootstrap_lookup_works_without_tenant_guc(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    now = datetime.now(UTC)
+    grant_id = uuid4()
+    session_id = uuid4()
+    grant_digest = hashlib.sha256(secrets.token_bytes(32)).digest()
+    session_digest = hashlib.sha256(secrets.token_bytes(32)).digest()
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                CustomerAccessGrant(
+                    id=grant_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    token_digest=grant_digest,
+                    status="ACTIVE",
+                    ttl_seconds=3600,
+                    expires_at=now + timedelta(hours=1),
+                    created_at=now,
+                )
+            )
+            session.flush()
+            session.add(
+                CustomerSession(
+                    id=session_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    grant_id=grant_id,
+                    session_digest=session_digest,
+                    status="ACTIVE",
+                    expires_at=now + timedelta(minutes=30),
+                    idle_expires_at=now + timedelta(minutes=30),
+                    absolute_expires_at=now + timedelta(hours=8),
+                    csrf_version=1,
+                    csrf_key_version=1,
+                    created_at=now,
+                )
+            )
+            session.flush()
+
+    # No tenant GUC is present: base tables remain hidden by FORCE RLS, while
+    # the narrow function reveals only the tenant and opaque row UUID for a
+    # matching active SHA-256 token digest.
+    with Session(postgres_engine) as session:
+        assert session.scalar(select(func.count()).select_from(CustomerAccessGrant)) == 0
+        assert session.scalar(select(func.count()).select_from(CustomerSession)) == 0
+        grant_scope = session.execute(
+            text(
+                "SELECT tenant_id, entity_id "
+                "FROM public.relayx_customer_token_lookup('GRANT', :digest)"
+            ),
+            {"digest": grant_digest},
+        ).one()
+        session_scope = session.execute(
+            text(
+                "SELECT tenant_id, entity_id "
+                "FROM public.relayx_customer_token_lookup('SESSION', :digest)"
+            ),
+            {"digest": session_digest},
+        ).one()
+        missing = session.execute(
+            text(
+                "SELECT tenant_id, entity_id "
+                "FROM public.relayx_customer_token_lookup('SESSION', :digest)"
+            ),
+            {"digest": hashlib.sha256(b"not-a-session-token").digest()},
+        ).all()
+
+    assert grant_scope == (scenario.tenant_id, grant_id)
+    assert session_scope == (scenario.tenant_id, session_id)
+    assert missing == []
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            grant = session.get(CustomerAccessGrant, grant_id)
+            assert grant is not None
+            grant.status = "EXCHANGED"
+
+    with Session(postgres_engine) as session:
+        no_longer_exchangeable = session.execute(
+            text(
+                "SELECT tenant_id, entity_id "
+                "FROM public.relayx_customer_token_lookup('GRANT', :digest)"
+            ),
+            {"digest": grant_digest},
+        ).all()
+    assert no_longer_exchangeable == []
