@@ -683,6 +683,7 @@ def test_tenant_poll_runner_composes_read_client_with_durable_ingestion(
             assert verify.scalar(select(func.count()).select_from(NdrIngestionReceipt)) == 2
             assert verify.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1
 
+
 # The tenant-owned conversation read graph must remain isolated at every table.
 _CONVERSATION_READ_GRAPH_MODELS = (
     ("conversations", Conversation),
@@ -843,8 +844,7 @@ def _visible_conversation_graph_ids(executor) -> dict[str, set]:
 
 def _expected_conversation_graph_ids(graph_ids: dict[str, object]) -> dict[str, set]:
     return {
-        table_name: {graph_ids[table_name]}
-        for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS
+        table_name: {graph_ids[table_name]} for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS
     }
 
 
@@ -929,4 +929,3 @@ def test_conversation_graph_tenant_context_resets_after_commit_and_rollback(
 
         with connection.begin():
             assert _visible_conversation_graph_ids(connection) == empty_graph
-
