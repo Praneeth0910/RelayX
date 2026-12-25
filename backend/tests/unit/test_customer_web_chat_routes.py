@@ -109,6 +109,7 @@ class FakePersistence:
         self.stops: list[CustomerMessageCommand] = []
         self.acks: list[tuple] = []
         self.confirmations: list[dict] = []
+        self.pending_proposal = None
 
     def accept_customer_message(
         self, *, context: CustomerSessionContext, command: CustomerMessageCommand
@@ -180,6 +181,7 @@ class FakePersistence:
                 "last_message_at": None,
                 "opted_out": False,
                 "pending_prompt": None,
+                "pending_proposal": self.pending_proposal,
             },
             messages=[],
             request_id=request_id,
@@ -544,3 +546,27 @@ def test_all_unsafe_mutations_reject_missing_duplicate_and_disallowed_origin_bef
                 assert persistence.confirmations == []
             finally:
                 client.close()
+
+
+def test_conversation_read_returns_session_bound_opaque_pending_proposal() -> None:
+    client, provider, persistence = _client()
+    _exchange(client)
+    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    proposal_id = uuid4()
+    persistence.pending_proposal = {
+        "proposal_id": proposal_id,
+        "status": "PENDING",
+        "expires_at": expires_at,
+    }
+
+    response = client.get("/api/v1/customer/conversation")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["conversation"]["id"] == str(provider.context.conversation_id)
+    assert payload["conversation"]["pending_proposal"] == {
+        "proposal_id": str(proposal_id),
+        "status": "PENDING",
+        "expires_at": expires_at.isoformat().replace("+00:00", "Z"),
+    }
+    assert "date" not in payload["conversation"]["pending_proposal"]
+    assert "slot" not in payload["conversation"]["pending_proposal"]
