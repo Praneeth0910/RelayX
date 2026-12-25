@@ -960,3 +960,18 @@ The owner confirmed that the five additional roles were already provisioned with
 - **Disposition:** ORCHER static review found the intended representation comparisons and sanitized errors in place. PR #124 is ready for owner review; it has not been merged. M1.1 remains NOT ACCEPTED / BLOCKED in main until the owner merges the correction and ORCHER records formal acceptance.
 - **Governance:** main branch metadata remains `protected=false`; OD-12 remains an owner-side settings action.
 - **External operations:** no customer traffic/messages, production secrets, provider calls, worker scheduling, TMS writes or deployment were performed or authorized by PR #124.
+
+## 2026-12-25 — PR #125 fresh-base correction; exact code/test head validated
+
+- **Current main:** `f4046af84a6fb1a025daa3721c3fae077bf35607`; branch protection remains disabled (`protected=false`).
+- **PR #123:** merged docs-only readiness-document synchronization. It did not change runtime or tests and is not the key-alias security fix.
+- **PR #124:** closed unmerged as superseded; do not treat it as the authoritative PR.
+- **PR #125:** SENTINEL fresh-base corrective PR, branch `agent/sentinel-m1-key-alias-correction`, exact base `f4046af84a6fb1a025daa3721c3fae077bf35607`. Code/test head `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`; latest head `b161edcb3b53fb1a18227b9b5f7686ec46158926`, whose additional commit changes only readiness-document validation evidence. Exactly the three intended paths are changed.
+- **Code correction:** validates decoded AES key bytes and canonical unpadded Base64url representation against all retained HMAC/CSRF/AES purpose material using `hmac.compare_digest`; preserves existing AES decoder/HMAC semantics, default-off/v1-only, tenant-bound AAD and sanitized errors.
+- **Regression tests:** AES→HMAC and HMAC→AES configured-value reuse both fail closed; direct provider-graph alias validation fails closed; existing decoded/AES-AES/HMAC-HMAC duplicates and six-unique-purpose positive control remain.
+- **Exact code/test-head CI on `d8389a4...`:** P0 Ubuntu/Windows run 51822345012 PASS (20 tests each); P1 PostgreSQL/backend run 51822345013 PASS (682 passed, 2 warnings); P2 run 51822345185 PASS (514 passed, 10 PostgreSQL-only platform skips, evaluation regressions 16 passed); aggregate required gate run 51822345006 PASS; standalone frontend run 51822345039 PASS.
+- **Latest docs head `b161edc...`:** fresh P0/P1/P2/aggregate and frontend validation were triggered; await final-head results before treating PR #125 as fully green.
+- **Disposition:** PR #125 is ready for owner review after final-head checks; it is not merged. M1.1 remains NOT ACCEPTED in main until the owner merges and ORCHER records formal acceptance.
+- **PR #126:** ORCHER status/log refresh remains documentation-only on branch `docs/status-after-pr124-ready-2026-12-25`. Previous head `724f95c...` exact P0/P1/P2/aggregate all passed, but PR #126 is being updated to replace obsolete PR #124 references with PR #125; fresh-head CI required for the new update.
+- **External operations:** no customer/provider traffic, production secrets, worker schedule, live TMS writes or deployment were performed or authorized by this work.
+
