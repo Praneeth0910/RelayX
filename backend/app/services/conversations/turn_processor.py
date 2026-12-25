@@ -23,6 +23,7 @@ from app.integrations.llm.client import (
     LLMNotConfigured,
 )
 from app.integrations.llm.redaction import redact_customer_text
+from app.integrations.llm.prompt_assets import PROMPT_VERSION
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
@@ -49,6 +50,7 @@ class ConversationTurnResult:
     reply_text: str
     redaction_replacements: int
     interpreter_used: bool
+    prompt_version: str | None = None
     state_transition_from: ConversationStatus | None = None
     state_transition_to: ConversationStatus | None = None
 
@@ -183,6 +185,7 @@ def process_customer_turn(
         reply_text=reply,
         redaction_replacements=replacements,
         interpreter_used=interpreter_used,
+        prompt_version=PROMPT_VERSION if interpreter_used else None,
         state_transition_from=transition_from,
         state_transition_to=transition_to,
     )

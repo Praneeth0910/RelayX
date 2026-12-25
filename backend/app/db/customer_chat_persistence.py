@@ -148,7 +148,6 @@ class CustomerProposalConfirmation:
     replayed: bool = False
 
 
-CUSTOMER_TURN_PROMPT_VERSION = "relayx-customer-turn-v1"
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
 CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
 
@@ -1450,7 +1449,7 @@ class PostgresCustomerChatPersistence:
                     validation_status=validation_status,
                     redaction_replacements=result.redaction_replacements,
                     interpreter_used=result.interpreter_used,
-                    prompt_version=CUSTOMER_TURN_PROMPT_VERSION,
+                    prompt_version=result.prompt_version,
                     created_at=now,
                 )
                 db.add(outcome)
