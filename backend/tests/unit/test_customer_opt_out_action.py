@@ -71,7 +71,7 @@ class _Encryptor:
         self,
         result=EncryptedCustomerPayload(
             ciphertext=b"ciphertext",
-            key_ref="kms://optout-v3",
+            key_ref="host-secret-store://optout-v3",
             key_version=3,
         ),
     ) -> None:
@@ -113,7 +113,7 @@ def _conversation(context: CustomerSessionContext) -> Conversation:
 def _default_encryptor(_tenant, plaintext):
     return EncryptedCustomerPayload(
         ciphertext=b"ciphertext",
-        key_ref="kms://optout-v3",
+        key_ref="host-secret-store://optout-v3",
         key_version=3,
     )
 
@@ -152,7 +152,7 @@ def test_factory_builds_customer_scoped_encrypted_opt_out_action() -> None:
     assert action.conversation_id == context.conversation_id
     assert action.payload_hash == hashlib.sha256(b"{}").hexdigest().encode("ascii")
     assert action.payload_ciphertext == b"ciphertext"
-    assert action.payload_key_ref == "kms://optout-v3"
+    assert action.payload_key_ref == "host-secret-store://optout-v3"
     assert action.idempotency_key_version == 3
     assert action.payload_key_version == 3
     assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
