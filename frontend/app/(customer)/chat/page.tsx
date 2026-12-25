@@ -7,12 +7,15 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
+import { CustomerProposalCard } from "@/components/customer-chat/customer-proposal-card";
 import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
 import {
   CustomerChatMockError,
   getMockCustomerConversation,
   postMockCustomerMessage,
+  confirmMockCustomerProposal,
 } from "@/lib/customer-chat/mock-api";
+import { CustomerProposalConfirmationCoordinator } from "@/lib/customer-chat/proposal-confirmation";
 import {
   hasSameCustomerMessagePayload,
   prepareCustomerMessageSubmission,
@@ -47,6 +50,8 @@ function MockCustomerChatPage(){
   const [notice,setNotice]=useState<string|null>(null);
   const [queuedMessageId,setQueuedMessageId]=useState<string|null>(null);
   const preparedSubmissionRef = useRef<PreparedCustomerMessageSubmission | null>(null);
+  const proposalConfirmationRef = useRef(new CustomerProposalConfirmationCoordinator());
+  const [proposalSubmitting, setProposalSubmitting] = useState(false);
 
   useEffect(()=>{
     let mounted=true;
@@ -59,8 +64,9 @@ function MockCustomerChatPage(){
 
   const optedOut=data?.conversation.status==="OPTED_OUT" || data?.conversation.opted_out===true;
   const pendingPrompt=data?.conversation.pending_prompt;
+  const pendingProposal=data?.conversation.pending_proposal;
 
-  async function submit(text:string,clearDraft:boolean,confirmation=false){
+  async function submit(text:string,clearDraft:boolean){
     if(!data || !text.trim() || sending || optedOut)return;
     setSending(true);setError(null);setNotice(null);
     try{
@@ -84,16 +90,28 @@ function MockCustomerChatPage(){
         setNotice(null);
       }else{
         setQueuedMessageId(result.message_id);
-        if(confirmation){
-          setNotice("The explicit confirmation was accepted by the local mock only. No TMS action was created, attempted or confirmed.");
-        }else{
-          setNotice("Accepted for processing by the local mock only. This does not mean a reply was delivered or a shipment was changed.");
-        }
+        setNotice("Accepted for processing by the local mock only. This does not mean a reply was delivered or a shipment was changed.");
       }
     }catch(cause){
       setError(cause instanceof CustomerChatMockError?cause.message:"The local mock could not accept this message. Your text is still here so you can try again.");
     }finally{setSending(false);}
   }
+  async function confirmPreviewProposal(proposalId:string){
+    if(!data || optedOut || proposalSubmitting)return;
+    setProposalSubmitting(true);setError(null);setNotice(null);
+    try{
+      await proposalConfirmationRef.current.confirm(
+        proposalId,
+        (id,key)=>confirmMockCustomerProposal(id,key),
+      );
+      const refreshed=await getMockCustomerConversation();
+      setData(refreshed);
+      setNotice("Your confirmation was recorded in the local preview only. No durable Action or Outbox event was created and no TMS request was sent.");
+    }catch(cause){
+      setError(cause instanceof CustomerChatMockError?cause.message:"The local preview could not confirm this proposal.");
+    }finally{setProposalSubmitting(false);}
+  }
+
   function onSubmit(event:FormEvent<HTMLFormElement>){event.preventDefault();void submit(draft,true);}
 
   return <main className="customer-page customer-chat-page" id="customer-main" tabIndex={-1}>
@@ -132,19 +150,17 @@ function MockCustomerChatPage(){
       </div>
       {notice?<div className="customer-chat-notice" data-testid="customer-chat-notice" role="status" aria-live="polite"><Check size={15} aria-hidden="true"/><span>{notice}</span></div>:null}
       {error?<div className="customer-chat-error" role="alert">{error}</div>:null}
-      {pendingPrompt && !optedOut?<section className="customer-chat-confirmation" aria-labelledby="customer-confirmation-title">
+      {pendingProposal && !optedOut?<CustomerProposalCard proposal={pendingProposal} prompt={pendingPrompt} busy={sending||proposalSubmitting} previewOnly onConfirm={confirmPreviewProposal}/>:null}
+      {!pendingProposal && pendingPrompt && !optedOut?<section className="customer-chat-confirmation" aria-labelledby="customer-confirmation-title">
         <div className="customer-chat-confirmation__heading">
           <span className="customer-chat-confirmation__icon"><Sparkles size={16} aria-hidden="true"/></span>
-          <div><span className="eyebrow">YOUR CHOICE</span><h2 id="customer-confirmation-title">Confirm a delivery reattempt</h2></div>
+          <div><span className="eyebrow">YOUR CHOICE</span><h2 id="customer-confirmation-title">Share a preferred delivery window</h2></div>
         </div>
         <p>{pendingPrompt.text}</p>
         <div className="customer-chat-slots" role="group" aria-label="Preferred delivery time">
           {SLOTS.filter(value=>pendingPrompt.allowed_values.includes(value)).map(value=><Button key={value} size="sm" variant={slot===value?"primary":"secondary"} aria-pressed={slot===value} onClick={()=>setSlot(value)}>{value[0].toUpperCase()+value.slice(1)}</Button>)}
         </div>
-        <Button size="lg" className="customer-chat-confirm-button" disabled={sending} onClick={()=>void submit(`I confirm a delivery reattempt in the ${slot} slot.`,false,true)}>
-          {sending?"Submitting confirmation…":`Confirm reattempt · ${slot}`}
-        </Button>
-        <span className="customer-chat-confirmation__hint">This is an explicit confirmation request. The delivery service must still accept and verify the change.</span>
+        <span className="customer-chat-confirmation__hint">Your preference is not a confirmation that a reattempt has been scheduled.</span>
       </section>:null}
       {optedOut?<div className="customer-chat-optout" role="status">
         <ShieldCheck size={18} aria-hidden="true"/><div><strong>Messaging is switched off</strong><p>This preview has recorded STOP. The production service must suppress queued and future messages across the customer’s shipments; this UI offers no re-opt-in.</p></div>
