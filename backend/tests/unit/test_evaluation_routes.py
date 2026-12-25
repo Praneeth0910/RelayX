@@ -3,8 +3,8 @@
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
-import httpx
 from fastapi.testclient import TestClient
+import httpx
 from pydantic import SecretStr
 
 from app.api.routes.evaluation import EvaluationTrustedContext
