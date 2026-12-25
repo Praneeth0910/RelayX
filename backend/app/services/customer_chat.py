@@ -135,7 +135,12 @@ class VersionedCustomerMessageKeyDigester:
             or not isinstance(versions, tuple)
             or not versions
             or len(versions) != len(set(versions))
-            or any(isinstance(version, bool) or version < 1 for version in versions)
+            or any(
+                isinstance(version, bool)
+                or not isinstance(version, int)
+                or version < 1
+                for version in versions
+            )
             or current.key_version != max(versions)
             or current.key_version not in versions
         ):
