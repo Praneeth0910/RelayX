@@ -872,6 +872,7 @@ class PostgresCustomerChatPersistence:
                             source="RELAYX",
                             event_type="CUSTOMER_MESSAGE_DISPLAYED",
                             detail_redacted={
+                                "message_id": str(message.id),
                                 "display_state": "DISPLAYED",
                                 "evidence": "AUTHENTICATED_RENDER_ACK",
                             },
