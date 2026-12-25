@@ -35,7 +35,9 @@ class FakeSessionProvider:
             customer_reference_id=uuid4(),
             conversation_id=uuid4(),
             session_id=uuid4(),
-            session_token_digest=hashlib.sha256(b"opaque-test-customer-session-cookie-value").digest(),
+            session_token_digest=hashlib.sha256(
+                b"opaque-test-customer-session-cookie-value"
+            ).digest(),
             idle_expires_at=now + timedelta(minutes=30),
             absolute_expires_at=absolute,
             csrf_version=1,
@@ -68,12 +70,13 @@ class FakeSessionProvider:
         return self._csrf
 
     def validate_csrf_token(self, context: CustomerSessionContext, supplied_token: str) -> bool:
-        return (
-            context.session_id == self.context.session_id
-            and hmac.compare_digest(self._csrf, supplied_token)
+        return context.session_id == self.context.session_id and hmac.compare_digest(
+            self._csrf, supplied_token
         )
 
-    def rotate_csrf_token(self, context: CustomerSessionContext, *, supplied_token: str, now: datetime):
+    def rotate_csrf_token(
+        self, context: CustomerSessionContext, *, supplied_token: str, now: datetime
+    ):
         del now
         if not self.validate_csrf_token(context, supplied_token):
             return None
@@ -88,7 +91,9 @@ class FakeKeyDigester:
         scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
         return CustomerIdempotencyKey(
             key_version=1,
-            key_digest=hmac.new(b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256).digest(),
+            key_digest=hmac.new(
+                b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256
+            ).digest(),
         )
 
 
@@ -98,17 +103,31 @@ class FakePersistence:
         self.stops: list[CustomerMessageCommand] = []
         self.acks: list[tuple] = []
 
-    def accept_customer_message(self, *, context: CustomerSessionContext, command: CustomerMessageCommand):
+    def accept_customer_message(
+        self, *, context: CustomerSessionContext, command: CustomerMessageCommand
+    ):
         self.accepted.append(command)
-        return CustomerMessageQueuedResponse(message_id=uuid4(), status="QUEUED", request_id=command.request_id)
+        return CustomerMessageQueuedResponse(
+            message_id=uuid4(), status="QUEUED", request_id=command.request_id
+        )
 
-    def record_customer_stop(self, *, context: CustomerSessionContext, command: CustomerMessageCommand):
+    def record_customer_stop(
+        self, *, context: CustomerSessionContext, command: CustomerMessageCommand
+    ):
         self.stops.append(command)
-        return CustomerMessageQueuedResponse(message_id=uuid4(), status="QUEUED", request_id=command.request_id)
+        return CustomerMessageQueuedResponse(
+            message_id=uuid4(), status="QUEUED", request_id=command.request_id
+        )
 
-    def record_render_ack(self, *, context, message_id, operation_namespace, key_version, key_digest, request_id, now):
-        self.acks.append((context, message_id, operation_namespace, key_version, key_digest, request_id, now))
-        return CustomerRenderAckResponse(message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id)
+    def record_render_ack(
+        self, *, context, message_id, operation_namespace, key_version, key_digest, request_id, now
+    ):
+        self.acks.append(
+            (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
+        )
+        return CustomerRenderAckResponse(
+            message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id
+        )
 
     def get_customer_conversation(self, *, context, request_id):
         return CustomerConversationResponse(

@@ -42,8 +42,7 @@ from app.workers.process_outbox import dispatch_next_action
 class PayloadEncryptor(Protocol):
     """Tenant-bound payload protection supplied by the approved KMS adapter."""
 
-    def __call__(self, tenant_id: UUID, plaintext: bytes) -> tuple[bytes, str]:
-        ...
+    def __call__(self, tenant_id: UUID, plaintext: bytes) -> tuple[bytes, str]: ...
 
 
 class TrustedEvaluationContext(Protocol):
@@ -113,18 +112,14 @@ class DurableEvaluationActionDispatcher:
             )
             if conversation is None:
                 raise ActionIntentError("trusted evaluation conversation was not found")
-            if (
-                conversation.human_owner_id is not None
-                or conversation.status
-                in {
-                    ConversationStatus.HUMAN_QUEUE.value,
-                    ConversationStatus.HUMAN_ACTIVE.value,
-                    ConversationStatus.OPTED_OUT.value,
-                    ConversationStatus.RESOLVED.value,
-                    ConversationStatus.CLOSED_REFUSED.value,
-                    ConversationStatus.ACTION_PENDING.value,
-                }
-            ):
+            if conversation.human_owner_id is not None or conversation.status in {
+                ConversationStatus.HUMAN_QUEUE.value,
+                ConversationStatus.HUMAN_ACTIVE.value,
+                ConversationStatus.OPTED_OUT.value,
+                ConversationStatus.RESOLVED.value,
+                ConversationStatus.CLOSED_REFUSED.value,
+                ConversationStatus.ACTION_PENDING.value,
+            }:
                 raise ActionIntentError("conversation is not eligible for automated reattempt")
 
             if conversation.status == ConversationStatus.AWAITING_CONFIRMATION.value:
@@ -258,17 +253,13 @@ class DurableEvaluationActionDispatcher:
             )
             if conversation is None:
                 raise ActionIntentError("trusted evaluation conversation was not found")
-            if (
-                conversation.human_owner_id is not None
-                or conversation.status
-                in {
-                    ConversationStatus.HUMAN_QUEUE.value,
-                    ConversationStatus.HUMAN_ACTIVE.value,
-                    ConversationStatus.OPTED_OUT.value,
-                    ConversationStatus.RESOLVED.value,
-                    ConversationStatus.CLOSED_REFUSED.value,
-                }
-            ):
+            if conversation.human_owner_id is not None or conversation.status in {
+                ConversationStatus.HUMAN_QUEUE.value,
+                ConversationStatus.HUMAN_ACTIVE.value,
+                ConversationStatus.OPTED_OUT.value,
+                ConversationStatus.RESOLVED.value,
+                ConversationStatus.CLOSED_REFUSED.value,
+            }:
                 raise ActionIntentError("conversation is not eligible for automated reattempt")
 
             # The proposal must already have been persisted before confirmation.
@@ -343,7 +334,9 @@ class DurableEvaluationActionDispatcher:
             or not isinstance(response_hash, str)
             or re.fullmatch(r"[0-9a-f]{64}", response_hash) is None
         ):
-            raise ActionIntentError("stored TMS acknowledgement does not match the intended reattempt")
+            raise ActionIntentError(
+                "stored TMS acknowledgement does not match the intended reattempt"
+            )
 
         return TmsWriteAcknowledgement(
             action_type=ActionType.REATTEMPT,

@@ -100,7 +100,11 @@ class FakeKeyDigester:
         raw_key: str,
     ) -> CustomerIdempotencyKey:
         scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
-        digest = hmac.new(b"fake-test-key-never-used-in-production", scope + b":" + raw_key.encode(), hashlib.sha256).digest()
+        digest = hmac.new(
+            b"fake-test-key-never-used-in-production",
+            scope + b":" + raw_key.encode(),
+            hashlib.sha256,
+        ).digest()
         return CustomerIdempotencyKey(key_version=1, key_digest=digest)
 
 
@@ -108,7 +112,9 @@ class FakePersistence:
     def __init__(self) -> None:
         self.accepted: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.stops: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
-        self.render_acks: list[tuple[CustomerSessionContext, object, str, int, bytes, str, datetime]] = []
+        self.render_acks: list[
+            tuple[CustomerSessionContext, object, str, int, bytes, str, datetime]
+        ] = []
 
     def accept_customer_message(
         self,
@@ -256,12 +262,17 @@ def test_non_stop_message_uses_customer_scoped_idempotency_digest_and_request_ha
     assert persistence.stops == []
     command = persistence.accepted[0][1]
     assert command.operation_namespace == "customer-message"
-    assert command.key_digest == FakeKeyDigester().digest(
-        tenant_id=identity.tenant_id,
-        customer_reference_id=identity.customer_reference_id,
-        operation_namespace="customer-message",
-        raw_key="m" * 40,
-    ).key_digest
+    assert (
+        command.key_digest
+        == FakeKeyDigester()
+        .digest(
+            tenant_id=identity.tenant_id,
+            customer_reference_id=identity.customer_reference_id,
+            operation_namespace="customer-message",
+            raw_key="m" * 40,
+        )
+        .key_digest
+    )
 
 
 def test_render_ack_has_distinct_namespace_keyed_to_session_and_message(

@@ -89,8 +89,7 @@ class CustomerHmacKeyMaterial:
 class CustomerMessageHmacKeyResolver(Protocol):
     """Resolve the active dedicated key; never return credentials from a browser."""
 
-    def current_key(self) -> CustomerHmacKeyMaterial:
-        ...
+    def current_key(self) -> CustomerHmacKeyMaterial: ...
 
 
 class VersionedCustomerMessageKeyDigester:
@@ -123,7 +122,11 @@ class VersionedCustomerMessageKeyDigester:
         material = self._resolver.current_key()
         if not isinstance(material, CustomerHmacKeyMaterial):
             raise ValueError("customer idempotency key material is invalid")
-        if material.key_version < 1 or not isinstance(material.secret, bytes) or len(material.secret) < 32:
+        if (
+            material.key_version < 1
+            or not isinstance(material.secret, bytes)
+            or len(material.secret) < 32
+        ):
             raise ValueError("customer idempotency key material is invalid")
         canonical_scope = json.dumps(
             {
@@ -155,8 +158,7 @@ class CustomerMessageKeyDigester(Protocol):
         customer_reference_id: UUID,
         operation_namespace: str,
         raw_key: str,
-    ) -> CustomerIdempotencyKey:
-        ...
+    ) -> CustomerIdempotencyKey: ...
 
 
 @dataclass(frozen=True, slots=True)
