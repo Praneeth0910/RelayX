@@ -766,3 +766,95 @@ def test_customer_action_insert_requires_matching_hmac_and_payload_key_versions(
         with pytest.raises(IntegrityError):
             db.flush()
         db.rollback()
+
+
+def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = Message(
+            id=message_id,
+            tenant_id=scenario.tenant_id,
+            conversation_id=scenario.conversation_id,
+            direction="OUTBOUND",
+            channel="RELAYX_WEB_CHAT",
+            body_redacted="Your delivery update is ready.",
+            pii_scrubbed=True,
+            display_state="QUEUED",
+            created_at=scenario.now,
+        )
+        db.add(message)
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=uuid4(),
+                tenant_id=scenario.tenant_id,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"customer-chat-outbound:{message_id}",
+                payload_reference={},
+                status="PUBLISHED",
+                available_at=scenario.now,
+                published_at=scenario.now,
+            )
+        )
+        db.flush()
+        message.display_state = "AVAILABLE"
+        message.available_at = scenario.now
+
+    idempotency_key = f"render-ack-rotation-{uuid4()}"
+    original_request_id = f"render-ack-before-rotation-{uuid4()}"
+    first = scenario.runtime.chat_service.acknowledge_rendered_message(
+        context=scenario.context,
+        message_id=message_id,
+        idempotency_key=idempotency_key,
+        request_id=original_request_id,
+        now=scenario.now + timedelta(seconds=1),
+    )
+    rotated_runtime = build_customer_chat_runtime(
+        postgres_engine,
+        keys=deterministic_customer_chat_key_providers(
+            message_keys={
+                1: b"test-message-hmac-key-000000000000",
+                2: b"test-message-hmac-key-v2-000000000000",
+            },
+            message_current_version=2,
+        ),
+    )
+    replay = rotated_runtime.chat_service.acknowledge_rendered_message(
+        context=scenario.context,
+        message_id=message_id,
+        idempotency_key=idempotency_key,
+        request_id=f"render-ack-after-rotation-{uuid4()}",
+        now=scenario.now + timedelta(seconds=2),
+    )
+
+    assert first.status == "DISPLAYED"
+    assert replay.status == "DISPLAYED"
+    assert replay.request_id == original_request_id
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        ack = db.scalar(
+            select(CustomerRenderAckIdempotency).where(
+                CustomerRenderAckIdempotency.message_id == message_id
+            )
+        )
+        stored_message = db.get(Message, message_id)
+        assert ack is not None
+        assert ack.key_version == 1
+        assert ack.message_id == message_id
+        assert stored_message is not None
+        assert stored_message.display_state == "DISPLAYED"
+
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        rotated_runtime.chat_service.acknowledge_rendered_message(
+            context=scenario.context,
+            message_id=uuid4(),
+            idempotency_key=idempotency_key,
+            request_id=f"render-ack-wrong-message-{uuid4()}",
+            now=scenario.now + timedelta(seconds=3),
+        )
+    assert conflict.value.code == "IDEMPOTENCY_KEY_CONFLICT"
