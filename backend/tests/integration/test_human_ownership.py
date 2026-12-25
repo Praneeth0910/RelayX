@@ -23,7 +23,9 @@ from app.db.models import (
     AuditEvent,
     Brand,
     Conversation,
+    ConversationOutcome,
     HumanIntervention,
+    Message,
     NdrEvent,
     OperatorRequestIdempotency,
     OutboxEvent,
@@ -50,7 +52,7 @@ from app.services.conversations.human_ownership import (
 )
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -280,7 +282,12 @@ def test_takeover_persists_conversation_intervention_and_audit_atomically(
         assert interventions[0].reason == "CUSTOMER_REQUEST"
         assert len(audit_events) == 1
         assert audit_events[0].actor_id == "operator-a"
+        assert audit_events[0].before_redacted["human_owner_present"] is False
+        assert audit_events[0].after_redacted["human_owner_present"] is True
         assert audit_events[0].after_redacted["intervention_id"] == str(interventions[0].id)
+        assert "operator-a" not in repr(
+            (audit_events[0].before_redacted, audit_events[0].after_redacted)
+        )
 
 
 def test_two_concurrent_operators_cannot_both_claim_one_conversation(
@@ -405,8 +412,10 @@ def test_operator_release_updates_intervention_and_audit_atomically(
         assert intervention.resolved_at is not None
         assert intervention.resolved_at == result.released_at
         assert audit is not None
-        assert audit.before_redacted["human_owner_ref"] == "operator-a"
+        assert audit.actor_id == "operator-a"
+        assert audit.before_redacted["human_owner_present"] is True
         assert audit.after_redacted["human_owner_present"] is False
+        assert "operator-a" not in repr((audit.before_redacted, audit.after_redacted))
 
 
 def test_release_is_owner_only(postgres_engine: Engine) -> None:
@@ -1117,3 +1126,408 @@ def test_invalid_route_values_are_not_echoed_in_validation_errors(
     assert response.json()["error"]["code"] == "POLICY_VALIDATION_FAILED"
     assert invalid_reason not in response.text
     assert invalid_extra not in response.text
+
+
+def _operator_detail_principal(
+    tenant_id: UUID,
+    *,
+    subject: str = "operator-detail-subject-secret",
+    permissions: frozenset[OperatorPermission] | None = None,
+) -> OperatorPrincipal:
+    return OperatorPrincipal(
+        tenant_id=tenant_id,
+        subject=subject,
+        permissions=permissions or frozenset({OperatorPermission.CONVERSATION_READ}),
+        expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+        issuer="https://identity.example.test",
+    )
+
+
+def test_operator_conversation_detail_uses_same_404_for_missing_and_foreign_tenant(
+    postgres_engine: Engine,
+) -> None:
+    own = _seed_scenario(postgres_engine)
+    foreign = _seed_scenario(postgres_engine)
+    principal = _operator_detail_principal(own.tenant_id)
+
+    with TestClient(_operator_route_app(principal)) as client:
+        missing = client.get(f"/api/v1/ops/conversations/{uuid4()}")
+        foreign_response = client.get(f"/api/v1/ops/conversations/{foreign.conversation_id}")
+
+    assert missing.status_code == foreign_response.status_code == 404
+    assert missing.json() == foreign_response.json()
+    assert missing.json() == {"detail": "Conversation not found."}
+
+
+def test_operator_conversation_detail_requires_conversation_read_permission(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    principal = _operator_detail_principal(
+        scenario.tenant_id,
+        permissions=frozenset({OperatorPermission.BRAND_READ}),
+    )
+
+    with TestClient(_operator_route_app(principal)) as client:
+        response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Operator permission denied"
+
+
+def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.HUMAN_ACTIVE.value,
+        owner_id="operator-detail-subject-secret",
+        active_intervention=True,
+    )
+    principal = _operator_detail_principal(scenario.tenant_id)
+    occurred_at = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
+
+    with Session(postgres_engine, expire_on_commit=False) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        conversation = session.scalar(
+            select(Conversation).where(
+                Conversation.id == scenario.conversation_id,
+                Conversation.tenant_id == scenario.tenant_id,
+            )
+        )
+        shipment = session.scalar(
+            select(Shipment).where(
+                Shipment.id == scenario.shipment_id,
+                Shipment.tenant_id == scenario.tenant_id,
+            )
+        )
+        assert conversation is not None
+        assert shipment is not None
+        conversation.language = "ta"
+        conversation.script = "TAMIL"
+        conversation.last_message_at = occurred_at
+        shipment.payment_mode = "COD"
+        shipment.tms_status = "NDR"
+        shipment.last_tms_sync_at = occurred_at
+
+        session.add_all(
+            [
+                Message(
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    direction="INBOUND",
+                    channel="WHATSAPP",
+                    body_redacted="Safe redacted transcript text" + ("x" * 5_000),
+                    body_ciphertext=b"MESSAGE_CIPHERTEXT_SECRET",
+                    language="ta",
+                    provider_message_id="PROVIDER_MESSAGE_ID_SECRET",
+                    pii_scrubbed=True,
+                    created_at=occurred_at,
+                ),
+                Message(
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    direction="OUTBOUND",
+                    channel="WHATSAPP",
+                    body_redacted="UNSCRUBBED_BODY_SHOULD_NOT_RENDER",
+                    body_ciphertext=b"SECOND_MESSAGE_CIPHERTEXT_SECRET",
+                    language="ta",
+                    provider_message_id="SECOND_PROVIDER_MESSAGE_ID_SECRET",
+                    pii_scrubbed=False,
+                    created_at=occurred_at.replace(microsecond=1),
+                ),
+                ConversationOutcome(
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    action_type=ActionType.REATTEMPT.value,
+                    structured_payload_redacted={
+                        "date": "2026-12-26",
+                        "slot": "afternoon",
+                        "phone": "PHONE_SECRET_9876543210",
+                        "address": "ADDRESS_SECRET_PRIVATE_LOCATION",
+                        "raw_model_output": "RAW_MODEL_OUTPUT_SECRET",
+                        "nested": {"customer_token": "NESTED_SECRET"},
+                    },
+                    confidence=0.91,
+                    validation_status="VALIDATED",
+                    created_at=occurred_at,
+                ),
+            ]
+        )
+        session.flush()
+        action = _add_action(
+            session,
+            scenario,
+            status=ActionStatus.UNKNOWN_OUTCOME.value,
+        )
+        action.last_error_class = "PROVIDER_CORRELATION_UNAVAILABLE"
+        action.confirmed_at = occurred_at
+        accepted_action = _add_action(
+            session,
+            scenario,
+            status=ActionStatus.ACCEPTED.value,
+        )
+        accepted_action.confirmed_at = occurred_at
+
+    with TestClient(_operator_route_app(principal)) as client:
+        response = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_limit": 10},
+        )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    conversation = payload["conversation"]
+    assert conversation["status"] == ConversationStatus.HUMAN_ACTIVE.value
+    assert conversation["language"] == "ta"
+    assert conversation["script"] == "TAMIL"
+    assert conversation["human_owner"] == {"operator_ref": "current_operator"}
+    assert conversation["intervention_status"] == "ACTIVE"
+    assert "operator-detail-subject-secret" not in response.text
+
+    shipment = payload["shipment"]
+    assert shipment["masked_awb"] is None
+    assert shipment["awb_display_state"] == "UNAVAILABLE"
+    assert shipment["tms_status"] == "NDR"
+    assert shipment["tms_status_state"] == "LAST_RECORDED_SNAPSHOT"
+    assert shipment["tms_status_as_of"] == occurred_at.isoformat().replace("+00:00", "Z")
+    assert shipment["payment_mode"] == "COD"
+
+    assert payload["ndr"]["reason_code"] == "CUSTOMER_UNAVAILABLE"
+    assert payload["ndr"]["attempt_no"] == 1
+    assert payload["ndr"]["courier_remark_redacted"] is None
+
+    messages = payload["messages"]["items"]
+    assert len(messages) == 2
+    safe_prefix = "Safe redacted transcript text"
+    assert messages[0]["text"] == safe_prefix + ("x" * (4_000 - len(safe_prefix)))
+    assert messages[0]["text_truncated"] is True
+    assert messages[0]["redaction_state"] == "PII_SCRUBBED"
+    assert messages[0]["processing_state"] == "UNAVAILABLE"
+    assert messages[1]["text"] is None
+    assert messages[1]["redaction_state"] == "SCRUB_NOT_CONFIRMED"
+
+    outcome = payload["latest_outcome"]
+    assert outcome["action_type"] == ActionType.REATTEMPT.value
+    assert outcome["validation_status"] == "VALIDATED"
+    assert outcome["confidence"] == 0.91
+    assert outcome["fields"] == {"date": "2026-12-26", "slot": "afternoon"}
+
+    assert len(payload["actions"]) == 2
+    action_read = next(
+        item for item in payload["actions"] if item["status"] == ActionStatus.UNKNOWN_OUTCOME.value
+    )
+    assert action_read["type"] == ActionType.REATTEMPT.value
+    assert action_read["accepted_at"] is None
+    assert action_read["reason_code"] == "PROVIDER_CORRELATION_UNAVAILABLE"
+    accepted_action_read = next(
+        item for item in payload["actions"] if item["status"] == ActionStatus.ACCEPTED.value
+    )
+    assert accepted_action_read["accepted_at"] == occurred_at.isoformat().replace("+00:00", "Z")
+    assert payload["conversation"]["status"] != action_read["status"]
+
+    for secret in (
+        "MESSAGE_CIPHERTEXT_SECRET",
+        "SECOND_MESSAGE_CIPHERTEXT_SECRET",
+        "UNSCRUBBED_BODY_SHOULD_NOT_RENDER",
+        "PROVIDER_MESSAGE_ID_SECRET",
+        "SECOND_PROVIDER_MESSAGE_ID_SECRET",
+        "PHONE_SECRET_9876543210",
+        "ADDRESS_SECRET_PRIVATE_LOCATION",
+        "RAW_MODEL_OUTPUT_SECRET",
+        "NESTED_SECRET",
+        "MESSAGE_CIPHERTEXT_SECRET",
+        "encrypted-awb-human-ownership-fixture",
+        "encrypted-canonical-action-fixture",
+        "human-ownership-action-",
+        "synthetic-operator",
+        "operator-detail-subject-secret",
+    ):
+        assert secret not in response.text
+
+
+def test_operator_conversation_detail_paginates_messages_stably_by_created_at_and_id(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    principal = _operator_detail_principal(scenario.tenant_id)
+    tied_timestamp = datetime(2026, 12, 25, 11, 0, tzinfo=UTC)
+    first_message_uuid = uuid4().int
+    message_ids = [UUID(int=first_message_uuid + offset) for offset in range(5)]
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add_all(
+            [
+                Message(
+                    id=message_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    direction="INBOUND",
+                    channel="WHATSAPP",
+                    body_redacted=f"page-safe-{index}",
+                    body_ciphertext=b"pagination-ciphertext",
+                    language="en",
+                    pii_scrubbed=True,
+                    created_at=tied_timestamp,
+                )
+                for index, message_id in enumerate(message_ids, start=1)
+            ]
+        )
+
+    with TestClient(_operator_route_app(principal)) as client:
+        first = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_limit": 2},
+        )
+        assert first.status_code == 200, first.text
+        first_page = first.json()["messages"]
+        assert first_page["limit"] == 2
+        assert first_page["has_more"] is True
+        assert [UUID(item["id"]) for item in first_page["items"]] == message_ids[3:5]
+
+        second = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={
+                "message_limit": 2,
+                "message_cursor": first_page["next_cursor"],
+            },
+        )
+        assert second.status_code == 200, second.text
+        second_page = second.json()["messages"]
+        assert second_page["has_more"] is True
+        assert [UUID(item["id"]) for item in second_page["items"]] == message_ids[1:3]
+
+        third = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={
+                "message_limit": 2,
+                "message_cursor": second_page["next_cursor"],
+            },
+        )
+        assert third.status_code == 200, third.text
+        third_page = third.json()["messages"]
+        assert third_page["has_more"] is False
+        assert third_page["next_cursor"] is None
+        assert [UUID(item["id"]) for item in third_page["items"]] == message_ids[:1]
+
+        malformed = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_cursor": "not-a-valid-cursor!"},
+        )
+        wrong_scope_cursor = operations_routes._encode_detail_message_cursor(
+            scenario.tenant_id,
+            uuid4(),
+            tied_timestamp,
+            uuid4(),
+        )
+        wrong_scope = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_cursor": wrong_scope_cursor},
+        )
+        wrong_tenant_cursor = operations_routes._encode_detail_message_cursor(
+            uuid4(),
+            scenario.conversation_id,
+            tied_timestamp,
+            uuid4(),
+        )
+        wrong_tenant = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_cursor": wrong_tenant_cursor},
+        )
+        invalid_low_limit = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_limit": 0},
+        )
+        invalid_high_limit = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}",
+            params={"message_limit": 101},
+        )
+
+    assert malformed.status_code == 400
+    assert "not-a-valid-cursor" not in malformed.text
+    assert wrong_scope.status_code == 400
+    assert wrong_tenant.status_code == 400
+    assert invalid_low_limit.status_code == 422
+    assert invalid_high_limit.status_code == 422
+
+
+def test_operator_conversation_detail_handles_empty_related_data_and_is_read_only(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    principal = _operator_detail_principal(scenario.tenant_id)
+    app = _operator_route_app(principal)
+    statements: list[str] = []
+
+    def capture_sql(
+        connection: object,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", capture_sql)
+    try:
+        with TestClient(app) as client:
+            response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", capture_sql)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["messages"]["items"] == []
+    assert payload["messages"]["has_more"] is False
+    assert payload["messages"]["next_cursor"] is None
+    assert payload["latest_outcome"] is None
+    assert payload["actions"] == []
+    assert payload["actions_truncated"] is False
+    assert payload["conversation"]["human_owner"] is None
+    assert payload["conversation"]["intervention_status"] is None
+    assert payload["request_id"]
+
+    executed_sql = "\n".join(statements).lower()
+    for forbidden_column in (
+        "body_ciphertext",
+        "awb_ciphertext",
+        "awb_lookup_hmac",
+        "payload_ciphertext",
+        "payload_key_ref",
+        "idempotency_key",
+        "provider_message_id",
+        "tms_response_redacted",
+    ):
+        assert forbidden_column not in executed_sql
+    for statement in statements:
+        normalized = statement.lstrip().upper()
+        assert not normalized.startswith(("INSERT", "UPDATE", "DELETE", "MERGE"))
+
+
+def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads() -> None:
+    created_at = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    conversation_id = uuid4()
+    message_id = uuid4()
+    tenant_id = uuid4()
+    encoded = operations_routes._encode_detail_message_cursor(
+        tenant_id,
+        conversation_id,
+        created_at,
+        message_id,
+    )
+    decoded_time, decoded_id = operations_routes._decode_detail_message_cursor(
+        encoded,
+        tenant_id,
+        conversation_id,
+    )
+
+    assert decoded_time == created_at
+    assert decoded_id == message_id
+    with pytest.raises(ValueError):
+        operations_routes._decode_detail_message_cursor(
+            encoded + "=",
+            tenant_id,
+            conversation_id,
+        )

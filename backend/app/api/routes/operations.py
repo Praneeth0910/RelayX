@@ -1,10 +1,15 @@
 """Tenant-scoped operator operations endpoints."""
 
+import base64
+import binascii
+import json
+import re
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.operator_auth import (
@@ -22,11 +27,29 @@ from app.core.operator_idempotency import (
     begin_operator_idempotency,
     complete_operator_idempotency,
 )
-from app.db.models import Brand, Conversation, HumanIntervention
+from app.db.models import (
+    Action,
+    Brand,
+    Conversation,
+    ConversationOutcome,
+    HumanIntervention,
+    Message,
+    NdrEvent,
+    Shipment,
+)
 from app.db.session import get_operator_session
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.schemas import (
     OperatorBrandListResponse,
     OperatorBrandResponse,
+    OperatorConversationDetailActionRead,
+    OperatorConversationDetailConversationRead,
+    OperatorConversationDetailMessagePage,
+    OperatorConversationDetailMessageRead,
+    OperatorConversationDetailNdrRead,
+    OperatorConversationDetailOutcomeRead,
+    OperatorConversationDetailResponse,
+    OperatorConversationDetailShipmentRead,
     OperatorConversationOwnershipResponse,
     OperatorHumanOwnerRef,
     OperatorOwnershipConversationRead,
@@ -47,6 +70,7 @@ from app.services.conversations.human_ownership import (
 
 router = APIRouter(prefix="/api/v1/ops", tags=["operations"])
 _require_brand_read = require_operator_permission(OperatorPermission.BRAND_READ)
+_require_conversation_read = require_operator_permission(OperatorPermission.CONVERSATION_READ)
 _require_takeover = require_operator_permission(OperatorPermission.CONVERSATION_TAKEOVER)
 _require_release = require_operator_permission(OperatorPermission.CONVERSATION_RELEASE)
 
@@ -363,6 +387,457 @@ def get_brand(
         )
     return OperatorBrandResponse(
         brand=brand,
+        request_id=request.state.request_id,
+    )
+
+
+_DETAIL_CURSOR_MAX_LENGTH = 512
+_DETAIL_MESSAGE_TEXT_MAX_LENGTH = 4_000
+_DETAIL_MAX_ACTIONS = 25
+_DETAIL_CODE_PATTERN = re.compile(r"^[A-Z0-9_]{1,80}$")
+_DETAIL_VALIDATION_PATTERN = re.compile(r"^[A-Z0-9_]{1,40}$")
+_DETAIL_REATTEMPT_SLOTS = frozenset({"morning", "afternoon", "evening"})
+_DETAIL_SUPPORTED_LANGUAGES = frozenset({"en", "hi", "hinglish", "ta"})
+_DETAIL_SUPPORTED_SCRIPTS = frozenset({"LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"})
+_DETAIL_SUPPORTED_CHANNELS = frozenset({"WHATSAPP", "SMS", "WEB", "WEB_CHAT", "SYSTEM"})
+_DETAIL_ACTION_REASON_CODES = frozenset(
+    {
+        "TmsWriteRejected",
+        "ProviderOutcomeUnknown",
+        "PROVIDER_CORRELATION_UNAVAILABLE",
+        "MISSING_DISPATCH_EVIDENCE",
+        "DISPATCH_BLOCKED_OR_PREPARATION_FAILED",
+        "EXPIRED_LEASE_RESULT_UNRESOLVED",
+        "EXPIRED_LEASE_WITHOUT_RESULT",
+        "ACTION_VERSION_CHANGED_DURING_DISPATCH",
+    }
+)
+
+
+def _encode_detail_message_cursor(
+    tenant_id: UUID,
+    conversation_id: UUID,
+    created_at: datetime,
+    message_id: UUID,
+) -> str:
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        raise ValueError("message cursor timestamps must be timezone-aware")
+    payload = {
+        "v": 1,
+        "tenant_id": str(tenant_id),
+        "conversation_id": str(conversation_id),
+        "sort": "created_at_desc_id_desc",
+        "created_at": created_at.isoformat(timespec="microseconds"),
+        "message_id": str(message_id),
+    }
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii")
+    )
+    return encoded.decode("ascii").rstrip("=")
+
+
+def _decode_detail_message_cursor(
+    cursor: str,
+    tenant_id: UUID,
+    conversation_id: UUID,
+) -> tuple[datetime, UUID]:
+    if not cursor or len(cursor) > _DETAIL_CURSOR_MAX_LENGTH:
+        raise ValueError("invalid cursor length")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", cursor) is None:
+        raise ValueError("invalid cursor encoding")
+    try:
+        decoded = base64.b64decode(
+            cursor + ("=" * (-len(cursor) % 4)),
+            altchars=b"-_",
+            validate=True,
+        )
+        if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != cursor:
+            raise ValueError("non-canonical cursor encoding")
+        payload = json.loads(decoded.decode("ascii"))
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid cursor payload") from exc
+    if not isinstance(payload, dict) or set(payload) != {
+        "v",
+        "tenant_id",
+        "conversation_id",
+        "sort",
+        "created_at",
+        "message_id",
+    }:
+        raise ValueError("invalid cursor fields")
+    if (
+        type(payload["v"]) is not int
+        or payload["v"] != 1
+        or payload["tenant_id"] != str(tenant_id)
+        or payload["conversation_id"] != str(conversation_id)
+        or payload["sort"] != "created_at_desc_id_desc"
+    ):
+        raise ValueError("cursor scope mismatch")
+    if not isinstance(payload["created_at"], str) or not isinstance(payload["message_id"], str):
+        raise ValueError("invalid cursor values")
+    try:
+        created_at = datetime.fromisoformat(payload["created_at"])
+        message_id = UUID(payload["message_id"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid cursor values") from exc
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        raise ValueError("cursor timestamp must include a timezone")
+    if str(message_id) != payload["message_id"]:
+        raise ValueError("cursor UUID is not canonical")
+    return created_at, message_id
+
+
+def _safe_detail_code(value: object, *, max_length: int = 80) -> str | None:
+    if not isinstance(value, str) or len(value) > max_length:
+        return None
+    return value if _DETAIL_CODE_PATTERN.fullmatch(value) else None
+
+
+def _safe_detail_language(value: object) -> str | None:
+    return value if isinstance(value, str) and value in _DETAIL_SUPPORTED_LANGUAGES else None
+
+
+def _safe_detail_script(value: object) -> str | None:
+    return value if isinstance(value, str) and value in _DETAIL_SUPPORTED_SCRIPTS else None
+
+
+def _safe_detail_channel(value: object) -> str:
+    if not isinstance(value, str):
+        return "UNAVAILABLE"
+    normalized = value.upper()
+    return normalized if normalized in _DETAIL_SUPPORTED_CHANNELS else "UNAVAILABLE"
+
+
+def _safe_detail_outcome_fields(
+    action_type: ActionType,
+    outcome_date: object,
+    outcome_slot: object,
+) -> dict[str, str]:
+    """Expose only the contract-approved, low-risk reattempt fields."""
+
+    if action_type is not ActionType.REATTEMPT:
+        return {}
+    fields: dict[str, str] = {}
+    if isinstance(outcome_date, str):
+        try:
+            parsed_date = date.fromisoformat(outcome_date)
+        except ValueError:
+            parsed_date = None
+        if parsed_date is not None and parsed_date.isoformat() == outcome_date:
+            fields["date"] = outcome_date
+    if isinstance(outcome_slot, str) and outcome_slot in _DETAIL_REATTEMPT_SLOTS:
+        fields["slot"] = outcome_slot
+    return fields
+
+
+def _detail_message_read(row: object) -> OperatorConversationDetailMessageRead:
+    redacted_body = row.safe_body_redacted
+    if not row.pii_scrubbed:
+        text_value = None
+        redaction_state = "SCRUB_NOT_CONFIRMED"
+    elif redacted_body is None:
+        text_value = None
+        redaction_state = "BODY_UNAVAILABLE"
+    else:
+        text_value = redacted_body[:_DETAIL_MESSAGE_TEXT_MAX_LENGTH]
+        redaction_state = "PII_SCRUBBED"
+    return OperatorConversationDetailMessageRead(
+        id=row.id,
+        direction=row.direction,
+        channel=_safe_detail_channel(row.channel),
+        text=text_value,
+        redaction_state=redaction_state,
+        text_truncated=(
+            redaction_state == "PII_SCRUBBED"
+            and len(redacted_body) > _DETAIL_MESSAGE_TEXT_MAX_LENGTH
+        ),
+        language=_safe_detail_language(row.language),
+        processing_state="UNAVAILABLE",
+        created_at=row.created_at,
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=OperatorConversationDetailResponse,
+    responses={
+        400: {"description": "Malformed message cursor"},
+        403: {"description": "Operator lacks conversation:read"},
+        404: {"description": "Conversation not found"},
+    },
+)
+def get_operator_conversation_detail(
+    conversation_id: UUID,
+    request: Request,
+    message_limit: int = Query(default=50, ge=1, le=100),
+    message_cursor: str | None = Query(default=None, max_length=_DETAIL_CURSOR_MAX_LENGTH),
+    principal: OperatorPrincipal = Depends(_require_conversation_read),
+    session: Session = Depends(get_operator_session),
+) -> OperatorConversationDetailResponse:
+    """Return a bounded, redacted operator detail view within the verified tenant."""
+
+    cursor_values: tuple[datetime, UUID] | None = None
+    if message_cursor is not None:
+        try:
+            cursor_values = _decode_detail_message_cursor(
+                message_cursor, principal.tenant_id, conversation_id
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid message cursor.",
+            ) from exc
+
+    conversation_row = session.execute(
+        select(
+            Conversation.id,
+            Conversation.shipment_id,
+            Conversation.ndr_event_id,
+            Conversation.status,
+            Conversation.language,
+            Conversation.script,
+            Conversation.started_at,
+            Conversation.last_message_at,
+            Conversation.closed_at,
+            Conversation.reminder_count,
+            Conversation.updated_at,
+            case(
+                (Conversation.human_owner_id.is_(None), None),
+                (Conversation.human_owner_id == principal.subject, "current_operator"),
+                else_="assigned_operator",
+            ).label("operator_ref"),
+        ).where(
+            Conversation.id == conversation_id,
+            Conversation.tenant_id == principal.tenant_id,
+        )
+    ).one_or_none()
+    if conversation_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+
+    shipment_row = session.execute(
+        select(
+            Shipment.tms_status,
+            Shipment.last_tms_sync_at,
+            Shipment.payment_mode,
+        ).where(
+            Shipment.id == conversation_row.shipment_id,
+            Shipment.tenant_id == principal.tenant_id,
+        )
+    ).one_or_none()
+    ndr_row = session.execute(
+        select(
+            NdrEvent.reason_code,
+            NdrEvent.attempt_no,
+            NdrEvent.attempted_at,
+            NdrEvent.occurred_at,
+        ).where(
+            NdrEvent.id == conversation_row.ndr_event_id,
+            NdrEvent.tenant_id == principal.tenant_id,
+        )
+    ).one_or_none()
+    if shipment_row is None or ndr_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+
+    intervention_status = session.scalar(
+        select(HumanIntervention.status)
+        .where(
+            HumanIntervention.tenant_id == principal.tenant_id,
+            HumanIntervention.conversation_id == conversation_id,
+        )
+        .order_by(HumanIntervention.created_at.desc(), HumanIntervention.id.desc())
+        .limit(1)
+    )
+    if intervention_status not in {"ACTIVE", "RELEASED"}:
+        intervention_status = None
+
+    outcome_row = session.execute(
+        select(
+            ConversationOutcome.action_type,
+            ConversationOutcome.validation_status,
+            ConversationOutcome.confidence,
+            ConversationOutcome.structured_payload_redacted["date"]
+            .as_string()
+            .label("outcome_date"),
+            ConversationOutcome.structured_payload_redacted["slot"]
+            .as_string()
+            .label("outcome_slot"),
+        )
+        .where(
+            ConversationOutcome.tenant_id == principal.tenant_id,
+            ConversationOutcome.conversation_id == conversation_id,
+        )
+        .order_by(ConversationOutcome.created_at.desc(), ConversationOutcome.id.desc())
+        .limit(1)
+    ).one_or_none()
+
+    action_rows = session.execute(
+        select(
+            Action.id,
+            Action.action_type,
+            Action.status,
+            Action.confirmed_at,
+            case(
+                (Action.last_error_class.in_(_DETAIL_ACTION_REASON_CODES), Action.last_error_class),
+                else_=None,
+            ).label("safe_reason_code"),
+        )
+        .where(
+            Action.tenant_id == principal.tenant_id,
+            Action.conversation_id == conversation_id,
+        )
+        .order_by(Action.created_at.desc(), Action.id.desc())
+        .limit(_DETAIL_MAX_ACTIONS + 1)
+    ).all()
+    actions_truncated = len(action_rows) > _DETAIL_MAX_ACTIONS
+    action_reads = [
+        OperatorConversationDetailActionRead(
+            id=row.id,
+            type=ActionType(row.action_type),
+            status=ActionStatus(row.status),
+            accepted_at=(
+                row.confirmed_at
+                if row.status == ActionStatus.ACCEPTED.value and row.confirmed_at is not None
+                else None
+            ),
+            reason_code=row.safe_reason_code,
+        )
+        for row in action_rows[:_DETAIL_MAX_ACTIONS]
+    ]
+
+    message_statement = select(
+        Message.id,
+        Message.direction,
+        Message.channel,
+        case(
+            (Message.pii_scrubbed.is_(True), Message.body_redacted),
+            else_=None,
+        ).label("safe_body_redacted"),
+        Message.pii_scrubbed,
+        Message.language,
+        Message.created_at,
+    ).where(
+        Message.tenant_id == principal.tenant_id,
+        Message.conversation_id == conversation_id,
+    )
+    if cursor_values is not None:
+        cursor_created_at, cursor_message_id = cursor_values
+        message_statement = message_statement.where(
+            or_(
+                Message.created_at < cursor_created_at,
+                and_(
+                    Message.created_at == cursor_created_at,
+                    Message.id < cursor_message_id,
+                ),
+            )
+        )
+    message_rows = session.execute(
+        message_statement.order_by(Message.created_at.desc(), Message.id.desc()).limit(
+            message_limit + 1
+        )
+    ).all()
+    has_more_messages = len(message_rows) > message_limit
+    page_rows = message_rows[:message_limit]
+    next_cursor = (
+        _encode_detail_message_cursor(
+            principal.tenant_id,
+            conversation_id,
+            page_rows[-1].created_at,
+            page_rows[-1].id,
+        )
+        if has_more_messages and page_rows
+        else None
+    )
+    message_page = OperatorConversationDetailMessagePage(
+        items=[_detail_message_read(row) for row in reversed(page_rows)],
+        limit=message_limit,
+        next_cursor=next_cursor,
+        has_more=has_more_messages,
+    )
+
+    latest_outcome = None
+    if outcome_row is not None:
+        try:
+            action_type = ActionType(outcome_row.action_type)
+        except ValueError:
+            action_type = None
+        if action_type is not None:
+            validation_status = (
+                _safe_detail_code(
+                    outcome_row.validation_status,
+                    max_length=40,
+                )
+                or "UNAVAILABLE"
+            )
+            latest_outcome = OperatorConversationDetailOutcomeRead(
+                action_type=action_type,
+                validation_status=validation_status,
+                confidence=(
+                    float(outcome_row.confidence) if outcome_row.confidence is not None else None
+                ),
+                fields=_safe_detail_outcome_fields(
+                    action_type,
+                    outcome_row.outcome_date,
+                    outcome_row.outcome_slot,
+                ),
+            )
+
+    tms_status_as_of = shipment_row.last_tms_sync_at
+    tms_status = (
+        _safe_detail_code(shipment_row.tms_status) if tms_status_as_of is not None else None
+    )
+    payment_mode = (
+        shipment_row.payment_mode
+        if shipment_row.payment_mode in {"COD", "PREPAID", "PREPAID_PENDING"}
+        else None
+    )
+    ndr_reason_code = _safe_detail_code(ndr_row.reason_code) or "UNAVAILABLE"
+    human_owner = (
+        OperatorHumanOwnerRef(operator_ref=conversation_row.operator_ref)
+        if conversation_row.operator_ref in {"current_operator", "assigned_operator"}
+        else None
+    )
+
+    return OperatorConversationDetailResponse(
+        conversation=OperatorConversationDetailConversationRead(
+            id=conversation_row.id,
+            status=ConversationStatus(conversation_row.status),
+            language=_safe_detail_language(conversation_row.language),
+            script=_safe_detail_script(conversation_row.script),
+            started_at=conversation_row.started_at,
+            last_message_at=conversation_row.last_message_at,
+            closed_at=conversation_row.closed_at,
+            reminder_count=conversation_row.reminder_count,
+            updated_at=conversation_row.updated_at,
+            human_owner=human_owner,
+            intervention_status=intervention_status,
+        ),
+        shipment=OperatorConversationDetailShipmentRead(
+            masked_awb=None,
+            awb_display_state="UNAVAILABLE",
+            tms_status=tms_status,
+            tms_status_state=(
+                "LAST_RECORDED_SNAPSHOT" if tms_status is not None else "UNAVAILABLE"
+            ),
+            tms_status_as_of=tms_status_as_of if tms_status is not None else None,
+            payment_mode=payment_mode,
+        ),
+        ndr=OperatorConversationDetailNdrRead(
+            reason_code=ndr_reason_code,
+            attempt_no=ndr_row.attempt_no,
+            attempted_at=ndr_row.attempted_at,
+            occurred_at=ndr_row.occurred_at,
+            courier_remark_redacted=None,
+        ),
+        messages=message_page,
+        latest_outcome=latest_outcome,
+        actions=action_reads,
+        actions_truncated=actions_truncated,
         request_id=request.state.request_id,
     )
 
