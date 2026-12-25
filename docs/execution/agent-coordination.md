@@ -270,10 +270,10 @@ When blocked, write the exact question and the smallest required decision in the
 
 ## Current authorized parallel workstreams (2026-12-25)
 
-**Current accepted main:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8`.
+**Current accepted main:** `457f07234ebe63e95e77b6d7078786e2cb2acca9` (PR #86 merged).
 
 - **FORGE:** PR #68 detail-read API increment is complete/accepted. Provide the requested read-only API/service review in merged PR threads #72–#75. Do not begin further messaging, consent, provider, timeline or worker implementation until the relevant contracts and a bounded owner authorization exist.
-- **PIXEL:** M1 PR #53 is accepted. M2 operator conversation detail workspace remains owner-authorized and is the active implementation lane on `frontend/**`. The existing branch is stale (18 commits behind current main, zero ahead); merge current main normally and begin code. The lockfile is already present on main. Keep the workspace synthetic-only/disconnected with the persistent demo disclosure; no auth/API/live data/operational controls.
+- **PIXEL:** M1 PR #53 is accepted. M2 operator conversation detail workspace remains owner-authorized and is the active implementation lane on `frontend/**`. The existing branch is stale (32 commits behind current main, zero ahead); merge current main normally and begin code. The lockfile is already present on main. Keep the workspace synthetic-only/disconnected with the persistent demo disclosure; no auth/API/live data/operational controls.
 - **SENTINEL:** PR #69 tenant-read-isolation increment and PR #40 platform verifier are accepted. Review schema/RLS/auth/secret-custody implications in merged PR threads #72–#75; no new migration, runtime or deployment task is inferred.
 - **IDENTITY:** PR #72 proposal is merged but remains PROPOSED; resolve routed security/API/browser review findings and prepare the owner decision packet in the PR #72 discussion.
 - **MESSAGING:** PR #73 proposal is merged but remains PROPOSED; resolve routed persistence/API/consent review findings and cross-align with PR #74 in the PR #73 discussion.
