@@ -15,6 +15,13 @@ export interface ExchangeCustomerSessionResponse {
   request_id: string;
 }
 
+export interface CustomerSessionResponse {
+  conversation_id: string;
+  expires_at: string;
+  csrf_token: string;
+  request_id: string;
+}
+
 export class CustomerApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -87,6 +94,13 @@ export class CustomerApiClient {
     return this.request<ExchangeCustomerSessionResponse>("/api/v1/customer/session/exchange", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  }
+
+  /** Read the browser session and CSRF token without consuming or exposing the one-time link again. */
+  async getSession(): Promise<CustomerSessionResponse> {
+    return this.request<CustomerSessionResponse>("/api/v1/customer/session", {
+      method: "GET",
     });
   }
 
