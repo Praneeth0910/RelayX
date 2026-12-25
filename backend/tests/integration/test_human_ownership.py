@@ -649,6 +649,7 @@ def test_ownership_service_changes_roll_back_with_the_callers_transaction(
         assert intervention_count == 0
         assert audit_count == 0
 
+
 # ---------------------------------------------------------------------------
 # HTTP takeover/release integration: authentication, idempotency and replay
 # ---------------------------------------------------------------------------
