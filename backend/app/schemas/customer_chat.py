@@ -8,7 +8,7 @@ from uuid import UUID
 
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class CustomerSessionExchangeRequest(BaseModel):
@@ -90,7 +90,7 @@ class CustomerMessageView(BaseModel):
         Literal[
             "NOT_APPLICABLE",
             "QUEUED",
-            "CLAIMED",
+            "AVAILABLE",
             "DISPLAYED",
             "SUPPRESSED",
             "UNKNOWN_OUTCOME",
@@ -99,6 +99,15 @@ class CustomerMessageView(BaseModel):
         | None
     ) = None
     displayed_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_display_timestamp(self) -> "CustomerMessageView":
+        is_displayed = self.display_state == "DISPLAYED"
+        if is_displayed != (self.displayed_at is not None):
+            raise ValueError(
+                "displayed_at must be non-null if and only if display_state is DISPLAYED"
+            )
+        return self
 
 
 class CustomerPendingPrompt(BaseModel):

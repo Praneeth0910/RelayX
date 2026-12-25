@@ -10,6 +10,7 @@ from app.domain.conversation import SupportedLanguage
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
+    CustomerMessageView,
     CustomerRenderAckResponse,
 )
 from app.services.customer_chat import (
@@ -344,3 +345,45 @@ def test_customer_conversation_read_delegates_to_persistence(
     response = service.get_conversation(context=identity, request_id="read-1")
     assert response.request_id == "read-1"
     assert response.conversation.id
+
+
+def _customer_message_view(
+    *,
+    display_state: str,
+    displayed_at: datetime | None = None,
+) -> CustomerMessageView:
+    return CustomerMessageView(
+        id=uuid4(),
+        direction="OUTBOUND",
+        text="Your parcel is ready for a delivery reattempt.",
+        language=SupportedLanguage.ENGLISH,
+        created_at=datetime(2026, 12, 25, 9, 0, tzinfo=UTC),
+        display_state=display_state,
+        displayed_at=displayed_at,
+    )
+
+
+def test_customer_delivery_projection_uses_available_not_claimed() -> None:
+    available = _customer_message_view(display_state="AVAILABLE")
+    assert available.display_state == "AVAILABLE"
+    assert available.displayed_at is None
+
+    with pytest.raises(ValueError):
+        _customer_message_view(display_state="CLAIMED")
+
+
+def test_customer_displayed_state_requires_timestamp_and_only_displayed_has_timestamp() -> None:
+    displayed_at = datetime(2026, 12, 25, 9, 5, tzinfo=UTC)
+    displayed = _customer_message_view(
+        display_state="DISPLAYED",
+        displayed_at=displayed_at,
+    )
+    assert displayed.displayed_at == displayed_at
+
+    with pytest.raises(ValueError):
+        _customer_message_view(display_state="DISPLAYED")
+    with pytest.raises(ValueError):
+        _customer_message_view(
+            display_state="AVAILABLE",
+            displayed_at=displayed_at,
+        )
