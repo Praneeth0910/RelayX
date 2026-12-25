@@ -866,3 +866,82 @@ class OperatorRequestIdempotency(Base, UUIDPrimaryKey, CreatedAt):
     response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerAccessGrant(Base, UUIDPrimaryKey, CreatedAt):
+    """One-time customer access grant for web chat (OD-1)."""
+
+    __tablename__ = "customer_access_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id"],
+            ["conversations.tenant_id", "conversations.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("token_digest", name="uq_customer_access_grants_token_digest"),
+        CheckConstraint(
+            "octet_length(token_digest) = 32",
+            name="ck_customer_grants_token_digest_sha256",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'EXCHANGED', 'REVOKED', 'EXPIRED')",
+            name="ck_customer_grants_status_valid",
+        ),
+        CheckConstraint(
+            "ttl_seconds BETWEEN 60 AND 259200",
+            name="ck_customer_grants_ttl_bounded",
+        ),
+        CheckConstraint("expires_at > created_at", name="ck_customer_grants_expiry_after_creation"),
+        Index("ix_customer_grants_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    token_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    exchanged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
+    """HttpOnly cookie-backed customer web-chat session (OD-1, OD-3)."""
+
+    __tablename__ = "customer_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id"],
+            ["conversations.tenant_id", "conversations.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["grant_id"],
+            ["customer_access_grants.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("session_digest", name="uq_customer_sessions_session_digest"),
+        CheckConstraint(
+            "octet_length(session_digest) = 32",
+            name="ck_customer_sessions_digest_sha256",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'REVOKED', 'EXPIRED')",
+            name="ck_customer_sessions_status_valid",
+        ),
+        CheckConstraint(
+            "expires_at > created_at",
+            name="ck_customer_sessions_expiry_after_creation",
+        ),
+        Index("ix_customer_sessions_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    grant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    session_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+

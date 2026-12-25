@@ -30,6 +30,7 @@ from app.db.models import (
     OperatorRequestIdempotency,
     OutboxEvent,
     Shipment,
+    ShipmentTimelineEvent,
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
@@ -675,6 +676,19 @@ def _operator_route_principal(tenant_id: UUID) -> OperatorPrincipal:
                 OperatorPermission.CONVERSATION_RELEASE,
             }
         ),
+        expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+        issuer="https://identity.example.test",
+    )
+
+
+def _operator_timeline_principal(tenant_id: UUID, *, audit_read: bool) -> OperatorPrincipal:
+    permissions = {OperatorPermission.CONVERSATION_READ}
+    if audit_read:
+        permissions.add(OperatorPermission.AUDIT_READ)
+    return OperatorPrincipal(
+        tenant_id=tenant_id,
+        subject="synthetic-timeline-operator",
+        permissions=frozenset(permissions),
         expires_at=datetime(2027, 1, 1, tzinfo=UTC),
         issuer="https://identity.example.test",
     )
@@ -1531,3 +1545,129 @@ def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads
             tenant_id,
             conversation_id,
         )
+
+def test_operator_timeline_is_tenant_scoped_and_audit_requires_separate_permission(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    foreign_scenario = _seed_scenario(postgres_engine)
+    first_at = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
+    second_at = datetime(2026, 12, 25, 10, 5, tzinfo=UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add_all(
+            [
+                ShipmentTimelineEvent(
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=scenario.shipment_id,
+                    ndr_event_id=scenario.ndr_event_id,
+                    conversation_id=scenario.conversation_id,
+                    action_id=None,
+                    source="RELAYX",
+                    event_type="CUSTOMER_MESSAGE_DELIVERED",
+                    detail_redacted={"delivery_status": "DELIVERED"},
+                    occurred_at=first_at,
+                ),
+                ShipmentTimelineEvent(
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=scenario.shipment_id,
+                    ndr_event_id=scenario.ndr_event_id,
+                    conversation_id=scenario.conversation_id,
+                    action_id=None,
+                    source="TMS",
+                    event_type="REATTEMPT_ACCEPTED",
+                    detail_redacted={
+                        "action_type": "REATTEMPT",
+                        "action_status": "ACCEPTED",
+                        "provider_status": "REATTEMPT_SCHEDULED",
+                    },
+                    occurred_at=second_at,
+                ),
+                AuditEvent(
+                    tenant_id=scenario.tenant_id,
+                    actor_type="HUMAN",
+                    actor_id="must-not-be-exposed",
+                    entity_type="CONVERSATION",
+                    entity_id=scenario.conversation_id,
+                    event_type="CONVERSATION_STATUS_CHANGED",
+                    before_redacted={"status": "ACTIVE"},
+                    after_redacted={"status": "RESOLVED"},
+                ),
+            ]
+        )
+
+    normal_principal = _operator_timeline_principal(scenario.tenant_id, audit_read=False)
+    with TestClient(_operator_route_app(normal_principal)) as client:
+        normal = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/timeline",
+            params={"limit": 10},
+        )
+        first_page = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/timeline",
+            params={"limit": 1},
+        )
+        assert first_page.status_code == 200, first_page.text
+        cursor = first_page.json()["next_cursor"]
+        assert cursor is not None
+        second_page = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/timeline",
+            params={"limit": 1, "cursor": cursor},
+        )
+
+    assert normal.status_code == 200, normal.text
+    normal_payload = normal.json()
+    assert normal_payload["progress_status"] == "RECOVERY_SECURED"
+    assert normal_payload["progress_label"] == "Recovery secured"
+    assert len(normal_payload["items"]) == 2
+    assert all(item["source"] != "AUDIT" for item in normal_payload["items"])
+    assert all("must-not-be-exposed" not in repr(item) for item in normal_payload["items"])
+    assert first_page.json()["items"][0]["event_type"] == "REATTEMPT_ACCEPTED"
+    assert second_page.status_code == 200, second_page.text
+    assert second_page.json()["items"][0]["event_type"] == "CUSTOMER_MESSAGE_DELIVERED"
+
+    audit_principal = _operator_timeline_principal(scenario.tenant_id, audit_read=True)
+    with TestClient(_operator_route_app(audit_principal)) as client:
+        audited = client.get(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/timeline",
+            params={"limit": 10},
+        )
+        foreign = client.get(
+            f"/api/v1/ops/conversations/{foreign_scenario.conversation_id}/timeline",
+        )
+
+    assert audited.status_code == 200, audited.text
+    audit_items = audited.json()["items"]
+    assert len(audit_items) == 3
+    audit_item = next(item for item in audit_items if item["source"] == "AUDIT")
+    assert audit_item["details"] == {"before_status": "ACTIVE", "after_status": "RESOLVED"}
+    assert "must-not-be-exposed" not in repr(audit_items)
+    assert foreign.status_code == 404
+
+
+def test_operator_timeline_cursor_rejects_scope_mismatch() -> None:
+    occurred_at = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    tenant_id = uuid4()
+    conversation_id = uuid4()
+    event_id = uuid4()
+    encoded = operations_routes._encode_timeline_cursor(
+        tenant_id,
+        conversation_id,
+        occurred_at,
+        event_id,
+    )
+
+    decoded_time, decoded_id = operations_routes._decode_timeline_cursor(
+        encoded,
+        tenant_id,
+        conversation_id,
+    )
+    assert decoded_time == occurred_at
+    assert decoded_id == event_id
+
+    with pytest.raises(ValueError):
+        operations_routes._decode_timeline_cursor(
+            encoded,
+            tenant_id,
+            uuid4(),
+        )
+

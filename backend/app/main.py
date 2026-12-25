@@ -13,6 +13,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.routes.customer_chat import router as customer_chat_router
+from app.api.routes.evaluation import EvaluationSessionStore, router as evaluation_router
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
@@ -88,6 +90,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Return field-safe validation errors without echoing submitted values."""
 
         path = request.url.path
+        if path.startswith("/api/eval/"):
+            return JSONResponse(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                content={
+                    "error": {
+                        "code": "INVALID_EVALUATION_REQUEST",
+                        "message": "The evaluation request is invalid.",
+                        "retryable": False,
+                        "request_id": str(getattr(request.state, "request_id", "")),
+                    }
+                },
+            )
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
         )
@@ -131,8 +145,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     application.include_router(health_router)
+    # CustomerChatStore is an in-memory test fixture, never an application runtime.
+    if runtime_settings.app_env == "test":
+        application.include_router(customer_chat_router)
     application.include_router(operations_router)
     application.include_router(tenants_router)
+    if runtime_settings.enable_eval_endpoints:
+        application.state.evaluation_sessions = EvaluationSessionStore()
+        application.include_router(evaluation_router)
 
     @application.middleware("http")
     async def request_context(request: Request, call_next) -> Response:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CaseTimeline } from "@/components/timeline/case-timeline";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -429,6 +430,7 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
           </Panel>
         </aside>
       </div>
+      <CaseTimeline conversationId={conversationId} />
     </div>
   );
 }

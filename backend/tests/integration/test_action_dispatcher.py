@@ -21,6 +21,7 @@ from app.db.models import (
     NdrEvent,
     OutboxEvent,
     Shipment,
+    ShipmentTimelineEvent,
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
@@ -227,6 +228,22 @@ def test_action_and_outbox_are_enqueued_atomically(
         assert outbox.action_id == action.id
         assert outbox.message_id is None
         assert outbox.event_type == "TMS_ACTION_DISPATCH"
+        timeline = list(
+            session.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                    ShipmentTimelineEvent.action_id == scenario.action_id,
+                )
+            ).all()
+        )
+        assert len(timeline) == 1
+        assert timeline[0].event_type == "ACTION_ENQUEUED"
+        assert timeline[0].source == "RELAYX"
+        assert timeline[0].detail_redacted == {
+            "action_type": ActionType.REATTEMPT.value,
+            "action_status": ActionStatus.PENDING.value,
+        }
 
 
 def test_live_dispatch_commits_attempt_and_permit_before_executor(
@@ -296,6 +313,23 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
         assert _count(session, ActionAttempt, scenario.tenant_id) == 1
         assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
         assert _count(session, ActionAttemptEvent, scenario.tenant_id) == 1
+        timeline = list(
+            session.scalars(
+                select(ShipmentTimelineEvent)
+                .where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                    ShipmentTimelineEvent.action_id == scenario.action_id,
+                )
+                .order_by(ShipmentTimelineEvent.occurred_at, ShipmentTimelineEvent.id)
+            ).all()
+        )
+        assert [item.event_type for item in timeline] == [
+            "ACTION_ENQUEUED",
+            "REATTEMPT_ACCEPTED",
+        ]
+        assert timeline[-1].source == "TMS"
+        assert timeline[-1].detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
 
 
 def test_global_dry_run_does_not_claim_or_create_permit(
