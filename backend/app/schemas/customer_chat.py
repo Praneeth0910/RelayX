@@ -11,10 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
 
+
 class CustomerSessionExchangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
     token: str = Field(min_length=32, max_length=256)
+
 
 class CustomerSessionExchangeResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -24,6 +26,7 @@ class CustomerSessionExchangeResponse(BaseModel):
     idle_expires_at: datetime
     absolute_expires_at: datetime
     request_id: str
+
 
 class CustomerSessionResponse(BaseModel):
     """A repeatable, session-bound CSRF token; GET does not rotate it."""
@@ -37,6 +40,7 @@ class CustomerSessionResponse(BaseModel):
     csrf_token: str = Field(min_length=32, max_length=256)
     csrf_expires_at: datetime
     request_id: str
+
 
 class CustomerMessageSubmitRequest(BaseModel):
     """The customer message body; authority is always derived from the session."""
@@ -53,6 +57,7 @@ class CustomerMessageSubmitRequest(BaseModel):
             raise ValueError("text must not be blank")
         return value
 
+
 class CustomerMessageQueuedResponse(BaseModel):
     """Immutable acceptance projection; QUEUED does not mean displayed/delivered."""
 
@@ -61,6 +66,7 @@ class CustomerMessageQueuedResponse(BaseModel):
     message_id: UUID
     status: Literal["QUEUED"]
     request_id: str
+
 
 class CustomerRenderAckResponse(BaseModel):
     """Authenticated evidence that an outbound chat bubble actually rendered."""
@@ -71,6 +77,7 @@ class CustomerRenderAckResponse(BaseModel):
     status: Literal["DISPLAYED"]
     displayed_at: datetime
     request_id: str
+
 
 class CustomerMessageView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -103,12 +110,14 @@ class CustomerMessageView(BaseModel):
             )
         return self
 
+
 class CustomerPendingPrompt(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["REATTEMPT_SLOT"]
     text: str
     allowed_values: list[Literal["morning", "afternoon", "evening"]]
+
 
 class CustomerConversationView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -122,12 +131,14 @@ class CustomerConversationView(BaseModel):
     opted_out: bool
     pending_prompt: CustomerPendingPrompt | None
 
+
 class CustomerConversationResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     conversation: CustomerConversationView
     messages: list[CustomerMessageView]
     request_id: str
+
 
 class CustomerChatErrorDetail(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -138,10 +149,12 @@ class CustomerChatErrorDetail(BaseModel):
     request_id: str
     field_errors: list[dict[str, str]] = Field(default_factory=list)
 
+
 class CustomerChatErrorResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     error: CustomerChatErrorDetail
+
 
 class CustomerProposalConfirmationResponse(BaseModel):
     """Persisted explicit confirmation; this is not a carrier execution receipt."""
