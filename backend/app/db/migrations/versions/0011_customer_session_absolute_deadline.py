@@ -4,7 +4,6 @@ Revision ID: 0011_customer_session_absolute_deadline
 Revises: 0010_customer_message_render_ack_guard
 """
 
-import sqlalchemy as sa
 from alembic import op
 
 revision = "0011_customer_session_absolute_deadline"
