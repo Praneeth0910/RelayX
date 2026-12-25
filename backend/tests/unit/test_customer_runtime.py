@@ -17,6 +17,7 @@ def test_customer_chat_runtime_composes_all_db_backed_providers() -> None:
         )
 
         assert isinstance(runtime.session_provider, PostgresCustomerSessionProvider)
+        assert runtime.persistence is runtime.chat_service._persistence
         assert isinstance(runtime.chat_service, CustomerChatService)
         assert "test-csrf" not in repr(deterministic_customer_chat_key_providers())
     finally:
