@@ -1868,6 +1868,30 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                     session.flush()
             assert message.displayed_at is None
 
+            session.add(
+                CustomerRenderAckIdempotency(
+                    id=uuid4(),
+                    tenant_id=scenario.tenant_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    message_id=message_id,
+                    operation_namespace="customer-render-ack-lifecycle-test",
+                    key_digest=hashlib.sha256(b"render-ack-lifecycle-key-000001").digest(),
+                    key_version=1,
+                    request_hash=hashlib.sha256(message_id.bytes).digest(),
+                    status="COMPLETED",
+                    response_status_code=200,
+                    response_projection={
+                        "message_id": str(message_id),
+                        "status": "DISPLAYED",
+                        "displayed_at": displayed_at.isoformat(),
+                        "request_id": "lifecycle-ack",
+                    },
+                    expires_at=available_at + timedelta(hours=24),
+                    completed_at=available_at,
+                    created_at=available_at,
+                )
+            )
+            session.flush()
             message.display_state = "DISPLAYED"
             message.displayed_at = displayed_at
             session.flush()
@@ -3053,3 +3077,38 @@ def test_customer_message_acceptance_rolls_back_message_idempotency_and_outbox_t
             )
             == 0
         )
+
+
+@pytest.mark.parametrize(
+    ("display_state", "available_at", "displayed_at"),
+    [
+        ("AVAILABLE", datetime.now(UTC), None),
+        ("DISPLAYED", datetime.now(UTC), datetime.now(UTC) + timedelta(seconds=1)),
+    ],
+)
+def test_customer_message_cannot_be_inserted_as_available_or_displayed(
+    postgres_engine: Engine,
+    display_state: str,
+    available_at: datetime | None,
+    displayed_at: datetime | None,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    with pytest.raises(IntegrityError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                session.add(
+                    Message(
+                        id=uuid4(),
+                        tenant_id=scenario.tenant_id,
+                        conversation_id=scenario.conversation_id,
+                        direction="OUTBOUND",
+                        channel="RELAYX_WEB_CHAT",
+                        body_redacted="Synthetic delivery notice.",
+                        pii_scrubbed=True,
+                        display_state=display_state,
+                        available_at=available_at,
+                        displayed_at=displayed_at,
+                    )
+                )
+                session.flush()
