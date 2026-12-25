@@ -1,12 +1,11 @@
 """Exact competition contract tests for the isolated evaluation hooks."""
 
-from datetime import UTC, date, datetime, timedelta
-from uuid import uuid4
+from datetime import date, timedelta
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-import pytest
 
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
@@ -87,23 +86,23 @@ class _FakeEvaluationActionDispatcher:
         *,
         trusted_context: EvaluationTrustedContext,
         awb: str,
-        request: ReattemptWriteRequest,
+        write_request: ReattemptWriteRequest,
         idempotency_key: str,
         tms_api_key: SecretStr,
     ):
         assert ActionType.REATTEMPT in trusted_context.allowed_action_types
         self.seen_idempotency_keys.append(idempotency_key)
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(http_request: httpx.Request) -> httpx.Response:
             self.reattempt_writes += 1
-            self.seen_authorization_headers.append(request.headers["Authorization"])
+            self.seen_authorization_headers.append(http_request.headers["Authorization"])
             return httpx.Response(
                 200,
                 json={
                     "status": "REATTEMPT_SCHEDULED",
                     "next_attempt": {
-                        "date": request.date.isoformat(),
-                        "slot": "afternoon",
+                        "date": write_request.date.isoformat(),
+                        "slot": write_request.slot,
                     },
                 },
             )
@@ -117,7 +116,7 @@ class _FakeEvaluationActionDispatcher:
         ) as client:
             acknowledgement = client.schedule_reattempt(
                 awb=awb,
-                request=request,
+                request=write_request,
                 idempotency_key=idempotency_key,
                 controls=WriteControlSnapshot(
                     global_enabled=True,
