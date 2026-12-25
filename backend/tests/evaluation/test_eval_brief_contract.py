@@ -220,8 +220,7 @@ def test_eval_routes_can_be_explicitly_enabled_only_in_approved_environments(
     application = create_app(settings)
     assert settings.enable_eval_endpoints is True
     assert any(
-        getattr(route, "path", None) == "/api/eval/conversations"
-        for route in application.routes
+        getattr(route, "path", None) == "/api/eval/conversations" for route in application.routes
     )
 
 
@@ -265,9 +264,7 @@ def test_request_key_is_ephemeral_redaction_precedes_interpreter_and_proposals_n
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    client, application, readers, lifecycle, observed_inputs, forbidden = _build_client(
-        monkeypatch
-    )
+    client, application, readers, lifecycle, observed_inputs, forbidden = _build_client(monkeypatch)
     message_text = (
         f"AWB: {_TEST_AWB}. My phone is {_TEST_PHONE}; "
         f"my email is {_TEST_EMAIL}; my address is {_TEST_ADDRESS}. "
