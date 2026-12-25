@@ -11,6 +11,7 @@ on:
       - "experiments/fault-proxy/**"
       - "docs/**"
       - "backend/**"
+      - "backend/**"
       - "scripts/**"
       - "README.md"
       - ".github/workflows/phase0-offline.yml"
@@ -20,6 +21,7 @@ on:
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
+      - "backend/**"
       - "scripts/**"
       - "README.md"
       - ".github/workflows/phase0-offline.yml"
