@@ -125,9 +125,7 @@ def _settings(*, app_env: str = "test", enabled: bool = True) -> Settings:
     return Settings(
         _env_file=None,
         app_env=app_env,
-        auth_jwt_secret=SecretStr(
-            "test-only-signing-secret-longer-than-32-characters"
-        ),
+        auth_jwt_secret=SecretStr("test-only-signing-secret-longer-than-32-characters"),
         enable_eval_endpoints=enabled,
     )
 
@@ -165,9 +163,7 @@ def _build_client(
             tenant_id=identifiers["tenant_id"],
             shipment_id=identifiers["shipment_id"],
             conversation_id=conversation_id,
-            allowed_action_types=frozenset(
-                {ActionType.REATTEMPT, ActionType.OPT_OUT}
-            ),
+            allowed_action_types=frozenset({ActionType.REATTEMPT, ActionType.OPT_OUT}),
             tenant_writes_enabled=True,
         )
 
@@ -207,15 +203,12 @@ def test_eval_routes_are_off_by_default_even_in_production_like() -> None:
     settings = Settings(
         _env_file=None,
         app_env="production-like",
-        auth_jwt_secret=SecretStr(
-            "test-only-signing-secret-longer-than-32-characters"
-        ),
+        auth_jwt_secret=SecretStr("test-only-signing-secret-longer-than-32-characters"),
     )
     assert settings.enable_eval_endpoints is False
     application = create_app(settings)
     assert not any(
-        getattr(route, "path", None) == "/api/eval/conversations"
-        for route in application.routes
+        getattr(route, "path", None) == "/api/eval/conversations" for route in application.routes
     )
 
 
