@@ -666,6 +666,15 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
             name="lease_fields_match_status",
         ),
         Index("ix_outbox_claim", "status", "available_at", "created_at"),
+        Index(
+            "uq_outbox_customer_message_accepted",
+            "tenant_id",
+            "message_id",
+            unique=True,
+            postgresql_where=text(
+                "event_type = 'CUSTOMER_CHAT_MESSAGE_ACCEPTED' AND message_id IS NOT NULL"
+            ),
+        ),
         Index("ix_outbox_tenant_lease", "tenant_id", "lease_expires_at"),
     )
 
