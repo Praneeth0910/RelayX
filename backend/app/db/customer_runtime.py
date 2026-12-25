@@ -118,6 +118,7 @@ class CustomerChatRuntime:
     """App-scoped providers consumed by the persistent customer web-chat router."""
 
     session_provider: PostgresCustomerSessionProvider
+    persistence: PostgresCustomerChatPersistence
     chat_service: CustomerChatService
 
 
@@ -164,5 +165,6 @@ def build_customer_chat_runtime(
     )
     return CustomerChatRuntime(
         session_provider=session_provider,
+        persistence=persistence,
         chat_service=chat_service,
     )
