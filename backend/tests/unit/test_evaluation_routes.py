@@ -12,6 +12,7 @@ from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
+from app.services.actions.evaluation_dispatcher import EvaluationActionResult
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
