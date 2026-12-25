@@ -923,3 +923,13 @@ The owner confirmed that the five additional roles were already provisioned with
 - FORGE M1.2 consumer contract merged via PR #114. M3 remains blocked on M1/M2 technical acceptance and an explicit implementation assignment. ADDR-01 remains a required zero-interpreter/provider-call test for address-bearing turns.
 - ORCHER reissued SENTINEL M1.1 and PIXEL M6 corrective work against current main. No production/customer/TMS/LLM/scheduler/deployment side effects were authorized or performed.
 - GitHub still reports main.protected=false; OD-12 owner Settings task remains open.
+
+## 2026-12-25 — PR #117/#118 merged; PR #116 E2E correction still failing
+
+- PR #117 current-status/engineering-log synchronization merged at 24d20fd227b3650dd44204cd972e39f526ccc961.
+- PR #118 FORGE post-PR115 M1.2 audit addendum merged at 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7; exact P0/P1/P2 and aggregate required-pr-gate passed, with frontend/platform path-skipped because the change was documentation-only.
+- Current main at this refresh: 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7.
+- PR #116 PIXEL preview E2E correction remains open and failed on exact head 35a4fe80c71e8533bd9c605a8d77a64963b5aa9d. All three viewport failures are strict-mode ambiguity: the exact text "Synthetic preview" appears twice. Correctly scope the intro badge selector, sync current main non-force and rerun exact-head frontend plus aggregate CI.
+- No agent/sentinel-m1-readiness branch exists; M1.1 has been reissued to SENTINEL at current main. No pixel M6 feature branch exists.
+- M6 remains unaccepted. Takeover/release idempotency key format and missing explicit confirmation are confirmed blockers; pasted-token state is not server authentication. PR #115 live wiring is not production/runtime acceptance.
+- Main remains unprotected (`protected=false`); OD-12 owner Settings action remains open.
