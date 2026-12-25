@@ -367,7 +367,13 @@ def _replay_message_idempotency(
             CustomerMessageIdempotency.tenant_id == context.tenant_id,
             CustomerMessageIdempotency.customer_reference_id == context.customer_reference_id,
             CustomerMessageIdempotency.operation_namespace == command.operation_namespace,
-            CustomerMessageIdempotency.key_digest == command.key_digest,
+            _idempotency_key_candidate_predicate(
+                CustomerMessageIdempotency.key_version,
+                CustomerMessageIdempotency.key_digest,
+                key_version=command.key_version,
+                key_digest=command.key_digest,
+                key_candidates=command.key_candidates,
+            ),
         )
         .with_for_update()
     )
@@ -740,7 +746,13 @@ class PostgresCustomerChatPersistence:
                         CustomerRenderAckIdempotency.customer_reference_id
                         == context.customer_reference_id,
                         CustomerRenderAckIdempotency.operation_namespace == operation_namespace,
-                        CustomerRenderAckIdempotency.key_digest == key_digest,
+                        _idempotency_key_candidate_predicate(
+                            CustomerRenderAckIdempotency.key_version,
+                            CustomerRenderAckIdempotency.key_digest,
+                            key_version=key_version,
+                            key_digest=key_digest,
+                            key_candidates=key_candidates,
+                        ),
                     )
                 )
                 if existing is not None:
@@ -1776,10 +1788,11 @@ class PostgresCustomerChatPersistence:
                     )
 
                 if proposal.status == "CONFIRMED":
+                    candidates = key_candidates or ((key_version, key_digest),)
                     same_key = (
-                        proposal.confirmation_key_version == key_version
-                        and proposal.confirmation_key_digest == key_digest
-                    )
+                        proposal.confirmation_key_version,
+                        proposal.confirmation_key_digest,
+                    ) in candidates
                     same_request = (
                         proposal.confirmation_request_hash == request_hash
                         and proposal.confirmation_key_expires_at is not None
