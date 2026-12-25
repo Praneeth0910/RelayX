@@ -1,0 +1,27 @@
+{
+  "fixture_id": "07-unknown-event-reconciliation-required",
+  "description": "Unrecognized provider status triggers RECONCILIATION_REQUIRED",
+  "current_state": "PROVIDER_ACCEPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:01:00Z",
+      "X-RelayX-Provider-Signature": "t=1798174860,v1=synthetic_valid_hmac_sig_07",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_sms",
+      "provider_event_id": "evt_syn_0007",
+      "provider_message_id": "sms.syn.0007",
+      "channel": "sms",
+      "raw_status": "carrier_held_for_review",
+      "occurred_at": "2026-12-25T05:01:00Z"
+    }
+  },
+  "expected": {
+    "http_status": 202,
+    "normalized_status": "RECONCILIATION_REQUIRED",
+    "state_mutated": true,
+    "audit_outcome": "FLAGGED_RECONCILIATION"
+  }
+}

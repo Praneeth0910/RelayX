@@ -1,0 +1,27 @@
+{
+  "fixture_id": "08-missing-correlation-quarantined",
+  "description": "Valid signature but unknown provider_message_id is quarantined without creating a message",
+  "current_state": null,
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:01:10Z",
+      "X-RelayX-Provider-Signature": "t=1798174870,v1=synthetic_valid_hmac_sig_08",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0008",
+      "provider_message_id": "wamid.syn.unknown_9999",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:01:10Z"
+    }
+  },
+  "expected": {
+    "http_status": 202,
+    "normalized_status": null,
+    "state_mutated": false,
+    "audit_outcome": "UNCORRELATED_RECEIPT"
+  }
+}
