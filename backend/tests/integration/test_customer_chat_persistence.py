@@ -446,7 +446,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     assert action_count == 1
 
 
-def test_stop_and_proposal_confirmation_race_never_confirms_after_stop(
+def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     postgres_engine: Engine,
 ) -> None:
     scenario = _seed_customer_scenario(
