@@ -240,6 +240,10 @@ def test_environment_loader_fails_closed_when_any_purpose_key_is_missing(
         ("RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY", "short"),
         ("RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY", "!" * 43),
         ("RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY", "c2hvcnQ"),
+        (
+            "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY",
+            base64.urlsafe_b64encode(b"C" * 32).decode("ascii"),
+        ),
     ],
 )
 def test_environment_loader_rejects_short_or_malformed_key_material(
