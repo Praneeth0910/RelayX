@@ -1,8 +1,7 @@
 """PII-safe offline audit and regression evaluator for Dellivery pilot pack v1.1.
 
-The ZIP is read locally and is not copied into the repository. Reports contain
-aggregate counts and conversation IDs only, never customer turns, addresses,
-contact details, AWBs, or prediction field values.
+The ZIP is read locally and is not copied into the repository. Reports contain aggregate counts and sequential case numbers only, never source
+conversation IDs, customer turns, addresses, contact details, AWBs, or field values.
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import zipfile
 from collections import Counter, defaultdict
@@ -133,9 +133,13 @@ def _source_provenance(archive_path: Path) -> dict[str, Any]:
         ),
         "readme_explicitly_labels_conversations_synthetic": explicitly_synthetic,
         "conversation_provenance": (
-            "explicitly_labelled_synthetic"
-            if explicitly_synthetic
-            else "sample_conversations_not_explicitly_labelled_synthetic"
+            "readme_unavailable"
+            if not readme
+            else (
+                "explicitly_labelled_synthetic"
+                if explicitly_synthetic
+                else "sample_conversations_not_explicitly_labelled_synthetic"
+            )
         ),
     }
 
@@ -199,6 +203,11 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
     return {
         "pack": "Dellivery NDR rescue pilot pack v1.1",
         "source": provenance,
+        "cohort_selection": {
+            "method": "full_cohort_in_source_archive_order",
+            "randomized": False,
+            "random_seed": None,
+        },
         "ndr": {
             "records": len(ndr),
             "unique_ndr_ids": len({row["ndr_id"] for row in ndr}),
@@ -267,7 +276,9 @@ def evaluate_predictions(
     action_correct = field_correct = field_total = 0
 
     for case_number, (case_id, row) in enumerate(gold_by_id.items(), start=1):
-        gold = row["gold"]
+        gold = row.get("gold")
+        if not isinstance(gold, dict) or gold.get("action") not in ACTIONS:
+            raise PilotPackError("A conversation contains an unknown gold action")
         action = gold["action"]
         pred = predicted_by_id.get(case_id)
         failures: list[str] = []
