@@ -934,8 +934,6 @@ class PostgresCustomerChatPersistence:
                     request_id=request_id,
                 )
 
-
-
     def _lock_turn_customer_scope(
         self,
         db: Session,
@@ -1012,8 +1010,7 @@ class PostgresCustomerChatPersistence:
             db.scalar(
                 select(CustomerCommunicationSuppression.id).where(
                     CustomerCommunicationSuppression.tenant_id == tenant_id,
-                    CustomerCommunicationSuppression.customer_reference_id
-                    == customer_reference_id,
+                    CustomerCommunicationSuppression.customer_reference_id == customer_reference_id,
                 )
             )
             is not None
@@ -1032,8 +1029,7 @@ class PostgresCustomerChatPersistence:
             .limit(1)
         )
         shipment_opted_out = (
-            latest_shipment_consent is not None
-            and latest_shipment_consent.state == "OPTED_OUT"
+            latest_shipment_consent is not None and latest_shipment_consent.state == "OPTED_OUT"
         )
         active_intervention = (
             db.scalar(
@@ -1153,13 +1149,10 @@ class PostgresCustomerChatPersistence:
                     outbox.lease_owner = None
                     outbox.lease_expires_at = None
                     return None
-                eligible_event = (
-                    outbox.status == "PENDING"
-                    or (
-                        outbox.status == "LEASED"
-                        and outbox.lease_expires_at is not None
-                        and outbox.lease_expires_at <= now
-                    )
+                eligible_event = outbox.status == "PENDING" or (
+                    outbox.status == "LEASED"
+                    and outbox.lease_expires_at is not None
+                    and outbox.lease_expires_at <= now
                 )
                 if (
                     not eligible_event
@@ -1169,15 +1162,13 @@ class PostgresCustomerChatPersistence:
                 ):
                     return None
 
-                customer_suppressed, shipment_opted_out, human_owned = (
-                    self._turn_policy_blocked(
-                        db,
-                        tenant_id=tenant_id,
-                        customer_reference_id=customer_reference_id,
-                        shipment_id=shipment.id,
-                        conversation=conversation,
-                        now=now,
-                    )
+                customer_suppressed, shipment_opted_out, human_owned = self._turn_policy_blocked(
+                    db,
+                    tenant_id=tenant_id,
+                    customer_reference_id=customer_reference_id,
+                    shipment_id=shipment.id,
+                    conversation=conversation,
+                    now=now,
                 )
                 terminal = conversation.status in {
                     ConversationStatus.RESOLVED.value,
@@ -1283,10 +1274,7 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer turn result is invalid")
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer turn completion timestamp must be timezone-aware")
-        if (
-            not isinstance(result.redaction_replacements, int)
-            or result.redaction_replacements < 0
-        ):
+        if not isinstance(result.redaction_replacements, int) or result.redaction_replacements < 0:
             raise ValueError("customer turn redaction count is invalid")
 
         with Session(self._engine, expire_on_commit=False) as db:
@@ -1351,15 +1339,13 @@ class PostgresCustomerChatPersistence:
                         409,
                     )
 
-                customer_suppressed, shipment_opted_out, human_owned = (
-                    self._turn_policy_blocked(
-                        db,
-                        tenant_id=claim.tenant_id,
-                        customer_reference_id=claim.customer_reference_id,
-                        shipment_id=shipment.id,
-                        conversation=conversation,
-                        now=now,
-                    )
+                customer_suppressed, shipment_opted_out, human_owned = self._turn_policy_blocked(
+                    db,
+                    tenant_id=claim.tenant_id,
+                    customer_reference_id=claim.customer_reference_id,
+                    shipment_id=shipment.id,
+                    conversation=conversation,
+                    now=now,
                 )
                 terminal = conversation.status in {
                     ConversationStatus.RESOLVED.value,
@@ -1368,8 +1354,7 @@ class PostgresCustomerChatPersistence:
                 }
                 extraction = result.extraction
                 model_opt_out = (
-                    extraction is not None
-                    and extraction.intent is CustomerIntent.OPT_OUT
+                    extraction is not None and extraction.intent is CustomerIntent.OPT_OUT
                 )
                 literal_stop = detect_opt_out(claim.customer_text_redacted)
                 policy_suppressed = (
@@ -1387,7 +1372,10 @@ class PostgresCustomerChatPersistence:
                     if policy_suppressed
                     else str(decision.kind.value)
                 )
-                if result.state_transition_from is not None and result.state_transition_to is not None:
+                if (
+                    result.state_transition_from is not None
+                    and result.state_transition_to is not None
+                ):
                     if conversation.status == result.state_transition_from.value:
                         try:
                             conversation.status = transition_conversation(
@@ -1420,7 +1408,9 @@ class PostgresCustomerChatPersistence:
                     if extraction.fields.reattempt_slot is not None:
                         safe_fields["reattempt_slot"] = extraction.fields.reattempt_slot.value
                     if extraction.fields.preferred_language is not None:
-                        safe_fields["preferred_language"] = extraction.fields.preferred_language.value
+                        safe_fields["preferred_language"] = (
+                            extraction.fields.preferred_language.value
+                        )
                     conversation.language = extraction.language.value
                     conversation.script = extraction.script.value
                     conversation.current_intent = extraction.intent.value
@@ -1431,7 +1421,9 @@ class PostgresCustomerChatPersistence:
                     "language": language_value,
                     "fields": safe_fields,
                     "needs_human": bool(extraction.needs_human) if extraction is not None else True,
-                    "abuse_detected": bool(extraction.abuse_detected) if extraction is not None else False,
+                    "abuse_detected": bool(extraction.abuse_detected)
+                    if extraction is not None
+                    else False,
                     "prompt_injection_detected": (
                         bool(extraction.prompt_injection_detected)
                         if extraction is not None
@@ -1600,7 +1592,9 @@ class PostgresCustomerChatPersistence:
                     "source_message_id": str(message.id),
                     "outcome_id": str(outcome.id),
                     "proposal_id": str(proposal.id) if proposal is not None else None,
-                    "reply_message_id": str(reply_message.id) if reply_message is not None else None,
+                    "reply_message_id": str(reply_message.id)
+                    if reply_message is not None
+                    else None,
                     "decision_kind": decision_kind,
                     "conversation_status": conversation.status,
                     "completed_at": now.astimezone(UTC).isoformat(),
@@ -1860,7 +1854,9 @@ class PostgresCustomerChatPersistence:
                             Brand.id == shipment.brand_id,
                         )
                     )
-                    allowed_actions = set(brand.allowed_actions or []) if brand is not None else set()
+                    allowed_actions = (
+                        set(brand.allowed_actions or []) if brand is not None else set()
+                    )
                     try:
                         target_date = date.fromisoformat(str(proposal.payload_redacted["date"]))
                         target_slot = ReattemptSlot(str(proposal.payload_redacted["slot"]))
