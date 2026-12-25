@@ -1,7 +1,7 @@
 """Compose configuration tests for least-privilege customer runtime env wiring."""
 
-import re
 from pathlib import Path
+import re
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
