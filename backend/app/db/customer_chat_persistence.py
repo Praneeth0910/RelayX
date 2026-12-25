@@ -43,6 +43,7 @@ from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import set_tenant_context
 from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
 from app.domain.customer_chat_contracts import (
+    CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
     CustomerProposalConfirmation,
     CustomerTurnCompletion,
     CustomerTurnWorkClaim,
@@ -98,7 +99,6 @@ class CustomerOutboundMessageClaim:
 
 
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
-CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
 
 
 def _turn_completion_from_record(
