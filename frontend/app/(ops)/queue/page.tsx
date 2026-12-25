@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, ListFilter, Search, X } from "lucide-react";
+import { useOperatorSession } from "@/components/ops/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -22,6 +24,9 @@ function statusLabel(status: string): string {
 }
 
 export default function QueuePage() {
+  const router = useRouter();
+  const { isConnected } = useOperatorSession();
+  const [liveConversationId, setLiveConversationId] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ConversationStatus | "ALL">("ALL");
   const [owner, setOwner] = useState<"ALL" | "ASSIGNED" | "UNASSIGNED">("ALL");
@@ -38,12 +43,51 @@ export default function QueuePage() {
       <PageHeading
         eyebrow="WORKSPACE / NDR QUEUE"
         title="The queue."
-        description="A scan-first workspace for synthetic delivery-exception cases. Filters and ownership controls are local preview interactions only."
+        description={
+          isConnected
+            ? "Open any live conversation by ID. A backend queue-list endpoint (GET /api/v1/ops/conversations) is not yet available."
+            : "A scan-first workspace for synthetic delivery-exception cases. Filters and ownership controls are local preview interactions only."
+        }
       />
-      <div className="demo-disclosure" role="note">
-        <ListFilter size={16} aria-hidden="true" />
-        <span>DEMO / SYNTHETIC DATA — this queue is a typed local fixture, not a live operational feed.</span>
-      </div>
+      {isConnected ? (
+        <Panel className="queue-filters">
+          <div className="queue-filters__heading">
+            <div><span className="eyebrow">LIVE CONVERSATION LOOKUP</span><h2>Open conversation by ID</h2></div>
+            <Badge tone="success">Live session</Badge>
+          </div>
+          <form
+            className="queue-filter-grid"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const id = liveConversationId.trim();
+              if (id) router.push(`/conversations/${encodeURIComponent(id)}`);
+            }}
+          >
+            <label className="queue-search">
+              <span>Conversation UUID</span>
+              <span className="queue-search__control">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  value={liveConversationId}
+                  onChange={(event) => setLiveConversationId(event.target.value)}
+                  placeholder="Enter live conversation UUID"
+                  aria-label="Live conversation UUID"
+                />
+              </span>
+            </label>
+            <div style={{ display: "flex", alignItems: "flex-end" }}>
+              <Button type="submit" size="sm" disabled={!liveConversationId.trim()}>
+                Open live case <ArrowRight size={14} aria-hidden="true" />
+              </Button>
+            </div>
+          </form>
+        </Panel>
+      ) : (
+        <div className="demo-disclosure" role="note">
+          <ListFilter size={16} aria-hidden="true" />
+          <span>DEMO / SYNTHETIC DATA — this queue is a typed local fixture, not a live operational feed.</span>
+        </div>
+      )}
 
       <Panel className="queue-filters">
         <div className="queue-filters__heading">

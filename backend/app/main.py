@@ -24,7 +24,11 @@ from app.api.routes.tenants import router as tenants_router
 from app.core.config import Settings, get_settings
 from app.core.customer_origin import CustomerOriginPolicy
 from app.core.logging import configure_logging, request_id_var
-from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
+from app.db.customer_runtime import (
+    CustomerChatKeyProviders,
+    build_customer_chat_runtime,
+    load_customer_chat_key_providers_from_env,
+)
 from app.db.session import build_engine
 from app.workers.entrypoints import build_worker_session_factory
 
@@ -62,15 +66,18 @@ def create_app(
                         raise ValueError(
                             "customer chat acceptance requires TMS writes disabled and dry-run"
                         )
-                    if customer_chat_keys is None:
-                        raise ValueError("customer chat key providers are required")
+                    resolved_keys = (
+                        customer_chat_keys
+                        if customer_chat_keys is not None
+                        else load_customer_chat_key_providers_from_env()
+                    )
                     customer_origin_policy = CustomerOriginPolicy(
                         runtime_settings.customer_chat_allowed_origins,
                         app_env=runtime_settings.app_env,
                     )
                     customer_chat_runtime = build_customer_chat_runtime(
                         engine,
-                        keys=customer_chat_keys,
+                        keys=resolved_keys,
                     )
                     worker_session_factory = build_worker_session_factory(engine)
                 except Exception:
