@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { LiveConversationWorkspace } from "@/components/ops/live-conversation-workspace";
+import { useOperatorSession } from "@/components/ops/operator-session-provider";
 import { CaseTimeline } from "@/components/timeline/case-timeline";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -517,6 +519,11 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
 
 export default function ConversationPage() {
   const params = useParams<{ id: string }>();
+  const { isConnected } = useOperatorSession();
   const conversationId = typeof params.id === "string" ? params.id : "";
-  return <ConversationWorkspace key={conversationId} conversationId={conversationId} />;
+  return isConnected ? (
+    <LiveConversationWorkspace key={`live-${conversationId}`} conversationId={conversationId} />
+  ) : (
+    <ConversationWorkspace key={conversationId} conversationId={conversationId} />
+  );
 }

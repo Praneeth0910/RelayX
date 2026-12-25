@@ -7,18 +7,23 @@ worker/network task. Key material must be supplied explicitly by the caller.
 
 from __future__ import annotations
 
+import base64
 import hmac
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Generic, TypeVar
+from uuid import UUID
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.engine import Engine
 
 from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
 from app.db.customer_sessions import (
     CustomerCsrfKeyMaterial,
     CustomerCsrfKeyResolver,
+    MappingCustomerCsrfKeyResolver,
     PostgresCustomerSessionProvider,
 )
 from app.services.actions.customer_opt_out import (
@@ -27,6 +32,7 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutHmacKeyResolver,
     CustomerOptOutPayloadEncryptor,
 )
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.actions.customer_proposal import (
     CustomerProposalActionFactory,
     CustomerProposalHmacKeyMaterial,
@@ -256,3 +262,88 @@ def build_customer_chat_runtime(
         persistence=persistence,
         chat_service=chat_service,
     )
+
+
+def _read_env_secret(env: Mapping[str, str], name: str) -> bytes:
+    raw = env.get(name, "")
+    if not raw or len(raw.encode("utf-8")) < 32:
+        raise ValueError(f"{name} must be set and at least 32 bytes")
+    return raw.encode("utf-8")
+
+
+def _build_aesgcm_encryptor(
+    env: Mapping[str, str],
+    name: str,
+    *,
+    key_ref: str,
+    key_version: int = 1,
+) -> CustomerOptOutPayloadEncryptor:
+    raw = env.get(name, "").strip()
+    if not raw:
+        raise ValueError(f"{name} must be set")
+    padded = raw + "=" * (-len(raw) % 4)
+    try:
+        key_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except Exception:
+        raise ValueError(f"{name} must be valid base64url") from None
+    if len(key_bytes) != 32:
+        raise ValueError(f"{name} must decode to exactly 32 bytes")
+    cipher = AESGCM(key_bytes)
+
+    def encrypt(tenant_id: UUID, plaintext: bytes) -> EncryptedCustomerPayload:
+        nonce = os.urandom(12)
+        aad = f"{key_ref}:v{key_version}:{tenant_id}".encode("ascii")
+        ciphertext = nonce + cipher.encrypt(nonce, plaintext, aad)
+        return EncryptedCustomerPayload(
+            ciphertext=ciphertext,
+            key_ref=key_ref,
+            key_version=key_version,
+        )
+
+    return encrypt
+
+
+def load_customer_chat_key_providers_from_env(
+    env: Mapping[str, str] | None = None,
+) -> CustomerChatKeyProviders:
+    """Load purpose-separated non-production customer chat key providers from env.
+
+    Raises ValueError if any required key is missing, too short, malformed, or reused
+    across purposes. Never logs or returns raw secret values in error messages.
+    """
+    source = os.environ if env is None else env
+    csrf_secret = _read_env_secret(source, "RELAYX_CUSTOMER_CSRF_KEY")
+    message_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY")
+    opt_out_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY")
+    proposal_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY")
+
+    providers = CustomerChatKeyProviders(
+        csrf_key_resolver=MappingCustomerCsrfKeyResolver(
+            current_version=1,
+            keys={1: csrf_secret},
+        ),
+        message_hmac_key_resolver=MappingCustomerHmacKeyResolver(
+            {1: CustomerHmacKeyMaterial(key_version=1, secret=message_hmac_secret)},
+            current_version=1,
+        ),
+        opt_out_hmac_key_resolver=MappingCustomerHmacKeyResolver(
+            {1: CustomerOptOutHmacKeyMaterial(key_version=1, secret=opt_out_hmac_secret)},
+            current_version=1,
+        ),
+        opt_out_payload_encryptor=_build_aesgcm_encryptor(
+            source,
+            "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY",
+            key_ref="env:customer-opt-out",
+        ),
+        proposal_hmac_key_resolver=MappingCustomerHmacKeyResolver(
+            {1: CustomerProposalHmacKeyMaterial(key_version=1, secret=proposal_hmac_secret)},
+            current_version=1,
+        ),
+        proposal_payload_encryptor=_build_aesgcm_encryptor(
+            source,
+            "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY",
+            key_ref="env:customer-proposal",
+        ),
+    )
+    providers.validate()
+    return providers

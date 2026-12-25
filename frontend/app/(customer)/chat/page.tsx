@@ -8,7 +8,9 @@ import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
 import { CustomerProposalCard } from "@/components/customer-chat/customer-proposal-card";
+import { LiveCustomerChatPage } from "@/components/customer-chat/live-customer-chat";
 import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
+import { isCustomerChatLiveMode } from "@/lib/customer-chat/live-mode";
 import {
   CustomerChatMockError,
   getMockCustomerConversation,
@@ -186,5 +188,5 @@ function MockCustomerChatPage(){
  * falls back to a mock when the connected service returns an error.
  */
 export default function CustomerChatPage() {
-  return <MockCustomerChatPage />;
+  return isCustomerChatLiveMode() ? <LiveCustomerChatPage /> : <MockCustomerChatPage />;
 }
