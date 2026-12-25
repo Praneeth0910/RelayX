@@ -18,6 +18,14 @@ from app.core.operator_auth import (
     OperatorPrincipal,
     get_current_operator,
 )
+from app.db.customer_chat_persistence import (
+    PostgresCustomerChatPersistence,
+    claim_customer_outbound_message,
+)
+from app.db.customer_sessions import (
+    MappingCustomerCsrfKeyResolver,
+    PostgresCustomerSessionProvider,
+)
 from app.db.models import (
     Action,
     AuditEvent,
@@ -25,8 +33,10 @@ from app.db.models import (
     Conversation,
     ConversationOutcome,
     CustomerAccessGrant,
+    CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
     CustomerReference,
+    CustomerRenderAckIdempotency,
     CustomerSession,
     HumanIntervention,
     Message,
@@ -40,6 +50,10 @@ from app.db.models import (
 from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.main import create_app
+from app.services.actions.customer_opt_out import (
+    CustomerOptOutActionFactory,
+    CustomerOptOutHmacKeyMaterial,
+)
 from app.services.actions.dispatcher import (
     ActionDispatchError,
     DispatchClaimStatus,
@@ -47,6 +61,7 @@ from app.services.actions.dispatcher import (
     enqueue_action_intent,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.services.customer_chat import CustomerChatRequestError, CustomerMessageCommand
 from app.services.conversations.human_ownership import (
     ActionRequiresHumanReview,
     ConversationNotFound,
@@ -1969,3 +1984,873 @@ def test_customer_token_bootstrap_lookup_works_without_tenant_guc(
             {"digest": grant_digest},
         ).all()
     assert no_longer_exchangeable == []
+
+
+def _customer_session_provider(engine: Engine) -> PostgresCustomerSessionProvider:
+    return PostgresCustomerSessionProvider(
+        engine,
+        MappingCustomerCsrfKeyResolver(
+            current_version=1,
+            keys={1: b"customer-session-csrf-test-key-0001"},
+        ),
+    )
+
+
+def _exchange_customer_session(
+    engine: Engine,
+    scenario: OwnershipScenario,
+    *,
+    now: datetime | None = None,
+) -> tuple[PostgresCustomerSessionProvider, str, object]:
+    current_time = now or datetime.now(UTC)
+    raw_grant = secrets.token_urlsafe(32)
+    grant_id = uuid4()
+    with Session(engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                CustomerAccessGrant(
+                    id=grant_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    token_digest=hashlib.sha256(raw_grant.encode("utf-8")).digest(),
+                    status="ACTIVE",
+                    ttl_seconds=3600,
+                    expires_at=current_time + timedelta(hours=1),
+                    created_at=current_time,
+                )
+            )
+    provider = _customer_session_provider(engine)
+    exchanged = provider.exchange_grant(raw_grant, now=current_time)
+    assert exchanged is not None
+    return provider, raw_grant, exchanged
+
+
+def _customer_message_command(
+    context,
+    *,
+    text_value: str,
+    key_digest: bytes,
+    request_id: str,
+    now: datetime | None = None,
+    request_hash: bytes | None = None,
+) -> CustomerMessageCommand:
+    current_time = now or datetime.now(UTC)
+    return CustomerMessageCommand(
+        text=text_value,
+        language_hint=None,
+        operation_namespace="customer-message",
+        key_version=1,
+        key_digest=key_digest,
+        request_hash=request_hash or hashlib.sha256(
+            (str(context.conversation_id) + "|" + text_value).encode("utf-8")
+        ).digest(),
+        request_id=request_id,
+        now=current_time,
+    )
+
+
+def _customer_chat_persistence(engine: Engine) -> PostgresCustomerChatPersistence:
+    class _Resolver:
+        @staticmethod
+        def current_key() -> CustomerOptOutHmacKeyMaterial:
+            return CustomerOptOutHmacKeyMaterial(
+                key_version=1,
+                secret=b"customer-opt-out-hmac-test-key-0001",
+            )
+
+    factory = CustomerOptOutActionFactory(
+        key_resolver=_Resolver(),
+        payload_encryptor=lambda _tenant_id, plaintext: (
+            b"test-encrypted:" + plaintext,
+            "kms://test/customer-opt-out",
+        ),
+    )
+    return PostgresCustomerChatPersistence(
+        engine,
+        opt_out_action_factory=factory,
+    )
+
+
+def _add_customer_outbound_message(
+    engine: Engine,
+    scenario: OwnershipScenario,
+    *,
+    conversation_id: UUID | None = None,
+    now: datetime | None = None,
+) -> UUID:
+    message_id = uuid4()
+    current_time = now or datetime.now(UTC)
+    with Session(engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                Message(
+                    id=message_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=conversation_id or scenario.conversation_id,
+                    direction="OUTBOUND",
+                    channel="RELAYX_WEB_CHAT",
+                    body_redacted="A synthetic delivery update.",
+                    pii_scrubbed=True,
+                    display_state="QUEUED",
+                    created_at=current_time,
+                )
+            )
+            session.flush()
+            session.add(
+                OutboxEvent(
+                    id=uuid4(),
+                    tenant_id=scenario.tenant_id,
+                    action_id=None,
+                    message_id=message_id,
+                    event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                    dedupe_key=f"customer-chat-outbound:{message_id}",
+                    payload_reference={"message_id": str(message_id)},
+                    status="PENDING",
+                    attempts=0,
+                    available_at=current_time,
+                    fencing_token=0,
+                )
+            )
+    return message_id
+
+
+def _add_second_customer_conversation(
+    engine: Engine,
+    scenario: OwnershipScenario,
+) -> UUID:
+    shipment_id, ndr_event_id, conversation_id = uuid4(), uuid4(), uuid4()
+    now = datetime.now(UTC)
+    with Session(engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                Shipment(
+                    id=shipment_id,
+                    tenant_id=scenario.tenant_id,
+                    brand_id=scenario.brand_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    awb_ciphertext=b"encrypted-awb-second-customer-fixture",
+                    awb_lookup_hmac=uuid4().bytes * 2,
+                    tms_status="NDR",
+                    currency="INR",
+                )
+            )
+            session.flush()
+            session.add(
+                NdrEvent(
+                    id=ndr_event_id,
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=shipment_id,
+                    external_ndr_id=None,
+                    dedupe_fingerprint=uuid4().bytes * 2,
+                    fingerprint_key_version=1,
+                    reason_code="CUSTOMER_UNAVAILABLE",
+                    courier_remark_redacted=None,
+                    attempt_no=1,
+                    attempted_at=now,
+                    occurred_at=now,
+                    source="POLL",
+                    payload_hash=b"z" * 64,
+                )
+            )
+            session.flush()
+            session.add(
+                Conversation(
+                    id=conversation_id,
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=shipment_id,
+                    ndr_event_id=ndr_event_id,
+                    status=ConversationStatus.ACTIVE.value,
+                    reminder_count=0,
+                    started_at=now,
+                )
+            )
+    return conversation_id
+
+
+def test_customer_grant_exchange_single_use_csrf_stability_and_cas_rotation(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    now = datetime.now(UTC)
+    provider, raw_grant, exchanged = _exchange_customer_session(
+        postgres_engine,
+        scenario,
+        now=now,
+    )
+
+    assert exchanged.context.idle_expires_at == now + timedelta(minutes=30)
+    assert exchanged.context.absolute_expires_at == now + timedelta(hours=8)
+    assert exchanged.context.expires_at == min(
+        exchanged.context.idle_expires_at,
+        exchanged.context.absolute_expires_at,
+    )
+    assert raw_grant not in repr(exchanged)
+    assert provider.exchange_grant(raw_grant, now=now) is None
+
+    resolved = provider.resolve_session(
+        exchanged.cookie_value,
+        now=now,
+        touch_idle=True,
+    )
+    assert resolved is not None
+    assert resolved.session_id == exchanged.context.session_id
+    assert provider.current_csrf_token(resolved) == provider.current_csrf_token(resolved)
+    old_csrf = provider.current_csrf_token(resolved)
+    assert provider.validate_csrf_token(resolved, old_csrf) is True
+
+    rotated = provider.rotate_csrf_token(
+        resolved,
+        supplied_token=old_csrf,
+        now=now,
+    )
+    assert rotated is not None
+    assert rotated.csrf_version == resolved.csrf_version + 1
+    new_csrf = provider.current_csrf_token(rotated)
+    assert new_csrf != old_csrf
+    assert provider.validate_csrf_token(resolved, old_csrf) is False
+    assert provider.validate_csrf_token(rotated, new_csrf) is True
+    assert provider.rotate_csrf_token(
+        resolved,
+        supplied_token=old_csrf,
+        now=now,
+    ) is None
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        grant = session.scalar(
+            select(CustomerAccessGrant).where(
+                CustomerAccessGrant.tenant_id == scenario.tenant_id,
+                CustomerAccessGrant.conversation_id == scenario.conversation_id,
+            )
+        )
+        stored_session = session.get(CustomerSession, exchanged.context.session_id)
+        assert grant is not None and stored_session is not None
+        assert bytes(grant.token_digest) == hashlib.sha256(raw_grant.encode("utf-8")).digest()
+        assert bytes(stored_session.session_digest) == hashlib.sha256(
+            exchanged.cookie_value.encode("utf-8")
+        ).digest()
+        assert raw_grant.encode("utf-8") not in bytes(grant.token_digest)
+        assert exchanged.cookie_value.encode("utf-8") not in bytes(stored_session.session_digest)
+
+
+def test_customer_grant_exchange_has_exactly_one_concurrent_winner(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider = _customer_session_provider(postgres_engine)
+    now = datetime.now(UTC)
+    raw_grant = secrets.token_urlsafe(32)
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                CustomerAccessGrant(
+                    id=uuid4(),
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    token_digest=hashlib.sha256(raw_grant.encode("utf-8")).digest(),
+                    status="ACTIVE",
+                    ttl_seconds=3600,
+                    expires_at=now + timedelta(hours=1),
+                    created_at=now,
+                )
+            )
+
+    barrier = Barrier(2)
+
+    def exchange(_index: int):
+        barrier.wait(timeout=10)
+        return provider.exchange_grant(raw_grant, now=datetime.now(UTC))
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(exchange, (1, 2)))
+    assert sum(outcome is not None for outcome in outcomes) == 1
+    assert sum(outcome is None for outcome in outcomes) == 1
+
+
+def test_customer_session_idle_extension_and_absolute_deadline_are_enforced(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    now = datetime.now(UTC)
+    provider, _raw_grant, exchanged = _exchange_customer_session(
+        postgres_engine,
+        scenario,
+        now=now,
+    )
+    absolute_deadline = exchanged.context.absolute_expires_at
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            row = session.get(CustomerSession, exchanged.context.session_id)
+            assert row is not None
+            row.idle_expires_at = now + timedelta(minutes=15)
+            row.expires_at = min(row.idle_expires_at, row.absolute_expires_at)
+
+    touched = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=True,
+    )
+    assert touched is not None
+    assert touched.idle_expires_at > now + timedelta(minutes=15)
+    assert touched.idle_expires_at <= now + timedelta(minutes=30, seconds=5)
+    assert touched.absolute_expires_at == absolute_deadline
+
+    absolute_expired = provider.resolve_session(
+        exchanged.cookie_value,
+        now=absolute_deadline + timedelta(seconds=1),
+        touch_idle=False,
+    )
+    assert absolute_expired is None
+
+
+def test_customer_chat_acceptance_is_atomic_redacted_and_idempotent(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    )
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="Please email me at customer@example.test about the delivery.",
+        key_digest=hashlib.sha256(b"same-customer-idempotency-key-0001").digest(),
+        request_id="request-original",
+    )
+
+    response = persistence.accept_customer_message(context=context, command=command)
+    replay = persistence.accept_customer_message(context=context, command=command)
+    assert replay == response
+    assert replay.request_id == "request-original"
+
+    changed = _customer_message_command(
+        context,
+        text_value="Please change the delivery date.",
+        key_digest=command.key_digest,
+        request_id="request-changed",
+    )
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        persistence.accept_customer_message(context=context, command=changed)
+    assert conflict.value.status_code == 409
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        message = session.get(Message, response.message_id)
+        idempotency = session.scalar(
+            select(CustomerMessageIdempotency).where(
+                CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
+                CustomerMessageIdempotency.customer_reference_id
+                == scenario.customer_reference_id,
+                CustomerMessageIdempotency.key_digest == command.key_digest,
+            )
+        )
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == response.message_id,
+            )
+        )
+        assert message is not None
+        assert "customer@example.test" not in (message.body_redacted or "")
+        assert "[REDACTED]" in (message.body_redacted or "")
+        assert message.body_ciphertext is None
+        assert message.pii_scrubbed is True
+        assert idempotency is not None
+        assert idempotency.expires_at - idempotency.created_at == timedelta(hours=24)
+        assert idempotency.response_status_code == 202
+        assert outbox is not None
+        assert outbox.status == "PENDING"
+        assert outbox.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED"
+
+
+def test_customer_render_ack_is_server_timestamped_and_replayable(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine, conversation_status=ConversationStatus.ACTIVE.value)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    )
+    assert context is not None
+    message_id = _add_customer_outbound_message(postgres_engine, scenario)
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            claim = claim_customer_outbound_message(
+                session,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                message_id=message_id,
+                worker_id="customer-webchat-test-worker",
+                now=datetime.now(UTC),
+            )
+            assert claim is not None
+
+    persistence = _customer_chat_persistence(postgres_engine)
+    key_digest = hashlib.sha256(b"render-ack-idempotency-key-000001").digest()
+    response = persistence.record_render_ack(
+        context=context,
+        message_id=message_id,
+        operation_namespace=f"customer-render-ack:{message_id}",
+        key_version=1,
+        key_digest=key_digest,
+        request_id="render-ack-original",
+        now=datetime.now(UTC),
+    )
+    replay = persistence.record_render_ack(
+        context=context,
+        message_id=message_id,
+        operation_namespace=f"customer-render-ack:{message_id}",
+        key_version=1,
+        key_digest=key_digest,
+        request_id="render-ack-replay",
+        now=datetime.now(UTC),
+    )
+    assert replay == response
+    assert replay.request_id == "render-ack-original"
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        message = session.get(Message, message_id)
+        ack_rows = list(
+            session.scalars(
+                select(CustomerRenderAckIdempotency).where(
+                    CustomerRenderAckIdempotency.tenant_id == scenario.tenant_id,
+                    CustomerRenderAckIdempotency.message_id == message_id,
+                )
+            ).all()
+        )
+        assert message is not None
+        assert message.display_state == "DISPLAYED"
+        assert message.displayed_at == response.displayed_at
+        assert len(ack_rows) == 1
+        assert ack_rows[0].expires_at - ack_rows[0].created_at == timedelta(hours=24)
+
+
+def test_stop_01_permanent_customer_suppression_cancels_queued_messages_and_enqueues_opt_out(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    second_conversation_id = _add_second_customer_conversation(postgres_engine, scenario)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    )
+    assert context is not None
+    first_message_id = _add_customer_outbound_message(postgres_engine, scenario)
+    second_message_id = _add_customer_outbound_message(
+        postgres_engine,
+        scenario,
+        conversation_id=second_conversation_id,
+    )
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-idempotency-key-00000000001").digest(),
+        request_id="stop-01",
+    )
+
+    response = persistence.record_customer_stop(context=context, command=command)
+    assert response.status == "QUEUED"
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        suppression = session.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        messages = {
+            row.id: row
+            for row in session.scalars(
+                select(Message).where(
+                    Message.tenant_id == scenario.tenant_id,
+                    Message.id.in_([first_message_id, second_message_id]),
+                )
+            ).all()
+        }
+        outboxes = {
+            row.message_id: row
+            for row in session.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.message_id.in_([first_message_id, second_message_id]),
+                )
+            ).all()
+        }
+        action_rows = list(
+            session.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.OPT_OUT.value,
+                )
+            ).all()
+        )
+        conversations = list(
+            session.scalars(
+                select(Conversation).where(
+                    Conversation.tenant_id == scenario.tenant_id,
+                    Conversation.id.in_([scenario.conversation_id, second_conversation_id]),
+                )
+            ).all()
+        )
+
+    assert suppression is not None
+    assert suppression.source_message_id == response.message_id
+    assert {item.display_state for item in messages.values()} == {"SUPPRESSED"}
+    assert {item.status for item in outboxes.values()} == {"CANCELLED"}
+    assert {item.status for item in conversations} == {ConversationStatus.OPTED_OUT.value}
+    assert len(action_rows) == 1
+    assert action_rows[0].payload_ciphertext.startswith(b"test-encrypted:")
+    assert action_rows[0].payload_ciphertext != b"{}"
+    assert action_rows[0].authorization_evidence_redacted == {
+        "event_type": "CUSTOMER_STOP_CONFIRMED",
+        "evidence_source": "CUSTOMER_WEB_CHAT_STOP",
+        "reason_code": "CUSTOMER_STOP",
+    }
+
+
+def test_stop_02_same_key_replays_original_acceptance_without_duplicate_side_effects(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-replay-idempotency-key-00001").digest(),
+        request_id="stop-02-original",
+    )
+    first = persistence.record_customer_stop(context=context, command=command)
+    second = persistence.record_customer_stop(context=context, command=command)
+    assert first == second
+    assert second.request_id == "stop-02-original"
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        assert session.scalar(
+            select(func.count()).select_from(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(Action).where(
+                Action.tenant_id == scenario.tenant_id,
+                Action.action_type == ActionType.OPT_OUT.value,
+            )
+        ) == 1
+
+
+def test_stop_03_same_idempotency_key_with_changed_request_hash_conflicts(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    digest = hashlib.sha256(b"stop-conflict-idempotency-key-0001").digest()
+    first = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=digest,
+        request_id="stop-03-original",
+    )
+    persistence.record_customer_stop(context=context, command=first)
+    changed = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=digest,
+        request_id="stop-03-changed",
+        request_hash=hashlib.sha256(b"changed-canonical-request-hash").digest(),
+    )
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        persistence.record_customer_stop(context=context, command=changed)
+    assert conflict.value.status_code == 409
+
+
+def test_stop_04_stop_first_blocks_later_outbound_send_claim(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    message_id = _add_customer_outbound_message(postgres_engine, scenario)
+    persistence = _customer_chat_persistence(postgres_engine)
+    stop = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-first-ordering-key-00000001").digest(),
+        request_id="stop-04",
+    )
+    persistence.record_customer_stop(context=context, command=stop)
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            claim = claim_customer_outbound_message(
+                session,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                message_id=message_id,
+                worker_id="stop-first-test-worker",
+                now=datetime.now(UTC),
+            )
+    assert claim is None
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        message = session.get(Message, message_id)
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == message_id,
+            )
+        )
+        assert message is not None and message.display_state == "SUPPRESSED"
+        assert outbox is not None and outbox.status == "CANCELLED"
+
+
+def test_stop_05_send_claim_first_remains_in_flight_after_stop(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    message_id = _add_customer_outbound_message(postgres_engine, scenario)
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            claim = claim_customer_outbound_message(
+                session,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                message_id=message_id,
+                worker_id="claim-first-test-worker",
+                now=datetime.now(UTC),
+            )
+            assert claim is not None
+
+    persistence = _customer_chat_persistence(postgres_engine)
+    stop = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"claim-first-ordering-key-0000001").digest(),
+        request_id="stop-05",
+    )
+    persistence.record_customer_stop(context=context, command=stop)
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        message = session.get(Message, message_id)
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == message_id,
+            )
+        )
+        assert message is not None and message.display_state == "AVAILABLE"
+        assert message.available_at == claim.lease_expires_at - timedelta(seconds=45)
+        assert outbox is not None and outbox.status == "LEASED"
+        assert outbox.lease_owner == "claim-first-test-worker"
+
+
+def test_stop_06_duplicate_stop_with_new_key_does_not_enqueue_second_opt_out_action(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    for index in (1, 2):
+        command = _customer_message_command(
+            context,
+            text_value="STOP",
+            key_digest=hashlib.sha256(f"duplicate-stop-key-{index}-000000".encode()).digest(),
+            request_id=f"stop-06-{index}",
+        )
+        persistence.record_customer_stop(context=context, command=command)
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        assert session.scalar(
+            select(func.count()).select_from(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(Action).where(
+                Action.tenant_id == scenario.tenant_id,
+                Action.action_type == ActionType.OPT_OUT.value,
+            )
+        ) == 1
+
+
+def test_stop_07_new_inbound_message_is_rejected_after_permanent_suppression(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    stop = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-07-idempotency-key-00000001").digest(),
+        request_id="stop-07",
+    )
+    persistence.record_customer_stop(context=context, command=stop)
+    normal = _customer_message_command(
+        context,
+        text_value="Please resume delivery updates.",
+        key_digest=hashlib.sha256(b"no-reopt-in-idempotency-key-0001").digest(),
+        request_id="stop-07-reoptin",
+    )
+    with pytest.raises(CustomerChatRequestError) as denied:
+        persistence.accept_customer_message(context=context, command=normal)
+    assert denied.value.code == "CUSTOMER_OPTED_OUT"
+
+
+def test_stop_08_suppression_is_append_only_under_application_role(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    stop = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-08-idempotency-key-00000001").digest(),
+        request_id="stop-08",
+    )
+    persistence.record_customer_stop(context=context, command=stop)
+    with Session(postgres_engine) as session:
+        with pytest.raises(Exception):
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                suppression = session.scalar(
+                    select(CustomerCommunicationSuppression).where(
+                        CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                        CustomerCommunicationSuppression.customer_reference_id
+                        == scenario.customer_reference_id,
+                    )
+                )
+                assert suppression is not None
+                session.delete(suppression)
+
+
+def test_stop_09_concurrent_stop_and_send_claim_are_customer_row_serialized(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    message_id = _add_customer_outbound_message(postgres_engine, scenario)
+    persistence = _customer_chat_persistence(postgres_engine)
+    barrier = Barrier(2)
+
+    def claim_send():
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                barrier.wait(timeout=10)
+                return claim_customer_outbound_message(
+                    session,
+                    tenant_id=scenario.tenant_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    message_id=message_id,
+                    worker_id="concurrent-ordering-worker",
+                    now=datetime.now(UTC),
+                )
+
+    def record_stop():
+        barrier.wait(timeout=10)
+        command = _customer_message_command(
+            context,
+            text_value="STOP",
+            key_digest=hashlib.sha256(b"stop-race-idempotency-key-000001").digest(),
+            request_id="stop-09-race",
+        )
+        persistence.record_customer_stop(context=context, command=command)
+        return True
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claim_future = executor.submit(claim_send)
+        stop_future = executor.submit(record_stop)
+        claimed = claim_future.result(timeout=20)
+        assert stop_future.result(timeout=20) is True
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        message = session.get(Message, message_id)
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == message_id,
+            )
+        )
+        assert message is not None and outbox is not None
+        if claimed is None:
+            assert message.display_state == "SUPPRESSED"
+            assert outbox.status == "CANCELLED"
+        else:
+            assert message.display_state == "AVAILABLE"
+            assert outbox.status == "LEASED"
+
+
+def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"stop-10-idempotency-key-00000001").digest(),
+        request_id="stop-10",
+    )
+    persistence.record_customer_stop(context=context, command=command)
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        timeline = list(
+            session.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                )
+            ).all()
+        )
+    assert timeline
+    assert all("STOP" not in str(event.detail_redacted).upper() or "CUSTOMER_STOP" in str(event.detail_redacted) for event in timeline)
+    assert all("customer" not in str(event.detail_redacted).lower() or "customer_stop" in str(event.detail_redacted).lower() for event in timeline)
