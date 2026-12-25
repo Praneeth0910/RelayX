@@ -851,6 +851,11 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
             headers=_route_headers(idempotency_key),
         )
         assert denied.status_code == 403
+        denied_payload = denied.json()
+        assert denied_payload["error"]["code"] == "FORBIDDEN"
+        assert denied_payload["error"]["message"] == "Operator permission denied."
+        assert denied_payload["error"]["request_id"] == denied.headers["X-Request-ID"]
+        assert "detail" not in denied_payload
 
         client.app.dependency_overrides[get_current_operator] = lambda: principal
         missing_key = client.post(
