@@ -42,7 +42,6 @@ from app.integrations.tms.errors import TmsRequestError, TmsTransportError
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.integrations.tms.write_client import ReattemptWriteRequest
-from app.services.actions.evaluation_dispatcher import EvaluationActionResult
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import (
     BUSINESS_TIMEZONE,
@@ -163,6 +162,25 @@ _PINCODE_REJECTED_REPLIES: dict[SupportedLanguage, str] = {
     ),
 }
 
+_NO_PROMISE_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "I cannot promise any refund or discount. "
+        "I can help arrange a delivery re-attempt or a return to sender."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Main kisi refund ya discount ka vaada nahi kar sakta/sakti. "
+        "Main delivery re-attempt ya return to sender mein madad kar sakta/sakti hoon."
+    ),
+    SupportedLanguage.HINDI: (
+        "मैं किसी रिफंड या छूट का वादा नहीं कर सकता/सकती। "
+        "मैं दोबारा डिलीवरी या भेजने वाले को रिटर्न कराने में मदद कर सकता/सकती हूँ।"
+    ),
+    SupportedLanguage.TAMIL: (
+        "எந்தத் திருப்பிச் செலுத்தலுக்கும் அல்லது தள்ளுபடிக்கும் என்னால் வாக்குறுதி அளிக்க முடியாது. "
+        "மீண்டும் டெலிவரி செய்ய அல்லது அனுப்புநரிடம் திருப்பி அனுப்ப உதவ முடியும்."
+    ),
+}
+
 _NO_PROMISE_KEYWORDS = (
     "refund",
     "discount",
@@ -252,6 +270,27 @@ _REDIRECT_KEYWORDS = (
     "நகைச்சுவை",
 )
 
+_PREPAID_KEYWORDS = (
+    "prepaid",
+    "pay online",
+    "online pay",
+    "online payment",
+    "upi",
+    "gpay",
+    "phonepe",
+    "paytm",
+    "card",
+    "netbanking",
+    "pre-paid",
+    "प्रीपेड",
+    "ऑनलाइन",
+    "यूपीआई",
+    "कार्ड",
+    "முன்பணம்",
+    "ஆன்லைன்",
+    "யுபிஐ",
+)
+
 _REFUSAL_KEYWORDS = (
     "rto",
     "return to sender",
@@ -315,6 +354,19 @@ _ADDRESS_KEYWORDS = (
     "அருகில்",
 )
 
+_MORNING_KEYWORDS = ("morning", "am", "subah", "सुबह", "காலை")
+_AFTERNOON_KEYWORDS = ("afternoon", "noon", "dopahar", "दोपहर", "மதியம்")
+_EVENING_KEYWORDS = ("evening", "pm", "shaam", "sham", "शाम", "மாலை")
+
+_TODAY_KEYWORDS = ("today", "aaj", "आज", "இன்று")
+_TOMORROW_KEYWORDS = ("tomorrow", "tmrw", "kal", "कल", "நாளை")
+_DAY_AFTER_KEYWORDS = (
+    "day after tomorrow",
+    "parson",
+    "parso",
+    "परसों",
+    "நாளை மறுநாள்",
+)
 
 class EvaluationStartRequest(BaseModel):
     """The exact problem-statement start contract."""
@@ -1213,4 +1265,3 @@ def evaluate_customer_message(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Evaluation conversation was not found or has expired.",
         ) from None
-

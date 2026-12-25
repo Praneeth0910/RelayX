@@ -1,16 +1,14 @@
 """Unit contract for REATTEMPT-only evaluation dispatch wiring."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 from app.db.evaluation_persistence import EvaluationConfirmationReceipt, EvaluationStopReceipt
-from app.domain.enums import ActionStatus, ActionType
+from app.domain.enums import ActionType
 from app.services.actions.dispatcher import ActionIntentError
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.db.evaluation_persistence import TrustedEvaluationIdentity
 
 
 class _Persistence:

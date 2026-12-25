@@ -6,8 +6,6 @@ from unittest.mock import Mock
 import app.main as main_module
 import pytest
 from app.core.config import Settings
-from app.db.customer_runtime import CustomerChatKeyProviders
-from app.domain.enums import ActionType
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine

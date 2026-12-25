@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.api.routes.evaluation import EvaluationActionResult, EvaluationTrustedContext
-from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.core.config import Settings
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
@@ -395,5 +394,3 @@ def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
         )
         assert response.status_code == 200
         assert dispatcher.calls == []
-
-

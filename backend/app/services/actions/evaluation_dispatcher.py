@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.evaluation_persistence import (
-    EvaluationConfirmationReceipt,
     EvaluationPersistence,
     EvaluationStopReceipt,
     TrustedEvaluationIdentity,
@@ -32,7 +31,7 @@ from app.services.actions.executor import (
     TmsActionExecutor,
     WriterFactory,
 )
-from app.services.actions.write_controls import WriteControlSnapshot, evaluate_write_controls, WriteMode
+from app.services.actions.write_controls import WriteControlSnapshot, WriteMode, evaluate_write_controls
 from app.workers.process_outbox import dispatch_next_action
 
 

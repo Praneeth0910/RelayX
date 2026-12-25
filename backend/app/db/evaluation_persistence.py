@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Mapping
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -39,7 +38,6 @@ from app.integrations.tms.write_client import ReattemptWriteRequest
 from app.services.actions.customer_opt_out import (
     CustomerOptOutActionError,
     CustomerOptOutActionFactory,
-    PreparedCustomerOptOutAction,
 )
 from app.services.actions.customer_proposal import (
     CustomerProposalActionError,
