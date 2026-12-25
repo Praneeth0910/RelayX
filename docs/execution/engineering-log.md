@@ -771,3 +771,31 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **Roadmap:** Phase 4 remains partially accepted; customer grant/session, strict message idempotency/delivery, effective consent/suppression, provider receipts, timeline and metrics remain separately gated. Phase 5 is not started; Phase 6 is incomplete; Phases 7–8 remain incomplete.
 - **PIXEL M2:** no implementation branch or acknowledgement observed by this checkpoint. A new start request must use main `9323e712cbe960bd631155e2c3c9d1bec51741d4`, keep the UI synthetic-only/disconnected, and report exact frontend CI evidence.
 - **Safety and governance:** no live TMS/provider/customer side effect occurred. Main branch protection is still absent (`main.protected=false`); configuring the ruleset requiring `RelayX / required-pr-gate` remains owner-only.
+
+
+## 2026-12-25 — Specialist contracts merged and multi-agent review cycle opened
+
+**Accepted main at checkpoint:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8` (PR #73 merge; PR #74 and #75 merges included in current main).
+
+### Merged specialist proposals — all remain PROPOSED
+- **IDENTITY / PR #72:** `docs/contracts/customer-access-v1.md` proposes customer-scoped grants and an operator browser BFF/session architecture. Unresolved owner decisions include link exchange vs bearer grant, grant TTL ceiling, production OIDC provider, session-store choice and timeout policy. No identity provider or session topology was selected.
+- **MESSAGING / PR #73:** `docs/contracts/message-delivery-consent-v1.md` proposes strict outbound message idempotency, atomic Message+Outbox handling, effective consent/suppression and delivery lifecycle. No migrations, routes or workers were added.
+- **RECEIPTS / PR #74:** `docs/contracts/provider-receipts-v1.md` plus eight synthetic offline fixtures were merged. Provider callback trust, tenant secret custody, callback correlation and delivery-state persistence remain unimplemented.
+- **INSIGHTS / PR #75:** `docs/contracts/timeline-metrics-v1.md` proposes timeline ordering/source precedence and metric denominators. Source-field availability, rescue/SLA/cost definitions and API projections remain unimplemented or owner-gated.
+
+### Follow-up ownership
+- IDENTITY review and owner-decision packet: [issue #81](https://github.com/Praneeth0910/RelayX/issues/81).
+- MESSAGING idempotency/consent and outbox cross-review: [issue #82](https://github.com/Praneeth0910/RelayX/issues/82).
+- RECEIPTS provider evidence and fixture coverage: [issue #83](https://github.com/Praneeth0910/RelayX/issues/83).
+- INSIGHTS timeline/metric source and denominator review: [issue #84](https://github.com/Praneeth0910/RelayX/issues/84).
+- PHASE4-COORD dependency graph, decision register and docs reconciliation: [issue #85](https://github.com/Praneeth0910/RelayX/issues/85).
+- FORGE #27 and SENTINEL #30 have completed their previous implementation increments and are requested to provide focused read-only API and schema/platform reviews. PIXEL #28 remains the only active implementation increment.
+
+### PIXEL M2 bottleneck and unblock
+Current `main` already contains `frontend/package-lock.json` (lockfile v3), and `frontend/package.json` declares Node 22 and npm 11.21.3; `frontend/README.md` specifies Node 22.16.0 + npm 11.21.3. Therefore, a missing lockfile is not the current blocker. The existing branch `agent/pixel-28-operator-conversation-workspace` remains at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 18 commits behind current main and zero commits ahead. PIXEL was instructed to merge current main normally and start the already-authorized synthetic-only UI increment. First implementation SHA and exact frontend CI evidence are pending; no blocker has yet been evidenced by an agent report.
+
+### Safety and status
+- Contract merges do not authorize production code. Customer grants/BFF, message routes/workers, provider callbacks, timeline/metrics endpoints and all external effects remain gated.
+- Phase 4 remains partially accepted; Phase 5 is not started; Phase 6 is incomplete; Phases 7–8 remain incomplete.
+- No live TMS request/write, webhook registration, customer message, payment, polling activation, worker or scheduler was performed by this coordination update.
+- Owner acceptance/merge authority is unchanged. Agent acknowledgements, review findings, complaints/blockers and test results must be posted in the linked GitHub issues as they are actually observed.
