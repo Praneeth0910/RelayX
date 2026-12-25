@@ -27,7 +27,6 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutHmacKeyResolver,
     CustomerOptOutPayloadEncryptor,
 )
-from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.actions.customer_proposal import (
     CustomerProposalActionFactory,
     CustomerProposalHmacKeyMaterial,
