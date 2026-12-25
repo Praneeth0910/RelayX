@@ -88,9 +88,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Return field-safe validation errors without echoing submitted values."""
 
         path = request.url.path
-        is_ownership_mutation = (
-            path.startswith("/api/v1/ops/conversations/")
-            and path.endswith(("/takeover", "/release"))
+        is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
+            ("/takeover", "/release")
         )
         if not is_ownership_mutation:
             return await request_validation_exception_handler(request, exc)
