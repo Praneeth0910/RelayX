@@ -101,15 +101,12 @@ class CustomerOutboundMessageClaim:
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
 
 
-def _idempotency_key_candidate_predicate(
-    version_column,
-    digest_column,
+def _validated_idempotency_key_candidates(
     *,
     key_version: int,
     key_digest: bytes,
     key_candidates: tuple[tuple[int, bytes], ...],
-):
-    """Match an existing idempotency record under any retained HMAC key version."""
+) -> tuple[tuple[int, bytes], ...]:
     candidates = key_candidates or ((key_version, key_digest),)
     if (
         (key_version, key_digest) not in candidates
@@ -123,6 +120,23 @@ def _idempotency_key_candidate_predicate(
         )
     ):
         raise ValueError("customer idempotency key candidates are invalid")
+    return candidates
+
+
+def _idempotency_key_candidate_predicate(
+    version_column,
+    digest_column,
+    *,
+    key_version: int,
+    key_digest: bytes,
+    key_candidates: tuple[tuple[int, bytes], ...],
+):
+    """Match an existing idempotency record under any retained HMAC key version."""
+    candidates = _validated_idempotency_key_candidates(
+        key_version=key_version,
+        key_digest=key_digest,
+        key_candidates=key_candidates,
+    )
     return or_(
         *(
             and_(version_column == version, digest_column == digest)
@@ -1788,7 +1802,11 @@ class PostgresCustomerChatPersistence:
                     )
 
                 if proposal.status == "CONFIRMED":
-                    candidates = key_candidates or ((key_version, key_digest),)
+                    candidates = _validated_idempotency_key_candidates(
+                        key_version=key_version,
+                        key_digest=key_digest,
+                        key_candidates=key_candidates,
+                    )
                     same_key = (
                         proposal.confirmation_key_version,
                         proposal.confirmation_key_digest,
