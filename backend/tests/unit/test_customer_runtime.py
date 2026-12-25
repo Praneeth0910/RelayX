@@ -293,6 +293,64 @@ def test_environment_loader_rejects_cross_purpose_key_reuse(
 
 
 @pytest.mark.parametrize(
+    ("hmac_name", "aes_name", "copy_direction"),
+    [
+        (
+            "RELAYX_CUSTOMER_CSRF_KEY",
+            "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY",
+            "aes_to_hmac",
+        ),
+        (
+            "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY",
+            "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY",
+            "hmac_to_aes",
+        ),
+    ],
+)
+def test_environment_loader_rejects_canonical_aes_key_reuse_across_hmac_purposes(
+    hmac_name: str,
+    aes_name: str,
+    copy_direction: str,
+) -> None:
+    environment = _valid_customer_chat_environment()
+    if copy_direction == "aes_to_hmac":
+        shared_value = environment[aes_name]
+        environment[hmac_name] = shared_value
+    else:
+        shared_value = base64.urlsafe_b64encode(b"X" * 32).decode("ascii").rstrip("=")
+        environment[hmac_name] = shared_value
+        environment[aes_name] = shared_value
+
+    with pytest.raises(ValueError, match="distinct material") as error:
+        load_customer_chat_key_providers_from_env(environment)
+
+    assert shared_value not in str(error.value)
+
+
+def test_customer_chat_key_provider_validation_rejects_canonical_aes_alias() -> None:
+    environment = _valid_customer_chat_environment()
+    providers = load_customer_chat_key_providers_from_env(environment)
+    encoded_aes_key = environment["RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY"].encode("ascii")
+    aliased_message_keys = MappingCustomerHmacKeyResolver(
+        {1: CustomerHmacKeyMaterial(key_version=1, secret=encoded_aes_key)},
+        current_version=1,
+    )
+    reused = CustomerChatKeyProviders(
+        csrf_key_resolver=providers.csrf_key_resolver,
+        message_hmac_key_resolver=aliased_message_keys,
+        opt_out_hmac_key_resolver=providers.opt_out_hmac_key_resolver,
+        opt_out_payload_encryptor=providers.opt_out_payload_encryptor,
+        proposal_hmac_key_resolver=providers.proposal_hmac_key_resolver,
+        proposal_payload_encryptor=providers.proposal_payload_encryptor,
+    )
+
+    with pytest.raises(ValueError, match="key material is unavailable or invalid") as error:
+        reused.validate()
+
+    assert environment["RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY"] not in str(error.value)
+
+
+@pytest.mark.parametrize(
     ("env_name", "key_ref"),
     [
         ("RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY", "env:customer-opt-out"),
