@@ -269,28 +269,20 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
                 }
             ),
             "reason_codes": ndr_reason_counts,
-            "payment_modes": _safe_category_distribution(
-                ndr, "payment_mode", SAFE_PAYMENT_MODES
-            ),
-            "attempt_numbers": _safe_integer_distribution(
-                ndr, "attempt_no", SAFE_ATTEMPT_NUMBERS
-            ),
+            "payment_modes": _safe_category_distribution(ndr, "payment_mode", SAFE_PAYMENT_MODES),
+            "attempt_numbers": _safe_integer_distribution(ndr, "attempt_no", SAFE_ATTEMPT_NUMBERS),
             "preferred_languages": _safe_category_distribution(
                 preferred_languages, "preferred_language", SAFE_LANGUAGES
             ),
         },
         "conversations": {
             "records": len(conversations),
-            "languages": _safe_category_distribution(
-                conversations, "language", SAFE_LANGUAGES
-            ),
+            "languages": _safe_category_distribution(conversations, "language", SAFE_LANGUAGES),
             "reason_codes": conversation_reason_counts,
             "canonical_reason_codes": {
                 reason: conversation_reason_counts.get(reason, 0) for reason in sorted(REASON_CODES)
             },
-            "unsupported_reason_code_records": conversation_reason_counts.get(
-                "__unsupported__", 0
-            ),
+            "unsupported_reason_code_records": conversation_reason_counts.get("__unsupported__", 0),
             "total_customer_turns": sum(turn_counts),
             "turn_count_distribution": _distribution(
                 [{"turn_count": count} for count in turn_counts], "turn_count"
