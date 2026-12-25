@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
+import type { PreparedCustomerMessageSubmission } from "@/lib/customer-chat/submission";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -143,4 +144,83 @@ describe("CustomerApiClient", () => {
       name: "CustomerApiError", code: "HTTP_503", status: 503, retryable: true,
     } satisfies Partial<CustomerApiError>);
   });
+  it("reuses the same prepared payload and idempotency key after an ambiguous transport failure", async () => {
+    const accepted = { message_id: "msg_retry", status: "QUEUED" as const, request_id: "req_retry" };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connection reset after request write"))
+      .mockResolvedValueOnce(jsonResponse(accepted, 202));
+    const keyFactory = vi.fn(() => "logical-submission-1");
+    const client = new CustomerApiClient({
+      baseUrl: "",
+      fetchImpl: fetchMock,
+      idempotencyKeyFactory: keyFactory,
+    });
+    const originalPayload = { text: "Please try tomorrow afternoon.", language_hint: "en" as const };
+    const prepared: PreparedCustomerMessageSubmission = client.prepareMessage(originalPayload);
+
+    expect(prepared.idempotencyKey).toBe("logical-submission-1");
+    expect(Object.isFrozen(prepared)).toBe(true);
+    expect(Object.isFrozen(prepared.payload)).toBe(true);
+
+    originalPayload.text = "Changed after prepare";
+    await expect(client.submitPreparedMessage(prepared, "csrf-token-1")).rejects.toThrow(
+      "connection reset after request write",
+    );
+
+    const result = await client.submitPreparedMessage(prepared, "csrf-token-1");
+
+    expect(result).toEqual(accepted);
+    expect(keyFactory).toHaveBeenCalledTimes(1);
+    const firstCall = fetchMock.mock.calls[0];
+    const secondCall = fetchMock.mock.calls[1];
+    expect(firstCall[0]).toBe("/api/v1/customer/conversation/messages");
+    expect(secondCall[0]).toBe(firstCall[0]);
+    expect(firstCall[1]?.body).toBe(secondCall[1]?.body);
+    expect(firstCall[1]?.headers).toEqual(secondCall[1]?.headers);
+    expect(firstCall[1]?.headers).toMatchObject({
+      "Idempotency-Key": "logical-submission-1",
+      "X-CSRF-Token": "csrf-token-1",
+    });
+  });
+
+  it("surfaces a 409 idempotency payload conflict as a non-retryable API error", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        error: {
+          code: "IDEMPOTENCY_KEY_REUSED",
+          message: "The key was already used with a different payload.",
+          retryable: false,
+          request_id: "req_conflict",
+        },
+      }, 409),
+    );
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(
+      client.submitMessage(
+        { text: "A changed request" },
+        { idempotencyKey: "already-used", csrfToken: "csrf-token" },
+      ),
+    ).rejects.toMatchObject({
+      name: "CustomerApiError",
+      code: "IDEMPOTENCY_KEY_REUSED",
+      status: 409,
+      retryable: false,
+      requestId: "req_conflict",
+    } satisfies Partial<CustomerApiError>);
+  });
+
+  it("creates a new key for a separately prepared logical submission", () => {
+    const keys = ["logical-1", "logical-2"];
+    const keyFactory = vi.fn(() => keys.shift() ?? "");
+    const client = new CustomerApiClient({ fetchImpl: vi.fn(), idempotencyKeyFactory: keyFactory });
+
+    const first = client.prepareMessage({ text: "First message" });
+    const second = client.prepareMessage({ text: "Second message" });
+
+    expect(first.idempotencyKey).toBe("logical-1");
+    expect(second.idempotencyKey).toBe("logical-2");
+    expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
+  });
+
 });

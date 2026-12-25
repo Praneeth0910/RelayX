@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, Check, Clock3, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,11 @@ import {
   getMockCustomerConversation,
   postMockCustomerMessage,
 } from "@/lib/customer-chat/mock-api";
+import {
+  hasSameCustomerMessagePayload,
+  prepareCustomerMessageSubmission,
+  type PreparedCustomerMessageSubmission,
+} from "@/lib/customer-chat/submission";
 
 const SLOTS = ["morning", "afternoon", "evening"] as const;
 type ReattemptSlot = (typeof SLOTS)[number];
@@ -37,6 +42,7 @@ export default function CustomerChatPage(){
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
   const [queuedMessageId,setQueuedMessageId]=useState<string|null>(null);
+  const preparedSubmissionRef = useRef<PreparedCustomerMessageSubmission | null>(null);
 
   useEffect(()=>{
     let mounted=true;
@@ -54,9 +60,19 @@ export default function CustomerChatPage(){
     if(!data || !text.trim() || sending || optedOut)return;
     setSending(true);setError(null);setNotice(null);
     try{
-      const result=await postMockCustomerMessage({text:text.trim()},crypto.randomUUID());
+      const payload = { text: text.trim() };
+      const currentPrepared = preparedSubmissionRef.current;
+      const prepared =
+        currentPrepared && hasSameCustomerMessagePayload(currentPrepared, payload)
+          ? currentPrepared
+          : prepareCustomerMessageSubmission(payload);
+      preparedSubmissionRef.current = prepared;
+
+      // The same prepared payload/key is retained when a request fails ambiguously.
+      const result=await postMockCustomerMessage(prepared.payload,prepared.idempotencyKey);
       const refreshed=await getMockCustomerConversation();
       setData(refreshed);
+      preparedSubmissionRef.current = null;
       if(clearDraft)setDraft("");
       if(refreshed.conversation.status==="OPTED_OUT"){
         // STOP must not produce a customer-facing acknowledgement or queued-success marker.

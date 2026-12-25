@@ -4,6 +4,11 @@ import type {
   SubmitCustomerMessageRequest,
   SubmitCustomerMessageResponse,
 } from "@/lib/customer-chat/contracts";
+import {
+  prepareCustomerMessageSubmission,
+  type IdempotencyKeyFactory,
+  type PreparedCustomerMessageSubmission,
+} from "@/lib/customer-chat/submission";
 
 export interface ExchangeCustomerSessionRequest {
   token: string;
@@ -53,6 +58,7 @@ export class CustomerApiError extends Error {
 export interface CustomerApiClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  idempotencyKeyFactory?: IdempotencyKeyFactory;
 }
 
 function normalizeBaseUrl(baseUrl?: string): string {
@@ -87,10 +93,28 @@ async function parseErrorResponse(response: Response): Promise<CustomerApiError>
 export class CustomerApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly idempotencyKeyFactory: IdempotencyKeyFactory;
 
   constructor(options: CustomerApiClientOptions = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.idempotencyKeyFactory = options.idempotencyKeyFactory;
+  }
+
+  /** Prepare once per logical message and retain the result through ambiguous transport failures. */
+  prepareMessage(payload: SubmitCustomerMessageRequest): PreparedCustomerMessageSubmission {
+    return prepareCustomerMessageSubmission(payload, this.idempotencyKeyFactory);
+  }
+
+  /** Retry a previously prepared submission without changing its key or canonical payload. */
+  async submitPreparedMessage(
+    prepared: PreparedCustomerMessageSubmission,
+    csrfToken: string,
+  ): Promise<SubmitCustomerMessageResponse> {
+    return this.submitMessage(prepared.payload, {
+      idempotencyKey: prepared.idempotencyKey,
+      csrfToken,
+    });
   }
 
   /** Exchange a one-time link for a session cookie; the token is never stored in browser storage. */
