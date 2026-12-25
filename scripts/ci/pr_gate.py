@@ -95,7 +95,7 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
 
         if path.startswith("scripts/"):
             flags["p0"] = True
-            if path.startswith("scripts/ci/") or path.startswith("scripts/tests/test_pr_gate"):
+            if path.startswith("scripts/ci/") or path.startswith("scripts/tests/"):
                 flags = {suite: True for suite in SUITES}
             continue
 
