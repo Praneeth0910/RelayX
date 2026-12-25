@@ -4,6 +4,7 @@ Creates a disposable sandbox tenant and a synthetic NDR. Never uses production
 credentials or real customer data. Run with: python experiment_a.py
 """
 import json
+import re
 import time
 import uuid
 import urllib.error
@@ -15,7 +16,8 @@ KEY = None
 AUTH = None
 
 SENSITIVE_KEYS = {
-    "apikey", "tmsapikey", "tenantapikey", "token", "authorization", "secret", "key",
+    "apikey", "tmsapikey", "tenantapikey", "accesstoken", "token",
+    "authorization", "secret", "key",
 }
 
 
@@ -34,30 +36,41 @@ def _redact(value):
     return value
 
 
-def _locate(obj, wanted, prefix=()):
+def _safe_error_summary(raw):
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return "non-JSON error body omitted"
+
+    summaries = {}
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if _normalized(key) in {"error", "detail", "message", "code"}:
+                if isinstance(value, (str, int, float, bool)):
+                    message = str(value)
+                    if KEY:
+                        message = message.replace(KEY, "[REDACTED]")
+                    message = re.sub(
+                        r"(?i)(bearer|token)\\s+[^\\s,\\\"]+",
+                        r"\\1 [REDACTED]",
+                        message,
+                    )
+                    summaries[key] = message[:200]
+    return summaries or "structured error body omitted"
+
+
+def _locate_all(obj, wanted, prefix=()):
+    found = []
     if isinstance(obj, dict):
         for key, value in obj.items():
             if _normalized(key) in wanted and isinstance(value, str):
-                return ".".join((*prefix, str(key))), value
+                found.append((".".join((*prefix, str(key))), value))
         for key, value in obj.items():
-            found = _locate(value, wanted, (*prefix, str(key)))
-            if found:
-                return found
+            found.extend(_locate_all(value, wanted, (*prefix, str(key))))
     elif isinstance(obj, list):
         for index, value in enumerate(obj):
-            found = _locate(value, wanted, (*prefix, str(index)))
-            if found:
-                return found
-    return None
-
-
-def _locate_api_key(obj):
-    # Prefer explicitly named credentials over a generic field named "key".
-    for name in ("apikey", "tmsapikey", "tenantapikey", "token", "key"):
-        found = _locate(obj, {name})
-        if found:
-            return found
-    return None
+            found.extend(_locate_all(value, wanted, (*prefix, str(index))))
+    return found
 
 
 def call(method, path, body=None, idem=None, auth=None):
@@ -66,7 +79,6 @@ def call(method, path, body=None, idem=None, auth=None):
     if selected_auth:
         header_name, header_value = selected_auth
         headers[header_name] = header_value
-
     if idem:
         headers["Idempotency-Key"] = idem
 
@@ -75,8 +87,7 @@ def call(method, path, body=None, idem=None, auth=None):
     ).encode()
 
     # Only GET or a write carrying the same Idempotency-Key may be retried.
-    # Tenant/NDR setup POSTs are single-shot to avoid duplicate setup resources
-    # after an ambiguous network failure.
+    # Tenant/NDR setup POSTs are single-shot to avoid duplicate setup resources.
     retry_safe = method == "GET" or bool(idem)
     max_attempts = 5 if retry_safe else 1
 
@@ -90,8 +101,12 @@ def call(method, path, body=None, idem=None, auth=None):
                 parsed = json.loads(raw) if raw else {}
                 return response.status, _redact(parsed)
         except urllib.error.HTTPError as error:
+            raw_error = error.read()
             if error.code != 429 and error.code < 500:
-                return error.code, {"error": f"HTTP {error.code}; body omitted"}
+                return error.code, {
+                    "error": f"HTTP {error.code}",
+                    "provider_detail": _safe_error_summary(raw_error),
+                }
             if not retry_safe or attempt == max_attempts:
                 raise SystemExit(
                     f"stopped after ambiguous HTTP {error.code} on {method} {path}"
@@ -109,7 +124,6 @@ def call(method, path, body=None, idem=None, auth=None):
             wait = 3
             print(f"  {method} {path}: {type(error).__name__}; retry {attempt}")
         time.sleep(wait)
-
     raise SystemExit(f"gave up on {method} {path}")
 
 
@@ -122,50 +136,47 @@ status, tenant = call(
     "/v1/sandbox/tenants",
     {"name": "exp-a-" + uuid.uuid4().hex[:6]},
 )
-credential = _locate_api_key(tenant)
-if not credential:
-    fields = sorted(tenant.keys()) if isinstance(tenant, dict) else []
-    raise SystemExit(
-        f"no recognizable API-key field; HTTP {status}; response fields: {fields}"
-    )
-
-credential_path, KEY = credential
-KEY = KEY.strip()
-if not KEY:
-    raise SystemExit("the tenant API-key field was empty")
-
+credential_names = {
+    "apikey", "tmsapikey", "tenantapikey", "accesstoken", "token", "key"
+}
+credentials = _locate_all(tenant, credential_names)
 print(
-    "Tenant created; credential field:",
-    credential_path,
-    "| length:",
-    len(KEY),
-    "| already includes auth scheme:",
-    KEY.lower().startswith(("bearer ", "token ")),
+    "Tenant creation HTTP:",
+    status,
+    "| top-level response fields:",
+    sorted(tenant.keys()) if isinstance(tenant, dict) else type(tenant).__name__,
 )
+if not credentials:
+    raise SystemExit("tenant response contained no recognizable credential field")
 
-# Probe only read-only NDR access before attempting to create the synthetic NDR.
-# The local RelayX spec says Bearer; public Delhivery material has shown Token,
-# so test the documented candidates rather than guessing before a write.
+# Print names and lengths only; never print credential material.
+unique_credentials = []
+seen_values = set()
+for field_path, value in credentials:
+    value = value.strip()
+    if value and value not in seen_values:
+        unique_credentials.append((field_path, value))
+        seen_values.add(value)
+    print(f"Credential candidate: {field_path} | length: {len(value)}")
+
 probe_path = "/v1/ndr?status=open&page=1&per_page=1"
-candidates = [
-    ("Authorization", f"Bearer {KEY}", "Bearer"),
-    ("Authorization", f"Token {KEY}", "Token"),
-    ("Authorization", KEY, "raw Authorization"),
-    ("X-API-Key", KEY, "X-API-Key"),
-]
-for header_name, header_value, label in candidates:
-    probe_status, _ = call(
-        "GET", probe_path, auth=(header_name, header_value)
+for field_path, candidate in unique_credentials:
+    KEY = candidate
+    auth = ("Authorization", f"Bearer {candidate}")
+    probe_status, probe_result = call("GET", probe_path, auth=auth)
+    print(
+        f"Read-only Bearer probe using {field_path}: HTTP {probe_status} | "
+        f"detail: {probe_result.get('provider_detail') if isinstance(probe_result, dict) else 'none'}"
     )
-    print(f"Read-only auth probe {label}: HTTP {probe_status}")
     if probe_status == 200:
-        AUTH = (header_name, header_value)
-        print(f"Selected read-only auth form: {label}")
+        KEY = candidate
+        AUTH = auth
+        print(f"Selected documented Bearer credential field: {field_path}")
         break
 
 if AUTH is None:
     raise SystemExit(
-        "no tested authentication form succeeded on the read-only NDR endpoint; "
+        "no returned credential succeeded with documented Bearer auth on read-only NDR; "
         "stopped before synthetic NDR or shipment writes"
     )
 
@@ -178,18 +189,17 @@ status, ndr = call(
         "customer_name": "Test User",
     },
 )
-awb = _locate(ndr, {"awb"})
-if not awb:
+awb_match = _locate_all(ndr, {"awb"})
+if not awb_match:
     raise SystemExit(
         f"no AWB in synthetic NDR response; HTTP {status}; "
-        "response body omitted for safety"
+        f"provider detail: {ndr.get('provider_detail') if isinstance(ndr, dict) else 'omitted'}"
     )
-_, awb_value = awb
+awb_value = awb_match[0][1]
 
 day = datetime.now(timezone(timedelta(hours=5, minutes=30))).date() + timedelta(days=1)
 if day.weekday() == 6:
     day += timedelta(days=1)
-
 body = {
     "date": day.isoformat(),
     "slot": "morning",
@@ -202,10 +212,7 @@ idempotency_key = str(uuid.uuid4())
 show("shipment before", call("GET", shipment_path))
 show("write 1", call("POST", path, body, idempotency_key))
 show("after write 1", call("GET", shipment_path))
-show(
-    "write 2: same key, same body",
-    call("POST", path, body, idempotency_key),
-)
+show("write 2: same key, same body", call("POST", path, body, idempotency_key))
 show("after write 2: inspect timeline for ONE reattempt", call("GET", shipment_path))
 show(
     "write 3: same key, different slot",
