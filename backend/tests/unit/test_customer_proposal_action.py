@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from app.domain.enums import ActionStatus, ActionType
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.actions.customer_proposal import (
     CustomerProposalActionError,
     CustomerProposalActionFactory,
@@ -55,9 +56,24 @@ class _Resolver:
         self.calls += 1
         return CustomerProposalHmacKeyMaterial(key_version=4, secret=b"p" * 32)
 
+    def key_for(self, key_version: int) -> CustomerProposalHmacKeyMaterial:
+        if key_version != 4:
+            raise ValueError("unknown proposal key version")
+        return CustomerProposalHmacKeyMaterial(key_version=4, secret=b"p" * 32)
+
+    def key_versions(self) -> tuple[int, ...]:
+        return (4,)
+
 
 class _Encryptor:
-    def __init__(self, result=(b"proposal-ciphertext", "kms://customer-proposal-v4")) -> None:
+    def __init__(
+        self,
+        result=EncryptedCustomerPayload(
+            ciphertext=b"proposal-ciphertext",
+            key_ref="kms://customer-proposal-v4",
+            key_version=4,
+        ),
+    ) -> None:
         self.calls = 0
         self.result = result
 
@@ -143,6 +159,8 @@ def test_factory_builds_confirmed_reattempt_from_prepared_material() -> None:
     ).hexdigest().encode("ascii")
     assert action.payload_ciphertext == b"proposal-ciphertext"
     assert action.payload_key_ref == "kms://customer-proposal-v4"
+    assert action.idempotency_key_version == 4
+    assert action.payload_key_version == 4
     assert action.authorized_by == "CUSTOMER_EXPLICIT_CONFIRMATION"
     assert action.authorized_at == NOW
     assert action.confirmed_at == NOW
