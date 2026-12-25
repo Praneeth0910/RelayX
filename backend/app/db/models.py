@@ -958,15 +958,15 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
         UniqueConstraint("session_digest", name="uq_customer_sessions_session_digest"),
         CheckConstraint(
             "octet_length(session_digest) = 32",
-            name="ck_customer_sessions_digest_sha256",
+            name="digest_sha256",
         ),
         CheckConstraint(
             "status IN ('ACTIVE', 'REVOKED', 'EXPIRED')",
-            name="ck_customer_sessions_status_valid",
+            name="status_valid",
         ),
         CheckConstraint(
             "expires_at > created_at",
-            name="ck_customer_sessions_expiry_after_creation",
+            name="expiry_after_creation",
         ),
         CheckConstraint("idle_expires_at > created_at", name="idle_expiry_after_creation"),
         CheckConstraint("absolute_expires_at > created_at", name="absolute_expiry_after_creation"),
