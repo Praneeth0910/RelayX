@@ -61,7 +61,6 @@ from app.services.actions.dispatcher import (
     enqueue_action_intent,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.services.customer_chat import CustomerChatRequestError, CustomerMessageCommand
 from app.services.conversations.human_ownership import (
     ActionRequiresHumanReview,
     ConversationNotFound,
@@ -70,6 +69,7 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
+from app.services.customer_chat import CustomerChatRequestError, CustomerMessageCommand
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select, text
