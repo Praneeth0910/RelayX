@@ -40,10 +40,8 @@ from app.services.customer_chat import (
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
 
-
 def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", ""))
-
 
 def _error(
     request: Request,
@@ -64,14 +62,11 @@ def _error(
     )
     return JSONResponse(status_code=http_status, content=body.model_dump(mode="json"))
 
-
 def _session_provider(request: Request) -> CustomerSessionProvider | None:
     return getattr(request.app.state, "customer_session_provider", None)
 
-
 def _chat_service(request: Request) -> CustomerChatService | None:
     return getattr(request.app.state, "customer_chat_service", None)
-
 
 def _effective_context(
     request: Request,
@@ -93,7 +88,6 @@ def _effective_context(
     except Exception:
         return provider, None, True
     return provider, context, False
-
 
 def _session_resolution_error(
     request: Request,
@@ -119,7 +113,6 @@ def _session_resolution_error(
         )
     return None
 
-
 def _refresh_session_cookie(
     response: Response,
     cookie_value: str | None,
@@ -141,7 +134,6 @@ def _refresh_session_cookie(
         path="/",
     )
 
-
 def _session_response(
     provider: CustomerSessionProvider,
     context: CustomerSessionContext,
@@ -156,7 +148,6 @@ def _session_response(
         csrf_expires_at=context.csrf_expires_at,
         request_id=_request_id(request),
     )
-
 
 def _validate_mutation_csrf(
     request: Request,
@@ -190,7 +181,6 @@ def _validate_mutation_csrf(
         )
     return None
 
-
 def _map_service_error(
     request: Request,
     exc: CustomerChatRequestError | CustomerChatPersistenceError,
@@ -210,7 +200,6 @@ def _map_service_error(
         http_status=exc.status_code,
         retryable=False,
     )
-
 
 @router.post("/session/exchange", response_model=CustomerSessionExchangeResponse)
 def exchange_customer_session(
@@ -272,7 +261,6 @@ def exchange_customer_session(
         request_id=_request_id(request),
     )
 
-
 @router.get("/session", response_model=CustomerSessionResponse)
 def get_customer_session(
     request: Request,
@@ -306,7 +294,6 @@ def get_customer_session(
             http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
             retryable=True,
         )
-
 
 @router.post("/session/csrf/rotate", response_model=CustomerSessionResponse)
 def rotate_customer_csrf(
@@ -367,7 +354,6 @@ def rotate_customer_csrf(
             retryable=True,
         )
 
-
 @router.get("/conversation", response_model=CustomerConversationResponse)
 def get_customer_conversation(
     request: Request,
@@ -405,7 +391,6 @@ def get_customer_conversation(
     except (CustomerChatRequestError, CustomerChatPersistenceError) as exc:
         return _map_service_error(request, exc)
 
-
 def _refresh_after_valid_csrf(
     request: Request,
     response: Response,
@@ -437,7 +422,6 @@ def _refresh_after_valid_csrf(
         )
     _refresh_session_cookie(response, cookie_value, context)
     return context, None
-
 
 @router.post(
     "/conversation/messages",
@@ -502,7 +486,6 @@ def submit_customer_message(
     response.status_code = status.HTTP_202_ACCEPTED
     return result
 
-
 @router.post(
     "/conversation/messages/{message_id}/render-ack",
     response_model=CustomerRenderAckResponse,
@@ -561,8 +544,6 @@ def acknowledge_customer_message_render(
         )
     except (CustomerChatRequestError, CustomerChatPersistenceError) as exc:
         return _map_service_error(request, exc)
-
-
 
 @router.post(
     "/conversation/proposals/{proposal_id}/confirm",
