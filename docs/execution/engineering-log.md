@@ -875,3 +875,11 @@ The owner confirmed that the five additional roles were already provisioned with
 - The plan defines M0–M10 from current governance reconciliation through benchmark-ready release signoff, controlled pilot and separate live-production approval.
 - PR #107 P2/TMS run 51807698857 was green on tested head f263492e000393dabe93ac19169e8cdea13722a0. P1/PostgreSQL run 51807698841 was still in progress and P0/aggregate runs 51807698837/51807698930 were pending at the last status refresh. A later formatting-only correction removed trailing whitespace from the plan; refresh exact-head CI before making a validation claim.
 - Plan acceptance is a planning/governance milestone only. It does not authorize customer activation, external LLM provider use, live TMS writes, deployment or broad ambiguous-outcome retries.
+
+## 2026-12-25 — M0 live baseline reconciliation after PR #108
+
+- PR #108 merged at abf46ce1cc33267a7544b56d90656db59fa19d75; this is current main at the refresh.
+- PR #108 exact-head checks on 64650b95aa47b2b1d21e0a3cbee82849a9b7be0a: P1 PostgreSQL PASS, P2 TMS PASS, P0 Ubuntu/Windows PASS and aggregate required-pr-gate PASS. Frontend/platform suites were skipped by path selection for documentation-only changes.
+- Live GitHub branch metadata reports `main.protected=false`. Branch protection is an actual configuration blocker; owner must enable required PR review, aggregate required check and direct-push/force-push restrictions.
+- Master Implementation Plan PR #107 is accepted and remains the source of truth. PR #105 monitor hardening is merged; no product runtime readiness is implied.
+- No production customer traffic/messages, external LLM provider activation, live TMS writes, scheduled workers or production deployment were enabled by PR #108 or this M0 refresh.
