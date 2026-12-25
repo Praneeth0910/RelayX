@@ -467,18 +467,28 @@ The CI evidence above refers to the exact code head shown. The consolidated PR a
 
 ## 14. Operator-Request Idempotency Store (Issue #30)
 
-### 14.1 Design checkpoint
+### 14.1 Contract and security boundaries
 
 - **Table:** `operator_request_idempotency` (Alembic revision `0004_operator_idempotency`, parent `0003_action_dispatch_runtime`).
-- **Scope & uniqueness:** `UNIQUE (tenant_id, operator_subject, operation, idempotency_key_digest)` where `operation` is a closed vocabulary (`conversation:takeover`, `conversation:release`, `message:send`, `brand:write`) and `idempotency_key_digest` is a 32-byte versioned, domain-separated HMAC-SHA256 digest (`relayx:op-idempotency:v<key_version>:<key>`).
-- **Secret isolation:** `OPERATOR_IDEMPOTENCY_HMAC_SECRET` (`>= 32` chars) is validated independently in `Settings` and explicitly rejected if equal to `AUTH_JWT_SECRET`.
-- **Canonical request binding:** `request_hash` is SHA-256 over canonical JSON (`sort_keys=True`, `separators=(",", ":")`, `allow_nan=False`) of `{operation, payload}`.
-- **Caller-owned transaction:** `begin_operator_idempotency` and `complete_operator_idempotency` operate exclusively on the caller's active SQLAlchemy `Session` and verified `OperatorPrincipal`—they never open, commit, or roll back a second transaction.
-- **Concurrency & rollback:** `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... FOR UPDATE` serializes concurrent same-key callers until the owner commits or rolls back. Rollback releases the reservation cleanly.
-- **RLS & least-privilege grants:** `ENABLE` + `FORCE ROW LEVEL SECURITY` with `relayx_tenant_isolation` (`NULLIF(current_setting('relayx.tenant_id', true), '')::uuid`). Accounts for `0001`'s broad default `relayx_app` grants by explicitly granting `SELECT, INSERT, UPDATE` and revoking `DELETE` from `relayx_app`. Expired slots are reused in-place via `UPDATE`; `cleanup_expired_operator_idempotency` is reserved for a privileged maintenance role.
-- **Allowlisted replay projection:** `response_projection` is versioned (`schema_version`) and restricted to an explicit allowlist of non-PII status/identifier keys.
+- **Scope:** P0 currently enables only `conversation:takeover` and `conversation:release`. Message-send and brand-write idempotency are explicitly outside this increment.
+- **Uniqueness:** `UNIQUE (tenant_id, operator_subject, operation, idempotency_key_digest)`; each row also has a required `conversation_id` and composite tenant/conversation foreign key. A reused key with a different conversation or payload returns a typed `PAYLOAD_CONFLICT`.
+- **Secret isolation:** `OPERATOR_IDEMPOTENCY_HMAC_SECRET` is validated independently, must be at least 32 bytes, and must not equal `AUTH_JWT_SECRET`. The raw key is normalized and transformed to a domain-separated versioned HMAC-SHA256 digest; the raw key is never stored or logged. The request hash is SHA-256 over canonical JSON of `{operation, payload}`; request body and raw headers are not persisted.
+- **Caller-owned transaction:** `begin_operator_idempotency` and `complete_operator_idempotency` require an active caller-owned SQLAlchemy `Session`, a verified `OperatorPrincipal`, matching transaction-local tenant RLS context, and the matching takeover/release permission. They never open, commit or roll back a second transaction.
+- **Atomicity and concurrency:** `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... FOR UPDATE` serializes same-key concurrent callers. A deferred PostgreSQL constraint trigger rejects a commit that leaves any inserted/updated reservation `IN_PROGRESS`; reservation, business transition and completed replay result must therefore commit together or roll back together.
+- **Typed outcomes:** the API returns `NEW`, `REPLAY` or `PAYLOAD_CONFLICT`. Only deterministic `200` and `409` results can be completed for replay.
+- **Replay projection:** versioned and restricted to scalar allowlisted fields. UUID fields, booleans and bounded strings are type-checked; nested arbitrary structures, PII keys and serialized projections larger than 4 KiB are rejected. The projection excludes operator subject/owner identity, raw body, credentials, headers and provider payloads.
+- **Expiry:** the database `clock_timestamp()` is authoritative. TTL is bounded to 24 hours. An expired key can be reused in place after row lock; the same transaction resets the request hash and completed result.
+- **RLS and runtime privileges:** the table has ENABLE + FORCE RLS and the tenant policy uses `NULLIF(current_setting('relayx.tenant_id', true), '')::uuid`. The migration revokes all prior table grants from `relayx_app`, grants only SELECT/INSERT and the specific UPDATE columns required by the store, and does not grant DELETE.
+- **Cleanup:** a bounded `FOR UPDATE SKIP LOCKED` cleanup function deletes only expired rows for the tenant bound to the caller's transaction. Its SECURITY DEFINER owner is `relayx_maintenance` (NOLOGIN, NOSUPERUSER, NOBYPASSRLS); the runtime app role cannot execute the cleanup function or delete rows directly. The maintenance role receives UPDATE on the immutable primary-key column only, because PostgreSQL requires an UPDATE privilege for `SELECT ... FOR UPDATE SKIP LOCKED`; no other columns are mutable by that role.
+- **HMAC rotation operational constraint:** P0 exposes one active HMAC secret and a versioned digest prefix, not a multi-key lookup ring. Therefore the HMAC secret and key version MUST NOT be rotated while any record can still be valid. The maximum TTL is 24 hours; before rotation, stop issuing new reservations, wait at least 24 hours after the last issued reservation, purge expired rows through the tenant-scoped maintenance path for all tenants, verify no rows remain, then rotate secret and version together. A future key-ring migration is required to support zero-downtime rotation.
 
-### 14.2 Files changed
+### 14.2 PostgreSQL acceptance matrix
+
+The platform suite `backend/tests/platform/test_operator_idempotency.py` covers same-key replay, changed-payload conflict, two independent concurrent Sessions, rollback-before-completion, tenant/operator/operation isolation, DB-clock expiry/reuse, both cleanup/reuse lock orderings across independent Sessions, runtime DELETE denial, tenant-scoped maintenance cleanup, forced RLS, missing transaction context, and deferred rejection of incomplete reservations at commit. Projection validation tests reject unallowlisted/nested values, invalid field types and oversized envelopes.
+
+The migration suite verifies the Alembic head, required tenant table RLS and force-RLS state. Exact-head P0 acceptance still requires fresh migration, repeat upgrade, the complete Phase 1 PostgreSQL/backend suite and Phase 2 unit/TMS/platform suite to succeed on one identical final SHA, plus source review and owner merge.
+
+### 14.3 Files changed
 
 - `backend/app/core/config.py`
 - `backend/app/core/operator_idempotency.py`
@@ -486,4 +496,5 @@ The CI evidence above refers to the exact code head shown. The consolidated PR a
 - `backend/app/db/migrations/versions/0004_operator_request_idempotency.py`
 - `backend/tests/integration/test_migrations.py`
 - `backend/tests/platform/test_operator_idempotency.py`
+- `.github/workflows/phase1-backend.yml`
 - `docs/execution/sentinel-workstream.md`

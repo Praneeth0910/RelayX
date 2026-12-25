@@ -96,6 +96,10 @@ class Settings(BaseSettings):
                 "OPERATOR_JWKS_URL, OPERATOR_JWT_ISSUER and OPERATOR_JWT_AUDIENCE "
                 "must be configured together"
             )
+        if self.operator_jwks_url is not None and self.operator_idempotency_hmac_secret is None:
+            raise ValueError(
+                "OPERATOR_IDEMPOTENCY_HMAC_SECRET is required when operator authentication is enabled"
+            )
         if self.operator_jwks_url is not None:
             if self.operator_jwks_url.scheme != "https":
                 raise ValueError("OPERATOR_JWKS_URL must use HTTPS")
