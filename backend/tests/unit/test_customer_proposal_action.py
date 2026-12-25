@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+
 from app.domain.enums import ActionStatus, ActionType
 from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.actions.customer_proposal import (

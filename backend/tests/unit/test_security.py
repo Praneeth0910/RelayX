@@ -4,11 +4,12 @@ from uuid import uuid4
 
 import jwt
 import pytest
-from app.core.config import Settings
-from app.core.security import get_current_tenant
 from fastapi import HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.core.security import get_current_tenant
 
 SECRET = "unit-test-signing-secret-with-at-least-32-characters"
 

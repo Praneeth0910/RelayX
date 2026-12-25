@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
 from app.schemas.customer_chat import CustomerConversationView, CustomerPendingProposal

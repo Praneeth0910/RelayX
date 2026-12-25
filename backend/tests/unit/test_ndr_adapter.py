@@ -6,13 +6,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
+
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.services.ingestion.adapter import (
     TenantNdrKeyMaterial,
     build_awb_lookup_hmac,
     build_poll_ingestion_candidate,
 )
-from pydantic import SecretStr
 
 
 def _key_material() -> TenantNdrKeyMaterial:

@@ -1,6 +1,7 @@
 """Strict tests for the customer web-chat Origin allowlist."""
 
 import pytest
+
 from app.core.customer_origin import CustomerOriginError, CustomerOriginPolicy
 
 

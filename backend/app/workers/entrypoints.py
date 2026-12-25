@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.db.customer_runtime import CustomerChatRuntime
 from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
@@ -24,8 +27,6 @@ from app.workers.reconcile_actions import (
     recover_tenant_action_leases,
     route_old_unknown_actions_to_human_review,
 )
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
 
 SessionFactory = Callable[[], Session]
 

@@ -8,6 +8,7 @@ This is the initial immutable baseline for the Phase 1 branch.
 """
 
 from alembic import op
+
 from app.db.migrations.phase1_schema import Base as Phase1Base
 
 revision = "0001_phase1"

@@ -5,6 +5,12 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
+from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
 from app.core.config import get_settings
 from app.db.models import (
     Action,
@@ -31,11 +37,6 @@ from app.services.ingestion.outbox import (
     complete_ndr_outbox_item,
     retry_ndr_outbox_item,
 )
-from pydantic import SecretStr
-from sqlalchemy import func, insert, select, text, update
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session
 
 
 @pytest.fixture(scope="module")

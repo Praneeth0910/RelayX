@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 
 import pytest
+
 from app.domain.conversation import (
     AddressCorrectionFields,
     ConversationExtraction,

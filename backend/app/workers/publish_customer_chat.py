@@ -11,6 +11,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import exists, select
+from sqlalchemy.orm import Session
+
 from app.db.customer_chat_persistence import claim_customer_outbound_message
 from app.db.models import (
     Conversation,
@@ -20,8 +23,6 @@ from app.db.models import (
     Shipment,
 )
 from app.db.session import set_tenant_context
-from sqlalchemy import exists, select
-from sqlalchemy.orm import Session
 
 SessionFactory = Callable[[], Session]
 _OUTBOUND_READY = "CUSTOMER_CHAT_OUTBOUND_READY"

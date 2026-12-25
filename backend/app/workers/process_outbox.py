@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy.orm import Session
+
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
@@ -28,7 +30,6 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
-from sqlalchemy.orm import Session
 
 
 class ActionExecutor(Protocol):

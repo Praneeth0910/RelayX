@@ -1,6 +1,7 @@
 """Unit tests for the accepted ADR-002 shipment action conflict matrix."""
 
 import pytest
+
 from app.domain.enums import ActionType
 from app.services.actions.conflicts import actions_conflict, is_action_effect_active
 

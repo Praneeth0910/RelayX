@@ -2,13 +2,14 @@
 
 from unittest.mock import Mock
 
-import app.main as main_module
 import pytest
-from app.core.config import Settings
-from app.db.customer_runtime import CustomerChatKeyProviders
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine
+
+import app.main as main_module
+from app.core.config import Settings
+from app.db.customer_runtime import CustomerChatKeyProviders
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 _TEST_SECRET = "test-only-signing-secret-not-for-production-0001"

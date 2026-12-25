@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+
 from app.db.customer_runtime import MappingCustomerHmacKeyResolver
 from app.domain.conversation import SupportedLanguage
 from app.schemas.customer_chat import (

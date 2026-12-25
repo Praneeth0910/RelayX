@@ -11,6 +11,11 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
 from app.core.config import get_settings
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.models import (
@@ -33,13 +38,10 @@ from app.db.models import (
 )
 from app.db.session import build_engine, set_tenant_context
 from app.domain.customer_chat_contracts import CustomerTurnWorkClaim
+from app.domain.enums import ConversationStatus
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
 from app.workers.process_customer_turns import CustomerTurnWorker
-from sqlalchemy import func, select, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 
@@ -1010,14 +1012,10 @@ def test_stop_cancels_pending_proposal_and_takeover_does_not_clear_suppression(
     assert before.conversation.pending_proposal.proposal_id == proposal_id
     assert before.conversation.pending_proposal.status == "PENDING"
 
-    scenario.runtime.chat_service.submit_message(
-        context=scenario.context,
-        command=_message_command(
-            text="STOP",
-            request_id=f"req-stop-{uuid4()}",
-            idempotency_key=f"stop-takeover-{uuid4()}",
-            now=scenario.now + timedelta(seconds=1),
-        ),
+    _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=1),
     )
 
     after = scenario.runtime.chat_service.get_conversation(

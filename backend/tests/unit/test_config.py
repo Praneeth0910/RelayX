@@ -1,6 +1,7 @@
 import pytest
-from app.core.config import Settings
 from pydantic import SecretStr, ValidationError
+
+from app.core.config import Settings
 
 
 def test_settings_validate_and_normalize_log_level() -> None:

@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
+from pydantic import ValidationError
+
 from app.domain.conversation import (
     AddressCorrectionFields,
     ConversationExtraction,
@@ -30,7 +32,6 @@ from app.services.conversations.policy import (
     validate_pincode_result,
     validate_reattempt,
 )
-from pydantic import ValidationError
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 

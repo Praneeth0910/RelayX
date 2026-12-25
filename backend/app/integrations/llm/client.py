@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Protocol
 
+from pydantic import ValidationError
+
 from app.domain.conversation import (
     ConversationExtraction,
     NdrReasonCode,
@@ -12,7 +14,6 @@ from app.domain.conversation import (
 )
 from app.integrations.llm.prompt_assets import PROMPT_VERSION, SYSTEM_PROMPT
 from app.integrations.llm.redaction import RedactedText, is_redacted_text
-from pydantic import ValidationError
 
 
 class LLMNotConfigured(RuntimeError):
