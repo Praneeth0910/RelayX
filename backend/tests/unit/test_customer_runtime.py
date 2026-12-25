@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.db.customer_runtime import (
     CustomerChatKeyProviders,
     MappingCustomerHmacKeyResolver,
+    _AesGcmCustomerPayloadEncryptor,
     build_customer_chat_runtime,
     load_customer_chat_key_providers_from_env,
 )
@@ -70,6 +71,26 @@ def test_customer_chat_runtime_rejects_reused_purpose_key_material() -> None:
             )
     finally:
         engine.dispose()
+
+
+def test_customer_chat_key_provider_validation_includes_aes_and_csrf_material() -> None:
+    shared_secret = b"m" * 32
+    keys = deterministic_customer_chat_key_providers(message_secret=shared_secret)
+    reused = CustomerChatKeyProviders(
+        csrf_key_resolver=keys.csrf_key_resolver,
+        message_hmac_key_resolver=keys.message_hmac_key_resolver,
+        opt_out_hmac_key_resolver=keys.opt_out_hmac_key_resolver,
+        opt_out_payload_encryptor=_AesGcmCustomerPayloadEncryptor(
+            shared_secret,
+            key_ref="env:customer-opt-out",
+            key_version=1,
+        ),
+        proposal_hmac_key_resolver=keys.proposal_hmac_key_resolver,
+        proposal_payload_encryptor=keys.proposal_payload_encryptor,
+    )
+
+    with pytest.raises(ValueError, match="key material is unavailable or invalid"):
+        reused.validate()
 
 
 def test_customer_chat_runtime_fails_closed_when_key_resolver_unavailable() -> None:
