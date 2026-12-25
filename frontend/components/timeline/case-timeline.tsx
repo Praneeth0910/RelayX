@@ -1,33 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Clock3, MessageCircle, Package, ShieldCheck, UserRound } from "lucide-react";
+import { Activity, Clock3, Package, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
-import type { CaseMilestone, CaseTimelineEvent, TimelineSource } from "@/lib/timeline/contracts";
-import { getMockCaseMilestones, getMockCaseTimeline } from "@/lib/timeline/mock-api";
+import type {
+  OperatorConversationTimelineResponse,
+  OperatorTimelineEvent,
+  OperatorTimelineSource,
+} from "@/lib/timeline/contracts";
+import { getMockCaseTimeline } from "@/lib/timeline/mock-api";
 
-const SOURCE_LABEL: Record<TimelineSource, string> = {
+const SOURCE_LABEL: Record<OperatorTimelineSource, string> = {
   TMS: "TMS",
-  CUSTOMER_COMMUNICATION: "Customer communication",
-  ACTION: "Action",
-  HUMAN_INTERVENTION: "Human intervention",
-  RELAYX_AUDIT: "RelayX audit",
+  RELAYX: "RelayX",
+  AUDIT: "Audit",
 };
-const SOURCE_TONE: Record<TimelineSource, "neutral" | "success" | "warning" | "danger" | "info"> = {
+const SOURCE_TONE: Record<OperatorTimelineSource, "neutral" | "success" | "warning" | "danger" | "info"> = {
   TMS: "info",
-  CUSTOMER_COMMUNICATION: "neutral",
-  ACTION: "warning",
-  HUMAN_INTERVENTION: "success",
-  RELAYX_AUDIT: "neutral",
+  RELAYX: "success",
+  AUDIT: "neutral",
 };
 
-function SourceIcon({ source }: Readonly<{ source: TimelineSource }>) {
+function SourceIcon({ source }: Readonly<{ source: OperatorTimelineSource }>) {
   if (source === "TMS") return <Package size={14} aria-hidden="true" />;
-  if (source === "CUSTOMER_COMMUNICATION") return <MessageCircle size={14} aria-hidden="true" />;
-  if (source === "ACTION") return <Activity size={14} aria-hidden="true" />;
-  if (source === "HUMAN_INTERVENTION") return <UserRound size={14} aria-hidden="true" />;
+  if (source === "RELAYX") return <Activity size={14} aria-hidden="true" />;
   return <ShieldCheck size={14} aria-hidden="true" />;
 }
 
@@ -37,7 +36,8 @@ function formatTime(value: string): string {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function TimelineItem({ event }: Readonly<{ event: CaseTimelineEvent }>) {
+function TimelineItem({ event }: Readonly<{ event: OperatorTimelineEvent }>) {
+  const details = Object.entries(event.details);
   return (
     <li className="case-timeline__item" data-testid="timeline-event">
       <span className="case-timeline__marker"><SourceIcon source={event.source} /></span>
@@ -46,51 +46,57 @@ function TimelineItem({ event }: Readonly<{ event: CaseTimelineEvent }>) {
           <Badge tone={SOURCE_TONE[event.source]}>{SOURCE_LABEL[event.source]}</Badge>
           <time dateTime={event.occurred_at}>{formatTime(event.occurred_at)}</time>
         </div>
-        <h3>{event.event_type.toLowerCase().replace(/_/g, " ")}</h3>
-        <p>{event.summary}</p>
+        <h3>{event.title}</h3>
+        <p className="case-timeline__event-code">{event.event_type}</p>
+        {details.length > 0 ? (
+          <dl className="case-timeline__details">
+            {details.map(([key, value]) => (
+              <div key={key}><dt>{key.replace(/_/g, " ")}</dt><dd>{String(value)}</dd></div>
+            ))}
+          </dl>
+        ) : null}
+        <p className="case-timeline__observed">Recorded {formatTime(event.observed_at)}</p>
       </div>
     </li>
   );
 }
 
-function Milestone({ item }: Readonly<{ item: CaseMilestone }>) {
-  const known = item.state === "CONFIRMED_IN_FIXTURE";
-  const testId = "milestone-" + item.label.toLowerCase().replace(/ /g, "-");
-  return (
-    <div className="case-milestone" data-testid={testId}>
-      <span>{item.label}</span>
-      <strong>{known ? "Accepted · demo fixture" : "Not yet known"}</strong>
-      <small>{item.detail}</small>
-    </div>
-  );
-}
-
 export function CaseTimeline({ conversationId }: Readonly<{ conversationId: string }>) {
-  const [events, setEvents] = useState<CaseTimelineEvent[]>([]);
-  const [milestones, setMilestones] = useState<CaseMilestone[]>([]);
+  const [timeline, setTimeline] = useState<OperatorConversationTimelineResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      getMockCaseTimeline(conversationId, false),
-      getMockCaseMilestones(conversationId),
-    ])
-      .then(([timeline, summary]) => {
-        if (active) {
-          setEvents(timeline.items);
-          setMilestones(summary);
-        }
-      })
-      .catch(() => {
-        if (active) setError("The local timeline fixture could not be loaded.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    setLoading(true);
+    setError(null);
+    void getMockCaseTimeline(conversationId, false, null, 3)
+      .then((result) => { if (active) setTimeline(result); })
+      .catch(() => { if (active) setError("The local timeline fixture could not be loaded."); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [conversationId]);
+
+  async function loadOlder() {
+    if (!timeline?.next_cursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const next = await getMockCaseTimeline(conversationId, false, timeline.next_cursor, 3);
+      setTimeline({
+        ...next,
+        items: [...timeline.items, ...next.items],
+      });
+    } catch {
+      setError("Older sample activity could not be loaded. Try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const progress = timeline?.progress_label ?? "Not yet known";
+  const delivery = timeline?.progress_status === "RESCUED" ? "Rescued" : "Not yet known";
 
   return (
     <Panel className="case-panel case-timeline">
@@ -102,28 +108,44 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
         <Badge tone="neutral">Synthetic preview</Badge>
       </div>
       <p className="panel-description">
-        Events are grouped by source. An accepted Action is not proof of delivery or final resolution.
+        Source-labelled events with evidence-backed progress. An accepted Action is not proof of delivery.
       </p>
-      <div className="case-milestones" aria-label="Recovery progress">
-        {milestones.map((item) => <Milestone key={item.label} item={item} />)}
+      <div className="case-timeline__summary">
+        <div data-testid="timeline-progress">
+          <span>Recovery progress</span>
+          <strong>{progress}</strong>
+        </div>
+        <div data-testid="timeline-delivery">
+          <span>Delivery outcome</span>
+          <strong>{delivery}</strong>
+        </div>
       </div>
       <div className="case-timeline__disclosure" role="note">
         <ShieldCheck size={14} aria-hidden="true" />
-        Local sample events only · no live TMS, message-delivery or audit query.
+        Local fixture only · no live TMS, message-delivery or audit query.
       </div>
       {loading ? (
         <LoadingState title="Loading sample timeline" description="Reading the local case fixture." />
-      ) : error ? (
+      ) : error && !timeline ? (
         <ErrorState title="Timeline unavailable" description={error} />
-      ) : events.length === 0 ? (
+      ) : !timeline || timeline.items.length === 0 ? (
         <p className="muted-note">No timeline events are present in this sample case.</p>
       ) : (
-        <ol className="case-timeline__list" aria-label="Case timeline entries">
-          {events.map((event) => <TimelineItem key={event.id} event={event} />)}
-        </ol>
+        <>
+          <ol className="case-timeline__list" aria-label="Case timeline entries">
+            {timeline.items.map((event) => <TimelineItem key={event.id} event={event} />)}
+          </ol>
+          {error ? <p className="case-timeline__inline-error" role="alert">{error}</p> : null}
+          {timeline.has_more ? (
+            <Button size="sm" variant="secondary" onClick={loadOlder} disabled={loadingMore} aria-label="Load older activity">
+              {loadingMore ? "Loading older activity…" : "Load older activity"}
+            </Button>
+          ) : null}
+        </>
       )}
       <p className="case-timeline__audit-note">
-        Audit-only events are omitted by this preview. Operational events remain visible; the live API gates only RelayX audit entries on <code>audit:read</code>.
+        Audit-only entries are available only to audit-authorized operators. This preview hides them.
+        The live API gates <code>AUDIT</code> rows on <code>audit:read</code>.
       </p>
     </Panel>
   );

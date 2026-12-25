@@ -55,15 +55,19 @@ export default function CustomerChatPage(){
     setSending(true);setError(null);setNotice(null);
     try{
       const result=await postMockCustomerMessage({text:text.trim()},crypto.randomUUID());
-      setQueuedMessageId(result.message_id);
       setData(await getMockCustomerConversation());
       if(clearDraft)setDraft("");
       if(result.conversation.status==="OPTED_OUT"){
-        setNotice("STOP was recorded in this local mock. No re-opt-in control is available; customer-wide suppression must be enforced by the real service.");
-      }else if(confirmation){
-        setNotice("The explicit confirmation was accepted by the local mock only. No TMS action was created, attempted or confirmed.");
+        // STOP must not produce a customer-facing acknowledgement or queued-success marker.
+        setQueuedMessageId(null);
+        setNotice(null);
       }else{
-        setNotice("Accepted for processing by the local mock only. This does not mean a reply was delivered or a shipment was changed.");
+        setQueuedMessageId(result.message_id);
+        if(confirmation){
+          setNotice("The explicit confirmation was accepted by the local mock only. No TMS action was created, attempted or confirmed.");
+        }else{
+          setNotice("Accepted for processing by the local mock only. This does not mean a reply was delivered or a shipment was changed.");
+        }
       }
     }catch(cause){
       setError(cause instanceof CustomerChatMockError?cause.message:"The local mock could not accept this message. Your text is still here so you can try again.");
@@ -105,7 +109,7 @@ export default function CustomerChatPage(){
           </li>)}
         </ol>
       </div>
-      {notice?<div className="customer-chat-notice" role="status" aria-live="polite"><Check size={15} aria-hidden="true"/><span>{notice}</span></div>:null}
+      {notice?<div className="customer-chat-notice" data-testid="customer-chat-notice" role="status" aria-live="polite"><Check size={15} aria-hidden="true"/><span>{notice}</span></div>:null}
       {error?<div className="customer-chat-error" role="alert">{error}</div>:null}
       {pendingPrompt && !optedOut?<section className="customer-chat-confirmation" aria-labelledby="customer-confirmation-title">
         <div className="customer-chat-confirmation__heading">
