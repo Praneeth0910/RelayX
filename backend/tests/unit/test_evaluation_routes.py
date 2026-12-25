@@ -4,7 +4,6 @@ from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import httpx
-
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
