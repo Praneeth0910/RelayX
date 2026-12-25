@@ -1,7 +1,7 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-25  
-**Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)  
+**Last updated:** 2026-12-25
+**Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 **Current main:** `2146d0711aea6832bef9630c25623799692b8974` (PR #62 merge).
 
 ## At a glance — accepted-main checkpoint
