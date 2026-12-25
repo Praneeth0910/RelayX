@@ -1,110 +1,134 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 UTC
+**Last refreshed:** 2026-12-25 16:02 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** d30cdef81b5be13efcb5522482c25597338fdcc5
-**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108), PIXEL readiness record (PR #109), M1 owner decisions (PR #111)
-**Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
+**Current main:** 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c
+**Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
+**Branch protection:** BLOCKED — live GitHub branch metadata reports protected=false.
 
-> This is the current status ledger. Historical checkpoints below are retained for traceability only. Refresh live refs and exact-head workflows before every new assignment or release claim.
+> This is the active status ledger. Historical execution checkpoints follow below and are retained only for traceability. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
 ## Current accepted baseline
 
-- Phase 5 PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498; merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
-- ORCHER monitor-hardening PR #105 merge commit: ea758c316df56672850789fd9c98054be3205982.
-- Master Implementation Plan PR #107 acceptance merge commit: dcaa135028851c10535ea379f667a1e41fdd11dd.
-- MIP activation/status sync PR #108 merge commit: abf46ce1cc33267a7544b56d90656db59fa19d75.
-- PIXEL readiness-record PR #109 merge commit: 08921b2e9793f369be23cdb6abcca5960f9ab120.
-- ORCHER M0 reconciliation PR #110 merge commit: 5c3d88b4072d0717564caa46a4b545fb845d69d9.
-- M1 owner decisions PR #111 merge commit and current main: d30cdef81b5be13efcb5522482c25597338fdcc5.
-- The MIP at `docs/execution/master-implementation-plan.md` is the accepted source of truth for milestones M0–M10, ownership, dependencies and release gates.
+- Phase 5 PR #106 merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; tested head e411ec124c8c7cbb5c20541e66373f9e59b63498.
+- PR #105 monitor hardening merged at ea758c316df56672850789fd9c98054be3205982.
+- PR #107 Master Implementation Plan accepted at dcaa135028851c10535ea379f667a1e41fdd11dd.
+- PR #108 MIP activation/status sync merged at abf46ce1cc33267a7544b56d90656db59fa19d75.
+- PR #109 PIXEL readiness record merged at 08921b2e9793f369be23cdb6abcca5960f9ab120.
+- PR #110 M0 source-of-truth reconciliation merged at 5c3d88b4072d0717564caa46a4b545fb845d69d9.
+- PR #111 OD-01..OD-05 owner decisions merged at d30cdef81b5be13efcb5522482c25597338fdcc5.
+- PR #112 MIP decision reconciliation merged at a186bf26c0d8e24bf821f14914e389f8dd68e5bf.
+- PR #115 owner-merged local customer-runtime loader and frontend live wiring is an ancestor of main; its merge commit is 916b648ee4cb91fb78aaf17c0c91d1e1e6a84258.
+- PR #114 FORGE M1.2 consumer contract merged after PR #115; its merge commit is current main 2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c. PR #114 changed only docs/execution/forge-m1-runtime-contract.md.
+- No open PRs were returned at this refresh.
 
-## PR #108 exact-head validation
+## Exact-head validation and current CI state
 
-Tested PR head: `64650b95aa47b2b1d21e0a3cbee82849a9b7be0a`.
+### PR #112 — owner decision/MIP reconciliation (documentation-only)
 
-| Gate | Result | Evidence |
-|---|---|---|
-| P1 PostgreSQL 16/backend foundation | PASS | [Run 51808023899](https://github.com/Praneeth0910/RelayX/actions/runs/51808023899) |
-| P2 TMS read-client/contract | PASS | [Run 51808023928](https://github.com/Praneeth0910/RelayX/actions/runs/51808023928) |
-| P0 offline Ubuntu + Windows | PASS | [Run 51808023897](https://github.com/Praneeth0910/RelayX/actions/runs/51808023897) |
-| Aggregate required PR gate | PASS | [Run 51808023916](https://github.com/Praneeth0910/RelayX/actions/runs/51808023916) |
-| Frontend + platform/Compose suites | SKIPPED BY PATH SELECTION | Documentation-only change; Phase 5 frontend/platform gates were independently green on PR #106's exact tested head. |
+Tested head b3c430baf05a21637e619615e20064b9c9d6e36c:
+- P1 PostgreSQL/backend: PASS — run 51809792800.
+- P2 TMS/read client: PASS — run 51809793010.
+- P0 Ubuntu + Windows: PASS — run 51809792768.
+- Aggregate required-pr-gate: PASS — run 51809792787.
+- Frontend and platform/Compose: SKIPPED BY PATH SELECTION.
 
-The aggregate PR #108 gate completed successfully. This is documentation validation, not an application benchmark or production acceptance.
+### PR #114 — FORGE M1.2 consumer contract (documentation-only)
 
-## PIXEL readiness refresh — PR #109
+Tested head a384895c09e4f165631ffc3e1b9f9733ccbe6ce5:
+- P1 PostgreSQL/backend: PASS — run 51810502215.
+- P2 TMS/read client: PASS — run 51810502282.
+- P0 offline Ubuntu + Windows: PASS — run 51810502318.
+- Aggregate required-pr-gate: PASS — run 51810502269.
+- Frontend and platform/Compose: SKIPPED BY PATH SELECTION.
+- Result: M1.2 documentation contract is accepted/merged. M3 remains blocked by M1/M2 technical gates and a fresh assignment.
 
-- PR #109 merged at `08921b2e9793f369be23cdb6abcca5960f9ab120`.
-- [PIXEL workstream record](pixel-workstream.md) confirms M1 frontend foundation and M2 synthetic operations preview are merged, while live customer/operator integration remains blocked by M1 runtime/security and M3 API prerequisites.
-- Current user-visible frontend remains disconnected: customer `/chat` mounts the mock page; dashboard/queue/detail/timeline are still fixture-backed. Operator API client covers brand read, conversation detail, timeline, takeover and release, but requires an externally issued short-lived token provider. No live queue-list or dashboard-aggregate endpoint was found.
-- Frontend baseline remains PR #106 exact-tested tree: 103 unit/component tests, 54 desktop/tablet/mobile Playwright journeys, build/lint/typecheck and zero-vulnerability npm audit passed. PR #109 changes documentation only.
+### PR #115 — owner-merged M1/M6 live wiring (application/frontend changes)
 
-## M0 governance blocker
+Tested PR head be1fedb053701873b4af2f4177d37b6e6d639d68:
+- P0 offline Ubuntu + Windows: PASS — run 51810281873.
+- P1 PostgreSQL/backend: PASS — run 51810281877.
+- P2 TMS/unit/contract: PASS — run 51810281843.
+- Frontend: FAIL — run 51810281894. Lint, TypeScript, unit/component tests and production build passed; Playwright had 51 passed / 3 failed.
+- Aggregate required-pr-gate: FAIL — run 51810281875.
+- Merge-triggered frontend validation: FAIL — run 51810602725.
+- Latest current-main frontend validation at SHA 2241ec5: FAIL — run 51810634627.
 
-**BLOCKED — OWNER ACTION REQUIRED**
+All three Playwright failures are the same preview-state assertion in frontend/tests/e2e/shell.spec.ts:8. Desktop Chromium, tablet and mobile Chromium expected the old dashboard sentence “Only the fixture count is derived. Operational KPIs remain Not yet known.”, which PR #115 replaced with new dashboard wording. This is a test/copy contract mismatch; it still leaves the current-main frontend gate red until fixed and rerun. Do not report PR #115 or current main as aggregate-green.
 
-The live GitHub branch object for `main` at this refresh reports `protected=false`. No branch protection is currently enabled. This is not just an integration visibility limitation.
+## M1 runtime status — PARTIAL, not accepted
 
-Owner must configure and verify:
-- Require pull requests before merge.
-- Require at least one owner-approved review.
-- Require the aggregate `required-pr-gate` status check from the exact head.
-- Dismiss stale approvals or require approval of the latest push.
-- Restrict direct pushes and force pushes to `main`.
-- Decide whether administrators can bypass these protections; safest default is no bypass for routine work.
+### What PR #115 added
 
-Until this is configured, treat repository governance as a release blocker. Agents must still follow PR discipline voluntarily; no one should push directly to main.
+- backend/app/db/customer_runtime.py now contains load_customer_chat_key_providers_from_env().
+- backend/app/main.py uses this loader as a fallback when customer acceptance is enabled and no explicit CustomerChatKeyProviders graph was injected.
+- The loader creates four HMAC resolver materials and two AES-GCM payload encryptors with tenant-bound AAD.
+- Customer acceptance remains default-off; existing local/test/staging, exact-Origin, TMS-writes-disabled and dry-run startup checks remain.
+- Frontend customer chat can be switched with NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live; absent that explicit setting, it remains mock mode.
+- Operator UI supports manually pasting an externally issued bearer token into an in-memory provider. This is a local handoff, not an OIDC login/token issuance flow.
 
-## M1 owner decisions accepted — PR #111
+### Blocking local Compose gaps
 
-The owner-approved decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md), merged at `d30cdef81b5be13efcb5522482c25597338fdcc5`.
+The approved OD-01 local Docker Compose profile is not yet wired to the new resolver:
+- docker-compose.yml API environment does not pass CUSTOMER_CHAT_ACCEPTANCE_ENABLED or CUSTOMER_CHAT_ALLOWED_ORIGINS.
+- It also does not pass the six RELAYX_CUSTOMER_* key materials used by the loader.
+- OPERATOR_IDEMPOTENCY_HMAC_SECRET is not passed to the API service.
+- .env.example documents the customer acceptance flag and Origin list, but not the six purpose materials or safe local generation/format instructions.
+- Compose API uses an explicit environment allowlist and does not use env_file; setting these values in host .env alone does not inject them into the API container.
+- SENTINEL's static audit also found that provider validation checks HMAC-key uniqueness, but AES-GCM keys are captured in encryptor closures and are not included in the same six-purpose uniqueness validation. Dedicated tests/validation are still required.
+- The local env loader is version-1-only; this must not be represented as retained-key rotation evidence or production KMS support.
 
-- **OD-01:** Local Docker Compose is the M1–M3 dev/test platform. Select cloud provider/workload identity before M8 staging.
-- **OD-02:** Use purpose-separated local/dev resolver interfaces for M1. Cloud KMS adapter is deferred until cloud target selection; no production key material.
-- **OD-03:** AWB envelope AES-GCM with tenant-bound AAD. Dual-read lookup-HMAC rotation is required before any re-key.
-- **OD-04:** Retain provider-neutral OIDC/JWKS verifier. No new OIDC/BFF for the first slice; operator access still needs a trusted externally issued short-lived token.
-- **OD-05:** HttpOnly; SameSite=Lax cookies (Secure on HTTPS), CSRF token memory-only and explicit development origin allow-list.
-- **OD-12:** Still **BLOCKED — OWNER ACTION**. GitHub reports `main.protected=false`; repository Settings must require PR review, `RelayX / required-pr-gate`, approval freshness and no force-push/deletion.
+Therefore customer-chat runtime remains unavailable by the approved Compose path and must remain default-off/fail-closed. No customer traffic or message is authorized.
 
-These decisions authorize M1 local/dev contract and implementation work only. They do not enable customer acceptance, production secrets, real customer data, live TMS writes or deployment.
+### Operator UI truthfulness
 
-## Product readiness — do not conflate with CI
+The current OperatorSessionProvider marks isConnected true immediately when any non-empty token is pasted; it does not wait for a successful protected API response. The UI can therefore show a session/live indicator before token validity is established, and the flag is not automatically cleared on 401. PIXEL has been assigned to distinguish token-supplied/verification-pending from API-verified state, clear on 401, and keep permission-denied 403 distinct.
 
-Phase 5 code/CI is accepted and the MIP is active. RelayX is **not yet benchmark-ready or production-ready**. Remaining work is organized in M0–M10:
+The dashboard live path reads a tenant brand list/count only; authoritative KPI summary endpoints are not present. The queue page supports conversation lookup by ID, not a queue-list endpoint. No queue/KPI routes may be inferred or fabricated.
 
-1. Complete M0 governance/source-of-truth reconciliation, including owner branch protection.
-2. M1: purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
-3. M2: bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
-4. M3: real PostgreSQL-backed customer reattempt journey through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
-5. M4: owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
-6. M5: independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
-7. M6: real customer and operator frontend API integration; mock adapters are not live product.
-8. M7: security, STOP, concurrency, failure, load and performance validation.
-9. M8: staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
-10. M9/M10: benchmark-ready signoff, then separately approved controlled pilot and live-production decision.
+## M1/M2/M3/M6 milestone disposition
 
-Production customer traffic, real customer messages, external LLM provider activation, live TMS writes and production deployment remain disabled pending explicit owner decisions.
+- **M0:** documentation reconciliation completed through PR #110; OD-12 branch protection is still BLOCKED.
+- **M1:** PARTIAL. Owner choices OD-01..OD-05 are accepted; PR #115 added a first local env-backed provider loader, but Compose mapping, six-key distinctness, dedicated tests and stable accepted runtime composition remain incomplete.
+- **M1.2 FORGE:** COMPLETE as documentation through PR #114. The report contains API/worker contracts and the ADDR-01 test requirement.
+- **M2:** NOT ACCEPTED. Compose still has no bounded worker/scheduler processes, isolated worker identities, health/heartbeat or restart orchestration.
+- **M3:** NOT STARTED / BLOCKED on M1 + M2 acceptance. Do not open the production-like customer vertical slice yet. ADDR-01 zero-interpreter-call and STOP-01..10 remain mandatory.
+- **M4:** NOT RUN. Only the narrow owner-approved synthetic sandbox Experiment A is in scope after prerequisites; no broad replay.
+- **M5:** NOT RUN / BLOCKED on upstream PII/DLP approval, provider/retention decisions and independent review.
+- **M6:** PARTIAL wiring merged in PR #115, but frontend Playwright and aggregate checks are red. Customer UI remains mock by default; operator live access is manual external-token handoff and is not a full identity-provider flow.
+- **M7–M10:** NOT STARTED.
 
-## Current agent handoff
+## Agent handoff / current state
 
-- **ORCHER:** M0 reconciliation and M1 integration coordination.
-- **SENTINEL:** M1.1 bounded readiness/architecture packet, exact base `08921b2e9793f369be23cdb6abcca5960f9ab120`; no concrete provider code until owner decisions.
-- **FORGE:** M1.2 consumer contract and M3 gap map, same exact base; no edits to SENTINEL-owned paths.
-- **PIXEL:** M6 implementation remains on hold pending accepted M1 runtime/session and M3 API contracts.
-- **SENTINEL:** M1 security/key-custody decision packet and runtime contract; no concrete provider implementation until owner selection.
-- **FORGE:** M1 consumer requirements and M3 backend gap/contract inventory; no editing SENTINEL-owned paths.
-- **PIXEL:** remain blocked from M6 live integration until M1 runtime/session and M3 API contracts are frozen. Mock/fixture behavior remains explicit.
-- **Independent roles QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW and ML-EVAL:** not yet assigned; owner to identify qualified reviewers.
+- **ORCHER:** refreshed this ledger and reissued bounded M1.1 / M6 corrective assignments against current main.
+- **FORGE:** M1.2 contract merged in PR #114; M3 coding remains on hold until M1/M2 technical exit criteria and a fresh assignment.
+- **SENTINEL:** acknowledged M1.1 and reported PR #115 residuals; no agent/sentinel-m1-readiness branch exists at this refresh. New assignment: local Compose pass-through, six-purpose key uniqueness, sanitized config and lifespan/Compose tests only.
+- **PIXEL:** corrective M6 task assigned on frontend-only paths: update the three stale Playwright assertions without weakening the preview state, and distinguish pasted-but-unverified tokens from API-verified sessions. No fresh fix branch exists at this refresh.
+- Independent QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW and ML-EVAL roles are still not confirmed as assigned.
+
+## M0 governance blocker — OD-12
+
+Live GitHub branch metadata continues to report main.protected=false. Owner action remains:
+- require pull requests and at least one owner-approved review;
+- require RelayX / required-pr-gate;
+- dismiss stale approvals or require approval after the latest push;
+- block direct pushes, force pushes and deletion;
+- decide administrator bypass policy.
+
+This repository governance setting is not changeable through the current GitHub connection.
+
+## External-effect status
+
+No production customer traffic, customer messages, external LLM requests, live TMS writes, new worker schedules or production deployments were initiated by this audit or the documentation updates. Local/dev runtime code is not equivalent to a running customer service.
 
 ## Execution rules
 
-- Follow [Master Implementation Plan](master-implementation-plan.md) for sequence, ownership, dependencies and acceptance gates.
-- Use exact current main as the base for new work; record exact base and tested SHAs.
-- Keep the accepted Phase 3B Action/Outbox dispatcher as the only TMS write path.
-- Preserve STOP-01..STOP-10, no re-opt-in, no false success and no address/phone/AWB sent to an LLM.
-- One consolidated PR per authorized milestone; no agent self-merges; owner reviews and merges.
-- Distinguish PASS, FAIL, SKIPPED, NOT RUN, BLOCKED and NOT APPLICABLE.
+- Follow the accepted Master Implementation Plan for M0–M10 sequencing and exclusive ownership.
+- Use exact current main as the base for each new assignment.
+- Keep the accepted Phase 3B Action/Outbox dispatcher as the sole TMS write path.
+- Preserve permanent STOP, explicit customer confirmation, tenant isolation, no address/phone/AWB to third-party LLM, and truthful UNKNOWN/HUMAN_REVIEW states.
+- One consolidated PR per authorized increment; the owner reviews and merges. No agent self-merge or direct main push.
+
 
 ## Historical checkpoints
 
