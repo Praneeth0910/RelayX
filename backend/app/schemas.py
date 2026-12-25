@@ -45,6 +45,8 @@ class OperatorBrandRead(BaseModel):
 class OperatorBrandListResponse(BaseModel):
     brands: list[OperatorBrandRead]
     request_id: str
+
+
 class OperatorBrandResponse(BaseModel):
     brand: OperatorBrandRead
     request_id: str
@@ -124,6 +126,7 @@ class OperatorReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
     reason: HumanReleaseReason
+
 
 class OperatorConversationDetailMessageRead(BaseModel):
     """One redacted transcript item; no provider IDs or ciphertext are exposed."""
