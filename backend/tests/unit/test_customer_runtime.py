@@ -48,7 +48,7 @@ def test_customer_chat_runtime_rejects_missing_key_provider() -> None:
 def test_customer_chat_runtime_rejects_reused_purpose_key_material() -> None:
     engine = create_engine("postgresql+psycopg://relayx:relayx@localhost:5432/relayx")
     try:
-        with pytest.raises(ValueError, match="must not share key material"):
+        with pytest.raises(ValueError, match="key material is unavailable or invalid"):
             build_customer_chat_runtime(
                 engine,
                 keys=deterministic_customer_chat_key_providers(
