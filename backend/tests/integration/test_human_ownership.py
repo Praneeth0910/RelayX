@@ -1920,8 +1920,6 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 session.flush()
 
 
-
-
 @pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME", "SUPPRESSED"])
 def test_available_at_cannot_be_first_assigned_after_terminal_state(
     postgres_engine: Engine,
