@@ -14,7 +14,7 @@
 
 This contract is grounded in the current `main` (`1ea887cbc254c6b67ef9d25868e6a16f1c6af244`) implementation:
 
-1. **`Message` (`backend/app/db/models.py`):** Stores `tenant_id`, `conversation_id`, `direction` (`INBOUND`, `OUTBOUND`, `SYSTEM`), `channel`, `body_redacted`, `body_ciphertext`, `language`, `intent`, `provider_message_id`, `pii_scrubbed`, and `created_at`. It has `uq_messages_provider_dedupe` on `(tenant_id, channel, provider_message_id)` where `provider_message_id IS NOT NULL`. **It does not yet have** a delivery status, outbox reference, idempotency key, consent snapshot, or failure reason.
+1. **`Message` (`backend/app/db/models.py`):** Stores `tenant_id`, `conversation_id`, `direction` (`INBOUND`, `OUTBOUND`, `SYSTEM`), `channel`, `body_redacted`, `body_ciphertext`, `language`, `intent`, `provider_message_id`, `pii_scrubbed`, and `created_at`. It has `uq_messages_provider_dedupe` on `(tenant_id, channel, provider_message_id)` where `provider_message_id IS NOT NULL`. **On `main`, `messages` currently has no delivery-state or idempotency columns, and no message-delivery worker exists yet; all new columns, state transitions, and worker behaviors in this document are `PROPOSED`.**
 2. **`OutboxEvent` (`backend/app/db/models.py`):** Exists with `action_id` / `message_id` (`exactly_one_aggregate`), `dedupe_key` (`uq_outbox_tenant_dedupe`), `status` (`PENDING`, `LEASED`, `PUBLISHED`, `DEAD_LETTER`, `CANCELLED`), `attempts`, `available_at`, `published_at`, `lease_owner`, `lease_expires_at`, and `fencing_token`. **However**, the accepted Phase 3B dispatcher (`backend/app/services/actions/dispatcher.py`) only dispatches `Action` (`TMS_ACTION_DISPATCH`) using `ActionDispatchPermit` and `ActionAttempt`. There is **no** message-delivery worker or message-delivery permit today.
 3. **`OperatorRequestIdempotency` (`backend/app/core/operator_idempotency.py`):** Implements caller-transaction-scoped reservation, canonical request hashing, versioned HMAC key digestion, `NEW` / `REPLAY` / `PAYLOAD_CONFLICT` (`409 IDEMPOTENCY_KEY_REUSED`), and 24-hour TTL. **It currently only covers** `CONVERSATION_TAKEOVER` and `CONVERSATION_RELEASE`, not `message:send`.
 4. **`ConsentRecord` (`backend/app/db/models.py`):** Append-only ledger with `scope` (`CUSTOMER`, `SHIPMENT`), `state` (`OPTED_IN`, `OPTED_OUT`), `channel`, `source_message_id`, and `effective_at`.
@@ -39,7 +39,7 @@ This contract is grounded in the current `main` (`1ea887cbc254c6b67ef9d25868e6a1
 
 ### 2.3 Replay, Conflict & Concurrency Semantics
 1. **New Request (`NEW`):** Insert idempotency reservation row inside the **same** database transaction that inserts `Message` and `OutboxEvent`.
-2. **Same Key + Same Payload (`REPLAY`):** Return the stored `response_status_code` and bounded `response_projection` (including `message_id` and current `delivery_status`) without creating a second `Message` or `OutboxEvent`.
+2. **Same Key + Same Payload (`REPLAY`):** Return the stored `response_status_code` and bounded `response_projection` (including `message_id` and current `delivery_status`) without creating a second `Message` or `OutboxEvent`. **Consent-withdrawal race:** If customer/shipment consent has transitioned to `OPTED_OUT` before or during a `REPLAY` (while the original `Message` is still `QUEUED` or `DISPATCHING`), outbound delivery is suppressed (`SUPPRESSED`) at pre-send check and **never** re-sent; the replay reflects the suppressed/current state rather than re-enqueuing.
 3. **Same Key + Different Payload (`PAYLOAD_CONFLICT`):** Return `409 Conflict` with error code `IDEMPOTENCY_KEY_REUSED`.
 4. **Concurrent Duplicate Requests:** Handled atomically via PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` + `SELECT ... FOR UPDATE` on the idempotency reservation row. The losing concurrent request waits for the winner's transaction to commit (and then receives `REPLAY` or `PAYLOAD_CONFLICT`) or roll back.
 5. **Retention & Expiry:** Default and maximum TTL is **24 hours** (`DEFAULT_IDEMPOTENCY_TTL = 24h`). Expired rows may be purged by a background cleanup job; a key reused after expiry is treated as `NEW`.
@@ -137,6 +137,7 @@ stateDiagram-v2
 - Every subsequent DB update by the worker MUST include `WHERE fencing_token = :expected_token` so a stalled worker whose lease expired cannot overwrite a newer worker's state.
 - Provider calls MUST pass `message_id` (UUID) as the provider-side idempotency/correlation key where supported.
 - **Ambiguous Timeout Rule:** If a provider call times out or returns an ambiguous 5xx after the request may have left the network boundary, the worker MUST transition the `Message` to `UNKNOWN_OUTCOME` and **MUST NOT** blindly retry. Resolution occurs only via provider status polling/reconciliation or an inbound webhook receipt (coordinated with **RECEIPTS**).
+- **1:1 State Alignment with RECEIPTS:** `MESSAGING` `delivery_status` values map 1:1 to `RECEIPTS` delivery-state vocabulary: `UNKNOWN_OUTCOME` ↔ `RECEIPTS` `UNKNOWN`, and `FAILED_TERMINAL` ↔ `RECEIPTS` `FAILED` (`QUEUED`, `DISPATCHING`, `PROVIDER_ACCEPTED`, `DELIVERED`, and `SUPPRESSED` share identical names).
 
 ---
 
