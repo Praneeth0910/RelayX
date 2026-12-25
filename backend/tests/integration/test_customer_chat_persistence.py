@@ -28,6 +28,7 @@ from app.db.models import (
     NdrEvent,
     OutboxEvent,
     Shipment,
+    ShipmentTimelineEvent,
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
@@ -846,11 +847,20 @@ def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
             )
         )
         stored_message = db.get(Message, message_id)
+        timeline_event = db.scalar(
+            select(ShipmentTimelineEvent).where(
+                ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                ShipmentTimelineEvent.event_type == "CUSTOMER_MESSAGE_DISPLAYED",
+            )
+        )
         assert ack is not None
         assert ack.key_version == 1
         assert ack.message_id == message_id
         assert stored_message is not None
         assert stored_message.display_state == "DISPLAYED"
+        assert timeline_event is not None
+        assert timeline_event.detail_redacted["message_id"] == str(message_id)
 
     with pytest.raises(CustomerChatRequestError) as conflict:
         rotated_runtime.chat_service.acknowledge_rendered_message(
