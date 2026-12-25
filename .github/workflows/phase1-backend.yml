@@ -5,6 +5,7 @@ on:
     branches:
       - phase/1-backend-foundation
       - phase/3b-durable-action-dispatcher
+      - phase/5-e2e-vertical-slice
       - agent/**
     paths:
       - "backend/**"
@@ -88,6 +89,16 @@ jobs:
                   "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
                   "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
               )
+              # Migration-owned SECURITY DEFINER helpers use this isolated
+              # non-login owner; it is never granted to the application role.
+              maintenance = connection.execute(
+                  "SELECT 1 FROM pg_roles WHERE rolname = 'relayx_maintenance'"
+              ).fetchone()
+              if maintenance is None:
+                  connection.execute(
+                      "CREATE ROLE relayx_maintenance NOLOGIN NOSUPERUSER "
+                      "NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
+                  )
               connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
               connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
           PY

@@ -6,7 +6,7 @@ const INITIAL:CustomerConversationResponse={
     started_at:"2026-12-25T08:30:00Z",last_message_at:"2026-12-25T08:31:00Z",opted_out:false,
     pending_prompt:{kind:"REATTEMPT_SLOT",text:"Choose a time window that usually works for you. This is a preference, not a confirmed delivery change.",allowed_values:["morning","afternoon","evening"]},
   },
-  messages:[{id:"demo-customer-message-1001",direction:"OUTBOUND",text:"Hello. We could not complete your delivery today. Would you like to discuss one more delivery attempt?",language:"en",created_at:"2026-12-25T08:31:00Z",processing_state:null}],
+  messages:[{id:"demo-customer-message-1001",direction:"OUTBOUND",text:"Hello. We could not complete your delivery today. Would you like to discuss one more delivery attempt?",language:"en",created_at:"2026-12-25T08:31:00Z",display_state:null,displayed_at:null}],
   request_id:"mock-read-001",
 };
 export class CustomerChatMockError extends Error{
@@ -27,7 +27,7 @@ export async function postMockCustomerMessage(body:SubmitCustomerMessageRequest,
   await delay();
   const text=body.text.trim();
   if(!text)throw new CustomerChatMockError("VALIDATION_ERROR","Enter a message before sending.",422);
-  if(text.length>4000)throw new CustomerChatMockError("MESSAGE_TOO_LONG","Messages must be 4,000 characters or fewer.",422);
+  if(text.length>2000)throw new CustomerChatMockError("MESSAGE_TOO_LONG","Messages must be 2,000 characters or fewer.",422);
   if(!idempotencyKey)throw new CustomerChatMockError("IDEMPOTENCY_KEY_REQUIRED","A message request key is required.",422);
   const previous=idempotent.get(idempotencyKey);
   if(previous){
@@ -42,7 +42,7 @@ export async function postMockCustomerMessage(body:SubmitCustomerMessageRequest,
   const response:SubmitCustomerMessageResponse={message_id:`mock-message-${sequence}`,status:"QUEUED",request_id:`mock-submit-${sequence++}`};
   state={
     conversation:{...state.conversation,status:nextStatus,opted_out:stop||state.conversation.opted_out,pending_prompt:stop||confirmation?null:state.conversation.pending_prompt,last_message_at:createdAt},
-    messages:[...state.messages,{id:response.message_id,direction:"INBOUND",text,language:body.language_hint??state.conversation.language,created_at:createdAt,processing_state:null}],
+    messages:[...state.messages,{id:response.message_id,direction:"INBOUND",text,language:body.language_hint??state.conversation.language,created_at:createdAt,display_state:null,displayed_at:null}],
     request_id:response.request_id,
   };
   idempotent.set(idempotencyKey,{payload:text,response:clone(response)});

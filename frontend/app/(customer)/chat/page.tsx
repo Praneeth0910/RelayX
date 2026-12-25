@@ -1,17 +1,23 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, Check, Clock3, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
+import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
 import {
   CustomerChatMockError,
   getMockCustomerConversation,
   postMockCustomerMessage,
 } from "@/lib/customer-chat/mock-api";
+import {
+  hasSameCustomerMessagePayload,
+  prepareCustomerMessageSubmission,
+  type PreparedCustomerMessageSubmission,
+} from "@/lib/customer-chat/submission";
 
 const SLOTS = ["morning", "afternoon", "evening"] as const;
 type ReattemptSlot = (typeof SLOTS)[number];
@@ -21,10 +27,13 @@ function formatTime(value:string):string {
   if(Number.isNaN(date.getTime())) return "Time unavailable";
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
-function stateLabel(message:CustomerMessage,queuedMessageId:string|null):string {
-  if(message.id===queuedMessageId) return "Queued · preview";
-  if(message.processing_state==="SUPPRESSED") return "Suppressed";
-  return "Delivery status not yet known";
+function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
+  if (message.id === queuedMessageId) return "Queued · preview";
+  return message.display_state
+    ? customerMessageDisplayStateLabel(message.display_state)
+    : message.direction === "OUTBOUND"
+      ? "Preview"
+      : "Status not yet known";
 }
 
 export default function CustomerChatPage(){
@@ -37,6 +46,7 @@ export default function CustomerChatPage(){
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
   const [queuedMessageId,setQueuedMessageId]=useState<string|null>(null);
+  const preparedSubmissionRef = useRef<PreparedCustomerMessageSubmission | null>(null);
 
   useEffect(()=>{
     let mounted=true;
@@ -54,9 +64,19 @@ export default function CustomerChatPage(){
     if(!data || !text.trim() || sending || optedOut)return;
     setSending(true);setError(null);setNotice(null);
     try{
-      const result=await postMockCustomerMessage({text:text.trim()},crypto.randomUUID());
+      const payload = { text: text.trim() };
+      const currentPrepared = preparedSubmissionRef.current;
+      const prepared =
+        currentPrepared && hasSameCustomerMessagePayload(currentPrepared, payload)
+          ? currentPrepared
+          : prepareCustomerMessageSubmission(payload);
+      preparedSubmissionRef.current = prepared;
+
+      // The same prepared payload/key is retained when a request fails ambiguously.
+      const result=await postMockCustomerMessage(prepared.payload,prepared.idempotencyKey);
       const refreshed=await getMockCustomerConversation();
       setData(refreshed);
+      preparedSubmissionRef.current = null;
       if(clearDraft)setDraft("");
       if(refreshed.conversation.status==="OPTED_OUT"){
         // STOP must not produce a customer-facing acknowledgement or queued-success marker.
@@ -101,10 +121,10 @@ export default function CustomerChatPage(){
         <ol className="customer-chat-messages" aria-label="Conversation messages" role="log">
           {data.messages.map(message=><li key={message.id} className={message.direction==="OUTBOUND"?"customer-chat-message customer-chat-message--relayx":"customer-chat-message customer-chat-message--customer"} data-testid="customer-chat-message">
             <article className="customer-chat-bubble">
-              <p>{message.text}</p>
+              <p>{message.text ?? "Message content unavailable."}</p>
               <div className="customer-chat-message__meta">
                 <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                <span>{message.direction==="INBOUND"?stateLabel(message,queuedMessageId):"Preview"}</span>
+                <span>{stateLabel(message, queuedMessageId)}</span>
               </div>
             </article>
           </li>)}
@@ -130,9 +150,9 @@ export default function CustomerChatPage(){
         <ShieldCheck size={18} aria-hidden="true"/><div><strong>Messaging is switched off</strong><p>This preview has recorded STOP. The production service must suppress queued and future messages across the customer’s shipments; this UI offers no re-opt-in.</p></div>
       </div>:<form className="customer-chat-composer" onSubmit={onSubmit}>
         <label className="sr-only" htmlFor="customer-chat-draft">Write a message</label>
-        <textarea id="customer-chat-draft" aria-label="Write a message" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="Write a message…" rows={2} maxLength={4000} disabled={sending}/>
+        <textarea id="customer-chat-draft" aria-label="Write a message" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="Write a message…" rows={2} maxLength={2000} disabled={sending}/>
         <div className="customer-chat-composer__footer">
-          <span>Up to 4,000 characters · STOP to opt out</span>
+          <span>Up to 2,000 characters · STOP to opt out</span>
           <Button type="submit" size="md" disabled={!draft.trim()||sending} aria-label="Send message">{sending?"Sending…":"Send"}<ArrowUp size={15} aria-hidden="true"/></Button>
         </div>
       </form>}

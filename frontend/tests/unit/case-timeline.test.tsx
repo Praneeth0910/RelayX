@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperatorConversationTimelineResponse } from "@/lib/timeline/contracts";
-import { CaseTimeline } from "@/components/timeline/case-timeline";
+import { CaseTimeline, type TimelineLoader } from "@/components/timeline/case-timeline";
 
 const { getMockCaseTimeline } = vi.hoisted(() => ({
   getMockCaseTimeline: vi.fn(),
@@ -108,4 +108,42 @@ describe("CaseTimeline conversation lifecycle", () => {
     expect(screen.getByText("Conversation B newest")).toBeInTheDocument();
     expect(screen.queryByText("Conversation A older")).not.toBeInTheDocument();
   });
+  it("uses an injected loader and removes preview-only disclosure only when explicitly disabled", async () => {
+    const response = timelineResponse(
+      "conversation-live",
+      "Authoritative timeline event",
+    );
+    const loader = vi.fn<TimelineLoader>().mockResolvedValue(response);
+
+    render(
+      <CaseTimeline
+        conversationId="conversation-live"
+        loadTimeline={loader}
+        preview={false}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Authoritative timeline event"),
+    ).toBeInTheDocument();
+    expect(loader).toHaveBeenCalledWith("conversation-live", null, 3);
+    expect(screen.getByText("Operational timeline")).toBeInTheDocument();
+    expect(screen.queryByText(/Local fixture only/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/connected service filters them for the authenticated operator/),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the synthetic disclosure and badge when using the default mock loader", async () => {
+    getMockCaseTimeline.mockResolvedValueOnce(
+      timelineResponse("demo-conversation-1042", "Sample timeline event"),
+    );
+
+    render(<CaseTimeline conversationId="demo-conversation-1042" />);
+
+    expect(await screen.findByText("Sample timeline event")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic preview")).toBeInTheDocument();
+    expect(screen.getByText(/Local fixture only/)).toBeInTheDocument();
+  });
+
 });

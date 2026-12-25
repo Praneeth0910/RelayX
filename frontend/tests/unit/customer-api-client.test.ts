@@ -14,6 +14,8 @@ describe("CustomerApiClient", () => {
       jsonResponse({
         conversation_id: "conv_123",
         expires_at: "2026-12-26T00:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-26T00:00:00Z",
         request_id: "req_1",
       }),
     );
@@ -37,7 +39,10 @@ describe("CustomerApiClient", () => {
       jsonResponse({
         conversation_id: "conv_123",
         expires_at: "2026-12-26T00:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-26T00:00:00Z",
         csrf_token: "csrf-in-memory",
+        csrf_expires_at: "2026-12-26T00:00:00Z",
         request_id: "req_session",
       }),
     );
@@ -99,6 +104,64 @@ describe("CustomerApiClient", () => {
     });
   });
 
+  it("posts an authenticated render acknowledgement and returns DISPLAYED, not DELIVERED", async () => {
+    const displayed = {
+      message_id: "outbound-message-1",
+      status: "DISPLAYED" as const,
+      displayed_at: "2026-12-25T08:20:00Z",
+      request_id: "req_render_1",
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(displayed, 200));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    const result = await client.acknowledgeRenderedMessage("outbound/message-1", {
+      idempotencyKey: "render-ack-key-1",
+      csrfToken: "csrf-render-1",
+    });
+
+    expect(result).toEqual(displayed);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/customer/conversation/messages/outbound%2Fmessage-1/render-ack",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "render-ack-key-1",
+          "X-CSRF-Token": "csrf-render-1",
+        },
+      },
+    );
+  });
+
+  it("parses IDEMPOTENCY_KEY_REUSED as a definitive 409 conflict", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        error: {
+          code: "IDEMPOTENCY_KEY_REUSED",
+          message: "The key was already used with different content.",
+          retryable: false,
+          request_id: "req_conflict",
+        },
+      }, 409),
+    );
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(
+      client.submitMessage({ text: "changed text" }, {
+        idempotencyKey: "reused-key",
+        csrfToken: "csrf",
+      }),
+    ).rejects.toMatchObject({
+      name: "CustomerApiError",
+      code: "IDEMPOTENCY_KEY_REUSED",
+      status: 409,
+      retryable: false,
+      requestId: "req_conflict",
+    } satisfies Partial<CustomerApiError>);
+  });
+
   it("fails closed when idempotency or CSRF values are absent", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
@@ -106,11 +169,15 @@ describe("CustomerApiClient", () => {
     await expect(client.submitMessage({ text: "hello" }, {
       idempotencyKey: "",
       csrfToken: "csrf",
-    })).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REQUIRED" });
+    })).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400 });
     await expect(client.submitMessage({ text: "hello" }, {
       idempotencyKey: "key",
       csrfToken: "",
-    })).rejects.toMatchObject({ code: "CSRF_TOKEN_REQUIRED" });
+    })).rejects.toMatchObject({ code: "CSRF_TOKEN_REQUIRED", status: 403 });
+    await expect(client.acknowledgeRenderedMessage("", {
+      idempotencyKey: "key",
+      csrfToken: "csrf",
+    })).rejects.toMatchObject({ code: "MESSAGE_ID_REQUIRED", status: 400 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -118,17 +185,17 @@ describe("CustomerApiClient", () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
         error: {
-          code: "SESSION_EXPIRED",
+          code: "CUSTOMER_SESSION_EXPIRED",
           message: "This link has expired.",
           retryable: false,
           request_id: "req_err_1",
         },
-      }, 410),
+      }, 401),
     );
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
 
     await expect(client.exchangeSession({ token: "expired" })).rejects.toMatchObject({
-      name: "CustomerApiError", code: "SESSION_EXPIRED", status: 410,
+      name: "CustomerApiError", code: "CUSTOMER_SESSION_EXPIRED", status: 401,
       retryable: false, requestId: "req_err_1",
     } satisfies Partial<CustomerApiError>);
   });
@@ -143,4 +210,30 @@ describe("CustomerApiClient", () => {
       name: "CustomerApiError", code: "HTTP_503", status: 503, retryable: true,
     } satisfies Partial<CustomerApiError>);
   });
+
+  it("rotates CSRF only through the explicit session rotation endpoint", async () => {
+    const rotated = {
+      conversation_id: "conv_123",
+      expires_at: "2026-12-26T00:00:00Z",
+      idle_expires_at: "2026-12-25T09:30:00Z",
+      absolute_expires_at: "2026-12-26T00:00:00Z",
+      csrf_token: "csrf-after-rotate",
+      csrf_expires_at: "2026-12-26T00:00:00Z",
+      request_id: "req_rotate",
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(rotated));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.rotateCsrfToken("csrf-current")).resolves.toEqual(rotated);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/session/csrf/rotate", {
+      method: "POST",
+      body: JSON.stringify({}),
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": "csrf-current",
+      },
+    });
+  });
+
 });

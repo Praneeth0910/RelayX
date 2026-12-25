@@ -27,4 +27,8 @@ describe("customer chat mock API",()=>{
  it("rejects empty messages with a typed error",async()=>{
   await expect(postMockCustomerMessage({text:" "},"empty-1")).rejects.toBeInstanceOf(CustomerChatMockError);
  });
+ it("matches the backend's 2,000-character request limit",async()=>{
+  await expect(postMockCustomerMessage({text:"x".repeat(2000)},"limit-ok")).resolves.toMatchObject({status:"QUEUED"});
+  await expect(postMockCustomerMessage({text:"x".repeat(2001)},"limit-too-long")).rejects.toMatchObject({code:"MESSAGE_TOO_LONG",status:422});
+ });
 });

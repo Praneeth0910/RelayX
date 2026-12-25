@@ -9,5 +9,8 @@ test("operator timeline follows backend progress semantics and cursor paging",as
  await expect(page.getByText(/An accepted Action is not proof of delivery or final resolution/)).toBeVisible();
  await page.getByRole("button",{name:"Load older activity"}).click();
  await expect(page.getByTestId("timeline-event")).toHaveCount(5);
- await expect(page.getByText(/Audit-only entries are available only to audit-authorized operators/)).toBeVisible();
+ await expect(page.getByTestId("timeline-audit-note")).toContainText(
+  "Audit-only entries are available only to operators with audit:read.",
+ );
+ await expect(page.getByTestId("timeline-audit-note")).toContainText("This local preview hides them.");
 });

@@ -7,12 +7,17 @@ export const CUSTOMER_CONVERSATION_STATUSES = [
 export type CustomerConversationStatus = (typeof CUSTOMER_CONVERSATION_STATUSES)[number];
 export type CustomerLanguage = "en" | "hi" | "hinglish" | "ta";
 export type CustomerScript = "LATIN" | "DEVANAGARI" | "TAMIL" | "MIXED" | "UNKNOWN";
-export type CustomerMessageDirection = "INBOUND" | "OUTBOUND";
-export type CustomerMessageProcessingState =
-  | "PROVIDER_ACCEPTED"
-  | "PROVIDER_REJECTED"
-  | "UNKNOWN"
-  | "SUPPRESSED";
+export type CustomerMessageDirection = "INBOUND" | "OUTBOUND" | "SYSTEM";
+
+/** RelayX web-chat display lifecycle; independent of legacy/provider processing metadata. */
+export type CustomerMessageDisplayState =
+  | "NOT_APPLICABLE"
+  | "QUEUED"
+  | "AVAILABLE"
+  | "DISPLAYED"
+  | "SUPPRESSED"
+  | "UNKNOWN_OUTCOME"
+  | "FAILED";
 
 export interface CustomerPendingPrompt {
   kind: "REATTEMPT_SLOT";
@@ -24,20 +29,22 @@ export interface CustomerConversation {
   id: string;
   status: CustomerConversationStatus;
   language: CustomerLanguage | null;
-  script: CustomerScript | null;
+  script?: CustomerScript | null;
   started_at: string;
   last_message_at: string | null;
   opted_out: boolean;
-  pending_prompt: CustomerPendingPrompt | null;
+  pending_prompt?: CustomerPendingPrompt | null;
 }
 
 export interface CustomerMessage {
   id: string;
   direction: CustomerMessageDirection;
-  text: string;
+  /** Null when the server redacts message text from this session's projection. */
+  text: string | null;
   language: CustomerLanguage | null;
   created_at: string;
-  processing_state: CustomerMessageProcessingState | null;
+  display_state?: CustomerMessageDisplayState | null;
+  displayed_at?: string | null;
 }
 
 export interface CustomerConversationResponse {
@@ -56,6 +63,14 @@ export interface SubmitCustomerMessageRequest {
 export interface SubmitCustomerMessageResponse {
   message_id: string;
   status: "QUEUED";
+  request_id: string;
+}
+
+/** Authenticated render acknowledgement; DISPLAYED is not provider delivery. */
+export interface AcknowledgeRenderedCustomerMessageResponse {
+  message_id: string;
+  status: "DISPLAYED";
+  displayed_at: string;
   request_id: string;
 }
 

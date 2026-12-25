@@ -1,84 +1,159 @@
+# LIVE PHASE 5 CHECKPOINT — 2026-12-25 (updated)
+
+> Authoritative Phase 5 execution record. This opening checkpoint supersedes all older snapshots retained below. Refresh the live branch and exact-head CI before making any new acceptance claim.
+
+## Exact repository baseline
+
+- Repository: [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
+- Shared branch: `phase/5-e2e-vertical-slice`
+- Verified branch tip: `32f6a924c772d11e836204cc42c8484a711c59b0`
+- Current `main`: `8ab74649b34c27448a071781882f9f34257149c3`
+- Compare: **284 commits ahead / 4 behind**; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
+- No consolidated Phase 5 PR exists. The branch remains **IN PROGRESS / NOT ACCEPTED**; no merge or production activation is authorized.
+- The four main-only commits touch `backend/app/api/routes/evaluation.py`, `backend/app/integrations/llm/provider.py`, and `backend/tests/contract/test_eval_contract.py`. The evaluation-route changes have a separate credential/direct-write risk; do not merge these commits wholesale. Reconcile only reviewed, safe changes.
+
+## Exact-head CI evidence
+
+- **P1 PostgreSQL — PASS:** [run 51774771133](https://github.com/Praneeth0910/RelayX/actions/runs/51774771133), exact SHA `32f6a924c772d11e836204cc42c8484a711c59b0`. Compile, Ruff lint/format, fresh PostgreSQL 16 migration, repeat migration, Alembic head and full backend/PostgreSQL suite passed. Pytest: **538 passed, 0 skipped, 1 warning**.
+- **P2 TMS — PASS:** [run 51774771094](https://github.com/Praneeth0910/RelayX/actions/runs/51774771094), same exact SHA. Compile, lint, format and TMS/unit/contract workflow succeeded.
+- **P0 offline/docs — NOT YET RUN on this SHA.** Earlier green evidence is [run 51762396042](https://github.com/Praneeth0910/RelayX/actions/runs/51762396042) on an older commit.
+- **Frontend — NOT YET RUN on this SHA.** Earlier responsive evidence is [run 51762470679](https://github.com/Praneeth0910/RelayX/actions/runs/51762470679) on an older commit. The customer UI remains LOCAL MOCK; it has not been live-wired.
+- **Aggregate required PR gate — NOT RUN.** It runs on `pull_request` to `main`; no consolidated PR is open. It must validate the exact final PR head.
+- Therefore green P1/P2 is a backend milestone, **not Phase 5 acceptance**.
+
+## Verified implementation state
+
+- PostgreSQL-backed customer grant/session and chat persistence are implemented, with tenant RLS, digest-only grant/session handling, CSRF lifecycle, 30-minute idle / immutable 8-hour absolute session expiry, atomic inbound Message + idempotency + Outbox acceptance, persistent customer-wide STOP, queued-message cancellation, render ACK and append-only timeline handling. Migrations extend through `0014_customer_msg_claim`.
+- STOP and send/claim use CustomerReference-first serialization. The STOP-01..STOP-10 and PostgreSQL lifecycle suite executes in P1 with zero skips.
+- Inbound turn work is durably claimed from the accepted-message OutboxEvent with lease expiry and monotonically increasing fencing token. Interpretation runs outside the DB transaction; completion revalidates the claim and persists outcome, optional reply/proposal and outbound event atomically.
+- The turn processor persists the exact extraction prompt version only when the interpreter runs; short-circuit decisions record no prompt version.
+- A pending REATTEMPT proposal is distinct from an Action. Explicit authenticated customer confirmation is required before Action/Outbox creation. Confirmation preparation is performed outside the lock transaction; identity, STOP, human ownership and policy are revalidated before commit.
+- Exact-head PostgreSQL tests cover two-worker claim serialization, lease reclaim and stale-fence rejection, exactly-once completion replay, explicit-confirmation replay/conflict, and STOP cancellation with no REATTEMPT Action.
+- The customer web-chat router remains intentionally unmounted in `backend/app/main.py`; no production key custody/KMS configuration is present. Do not add a production fallback or wire the frontend to an unmounted route.
+
+## Remaining release gates
+
+1. Run P0, P1/PostgreSQL, P2, and frontend on one final exact SHA after the current documentation refresh; require zero PostgreSQL skips in P1.
+2. Prove the complete Action/Outbox → Phase 3B dispatcher → authoritative TMS GET → append-only timeline path. No customer-facing production messages or live TMS writes have been performed by this implementation.
+3. Complete owner-accepted Experiment A (sandbox post-commit response loss, same-key replay and authoritative GET). No ambiguous TMS retry before acceptance.
+4. Complete the 300-conversation evaluation and the independent PII/address-redaction assessment.
+5. Select and test production secret-manager/KMS/workload identity for customer HMAC/encryption keys. Until then the route remains unmounted and production customer sessions are disabled.
+6. Owner configures and verifies required PR review, required aggregate status check and no direct pushes to `main`; the branch API has previously reported protection disabled.
+7. Open one consolidated PR only after code/security/migration review and same-head checks pass. The owner retains final review and merge authority.
+
+## Historical checkpoint — earlier Phase 5 baseline (superseded) — 2026-12-25
+
+> Historical evidence only. The opening checkpoint above is authoritative; this older snapshot is retained to preserve the chronology of Phase 5 work.
+
+> This checkpoint is authoritative and supersedes the older Phase 5 snapshots retained below. Refresh the branch ref before every further assignment or release claim.
+
+## Exact repository baseline
+
+- Shared integration branch: `phase/5-e2e-vertical-slice`
+- Verified tip at this checkpoint: `35c68d42c2e79785b1b0a2450cb75a89a0f507e0`
+- Current `main`: `8ab74649b34c27448a071781882f9f34257149c3`
+- Branch comparison: **126 commits ahead / 4 behind**; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
+- Phase 5: **HOLD / NOT ACCEPTED**. No consolidated Phase 5 PR exists. No merge or production activation is authorized.
+
+## Exact-head CI evidence
+
+Both backend workflows ran against exactly `35c68d42c2e79785b1b0a2450cb75a89a0f507e0`:
+
+- P1 PostgreSQL [run 51761657264](https://github.com/Praneeth0910/RelayX/actions/runs/51761657264): compile PASS; Ruff lint FAIL with `I001` in `backend/tests/unit/test_evaluation_routes.py:3`; Ruff format, PostgreSQL migration, idempotence, head verification and pytest were skipped.
+- P2 TMS [run 51761657254](https://github.com/Praneeth0910/RelayX/actions/runs/51761657254): compile PASS; same Ruff lint failure; Ruff format and TMS tests were skipped.
+- No P0 or Frontend Validation run is recorded on this exact SHA. The last green runs are P0 [51759676327](https://github.com/Praneeth0910/RelayX/actions/runs/51759676327) and Frontend [51759676329](https://github.com/Praneeth0910/RelayX/actions/runs/51759676329), both on `d153def4f52df8742da04345a0eb973d43024003`.
+- Comparing `d153def4...` to `35c68d4...` shows 13 commits ahead, 0 behind, with no frontend paths changed. This preserves the prior frontend baseline but is not final exact-SHA acceptance.
+- The latest failed lint is in FORGE-owned `backend/tests/unit/test_evaluation_routes.py`; the most recent import-order attempt still places FastAPI's TestClient import before `httpx`. FORGE must use configured Ruff autofix, inspect its diff, run full lint + format and then rerun P1/P2. No tests or migration result can be inferred from the skipped stages.
+
+## Workstream and runtime state
+
+- **FORGE:** the earlier customer-chat fake, UTC expiry, TestClient tuple handling and RedactedText provenance test corrections are in the shared tree. Current P1/P2 are blocked at Ruff before tests. FORGE owns application/API/service/evaluation/dispatch paths and backend unit/contract/safety tests.
+- **SENTINEL:** migration/model groundwork exists, including customer-chat grant/session/suppression/idempotency schema and display lifecycle fields. Concrete PostgreSQL-backed `CustomerSessionProvider` and `CustomerChatPersistence`, transaction-owned Message+Idempotency+Outbox acceptance, permanent CustomerReference-scoped STOP/send locking and both PostgreSQL race outcomes remain unproven/not present in the latest reported runtime tree. SENTINEL owns DB/platform/migration and PostgreSQL integration tests.
+- **PIXEL:** frontend is unchanged from the last green responsive baseline and remains LOCAL MOCK/synthetic. Keep it disconnected until FORGE/SENTINEL verify and mount the provider-backed customer API; then rerun all frontend checks on the final integrated SHA.
+- Customer web-chat router remains intentionally unmounted/fail-closed until the concrete providers are configured and tested. No in-memory production fallback is allowed.
+
+## Execution order and acceptance gates
+
+1. FORGE: run `ruff check --fix --config backend/pyproject.toml backend/tests/unit/test_evaluation_routes.py`; inspect the exact diff; pass full Ruff lint and format; rerun focused and full tests plus exact-head P1/P2.
+2. SENTINEL in parallel on DB-owned paths: implement concrete forced-RLS grant/session/CSRF and customer-chat persistence providers; prove atomic acceptance/idempotency/outbox; permanent cross-shipment STOP and queued cancellation; shared CustomerReference-first STOP/send claim lock; both commit orderings; authenticated persisted render ACK; append-only PII-minimal timeline.
+3. FORGE integrates against SENTINEL's published method signatures and transaction boundary; mount the router only after provider-backed wiring and PostgreSQL integration pass.
+4. PIXEL integrates only against verified API contracts; retain truthful lifecycle semantics and run responsive browser validation on the same final SHA.
+5. Require P0, P1/PostgreSQL, P2/TMS, frontend and aggregate required gate to pass on one exact SHA. PostgreSQL test lane must execute with zero DB-service skips.
+6. Experiment A (lost response after TMS commit, same-key replay and authoritative GET), 300-conversation evaluation and PII/address-redaction assessment remain explicit gates. Do not enable ambiguous retries, production writes or real customer messaging without owner acceptance.
+7. Keep one shared branch, exclusive path ownership, no agent PRs, no self-merges, no direct `main` changes. One consolidated PR follows independent architecture/security/DB review; owner retains final approval and merge authority.
+
+Branch protection remains a governance blocker: branch API reports `protected=false`, repository rulesets query returned empty, and the connected integration cannot read the traditional protection endpoint (403). Owner must configure and verify required PR review, required aggregate status check and restrictions on direct pushes in GitHub Settings.
+
+---
+
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-25
+**Last updated:** 2026-12-25 (Phase 5 integration checkpoint after PR #101 merge)
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Accepted main:** `0619a385b58ae21515d5c1978909ef940749646a` (PR #95 merge; latest accepted baseline for Phase 5).
-**Active integration branch:** `phase/5-e2e-vertical-slice` — latest checkpoint `157e6dc68f0f73d677a282d005f876d379ad592b` (3 commits ahead / 0 behind base).
+**Accepted main:** `8ab74649b34c27448a071781882f9f34257149c3` (PR #101 merged; #100 is included in ancestry).
+**Active integration branch:** `phase/5-e2e-vertical-slice` — latest compare: **110 commits ahead / 4 behind** `main`; merge base remains `053504d590b8c13a1ae88c7d87a166ba0bd345e2`. Known recent workstream commits include FORGE `62091617...` / `fb3d063...` and PIXEL `ed45ba8...`; obtain the exact live tip from the next commit/CI checkpoint rather than infer it.
 
-This status document contains historical phase notes below. The current checkpoint and governance sections supersede older snapshots wherever they conflict.
+This document's latest checkpoint supersedes older status snapshots below. Historical phase reports are retained as historical evidence, not as a description of current branch state.
 
-## Latest checkpoint — Phase 5 implementation started (2026-12-25)
+## Latest checkpoint — Phase 5 vertical slice / ADR-009 (2026-12-25)
 
-- **Owner decisions:** IDENTITY #72, MESSAGING #73, RECEIPTS #74 and INSIGHTS #75 are explicitly owner-approved design inputs. This supersedes the earlier PROPOSED / NOT READY disposition. The findings in the review threads remain implementation constraints.
-- **FORGE initial backend increment:** `backend/app/api/routes/evaluation.py`, conditional registration/error handling in `backend/app/main.py`, and `backend/tests/unit/test_evaluation_routes.py`. Evaluation routes are mounted only when `enable_eval_endpoints=true`; they use a bounded in-memory synthetic session store and do not write to the database, create Actions, dispatch TMS, or send customer messages.
-- **PIXEL initial customer-chat increment:** `frontend/app/(customer)/chat/page.tsx`, customer-chat contracts and explicit in-memory mock adapter, plus unit and Playwright tests. The page clearly identifies itself as a local synthetic mock. It is not connected to the backend and does not send real messages or perform TMS operations.
-- **SENTINEL:** no SENTINEL-owned persistence/migration/RLS files are included in the latest branch diff. Its authorized Phase 5 database work is the critical dependency for real customer sessions, message idempotency, permanent STOP suppression/linearization and timeline persistence.
-- **Branch/PR:** shared branch `phase/5-e2e-vertical-slice` is 3 commits ahead / 0 behind `0619a385...`; one consolidated Phase 5 PR only after the complete slice and exact-head validation. No Phase 5 PR is open.
-- **Validation:** latest head `157e6dc68f0f73d677a282d005f876d379ad592b` has no GitHub commit statuses or check runs at this checkpoint. Code presence is not evidence of passing tests. Record exact commands, exit codes, test counts and CI URLs before marking any component validated.
-- **Retry gate:** no retry loop, retry policy or TMS write-client/recovery change until Experiment A proves same-key/same-payload deduplication with exactly one synthetic shipment, the upstream success-before-drop, and authoritative shipment GET; owner must review and accept the evidence.
-- **STOP/scope gates:** STOP-01..STOP-10 remain blocking. Synthetic data only. External WhatsApp/Telegram/provider receipt callbacks and receipt ledger are deferred. No live customer messages, production data or production TMS writes.
+- **Phase status:** IN PROGRESS / NOT ACCEPTED. The owner approved ADR-009 and the Phase 5 implementation plan in issue #96. All Phase 5 implementation stays on the single shared branch. No agent-specific implementation PRs, no self-merges, and one consolidated PR only after the complete acceptance matrix and exact-head checks pass.
+- **Current branch contents:** the shared tree includes the owner-authorized initial 0007 customer-chat persistence schema/models; customer-chat API/service work; session/CSRF and render-ack frontend work; evaluation-route work; and FORGE's versioned customer-message HMAC key-digest contract. The presence of scaffolding or schema does not establish a working runtime path.
+- **ADR-009 — ACCEPTED:** permanent append-only customer-wide STOP suppression keyed by `(tenant_id, customer_reference_id)`; STOP/send share the `CustomerReference → Message/OutboxEvent` lock order; message acceptance is atomically persisted with 24-hour idempotency and Outbox; immutable original acceptance replay; render acknowledgement is separate from queue acceptance; customer sessions have 30-minute idle / 8-hour absolute expiry; and the existing `ShipmentTimelineEvent` is reused.
+- **FORGE (#27):** the guarded evaluation route uses a request-scoped TMS reader and closes it without retaining the supplied key; proposals require explicit confirmation and reattempt Actions use the Phase 3B Action/Outbox dispatcher. Commits `62091617...` and `fb3d063...` align `AVAILABLE`/`DISPLAYED` and stable render-ACK idempotency. **Critical gap:** STOP currently changes only the in-memory evaluation session; the trusted context lacks `customer_reference_id`, and there is no durable cross-shipment suppression/queued cancellation/OPT_OUT Action path. Latest P1/P2 `51759078765` / `51759078772` fail Ruff lint UP037 in `customer_chat.py:104` before format or tests; exact fix is remove quotes from `CustomerMessageView` return annotation. Earlier fb3d P1/P2 reported two formatter diffs; current format has not been revalidated after later source changes.
+- **SENTINEL (#30):** migration 0007 and model fields exist; DB-owned files were reported formatter-clean at the fb3d checkpoint. No concrete DB-backed `CustomerChatPersistence` or `CustomerSessionProvider` was found. Grant bootstrap, session/CSRF, RLS-safe transaction ownership, CustomerReference-first lock/claim/cancel, durable suppression and PostgreSQL STOP-01..10/race tests remain unimplemented or unverified. Migration 0007 is not PostgreSQL-validated.
+- **PIXEL (#28):** the customer page remains explicitly LOCAL MOCK with synthetic data and no live customer/TMS calls. Session/CSRF stays in memory, message/ACK idempotency survives recovery, ACK follows actual render, and the UI distinguishes `QUEUED`, `AVAILABLE` and `DISPLAYED`. Commit `ed45ba8...` adds the AVAILABLE pending-render label plus four state-projection tests. Frontend Validation #63 (`51759045133`) passed install/audit, lint, TypeScript, unit/component tests, production build and desktop/tablet/mobile Playwright.
+- **Backend validation:** P1 (`51759078765`) and P2 (`51759078772`) on `62091617...` fail at Ruff lint UP037 in `backend/app/schemas/customer_chat.py:104:45`; format, Alembic, PostgreSQL and TMS tests are skipped. Earlier P1/P2 on `fb3d063...` passed lint but failed Ruff format in `evaluation.py` and `test_evaluation_routes.py`; later commits touched these files, so format status needs a fresh run after the UP037 fix. No latest-head PostgreSQL migration/runtime pass is established.
+- **PR #101:** merged into `main` at `8ab74649...`. The setting `enable_eval_endpoints` remains `False` by default, but when enabled the merged handler retains the request TMS key in process-local session state and directly POSTs reattempt/opt-out from the evaluation route. It does not enforce the Phase 5 explicit-confirmation/Action-Outbox/permanent-STOP/reconciliation design. Do not enable this path for the customer pilot or merge these four main-only commits wholesale into Phase 5. Reconcile selectively; no provider choice is approved by the added HTTP LLM client.
+- **Offline validation:** P0 #176 (`51758842241`) passed on both Ubuntu and Windows. The earlier trailing-space / model EOF whitespace issues were cleared before this run.
+- **TMS/LLM safety:** no production TMS effects or real customer messages are authorized. Keep ambiguous TMS retry disabled until the specifically authorized Experiment A proves same-key/same-payload sandbox deduplication after a post-commit response drop, followed by authoritative shipment GET, and the owner accepts the evidence. The 300-case LLM benchmark and PII-redaction evidence are still required before a provider is selected.
 
-## At a glance — accepted-main checkpoint
+## At a glance — current phase disposition
 
-| Workstream | Status | Latest verified evidence |
+| Workstream | Status | Current evidence |
 |---|---|---|
-| Phase 0 — baseline and offline hardening | ACCEPTED / MERGED | PRs #2–#4; Ubuntu/Windows offline regression checks passed. |
-| Phase 1 — backend foundation | ACCEPTED / MERGED | PR #5 and subsequent PostgreSQL suites; migrations, RLS and runtime-role separation established. |
-| Phase 2A/2B — TMS read client and durable ingestion | ACCEPTED / MERGED | PRs #6–#13; internal persistence and lease/recovery foundations accepted. Provider-facing polling/webhooks remain gated. |
-| Phase 3A/3B — guarded writer and durable dispatcher | ACCEPTED / MERGED | PRs #24/#26 and #37; writes remain disabled by default and ambiguous outcomes fail closed. |
-| API v1 contract | OWNER-APPROVED / MERGED AS DOCUMENTATION | PR #38 and Phase 4 reconciliation; each runtime route retains an individual implementation/acceptance gate. |
-| SENTINEL — operator auth and operator-request idempotency | ACCEPTED / MERGED | PRs #40 and #61; provider-neutral access-token verifier is disabled until configured; operator idempotency uses a separate HMAC secret. |
-| SENTINEL — stable required PR gate (P1) | ACCEPTED / MERGED; OWNER ENFORCEMENT PENDING | PR #62; exact-head stable `RelayX / required-pr-gate` passed. Main ruleset still needs owner configuration. |
-| FORGE — Phase 4 pure conversation core | ACCEPTED / MERGED | PR #44; exact-head Phase 0/1/2 passed. |
-| FORGE — read-only operator brand APIs | ACCEPTED / MERGED | PR #48; tenant-scoped `brand:read` list/detail endpoints. |
-| FORGE — human ownership service and Action guards | ACCEPTED / MERGED | PR #49; row-locked tenant-scoped takeover/release primitives. |
-| FORGE — same-shipment dispatch contention proof | ACCEPTED / MERGED | PR #60; independent PostgreSQL workers prove one in-flight claim/permit per shipment. |
-| FORGE — operator takeover/release HTTP routes | ACCEPTED / MERGED | PR #65 merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, tested head `226d29d0a7e23421436614125496e40a0c90c20c`. Exact PR Phase 0 #51725583505 (Ubuntu/Windows), Phase 1 #51725583549 (411 passed, 1 warning), Phase 2 #51725583485 (336 passed, 10 PostgreSQL-only skips, 1 warning) and stable required gate #51725583481 all passed. |
-| FORGE — operator conversation detail GET | ACCEPTED / MERGED | PR #68 merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`, final tested head `bb104f34ea958a2ba78b6937c3c9d1bec51741d4`. Exact PR Phase 1/PostgreSQL #51731143463 passed (417 passed, 1 warning), Phase 2 #51731143854 passed (336 passed, 10 PostgreSQL-only skips, 1 warning), and stable required gate #51731143437 passed. Includes bounded, redacted transcript pagination, tenant-safe 404 and audit-subject-redaction regression. |
-| SENTINEL — conversation graph RLS read-isolation matrix | ACCEPTED / MERGED | PR #69 merged at current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`, tested head `7185127b03dff674ae599f4e854186bc80000254`. Exact PR Phase 1/PostgreSQL #51730891932 passed (414 passed, 1 warning; all 3 new RLS tests passed), Phase 2 #51730891893 passed (336 passed, 10 PostgreSQL-only skips, 1 warning), and stable required gate #51730891911 passed. Test-only; no migration or RLS policy change. |
-| SENTINEL — P7 deployment/observability boundaries | DOCUMENTATION ACCEPTED / MERGED; IMPLEMENTATION NOT STARTED | PR #63 merged at `ca23580a8255a4241c248e6b6fe4cafe5cffd9aa`. Design only; no scheduler, worker, Compose service or provider activation. |
-| PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge npm ci, audit, lint, typecheck, 9 unit tests, production build and 18 Playwright tests passed. Disconnected foundation only. |
-| PIXEL M2 — synthetic operator conversation workspace | ACCEPTED / MERGED; BROWSER QA GREEN | PR #89 implementation, PR #90 and #91 Playwright corrections; exact-head Frontend Validation #51741649354 and stable aggregate gate #51741649327 passed. Synthetic/disconnected only; no live API/session integration. |
-| IDENTITY — customer access/session contract | OWNER-APPROVED DESIGN INPUT | PR #72; owner-approved design. Phase 5 uses the narrower one-time link/session decision in #96; runtime grant/session work remains in progress. |
-| MESSAGING — message delivery/idempotency/consent contract | OWNER-APPROVED DESIGN INPUT | PR #73; owner-approved design. Phase 5 applies 24h message idempotency, customer-wide permanent STOP and the own-web-chat scope; persistence/runtime is pending. |
-| RECEIPTS — provider receipt contract | OWNER-APPROVED DESIGN INPUT; DEFERRED IN PHASE 5 | PR #74; approved design. External provider callbacks, receipt ledger and webhook integrations remain out of Phase 5 scope. |
-| INSIGHTS — timeline/metrics contract | OWNER-APPROVED DESIGN INPUT | PR #75; approved design. Phase 5 implements only the event persistence/read path and metric definitions needed for the vertical slice; SENTINEL/FORGE work is pending. |
-| Phase 4 — conversation and operator integration | CORE ACCEPTED; CONTRACT SET OWNER-APPROVED | Core/operator APIs #68–#69 accepted. The four design inputs #72–#75 are owner-approved; runtime capabilities are implemented only through the separately gated Phase 5 slice. |
-| Phase 5 — end-to-end orchestration | IN PROGRESS — INITIAL FORGE/PIXEL COMMITS | Shared branch is 3 ahead / 0 behind base. Evaluation-only backend routes and mock-backed customer chat/tests are present; SENTINEL persistence, live API integration and exact-head CI remain outstanding. |
-| Phase 6 — operations console | INCOMPLETE | PIXEL M1 and synthetic-only M2 workspace are merged; M2's exact-head frontend validation and desktop/tablet/mobile Playwright passed. Live API/session integration, broader console scope and Phase 6 acceptance remain outstanding. |
-| Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
-| Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
-| Live TMS experiments | EXPERIMENT A ONLY; NOT RUN / BLOCKED ON LOCAL PREREQUISITES | Exactly one synthetic shipment is authorized for the dedup proof; B/C are not authorized. No TMS retry code before owner acceptance of Experiment A evidence. |
+| Phase 0 — offline baseline | ACCEPTED / MERGED | Existing Ubuntu/Windows offline checks accepted. |
+| Phase 1 — backend foundation | ACCEPTED / MERGED | PostgreSQL schema, tenant RLS and runtime-role baseline accepted. |
+| Phase 2 — TMS read client / ingestion | ACCEPTED / MERGED | Read-only client and ingestion foundations accepted; provider-facing activation remains gated. |
+| Phase 3 — durable TMS writer / dispatcher | ACCEPTED / MERGED | Phase 3B Action/Outbox dispatcher is the only approved TMS write path. |
+| Phase 4 — conversation/operator contracts | CORE ACCEPTED; DESIGN INPUTS OWNER-APPROVED | Runtime capabilities proceed only through the gated Phase 5 slice. |
+| Phase 5 — end-to-end customer-chat vertical slice | **IN PROGRESS — SINGLE SHARED BRANCH; NO FINAL PR** | 110 ahead / 4 behind current main. Frontend #63 is green; P1/P2 stop at Ruff UP037. DB providers, persistent STOP and PostgreSQL acceptance remain incomplete. |
+| Phase 6 — operations console | INCOMPLETE | M1 and synthetic M2 workspace accepted; live API/session integration and full acceptance remain outstanding. |
+| Phase 7 — evaluation/security/hardening | INCOMPLETE | 300-case evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
+| Phase 8 — deployment/competition readiness | INCOMPLETE | Design only; no worker/scheduler/production activation. |
+| TMS Experiment A | AUTHORIZED, NOT RUN / BLOCKED ON LOCAL PREREQUISITES | One synthetic sandbox shipment only; B/C are not authorized. No retry implementation before owner acceptance. |
 
 ## Current governance and safety gates
 
-- Phase 4 proposals #72–#75 are **owner-approved design inputs**. This approval does not bypass the implementation and validation requirements below.
-- Phase 5 is the active implementation priority on `phase/5-e2e-vertical-slice`, based on accepted main `0619a385b58ae21515d5c1978909ef940749646a`. All implementation, tests and documentation for this increment stay on this one branch; no separate agent PRs and no agent self-merge.
-- The latest verified branch head at this checkpoint is `157e6dc68f0f73d677a282d005f876d379ad592b`, three commits ahead and zero behind the accepted base. The visible diff contains FORGE evaluation routes/tests and PIXEL mock-backed customer chat/tests.
-- The latest head has no reported GitHub status or check runs. Do not claim tests/CI passed until exact-head evidence is available.
-- SENTINEL must reuse and validate the existing `ShipmentTimelineEvent` schema/RLS/append-only protections and coordinate the one-time link/session, message-idempotency, permanent STOP and timeline interfaces before FORGE wires customer chat persistence.
-- STOP-01 through STOP-10 are mandatory acceptance tests. STOP is permanent across the customer’s shipments; no re-opt-in, no post-STOP acknowledgement or reminder, and in-flight external sends must not be described as recallable.
-- TMS Experiment A is the only authorized sandbox write experiment. Use one synthetic shipment, demonstrate the upstream successful response before the proxy drop, replay only the identical key and payload within the approved bound, then verify through authoritative GET. If credentials or endpoint contract are absent, report BLOCKED. No retry loop/write-client recovery code before owner acceptance of evidence.
-- No production TMS effects, real customer data/messages, provider receipt callbacks/ledger, Telegram, or external WhatsApp integration in this slice.
-- The latest observed branch-protection metadata previously reported `main.protected=false`; a fresh administrative ruleset read is not available through the connected GitHub integration. Do not treat required-gate enforcement as confirmed until the owner checks repository settings.
+- Issue #96 and ADR-009 are the source of truth for Phase 5. No new architecture or scope is inferred from an open PR.
+- All Phase 5 implementation and integration commits remain on `phase/5-e2e-vertical-slice`; do not merge stale specialist branches or open per-agent PRs. The owner retains final PR review and merge authority.
+- Every TMS write must persist the immutable Action + Outbox intent and use the accepted Phase 3B dispatcher. No direct TMS write from customer-chat, orchestration or evaluation route code.
+- Customer confirmation is required before a reattempt Action is created. A generic customer message is not confirmation.
+- STOP is permanent for the verified customer across shipments; no re-opt-in, operator release or post-STOP outbound acknowledgement. A send already claimed/in flight cannot be described as recallable.
+- Evaluation routes remain separate and disabled by default. An evaluation credential is ephemeral and must not be retained, logged, traced, echoed or sent to an LLM.
+- The customer UI stays synthetic/mock-only until real session, CSRF and persistence adapters pass exact-head checks.
+- No customer data/production AWBs, production TMS effects, external WhatsApp/Telegram provider callbacks or deployment activation are in scope.
+- Keep the provider unselected until the 300-case benchmark and redaction controls provide evidence. Address-bearing turns must be captured locally and excluded from model prompts/logs; fail closed on redaction uncertainty.
+- No TMS ambiguous-write replay until the authorized Experiment A evidence is reviewed and accepted by the owner.
 
 ## Phase 5 workstream coordination
 
 | Workstream | Current evidence | Immediate next action |
 |---|---|---|
-| FORGE #27 | Evaluation-only routes + five route tests visible on the shared branch; API/interface sketch posted in #96. Customer-chat route/persistence is not yet present. | Run exact-head backend tests; coordinate persistence with SENTINEL; finalize customer-chat schemas; continue non-retry implementation; keep retry code gated. |
-| PIXEL #28 | Customer chat UI, typed mock contracts, in-memory mock adapter, unit test and two Playwright journeys visible on the shared branch. | Run exact-head frontend checks; keep mock disclosure; integrate only against finalized FORGE/SENTINEL contracts; add the operational timeline view when its API/event contract is ready. |
-| SENTINEL #30 | No SENTINEL-owned files are visible in the latest shared-branch diff. | Deliver model/RLS/migration/persistence interface for link/session, message idempotency, STOP/send linearization and timeline; add PostgreSQL-backed STOP/RLS/append-only tests. |
-| Orchestrator / Agent Tower #32 | Shared branch and dependencies checked; status updates routed to #27, #28, #30, #32 and #96. | Review cross-path compatibility, enforce the one-branch policy, monitor acknowledgements/commits, then run the complete exact-head acceptance matrix and prepare one consolidated PR. |
+| FORGE (#27) | Guarded eval route, explicit confirmation, Action/Outbox reattempt path, AVAILABLE schema and stable render-ACK namespace are present. Ruff UP037 at `customer_chat.py:104` blocks fresh backend checks; evaluation STOP is still in-memory. | Fix UP037 and re-run P1/P2; reconcile main's direct-write evaluation code without importing it; add durable customer-reference STOP + cancellation + OPT_OUT Action path and tests. |
+| PIXEL (#28) | Frontend Validation #63 (`51759045133`) is green, including desktop/tablet/mobile Playwright; public lifecycle now maps AVAILABLE to pending render. | Keep current synthetic LOCAL MOCK; no live endpoint wiring until SENTINEL's provider/persistence and PostgreSQL gates pass. |
+| SENTINEL (#30) | Migration 0007/models exist and DB files were formatter-clean at fb3d checkpoint; no concrete runtime provider/persistence adapter or PostgreSQL STOP/RLS/race proof is present. | Implement trusted grant/session/CSRF, transaction-backed CustomerChatPersistence, customer-first send/STOP lock/claim/cancel, persistent suppression and PostgreSQL test matrix. |
+| Integration lead / Agent Tower (#32) | Current integration findings and next actions posted to canonical issues #27/#28/#30/#96/#32. | Reconcile the four main-only PR #101 commits manually, then trigger P0/P1/P2/frontend/platform on one final exact head; record all skipped tests. |
 
 ## Phase 5 execution order
 
-1. **Persistence contract first:** SENTINEL publishes existing/reused model fields and the minimal migration/helper contract; FORGE confirms service interfaces and ownership; PIXEL keeps a typed mock adapter until those schemas stabilize.
-2. **Non-retry backend:** FORGE completes customer access/session/message routes and STOP/service behavior through the accepted Action/Outbox path. Keep ambiguous TMS writes on the current one-shot/HUMAN_REVIEW behavior.
-3. **Customer chat integration:** PIXEL replaces the mock adapter only after FORGE publishes the finalized request/response/error contract and the persistence path is available; add real integration tests without secrets or production data.
-4. **Timeline/evaluation:** SENTINEL adds only required persistence/index/RLS tests and aggregate evaluation extensions; FORGE adds event producers/read routes; PIXEL renders the canonical operational statuses without inferring delivery or rescue.
-5. **Sandbox dedup proof:** reconcile the stale harness, run exactly Experiment A with one synthetic shipment, and stop as BLOCKED if prerequisites are unavailable. Retry work remains prohibited until the owner accepts evidence.
-6. **Closeout:** run STOP-01..STOP-10, fresh/repeated PostgreSQL migrations, tenant isolation, backend unit/contract tests, frontend lint/typecheck/unit/build/Playwright, privacy checks and stable required gate on the exact shared head. Open one consolidated PR only after all blockers are resolved; owner reviews/merges.
+1. **Frontend baseline:** Frontend #63 is green across desktop/tablet/mobile. Keep LOCAL MOCK and regression coverage; no live integration yet.
+2. **Restore backend CI gates:** FORGE fixes UP037 in `customer_chat.py`, reruns Ruff lint+format, and re-runs P1/P2. Do not proceed to migration claims until the exact-head jobs reach Alembic/PostgreSQL.
+3. **SENTINEL persistence:** finish trusted session/grant/CSRF providers and transaction-backed Message+Idempotency+Outbox, STOP and render-ACK persistence; validate migration 0007 and STOP-01..10 against PostgreSQL/RLS.
+4. **FORGE service integration:** retain explicit confirmation and dispatcher-only Action/Outbox; add durable CustomerReference-scoped STOP. Current evaluation STOP is process-local and must fail closed until the permanent suppression/queued-cancel/OPT_OUT Action transaction is wired.
+5. **Exact-head validation:** run P0, P1/PostgreSQL, P2/TMS, Frontend and platform/required-gate checks on one final shared SHA; record every skipped/not-run test explicitly.
+6. **Sandbox evidence:** run only authorized Experiment A when local credentials/endpoints are available; if unavailable, report BLOCKED and do not simulate a pass or activate retries.
+7. **Closeout:** independently review code, security, migration and evidence; open one consolidated Phase 5 PR only when all acceptance criteria pass. Owner reviews and merges.
 
 ## Phase 1 delivered
 

@@ -1,0 +1,525 @@
+"""Application boundary for durable customer web-chat commands.
+
+STOP and ordinary inbound messages share the same customer-message idempotency
+namespace. This layer derives a request hash and asks an injected HMAC key
+resolver to digest the raw header for the verified customer scope. It never
+persists or logs the raw Idempotency-Key and never invokes an LLM/interpreter.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Protocol
+from uuid import UUID
+
+from app.domain.conversation import SupportedLanguage
+from app.domain.customer_chat_contracts import (
+    CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+    CustomerProposalConfirmation,
+)
+from app.schemas.customer_chat import (
+    CustomerConversationResponse,
+    CustomerMessageQueuedResponse,
+    CustomerRenderAckResponse,
+)
+from app.services.conversations.policy import detect_opt_out
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerSessionContext:
+    """Server-derived identity and immutable session deadline metadata."""
+
+    tenant_id: UUID
+    customer_reference_id: UUID
+    conversation_id: UUID
+    session_id: UUID
+    session_token_digest: bytes = field(repr=False)
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
+    csrf_version: int
+    csrf_key_version: int
+
+    def __post_init__(self) -> None:
+        for name in ("idle_expires_at", "absolute_expires_at"):
+            value = getattr(self, name)
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name} must be timezone-aware")
+        if self.absolute_expires_at <= self.idle_expires_at:
+            # Idle may be capped at absolute expiry, in which case equality is valid.
+            if self.absolute_expires_at != self.idle_expires_at:
+                raise ValueError("idle expiry cannot exceed absolute expiry")
+        if len(self.session_token_digest) != 32:
+            raise ValueError("session token digest must be 32 bytes")
+        if self.csrf_version < 1 or self.csrf_key_version < 1:
+            raise ValueError("CSRF versions must be positive")
+
+    @property
+    def expires_at(self) -> datetime:
+        return min(self.idle_expires_at, self.absolute_expires_at)
+
+    @property
+    def csrf_expires_at(self) -> datetime:
+        return self.absolute_expires_at
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerIdempotencyKey:
+    key_version: int
+    key_digest: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerHmacKeyMaterial:
+    """Dedicated idempotency HMAC secret and positive key version.
+
+    The secret is never rendered in repr/logs. It must come from a dedicated
+    secret-manager/configuration adapter, not the JWT or TMS credential.
+    """
+
+    key_version: int
+    secret: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if self.key_version < 1:
+            raise ValueError("customer idempotency key version must be positive")
+        if not isinstance(self.secret, bytes) or len(self.secret) < 32:
+            raise ValueError("customer idempotency HMAC secret must contain at least 32 bytes")
+
+
+class CustomerMessageHmacKeyResolver(Protocol):
+    """Resolve the active dedicated key; never return credentials from a browser."""
+
+    def current_key(self) -> CustomerHmacKeyMaterial: ...
+
+
+class VersionedCustomerMessageKeyDigester:
+    """Domain-separated HMAC-SHA256 digester for customer-message request keys.
+
+    Scope intentionally excludes session_id so a retry after session refresh or
+    re-exchange keeps the same digest. The selected key version must remain
+    stable for the complete 24-hour idempotency retention window; rotate only
+    after that window has elapsed unless the persistence adapter is extended
+    to search retained historical key versions.
+    """
+
+    _DOMAIN = "relayx.customer-message-idempotency.v1"
+
+    def __init__(self, resolver: CustomerMessageHmacKeyResolver) -> None:
+        self._resolver = resolver
+
+    def digest(
+        self,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        if not operation_namespace or len(operation_namespace) > 80:
+            raise ValueError("customer idempotency namespace is invalid")
+        if not isinstance(raw_key, str) or not raw_key:
+            raise ValueError("customer idempotency key is required")
+        material = self._resolver.current_key()
+        if not isinstance(material, CustomerHmacKeyMaterial):
+            raise ValueError("customer idempotency key material is invalid")
+        if (
+            material.key_version < 1
+            or not isinstance(material.secret, bytes)
+            or len(material.secret) < 32
+        ):
+            raise ValueError("customer idempotency key material is invalid")
+        canonical_scope = json.dumps(
+            {
+                "domain": self._DOMAIN,
+                "tenant_id": str(tenant_id),
+                "customer_reference_id": str(customer_reference_id),
+                "operation_namespace": operation_namespace,
+                "raw_key": raw_key,
+                "key_version": material.key_version,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        digest = hmac.new(material.secret, canonical_scope, hashlib.sha256).digest()
+        return CustomerIdempotencyKey(
+            key_version=material.key_version,
+            key_digest=digest,
+        )
+
+
+class CustomerMessageKeyDigester(Protocol):
+    """SENTINEL-backed, versioned HMAC key resolver; raw keys never cross storage."""
+
+    def digest(
+        self,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerMessageCommand:
+    text: str
+    language_hint: SupportedLanguage | None
+    operation_namespace: str
+    key_version: int
+    key_digest: bytes
+    request_hash: bytes
+    request_id: str
+    now: datetime
+
+
+class CustomerChatPersistence(Protocol):
+    """SENTINEL adapter contract; each mutation is one caller-owned DB transaction.
+
+    Customer-message idempotency is shared by ordinary messages and STOP and is
+    scoped by tenant + verified CustomerReference + operation namespace + HMAC
+    key digest, never by session ID. The adapter follows the lock order
+    CustomerReference -> Conversation (when needed) -> OutboxEvent -> Message.
+    """
+
+    def accept_customer_message(
+        self,
+        *,
+        context: CustomerSessionContext,
+        command: CustomerMessageCommand,
+    ) -> CustomerMessageQueuedResponse:
+        """Persist/replay inbound Message + 24h idempotency + OutboxEvent(message_id)."""
+
+    def record_customer_stop(
+        self,
+        *,
+        context: CustomerSessionContext,
+        command: CustomerMessageCommand,
+    ) -> CustomerMessageQueuedResponse:
+        """Use the same message idempotency store; atomically suppress and enqueue OPT_OUT."""
+
+    def record_render_ack(
+        self,
+        *,
+        context: CustomerSessionContext,
+        message_id: UUID,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
+        request_id: str,
+        now: datetime,
+    ) -> CustomerRenderAckResponse:
+        """Idempotently append DISPLAYED evidence for a bound OUTBOUND message."""
+
+    def get_customer_conversation(
+        self,
+        *,
+        context: CustomerSessionContext,
+        request_id: str,
+    ) -> CustomerConversationResponse:
+        """Read only the conversation and its allowlisted renderable messages."""
+
+    def confirm_customer_proposal(
+        self,
+        *,
+        context: CustomerSessionContext,
+        proposal_id: UUID,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
+        request_hash: bytes,
+        request_id: str,
+        now: datetime,
+    ) -> CustomerProposalConfirmation:
+        """Persist one explicit proposal confirmation in a single tenant transaction."""
+
+
+class CustomerChatRequestError(ValueError):
+    """Safe request error; callers translate this to the public API envelope."""
+
+    def __init__(self, code: str, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+
+
+class CustomerChatPersistenceError(RuntimeError):
+    """Sanitized adapter failure; callers must not surface DB/driver details."""
+
+    def __init__(self, code: str = "PERSISTENCE_UNAVAILABLE") -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class CustomerChatService:
+    """Deterministic customer-chat application service over SENTINEL persistence."""
+
+    CUSTOMER_MESSAGE_NAMESPACE = "customer-message"
+    RENDER_ACK_NAMESPACE = "customer-render-ack"
+
+    def __init__(
+        self,
+        persistence: CustomerChatPersistence,
+        key_digester: CustomerMessageKeyDigester,
+    ) -> None:
+        self._persistence = persistence
+        self._key_digester = key_digester
+
+    @staticmethod
+    def _validate_idempotency_key(value: str | None) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise CustomerChatRequestError(
+                "IDEMPOTENCY_KEY_REQUIRED",
+                "Idempotency-Key header is required.",
+                400,
+            )
+        normalized = value.strip()
+        if len(normalized.encode("utf-8")) < 32 or len(normalized) > 256:
+            raise CustomerChatRequestError(
+                "IDEMPOTENCY_KEY_INVALID",
+                "Idempotency-Key must contain at least 32 bytes.",
+                400,
+            )
+        return normalized
+
+    def _digest_key(
+        self,
+        *,
+        context: CustomerSessionContext,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        try:
+            result = self._key_digester.digest(
+                tenant_id=context.tenant_id,
+                customer_reference_id=context.customer_reference_id,
+                operation_namespace=operation_namespace,
+                raw_key=raw_key,
+            )
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+        if (
+            not isinstance(result, CustomerIdempotencyKey)
+            or result.key_version < 1
+            or not isinstance(result.key_digest, bytes)
+            or len(result.key_digest) != 32
+        ):
+            raise CustomerChatPersistenceError()
+        return result
+
+    @staticmethod
+    def _request_hash(
+        *,
+        context: CustomerSessionContext,
+        text: str,
+        language_hint: SupportedLanguage | None,
+    ) -> bytes:
+        canonical = json.dumps(
+            {
+                "conversation_id": str(context.conversation_id),
+                "language_hint": language_hint.value if language_hint is not None else None,
+                "text": text,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).digest()
+
+    def get_conversation(
+        self,
+        *,
+        context: CustomerSessionContext,
+        request_id: str,
+    ) -> CustomerConversationResponse:
+        try:
+            return self._persistence.get_customer_conversation(
+                context=context,
+                request_id=request_id,
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+
+    def submit_message(
+        self,
+        *,
+        context: CustomerSessionContext,
+        text: str,
+        language_hint: SupportedLanguage | None,
+        idempotency_key: str | None,
+        request_id: str,
+        now: datetime | None = None,
+    ) -> CustomerMessageQueuedResponse:
+        """Accept inbound text; deterministic STOP bypasses all interpretation."""
+
+        if not isinstance(text, str) or not text.strip():
+            raise CustomerChatRequestError(
+                "VALIDATION_ERROR",
+                "Message text must not be blank.",
+                422,
+            )
+        if len(text) > 2000:
+            raise CustomerChatRequestError(
+                "VALIDATION_ERROR",
+                "Message text exceeds the 2000 character limit.",
+                422,
+            )
+        if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("now must be timezone-aware")
+
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        operation_namespace = self.CUSTOMER_MESSAGE_NAMESPACE
+        key = self._digest_key(
+            context=context,
+            operation_namespace=operation_namespace,
+            raw_key=raw_key,
+        )
+        command = CustomerMessageCommand(
+            text=text,
+            language_hint=language_hint,
+            operation_namespace=operation_namespace,
+            key_version=key.key_version,
+            key_digest=key.key_digest,
+            request_hash=self._request_hash(
+                context=context,
+                text=text,
+                language_hint=language_hint,
+            ),
+            request_id=request_id,
+            now=(now or datetime.now(UTC)).astimezone(UTC),
+        )
+        try:
+            if detect_opt_out(text):
+                return self._persistence.record_customer_stop(
+                    context=context,
+                    command=command,
+                )
+            return self._persistence.accept_customer_message(
+                context=context,
+                command=command,
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+
+    def acknowledge_rendered_message(
+        self,
+        *,
+        context: CustomerSessionContext,
+        message_id: UUID,
+        idempotency_key: str | None,
+        request_id: str,
+        now: datetime | None = None,
+    ) -> CustomerRenderAckResponse:
+        """Record DISPLAYED only after the frontend confirms actual DOM render."""
+
+        if message_id.int == 0:
+            raise CustomerChatRequestError("MESSAGE_NOT_FOUND", "Message was not found.", 404)
+        if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("now must be timezone-aware")
+
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        # Render-ACK replay must survive session re-exchange. Tenant and verified
+        # CustomerReference are already included in the HMAC scope; only the
+        # outbound message identity is needed in the operation namespace.
+        operation_namespace = f"{self.RENDER_ACK_NAMESPACE}:{message_id}"
+        key = self._digest_key(
+            context=context,
+            operation_namespace=operation_namespace,
+            raw_key=raw_key,
+        )
+        try:
+            return self._persistence.record_render_ack(
+                context=context,
+                message_id=message_id,
+                operation_namespace=operation_namespace,
+                key_version=key.key_version,
+                key_digest=key.key_digest,
+                request_id=request_id,
+                now=(now or datetime.now(UTC)).astimezone(UTC),
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+
+    def confirm_proposal(
+        self,
+        *,
+        context: CustomerSessionContext,
+        proposal_id: UUID,
+        idempotency_key: str | None,
+        request_id: str,
+        now: datetime | None = None,
+    ) -> CustomerProposalConfirmation:
+        """Confirm one pending proposal using an opaque proposal-scoped key digest.
+
+        Calling this method represents an explicit confirmation action from the
+        authenticated customer UI. It does not dispatch TMS work or imply that a
+        carrier-side reattempt has completed.
+        """
+        if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
+            raise CustomerChatRequestError(
+                "CUSTOMER_PROPOSAL_NOT_FOUND",
+                "The customer confirmation is no longer available.",
+                404,
+            )
+        if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("now must be timezone-aware")
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 160:
+            raise CustomerChatRequestError(
+                "INVALID_REQUEST",
+                "The customer confirmation request is invalid.",
+                400,
+            )
+
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        key = self._digest_key(
+            context=context,
+            operation_namespace=CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+            # A key reused for a different proposal is a distinct idempotency scope.
+            raw_key=f"{proposal_id.hex}:{raw_key}",
+        )
+        canonical = json.dumps(
+            {
+                "conversation_id": str(context.conversation_id),
+                "operation": "CONFIRM_REATTEMPT_PROPOSAL",
+                "proposal_id": str(proposal_id),
+                "schema_version": 1,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        request_hash = hashlib.sha256(canonical).digest()
+        try:
+            result = self._persistence.confirm_customer_proposal(
+                context=context,
+                proposal_id=proposal_id,
+                operation_namespace=CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+                key_version=key.key_version,
+                key_digest=key.key_digest,
+                request_hash=request_hash,
+                request_id=request_id,
+                now=(now or datetime.now(UTC)).astimezone(UTC),
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+
+        if (
+            not isinstance(result, CustomerProposalConfirmation)
+            or result.proposal_id != proposal_id
+            or result.status != "CONFIRMED"
+            or result.action_id.int == 0
+        ):
+            raise CustomerChatPersistenceError()
+        return result

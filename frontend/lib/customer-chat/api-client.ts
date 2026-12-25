@@ -1,4 +1,5 @@
 import type {
+  AcknowledgeRenderedCustomerMessageResponse,
   CustomerApiErrorEnvelope,
   CustomerConversationResponse,
   SubmitCustomerMessageRequest,
@@ -12,14 +13,19 @@ export interface ExchangeCustomerSessionRequest {
 export interface ExchangeCustomerSessionResponse {
   conversation_id: string;
   expires_at: string;
+  idle_expires_at: string;
+  absolute_expires_at: string;
   request_id: string;
-  mock_only?: boolean;
 }
 
 export interface CustomerSessionResponse {
   conversation_id: string;
+  /** Effective expiry: min(idle_expires_at, absolute_expires_at). */
   expires_at: string;
+  idle_expires_at: string;
+  absolute_expires_at: string;
   csrf_token: string;
+  csrf_expires_at: string;
   request_id: string;
 }
 
@@ -84,6 +90,29 @@ async function parseErrorResponse(response: Response): Promise<CustomerApiError>
   });
 }
 
+function requireMutationHeaders(options: SubmitCustomerMessageOptions): Record<string, string> {
+  if (!options.idempotencyKey.trim()) {
+    throw new CustomerApiError({
+      code: "IDEMPOTENCY_KEY_REQUIRED",
+      message: "An idempotency key is required.",
+      status: 400,
+      retryable: false,
+    });
+  }
+  if (!options.csrfToken.trim()) {
+    throw new CustomerApiError({
+      code: "CSRF_TOKEN_REQUIRED",
+      message: "A CSRF token is required for customer message submission.",
+      status: 403,
+      retryable: false,
+    });
+  }
+  return {
+    "Idempotency-Key": options.idempotencyKey,
+    "X-CSRF-Token": options.csrfToken,
+  };
+}
+
 export class CustomerApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -110,6 +139,24 @@ export class CustomerApiClient {
     });
   }
 
+
+  /** Explicit security-driven CSRF rotation; GET /session itself never rotates the token. */
+  async rotateCsrfToken(currentCsrfToken: string): Promise<CustomerSessionResponse> {
+    if (!currentCsrfToken.trim()) {
+      throw new CustomerApiError({
+        code: "CSRF_TOKEN_REQUIRED",
+        message: "The current CSRF token is required for rotation.",
+        status: 403,
+        retryable: false,
+      });
+    }
+    return this.request<CustomerSessionResponse>("/api/v1/customer/session/csrf/rotate", {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "X-CSRF-Token": currentCsrfToken },
+    });
+  }
+
   /** Read the conversation bound to the HttpOnly customer session, never a client-selected ID. */
   async getConversation(): Promise<CustomerConversationResponse> {
     return this.request<CustomerConversationResponse>("/api/v1/customer/conversation", {
@@ -122,31 +169,41 @@ export class CustomerApiClient {
     payload: SubmitCustomerMessageRequest,
     options: SubmitCustomerMessageOptions,
   ): Promise<SubmitCustomerMessageResponse> {
-    if (!options.idempotencyKey.trim()) {
-      throw new CustomerApiError({
-        code: "IDEMPOTENCY_KEY_REQUIRED",
-        message: "An idempotency key is required.",
-        status: 400,
-        retryable: false,
-      });
-    }
-    if (!options.csrfToken.trim()) {
-      throw new CustomerApiError({
-        code: "CSRF_TOKEN_REQUIRED",
-        message: "A CSRF token is required for customer message submission.",
-        status: 400,
-        retryable: false,
-      });
-    }
-
+    const headers = requireMutationHeaders(options);
     return this.request<SubmitCustomerMessageResponse>("/api/v1/customer/conversation/messages", {
       method: "POST",
       body: JSON.stringify(payload),
-      headers: {
-        "Idempotency-Key": options.idempotencyKey,
-        "X-CSRF-Token": options.csrfToken,
-      },
+      headers,
     });
+  }
+
+  /**
+   * Acknowledge an outbound message only after its bubble has committed to the
+   * active chat DOM. The server verifies the cookie-bound conversation and
+   * returns DISPLAYED; this is not a provider delivery receipt.
+   */
+  async acknowledgeRenderedMessage(
+    messageId: string,
+    options: SubmitCustomerMessageOptions,
+  ): Promise<AcknowledgeRenderedCustomerMessageResponse> {
+    const id = messageId.trim();
+    if (!id) {
+      throw new CustomerApiError({
+        code: "MESSAGE_ID_REQUIRED",
+        message: "A message identifier is required.",
+        status: 400,
+        retryable: false,
+      });
+    }
+    const headers = requireMutationHeaders(options);
+    return this.request<AcknowledgeRenderedCustomerMessageResponse>(
+      `/api/v1/customer/conversation/messages/${encodeURIComponent(id)}/render-ack`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        headers,
+      },
+    );
   }
 
   private async request<T>(path: string, init: RequestInit): Promise<T> {

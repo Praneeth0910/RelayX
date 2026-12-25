@@ -376,6 +376,24 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="CASCADE",
         ),
         CheckConstraint("direction IN ('INBOUND','OUTBOUND','SYSTEM')", name="direction_valid"),
+        CheckConstraint(
+            "display_state IN ('NOT_APPLICABLE','QUEUED','AVAILABLE','DISPLAYED',"
+            "'SUPPRESSED','UNKNOWN_OUTCOME','FAILED')",
+            name="message_display_state_valid",
+        ),
+        CheckConstraint(
+            "(direction <> 'OUTBOUND' AND display_state = 'NOT_APPLICABLE' "
+            "AND available_at IS NULL AND displayed_at IS NULL) OR "
+            "(direction = 'OUTBOUND' AND "
+            "((display_state IN ('NOT_APPLICABLE','QUEUED','SUPPRESSED') "
+            "AND available_at IS NULL AND displayed_at IS NULL) OR "
+            "(display_state = 'AVAILABLE' AND available_at IS NOT NULL "
+            "AND displayed_at IS NULL) OR "
+            "(display_state = 'DISPLAYED' AND available_at IS NOT NULL "
+            "AND displayed_at IS NOT NULL AND displayed_at >= available_at) OR "
+            "(display_state IN ('UNKNOWN_OUTCOME','FAILED') AND displayed_at IS NULL)))",
+            name="message_display_timestamps_valid",
+        ),
         Index(
             "uq_messages_provider_dedupe",
             "tenant_id",
@@ -397,6 +415,11 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
     body_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
     language: Mapped[str | None] = mapped_column(String(20))
     intent: Mapped[str | None] = mapped_column(String(80))
+    display_state: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default="NOT_APPLICABLE"
+    )
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    displayed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_message_id: Mapped[str | None] = mapped_column(String(200))
     pii_scrubbed: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
 
@@ -404,24 +427,46 @@ class Message(Base, UUIDPrimaryKey, CreatedAt):
 class ConversationOutcome(Base, UUIDPrimaryKey, CreatedAt):
     __tablename__ = "conversation_outcomes"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_outcomes_tenant_id_id"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "conversation_id"],
             ["conversations.tenant_id", "conversations.id"],
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+            name="fk_outcomes_tenant_source_message",
+        ),
         CheckConstraint(
             "confidence IS NULL OR confidence BETWEEN 0 AND 1", name="confidence_valid"
         ),
+        CheckConstraint(
+            "redaction_replacements >= 0",
+            name="redaction_replacements_nonnegative",
+        ),
         Index("ix_outcomes_conversation_created", "tenant_id", "conversation_id", "created_at"),
+        Index(
+            "uq_outcomes_tenant_source_message",
+            "tenant_id",
+            "source_message_id",
+            unique=True,
+            postgresql_where=text("source_message_id IS NOT NULL"),
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_message_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
     action_type: Mapped[str] = mapped_column(String(40), nullable=False)
     structured_payload_redacted: Mapped[dict] = mapped_column(JSONB, nullable=False)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     validation_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    redaction_replacements: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    interpreter_used: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
+    prompt_version: Mapped[str | None] = mapped_column(String(80))
 
 
 class Action(Base, UUIDPrimaryKey, UpdatedAt):
@@ -622,6 +667,15 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
             name="lease_fields_match_status",
         ),
         Index("ix_outbox_claim", "status", "available_at", "created_at"),
+        Index(
+            "uq_outbox_customer_message_accepted",
+            "tenant_id",
+            "message_id",
+            unique=True,
+            postgresql_where=text(
+                "event_type = 'CUSTOMER_CHAT_MESSAGE_ACCEPTED' AND message_id IS NOT NULL"
+            ),
+        ),
         Index("ix_outbox_tenant_lease", "tenant_id", "lease_expires_at"),
     )
 
@@ -642,6 +696,183 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     lease_owner: Mapped[str | None] = mapped_column(String(160))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+
+class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
+    """A redacted, one-time REATTEMPT proposal; never an Action by itself."""
+
+    __tablename__ = "customer_proposals"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_customer_proposals_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "source_message_id", name="uq_customer_proposals_tenant_source_message"
+        ),
+        UniqueConstraint("tenant_id", "action_id", name="uq_customer_proposals_tenant_action"),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id", "shipment_id"],
+            ["conversations.tenant_id", "conversations.id", "conversations.shipment_id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "shipment_id", "customer_reference_id"],
+            ["shipments.tenant_id", "shipments.id", "shipments.customer_reference_id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "action_id"],
+            ["actions.tenant_id", "actions.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("action_type = 'REATTEMPT'", name="action_type_reattempt"),
+        CheckConstraint(
+            "status IN ('PENDING','CONFIRMED','EXPIRED','CANCELLED','SUPERSEDED')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(payload_redacted) = 'object' "
+            "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
+            "AND payload_redacted ? 'date' AND payload_redacted ? 'slot' "
+            "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
+            "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
+            name="payload_allowlisted",
+        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "(status = 'CONFIRMED' AND confirmed_by = 'CUSTOMER_EXPLICIT_CONFIRMATION' "
+            "AND confirmation_source = 'CUSTOMER_WEB_CHAT_CONFIRM_BUTTON' "
+            "AND confirmed_at IS NOT NULL AND action_id IS NOT NULL "
+            "AND confirmation_key_version > 0 "
+            "AND octet_length(confirmation_key_digest) = 32 "
+            "AND octet_length(confirmation_request_hash) = 32 "
+            "AND confirmation_key_expires_at = confirmed_at + INTERVAL '24 hours') "
+            "OR (status <> 'CONFIRMED' AND confirmed_by IS NULL "
+            "AND confirmation_source IS NULL AND confirmed_at IS NULL "
+            "AND action_id IS NULL AND confirmation_key_version IS NULL "
+            "AND confirmation_key_digest IS NULL AND confirmation_request_hash IS NULL "
+            "AND confirmation_key_expires_at IS NULL)",
+            name="confirmation_fields_match_status",
+        ),
+        CheckConstraint(
+            "(confirmation_key_digest IS NULL AND confirmation_key_version IS NULL "
+            "AND confirmation_request_hash IS NULL AND confirmation_key_expires_at IS NULL) "
+            "OR (confirmation_key_digest IS NOT NULL AND confirmation_key_version > 0 "
+            "AND confirmation_request_hash IS NOT NULL AND confirmation_key_expires_at IS NOT NULL)",
+            name="confirmation_idempotency_complete",
+        ),
+        Index(
+            "uq_customer_proposals_one_pending_per_conversation",
+            "tenant_id",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+        ),
+        Index(
+            "ix_customer_proposals_customer_status_expiry",
+            "tenant_id",
+            "customer_reference_id",
+            "status",
+            "expires_at",
+        ),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    shipment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_message_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    payload_redacted: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="PENDING")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_by: Mapped[str | None] = mapped_column(String(80))
+    confirmation_source: Mapped[str | None] = mapped_column(String(80))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmation_key_version: Mapped[int | None] = mapped_column(Integer)
+    confirmation_key_digest: Mapped[bytes | None] = mapped_column(LargeBinary(32))
+    confirmation_request_hash: Mapped[bytes | None] = mapped_column(LargeBinary(32))
+    confirmation_key_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    action_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+
+
+class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
+    """Immutable projection for one completed inbound customer turn."""
+
+    __tablename__ = "customer_turn_completions"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "source_message_id", name="uq_customer_turn_completion_source"
+        ),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            name="fk_customer_turn_completions_source_message",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id"],
+            ["conversations.tenant_id", "conversations.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "outbox_id"],
+            ["outbox_events.tenant_id", "outbox_events.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "outcome_id"],
+            ["conversation_outcomes.tenant_id", "conversation_outcomes.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "proposal_id"],
+            ["customer_proposals.tenant_id", "customer_proposals.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "reply_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+            name="fk_customer_turn_completions_reply_message",
+        ),
+        CheckConstraint(
+            "octet_length(result_hash) = 32",
+            name="result_hash_sha256",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(completion_projection) = 'object'",
+            name="projection_object",
+        ),
+        CheckConstraint(
+            "length(trim(decision_kind)) BETWEEN 1 AND 80",
+            name="decision_kind_valid",
+        ),
+        Index("ix_customer_turn_completions_tenant_completed", "tenant_id", "completed_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_message_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    outbox_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    outcome_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    proposal_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    reply_message_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    decision_kind: Mapped[str] = mapped_column(String(80), nullable=False)
+    conversation_status: Mapped[str] = mapped_column(String(40), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    result_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    completion_projection: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
 class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
@@ -935,17 +1166,33 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
         UniqueConstraint("session_digest", name="uq_customer_sessions_session_digest"),
         CheckConstraint(
             "octet_length(session_digest) = 32",
-            name="ck_customer_sessions_digest_sha256",
+            name="digest_sha256",
         ),
         CheckConstraint(
             "status IN ('ACTIVE', 'REVOKED', 'EXPIRED')",
-            name="ck_customer_sessions_status_valid",
+            name="status_valid",
         ),
         CheckConstraint(
             "expires_at > created_at",
-            name="ck_customer_sessions_expiry_after_creation",
+            name="expiry_after_creation",
+        ),
+        CheckConstraint("idle_expires_at > created_at", name="idle_expiry_after_creation"),
+        CheckConstraint("absolute_expires_at > created_at", name="absolute_expiry_after_creation"),
+        CheckConstraint(
+            "absolute_expires_at <= created_at + INTERVAL '8 hours'",
+            name="absolute_expiry_within_policy",
+        ),
+        CheckConstraint("idle_expires_at <= absolute_expires_at", name="idle_not_after_absolute"),
+        CheckConstraint(
+            "expires_at = LEAST(idle_expires_at, absolute_expires_at)",
+            name="effective_expiry_matches_deadlines",
+        ),
+        CheckConstraint(
+            "csrf_version > 0 AND csrf_key_version > 0",
+            name="csrf_versions_positive",
         ),
         Index("ix_customer_sessions_tenant_expires", "tenant_id", "expires_at"),
+        Index("ix_customer_sessions_tenant_idle_expires", "tenant_id", "idle_expires_at"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
@@ -953,5 +1200,171 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
     grant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     session_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
+    # `expires_at` remains the effective deadline for compatibility.
+    # The two explicit limits keep sliding idle expiry from extending absolute life.
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    idle_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    absolute_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    csrf_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    csrf_key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerCommunicationSuppression(Base, UUIDPrimaryKey, CreatedAt):
+    """Irreversible tenant/customer-wide customer-chat STOP suppression."""
+
+    __tablename__ = "customer_communication_suppressions"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            name="uq_customer_suppression_tenant_customer",
+        ),
+        CheckConstraint(
+            "reason_code = 'CUSTOMER_STOP'",
+            name="reason_code_is_customer_stop",
+        ),
+        CheckConstraint(
+            "channel = 'RELAYX_WEB_CHAT'",
+            name="channel_is_relayx_web_chat",
+        ),
+        Index(
+            "ix_customer_suppression_tenant_created",
+            "tenant_id",
+            "created_at",
+        ),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_message_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    reason_code: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="CUSTOMER_STOP"
+    )
+    channel: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="RELAYX_WEB_CHAT"
+    )
+
+
+class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
+    """Twenty-four-hour immutable acceptance replay for customer chat messages."""
+
+    __tablename__ = "customer_message_idempotency"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            "operation_namespace",
+            "key_digest",
+            name="uq_cmi_scope_key",
+        ),
+        CheckConstraint(
+            "length(trim(operation_namespace)) BETWEEN 1 AND 80", name="namespace_valid"
+        ),
+        CheckConstraint("key_version > 0", name="key_version_positive"),
+        CheckConstraint("octet_length(key_digest) = 32", name="key_digest_sha256"),
+        CheckConstraint("octet_length(request_hash) = 32", name="request_hash_sha256"),
+        CheckConstraint("status IN ('IN_PROGRESS', 'COMPLETED')", name="status_valid"),
+        CheckConstraint(
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL "
+            "AND response_status_code = 202 AND response_projection IS NOT NULL "
+            "AND jsonb_typeof(response_projection) = 'object') "
+            "OR (status = 'IN_PROGRESS' AND completed_at IS NULL "
+            "AND response_status_code IS NULL AND response_projection IS NULL)",
+            name="completion_fields_match_status",
+        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "expires_at <= created_at + INTERVAL '24 hours'",
+            name="expiry_within_24_hours",
+        ),
+        Index("ix_cmi_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    operation_namespace: Mapped[str] = mapped_column(String(80), nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="IN_PROGRESS")
+    response_status_code: Mapped[int | None] = mapped_column(Integer)
+    response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerRenderAckIdempotency(Base, UUIDPrimaryKey, CreatedAt):
+    """Twenty-four-hour replay record for authenticated render acknowledgements."""
+
+    __tablename__ = "customer_render_ack_idempotency"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            "operation_namespace",
+            "key_digest",
+            name="uq_crai_scope_key",
+        ),
+        CheckConstraint(
+            "length(trim(operation_namespace)) BETWEEN 1 AND 120",
+            name="namespace_valid",
+        ),
+        CheckConstraint("key_version > 0", name="key_version_positive"),
+        CheckConstraint("octet_length(key_digest) = 32", name="key_digest_sha256"),
+        CheckConstraint("octet_length(request_hash) = 32", name="request_hash_sha256"),
+        CheckConstraint(
+            "status = 'COMPLETED' AND response_status_code = 200 "
+            "AND response_projection IS NOT NULL "
+            "AND jsonb_typeof(response_projection) = 'object' "
+            "AND completed_at IS NOT NULL",
+            name="completed_response_valid",
+        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "expires_at <= created_at + INTERVAL '24 hours'",
+            name="expiry_within_24_hours",
+        ),
+        Index("ix_crai_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    message_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    operation_namespace: Mapped[str] = mapped_column(String(120), nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="COMPLETED")
+    response_status_code: Mapped[int] = mapped_column(Integer, nullable=False, server_default="200")
+    response_projection: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

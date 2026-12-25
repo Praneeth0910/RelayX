@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
+from app.integrations.llm.prompt_assets import PROMPT_VERSION
 from app.services.conversations.engine import (
     ConversationContext,
     DecisionKind,
@@ -59,6 +60,7 @@ def test_turn_processor_redacts_then_interprets_and_returns_localized_template()
         now=NOW,
     )
     assert result.interpreter_used
+    assert result.prompt_version == PROMPT_VERSION
     assert result.extraction is not None
     assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
     assert "உறுதிப்படுத்தவும்" in result.reply_text
@@ -78,6 +80,7 @@ def test_turn_processor_short_circuits_stop_before_model_call() -> None:
     )
     assert not provider.calls
     assert not result.interpreter_used
+    assert result.prompt_version is None
     assert result.decision.kind is DecisionKind.SUPPRESS_OUTBOUND
     assert result.decision.suppress_outbound
     assert result.state_transition_from is None
@@ -111,6 +114,7 @@ def test_turn_processor_skips_model_when_action_is_already_pending() -> None:
     )
     assert not provider.calls
     assert not result.interpreter_used
+    assert result.prompt_version is None
     assert result.decision.kind is DecisionKind.ACTION_IN_PROGRESS
     assert result.decision.action_ready is False
 
@@ -142,3 +146,22 @@ def test_inbound_reply_exposes_canonical_entry_transition_for_persistence() -> N
     assert result.state_transition_from is ConversationStatus.CONTACT_PENDING
     assert result.state_transition_to is ConversationStatus.ACTIVE
     assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+
+
+def test_human_owner_flag_blocks_interpreter_even_when_status_is_active() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(
+            status=ConversationStatus.ACTIVE,
+            human_owner_active=True,
+        ),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+
+    assert not provider.calls
+    assert not result.interpreter_used
+    assert result.prompt_version is None
+    assert result.decision.action_ready is False
