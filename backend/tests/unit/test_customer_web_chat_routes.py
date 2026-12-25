@@ -128,7 +128,16 @@ class FakePersistence:
         )
 
     def record_render_ack(
-        self, *, context, message_id, operation_namespace, key_version, key_digest, request_id, now
+        self,
+        *,
+        context,
+        message_id,
+        operation_namespace,
+        key_version,
+        key_digest,
+        key_candidates=(),
+        request_id,
+        now,
     ):
         self.acks.append(
             (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
@@ -145,6 +154,7 @@ class FakePersistence:
         operation_namespace,
         key_version,
         key_digest,
+        key_candidates=(),
         request_hash,
         request_id,
         now,
