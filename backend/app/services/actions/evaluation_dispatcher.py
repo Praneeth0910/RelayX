@@ -19,9 +19,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Action
+from app.db.models import Action, Conversation
 from app.db.session import set_tenant_context
-from app.domain.enums import ActionStatus, ActionType
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNextAttempt
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
 from app.services.actions.dispatcher import ActionIntentError, enqueue_action_intent
@@ -33,6 +33,10 @@ from app.services.actions.executor import (
     WriterFactory,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.services.conversations.state_machine import (
+    InvalidConversationTransition,
+    transition_conversation,
+)
 from app.workers.process_outbox import dispatch_next_action
 
 
@@ -146,6 +150,45 @@ class DurableEvaluationActionDispatcher:
         # commits only Action + Outbox in the caller's short transaction.
         with self._session_factory() as session, session.begin():
             set_tenant_context(session, trusted_context.tenant_id)
+            conversation = session.scalar(
+                select(Conversation)
+                .where(
+                    Conversation.tenant_id == trusted_context.tenant_id,
+                    Conversation.id == trusted_context.conversation_id,
+                    Conversation.shipment_id == trusted_context.shipment_id,
+                )
+                .with_for_update()
+            )
+            if conversation is None:
+                raise ActionIntentError("trusted evaluation conversation was not found")
+            if (
+                conversation.human_owner_id is not None
+                or conversation.status
+                in {
+                    ConversationStatus.HUMAN_QUEUE.value,
+                    ConversationStatus.HUMAN_ACTIVE.value,
+                    ConversationStatus.OPTED_OUT.value,
+                    ConversationStatus.RESOLVED.value,
+                    ConversationStatus.CLOSED_REFUSED.value,
+                }
+            ):
+                raise ActionIntentError("conversation is not eligible for automated reattempt")
+
+            # The proposal must already have been persisted before confirmation.
+            # ACTION_PENDING is permitted only for an idempotent replay.
+            if conversation.status == ConversationStatus.AWAITING_CONFIRMATION.value:
+                try:
+                    conversation.status = transition_conversation(
+                        conversation.status,
+                        ConversationStatus.ACTION_PENDING,
+                    ).value
+                except InvalidConversationTransition:
+                    raise ActionIntentError("confirmation transition is invalid") from None
+            elif conversation.status != ConversationStatus.ACTION_PENDING.value:
+                raise ActionIntentError(
+                    "conversation must be awaiting customer confirmation before action creation"
+                )
+
             intent = enqueue_action_intent(session, action, now=current_time)
 
         if intent.outbox_id is None:
