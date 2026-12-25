@@ -13,8 +13,6 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Generic, TypeVar
 
-from sqlalchemy.engine import Engine
-
 from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
 from app.db.customer_sessions import (
     CustomerCsrfKeyMaterial,
@@ -39,6 +37,8 @@ from app.services.customer_chat import (
     CustomerMessageHmacKeyResolver,
     VersionedCustomerMessageKeyDigester,
 )
+
+from sqlalchemy.engine import Engine
 
 HmacKeyMaterial = TypeVar(
     "HmacKeyMaterial",
