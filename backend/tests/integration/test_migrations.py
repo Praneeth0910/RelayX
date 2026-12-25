@@ -3,7 +3,7 @@
 import pytest
 from app.core.config import get_settings
 from app.db.session import build_engine
-from app.db.models import Message
+from app.db.models import CustomerRenderAckIdempotency, Message
 from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
 
@@ -56,6 +56,7 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "customer_communication_suppressions",
         "customer_message_idempotency",
         "customer_token_bootstrap_index",
+        "customer_render_ack_idempotency",
     }
     assert expected.issubset(tables)
 
@@ -98,6 +99,7 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "customer_sessions",
         "customer_communication_suppressions",
         "customer_message_idempotency",
+        "customer_render_ack_idempotency",
     ]
     with engine.connect() as connection:
         rows = connection.execute(
@@ -149,7 +151,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0008_customer_chat_runtime_guards"
+    assert revision == "0009_customer_render_ack_idempotency"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -404,3 +406,70 @@ def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
         "relayx_customer_grant_bootstrap_index",
         "relayx_customer_session_bootstrap_index",
     }
+
+
+
+def test_customer_render_ack_idempotency_matches_metadata_and_is_append_only(
+    engine: Engine,
+) -> None:
+    inspector = inspect(engine)
+    database_names = {
+        item["name"]
+        for item in inspector.get_check_constraints("customer_render_ack_idempotency")
+    }
+    metadata_names = {
+        item.name
+        for item in CustomerRenderAckIdempotency.__table__.constraints
+        if isinstance(item, CheckConstraint)
+    }
+    assert metadata_names.issubset(database_names)
+
+    with engine.connect() as connection:
+        can_select, can_insert, can_update, can_delete = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege(
+                        'relayx_app', 'customer_render_ack_idempotency', 'SELECT'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_render_ack_idempotency', 'INSERT'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_render_ack_idempotency', 'UPDATE'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_render_ack_idempotency', 'DELETE'
+                    )
+                """
+            )
+        ).one()
+        rls_enabled, rls_forced = connection.execute(
+            text(
+                """
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class
+                WHERE oid = 'customer_render_ack_idempotency'::regclass
+                """
+            )
+        ).one()
+        trigger_exists = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'relayx_customer_render_ack_append_only'
+                      AND NOT tgisinternal
+                )
+                """
+            )
+        )
+
+    assert (can_select, can_insert, can_update, can_delete) == (
+        True,
+        True,
+        False,
+        False,
+    )
+    assert (rls_enabled, rls_forced) == (True, True)
+    assert trigger_exists is True
