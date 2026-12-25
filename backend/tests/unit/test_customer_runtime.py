@@ -292,7 +292,6 @@ def test_environment_loader_rejects_cross_purpose_key_reuse(
         load_customer_chat_key_providers_from_env(environment)
 
 
-
 @pytest.mark.parametrize(
     ("hmac_name", "aes_name", "copy_direction"),
     [
