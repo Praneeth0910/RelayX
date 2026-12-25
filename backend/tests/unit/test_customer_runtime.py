@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import create_engine
 
-from app.db.customer_runtime import build_customer_chat_runtime
+from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
 from app.db.customer_sessions import PostgresCustomerSessionProvider
 from app.services.customer_chat import CustomerChatService
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
@@ -65,8 +65,6 @@ def test_customer_chat_runtime_fails_closed_when_key_resolver_unavailable() -> N
             raise RuntimeError("test secret backend unavailable")
 
     keys = deterministic_customer_chat_key_providers()
-    from app.db.customer_runtime import CustomerChatKeyProviders
-
     unavailable = CustomerChatKeyProviders(
         csrf_key_resolver=keys.csrf_key_resolver,
         message_hmac_key_resolver=UnavailableMessageKeys(),
