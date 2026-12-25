@@ -178,12 +178,12 @@ def test_persistent_router_loads_all_six_purpose_keys_from_environment(monkeypat
         "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY": "message-purpose-" + "2" * 32,
         "RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY": "optout-purpose-" + "3" * 32,
         "RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY": "proposal-purpose-" + "4" * 32,
-        "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY": base64.urlsafe_b64encode(
-            b"A" * 32
-        ).decode("ascii").rstrip("="),
-        "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY": base64.urlsafe_b64encode(
-            b"B" * 32
-        ).decode("ascii").rstrip("="),
+        "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"A" * 32)
+        .decode("ascii")
+        .rstrip("="),
+        "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"B" * 32)
+        .decode("ascii")
+        .rstrip("="),
     }
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
