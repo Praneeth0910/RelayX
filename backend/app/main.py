@@ -14,7 +14,10 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
-from app.api.routes.customer_web_chat import router as customer_web_chat_router
+from app.api.routes.customer_web_chat import (
+    CUSTOMER_ORIGIN_REJECTED_DETAIL,
+    router as customer_web_chat_router,
+)
 from app.api.routes.evaluation import EvaluationSessionStore
 from app.api.routes.evaluation import router as evaluation_router
 from app.api.routes.health import router as health_router
@@ -108,7 +111,11 @@ def create_app(
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
         )
-        if path.startswith("/api/v1/customer/") and exc.status_code == 403:
+        if (
+            path.startswith("/api/v1/customer/")
+            and exc.status_code == 403
+            and exc.detail == CUSTOMER_ORIGIN_REJECTED_DETAIL
+        ):
             return JSONResponse(
                 status_code=status.HTTP_403_FORBIDDEN,
                 content={
