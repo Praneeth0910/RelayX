@@ -30,7 +30,7 @@ It defines:
 
 ### 1.1 Source-of-truth hierarchy
 
-Once the owner accepts and merges this document, use this hierarchy:
+Now that the owner has accepted and merged this document through PR #107, use this hierarchy:
 
 1. **Owner-approved product decisions and accepted ADRs** are binding. This plan cannot silently override them.
 2. **This Master Implementation Plan** governs delivery order, milestone boundaries, owners, dependencies and exit criteria.
@@ -66,7 +66,7 @@ The owner remains the final authority for scope, acceptance, provider selection,
 
 - PR #106, “Phase 5 final acceptance: customer proposal projection and evaluation”, merged on 2026-12-25.
 - Tested PR head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
-- Phase 5 PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c. PR #105 monitor-hardening merge commit and current main: ea758c316df56672850789fd9c98054be3205982.
+- Phase 5 PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c. PR #105 monitor-hardening merge commit: ea758c316df56672850789fd9c98054be3205982. PR #107 MIP acceptance: dcaa135028851c10535ea379f667a1e41fdd11dd. PR #108 status/whitespace synchronization and current main at this refresh: abf46ce1cc33267a7544b56d90656db59fa19d75.
 - Phase 5 PR #106 is closed and merged.
 - The tested head passed the complete required aggregate gate before merge:
   - PostgreSQL 16 / full backend P1: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed.
@@ -113,8 +113,8 @@ The current merged repository still requires evidence and/or implementation in t
 
 ### 2.4 Existing planning items requiring reconciliation
 
-- PR #105 monitor hardening is now MERGED at ea758c316df56672850789fd9c98054be3205982. Its workflow-only diff is part of current main; its observed aggregate PR workflow succeeded. Validate monitor behavior on current main as part of M0, but do not treat monitor hardening as product-runtime acceptance.
-- Issue #96 contains the owner-approved Phase 5 vertical-slice scope and the narrow controlled sandbox Experiment A authorization. Its recorded base SHA predates PR #106. Reconcile it to the current main commit and this plan; preserve the narrow authorization, not its stale branch/base assumptions.
+- PR #105 monitor hardening is MERGED at ea758c316df56672850789fd9c98054be3205982; PR #106 Phase 5 is MERGED at 2404a060e3dce25479074a6879e5f8a9983d0c3c; PR #107 MIP is MERGED at dcaa135028851c10535ea379f667a1e41fdd11dd; PR #108 status/whitespace synchronization is MERGED at abf46ce1cc33267a7544b56d90656db59fa19d75. The latest documentation PR exact-head aggregate gate passed; its frontend/platform jobs were correctly skipped by path selection.
+- Issue #96 retains the owner-approved first vertical-slice requirements and narrow controlled sandbox Experiment A authorization. Its original branch/base instructions predate PR #106 and are historical only. The issue must carry a current-status overlay linking this MIP and current main; do not reuse its stale branch/base or broaden its Experiment A authorization.
 - docs/execution/current-status.md, docs/execution/phase-wise-execution-plan.md, README.md, AGENTS.md, docs/execution/benchmarks.md and portions of phase5-acceptance-closure.md contain older snapshots or descriptions. Historical entries must be retained as history where useful, but current entrypoints must point to this plan and the new baseline.
 - ADR-008 remains PROPOSED. No cloud, KMS, key lifecycle, AWB encryption or shipment-bootstrap provider choice may be inferred from it.
 - docs/execution/p7-sentinel-deployment-observability-design.md remains a design proposal, not authorization to build or activate the proposed services. Candidate cadence values in that document are not approved schedules.
@@ -304,15 +304,15 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 ### Steps
 
-1. Record main baseline 2404a060e3dce25479074a6879e5f8a9983d0c3c and link merged PR #106.
+1. Record the historical Phase 5 baseline (PR #106 merge 2404a060e3dce25479074a6879e5f8a9983d0c3c), PR #105 monitor merge (ea758c316df56672850789fd9c98054be3205982), PR #107 MIP acceptance (dcaa135028851c10535ea379f667a1e41fdd11dd), PR #108 status sync (abf46ce1cc33267a7544b56d90656db59fa19d75), and current main as verified before each new assignment.
 2. Replace stale “current phase” claims in README and execution entrypoints with the actual Phase 5 merged state and the new master plan.
-3. Update docs/execution/current-status.md with current main SHA, accepted PR #106, tested head, exact required-gate results, current open PRs, current blockers and the timestamp of verification.
+3. Update docs/execution/current-status.md with current main SHA, merged PRs #105–#108, exact tested heads and required-gate results, current open PRs, current blockers, branch-protection state and refresh timestamp.
 4. Mark obsolete checkpoints in docs/execution/phase-wise-execution-plan.md and phase5-acceptance-closure.md as historical/superseded. Do not delete useful evidence.
 5. Refresh docs/execution/benchmarks.md. Separate correctness-test counts from product performance, sandbox behavior, model metrics and business results. Keep any unmeasured metric explicitly NOT MEASURED.
 6. Update AGENTS.md and README so all agents are required to read this master plan before taking a new implementation task.
 7. Append the PR #106 merge and this plan's acceptance to docs/execution/engineering-log.md.
 8. Reconcile issue #96 with the current main SHA and link this plan. Preserve its explicit reattempt-only first slice, STOP-01..10 matrix, privacy restrictions and narrow Experiment A authorization.
-9. Record PR #105 as merged at ea758c316df56672850789fd9c98054be3205982. Confirm the merged workflow is present on main and the monitor reports exact-head blockers without dispatching or merging agents. Do not treat monitor hardening as product-runtime acceptance.
+9. Record PRs #105–#108 as merged. Confirm the merged monitor workflow is present on main and reports exact-head blockers without dispatching or merging agents. Do not treat monitor hardening as product-runtime acceptance.
 10. Ask the owner to verify main branch protection in GitHub Settings: require PRs, at least one owner-approved review, the aggregate required-pr-gate, dismissal/staleness behavior for approvals, no force push and no unauthorized direct push. Record screenshots/URLs or settings evidence without exposing secrets.
 11. Refresh open branch/PR inventory and identify abandoned/stale branches. Do not delete branches without owner instruction.
 12. Create the M1–M10 workstream assignments with exact base SHA, named lead, changed-path boundaries, acceptance checklist and dependency links.
@@ -321,7 +321,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - This master plan merged into main.
 - Updated README, AGENTS, current-status, phase-wise plan banner and engineering log.
-- PR #105 merge and post-merge monitor baseline recorded.
+- PRs #105–#108 and current-main baseline recorded; post-merge monitor present.
 - Reconciled issue #96 and current agent issue index.
 - Main branch-protection verification record.
 
@@ -1057,7 +1057,7 @@ The following decisions must be recorded in GitHub/ADRs before the dependent mil
 | OD-09 | Benchmark acceptance thresholds and expected pilot workload | M5/M7 | Report metrics only; no pass/fail claim against invented thresholds |
 | OD-10 | Pilot cohort, customer-data retention, support coverage and volume cap | M10 | No real customer data or public pilot |
 | OD-11 | RPO/RTO, SLO, alert thresholds and escalation ownership | M7/M8 | No production-grade operational claim |
-| OD-12 | Main protection, required review and exact required check policy | M0 | Treat governance as unverified until owner confirms settings |
+| OD-12 | Main protection, required review and exact required check policy | M0 | GitHub reports `main.protected=false`; owner must configure and verify protection before review-ready implementation PRs |
 
 An open issue comment or a proposed ADR is not an accepted decision. Record the owner approval and resulting implementation reference.
 
