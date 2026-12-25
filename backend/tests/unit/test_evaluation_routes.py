@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from app.integrations.llm.redaction import is_redacted_text
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
@@ -16,6 +15,7 @@ from app.domain.conversation import (
     TextScript,
 )
 from app.domain.enums import ActionType
+from app.integrations.llm.redaction import is_redacted_text
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteClient
 from app.main import create_app
