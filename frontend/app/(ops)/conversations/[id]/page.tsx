@@ -1,440 +1,166 @@
-"use client";
-
-import { useState } from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
-import {
-  ArrowLeft,
-  CalendarClock,
-  CheckCircle2,
-  Clock3,
-  FileText,
-  MessageCircle,
-  Package,
-  ShieldAlert,
-  Truck,
-  UserRound,
-} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorState, LoadingState } from "@/components/ui/status-state";
+import { PageHeading } from "@/components/ui/page-heading";
 import { Panel } from "@/components/ui/panel";
-import {
-  getConversationFixture,
-  getTranscriptPage,
-  type ActionStatus,
-  type ConversationStatus,
-  type DemoAction,
-  type DemoMessage,
-} from "@/lib/fixtures/operator-conversation";
 
-const DEMO_LABEL = "DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX";
-
-function conversationStatusLabel(status: ConversationStatus): string {
-  const labels: Record<ConversationStatus, string> = {
-    NDR_RECEIVED: "NDR received",
-    CONTACT_PENDING: "Contact pending",
-    ACTIVE: "Active",
-    REMINDER_SENT: "Reminder sent",
-    NEEDS_CLARIFICATION: "Needs clarification",
-    AWAITING_CONFIRMATION: "Awaiting confirmation",
-    ACTION_PENDING: "Action pending",
-    HUMAN_QUEUE: "Human queue",
-    HUMAN_ACTIVE: "Human active",
-    RESOLVED: "Resolved",
-    CLOSED_REFUSED: "Closed · refused",
-    OPTED_OUT: "Opted out",
-  };
-  return labels[status];
+interface SyntheticMessage {
+  id: string;
+  direction: "INBOUND" | "OUTBOUND";
+  timestamp: string;
+  body: string;
+  language: string;
 }
 
-function actionStatusLabel(status: ActionStatus): string {
-  const labels: Record<ActionStatus, string> = {
-    PENDING: "Pending",
-    DISPATCHING: "Dispatching",
-    RETRY_SCHEDULED: "Retry scheduled",
-    UNKNOWN_OUTCOME: "Unknown outcome",
-    RECONCILING: "Reconciling",
-    ACCEPTED: "Accepted by TMS",
-    REJECTED: "Rejected",
-    HUMAN_REVIEW: "Human review",
-    CANCELLED: "Cancelled",
-  };
-  return labels[status];
+interface SyntheticTimelineItem {
+  id: string;
+  source: "TMS" | "RELAYX_AUDIT";
+  occurredAt: string;
+  event: string;
+  detail: string;
 }
 
-function actionStatusTone(status: ActionStatus): "neutral" | "success" | "warning" | "danger" | "info" {
-  if (status === "ACCEPTED") return "success";
-  if (status === "REJECTED" || status === "UNKNOWN_OUTCOME") return "danger";
-  if (status === "DISPATCHING" || status === "RECONCILING") return "info";
-  if (status === "PENDING" || status === "RETRY_SCHEDULED" || status === "HUMAN_REVIEW") return "warning";
-  return "neutral";
-}
+const SYNTHETIC_MESSAGES: SyntheticMessage[] = [
+  {
+    id: "msg-01",
+    direction: "OUTBOUND",
+    timestamp: "2026-12-25 04:45 UTC",
+    language: "en",
+    body: "Hello, your shipment AWB-****-9042 could not be delivered (Future Delivery Requested). Please share a preferred date (today to +3 days, excluding Sunday) and slot (morning, afternoon, or evening).",
+  },
+  {
+    id: "msg-02",
+    direction: "INBOUND",
+    timestamp: "2026-12-25 04:52 UTC",
+    language: "en",
+    body: "Please deliver tomorrow morning.",
+  },
+];
 
-function actionTypeLabel(action: DemoAction): string {
-  if (action.type === "REATTEMPT") return "Delivery reattempt";
-  if (action.type === "ADDRESS_CORRECTION") return "Address correction";
-  return "Prepaid conversion";
-}
+const SYNTHETIC_TIMELINE: SyntheticTimelineItem[] = [
+  {
+    id: "tl-01",
+    source: "TMS",
+    occurredAt: "2026-12-25 04:30 UTC",
+    event: "NDR_ATTEMPT_FAILED",
+    detail: "Reason: FUTURE_DELIVERY_REQUESTED (Attempt 1)",
+  },
+  {
+    id: "tl-02",
+    source: "RELAYX_AUDIT",
+    occurredAt: "2026-12-25 04:45 UTC",
+    event: "CONVERSATION_OPENED",
+    detail: "Automated outreach queued (language: en, reminder: 0/1)",
+  },
+  {
+    id: "tl-03",
+    source: "RELAYX_AUDIT",
+    occurredAt: "2026-12-25 04:53 UTC",
+    event: "ESCALATED_HUMAN_QUEUE",
+    detail: "Awaiting operator review before TMS reattempt dispatch",
+  },
+];
 
-function MessageItem({ message }: Readonly<{ message: DemoMessage }>) {
-  const directionLabel =
-    message.direction === "INBOUND"
-      ? "Inbound message"
-      : message.direction === "OUTBOUND"
-        ? "Outbound message"
-        : "System event";
-  const directionClass =
-    message.direction === "OUTBOUND"
-      ? "transcript-message transcript-message--outbound"
-      : message.direction === "SYSTEM"
-        ? "transcript-message transcript-message--system"
-        : "transcript-message";
+export default async function ConversationPage({
+  params,
+}: Readonly<{ params: Promise<{ id: string }> }>) {
+  const { id } = await params;
 
   return (
-    <li className={directionClass} data-testid="transcript-message">
-      <div className="transcript-message__meta">
-        <span>{message.senderLabel}</span>
-        <span>{message.sentAt}</span>
+    <div className="page-stack">
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          padding: "0.75rem 1rem",
+          borderRadius: "0.5rem",
+          border: "1px solid var(--border-strong, #cbd5e1)",
+          background: "var(--surface-muted, #f8fafc)",
+          fontWeight: 600,
+        }}
+      >
+        DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX
       </div>
-      <article className="transcript-bubble" aria-label={directionLabel}>
-        <p>{message.text}</p>
-        <span className="transcript-bubble__channel">
-          {message.channel === "SYSTEM" ? "System event" : message.channel}
-        </span>
-      </article>
-    </li>
-  );
-}
 
-function ActionItem({ action }: Readonly<{ action: DemoAction }>) {
-  return (
-    <article className="action-item" data-testid="action-item">
-      <div className="action-item__header">
-        <div>
-          <span className="eyebrow">ACTION LIFECYCLE</span>
-          <h3>{actionTypeLabel(action)}</h3>
-        </div>
-        <Badge tone={actionStatusTone(action.status)}>{actionStatusLabel(action.status)}</Badge>
-      </div>
-      <p>{action.description}</p>
-      <span className="action-item__time">
-        <Clock3 size={13} aria-hidden="true" />
-        Requested {action.requestedAt}
-      </span>
-    </article>
-  );
-}
+      <PageHeading
+        eyebrow="WORKSPACE / CASE DETAIL (M2 PREVIEW)"
+        title={`Conversation ${id}`}
+        description="Synthetic read-only preview aligned with API v1 §5.3. No live APIs, authentication, or operational controls are active."
+      />
 
-function DemoDisclosure() {
-  return (
-    <div className="demo-disclosure" role="note" aria-label="Synthetic demo disclosure">
-      <ShieldAlert size={16} aria-hidden="true" />
-      <span>{DEMO_LABEL}</span>
-    </div>
-  );
-}
+      <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+        <Panel>
+          <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.5rem" }}>
+            Shipment &amp; NDR Context
+          </h2>
+          <dl style={{ display: "grid", gap: "0.35rem", fontSize: "0.875rem" }}>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Masked AWB: </dt><dd style={{ display: "inline" }}>AWB-****-9042</dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>TMS Status: </dt><dd style={{ display: "inline" }}><Badge>NDR</Badge></dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Payment Mode: </dt><dd style={{ display: "inline" }}>COD</dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Reason Code: </dt><dd style={{ display: "inline" }}>FUTURE_DELIVERY_REQUESTED</dd></div>
+          </dl>
+        </Panel>
 
-function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: string }>) {
-  const conversation = getConversationFixture(conversationId);
-  const firstPage = getTranscriptPage(conversationId, null, 3);
-  const [messages, setMessages] = useState<DemoMessage[]>(
-    firstPage.kind === "page" ? firstPage.items : [],
-  );
-  const [nextCursor, setNextCursor] = useState<string | null>(
-    firstPage.kind === "page" ? firstPage.nextCursor : null,
-  );
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [transcriptError, setTranscriptError] = useState<string | null>(
-    firstPage.kind === "error" ? firstPage.message : null,
-  );
-
-  async function loadMoreMessages() {
-    if (!nextCursor || isLoadingMore) return;
-
-    setIsLoadingMore(true);
-    setTranscriptError(null);
-
-    // This delay is local UI simulation only; no network request is made.
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 160));
-    const result = getTranscriptPage(conversationId, nextCursor, 3);
-
-    if (result.kind === "page") {
-      setMessages((current) => [...current, ...result.items]);
-      setNextCursor(result.nextCursor);
-    } else if (result.kind === "error") {
-      setTranscriptError(result.message);
-    }
-
-    setIsLoadingMore(false);
-  }
-
-  if (!conversation) {
-    return (
-      <div className="conversation-workspace">
-        <DemoDisclosure />
-        <div className="case-heading">
-          <div>
-            <Link className="case-back-link" href="/queue">
-              <ArrowLeft size={15} aria-hidden="true" />
-              Back to NDR queue
-            </Link>
-            <span className="eyebrow">OPERATIONS / CASE DETAIL</span>
-            <h1>Conversation workspace</h1>
-          </div>
-        </div>
-        <Panel className="case-state-panel">
-          <ErrorState
-            title="Demo case not found"
-            description="This route does not match a local synthetic fixture. No customer, shipment or live RelayX record was looked up."
-          />
+        <Panel>
+          <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.5rem" }}>
+            Conversation &amp; Policy State
+          </h2>
+          <dl style={{ display: "grid", gap: "0.35rem", fontSize: "0.875rem" }}>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Status: </dt><dd style={{ display: "inline" }}><Badge>HUMAN_QUEUE</Badge></dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Language: </dt><dd style={{ display: "inline" }}>en</dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Human Owned: </dt><dd style={{ display: "inline" }}>false</dd></div>
+            <div><dt style={{ display: "inline", fontWeight: 600 }}>Extracted Outcome: </dt><dd style={{ display: "inline" }}>reattempt (2026-12-26, morning IST)</dd></div>
+          </dl>
         </Panel>
       </div>
-    );
-  }
 
-  const transcriptIsEmpty = firstPage.kind === "empty";
-
-  return (
-    <div className="conversation-workspace">
-      <DemoDisclosure />
-
-      <header className="case-heading">
-        <div className="case-heading__copy">
-          <Link className="case-back-link" href="/queue">
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to NDR queue
-          </Link>
-          <span className="eyebrow">OPERATIONS / CASE DETAIL</span>
-          <h1>Conversation workspace</h1>
-          <p>One synthetic case, with conversation state and action lifecycle shown separately.</p>
-        </div>
-        <div className="case-heading__meta">
-          <Badge tone="info" dot>Preview workspace</Badge>
-          <span className="case-updated">Sample activity · {conversation.lastActivityAt}</span>
-        </div>
-      </header>
-
-      <Panel className="case-overview">
-        <div className="case-overview__top">
-          <div>
-            <span className="eyebrow">SYNTHETIC RECOVERY CASE</span>
-            <h2>{conversation.displayId}</h2>
-            <p>Created {conversation.startedAt}</p>
-          </div>
-          <div className="case-facts">
-            <div className="case-fact">
-              <span><Package size={14} aria-hidden="true" /> Shipment</span>
-              <strong>{conversation.shipment.maskedAwb}</strong>
-            </div>
-            <div className="case-fact">
-              <span><Truck size={14} aria-hidden="true" /> Payment</span>
-              <strong>{conversation.shipment.paymentMode}</strong>
-            </div>
-            <div className="case-fact">
-              <span><CalendarClock size={14} aria-hidden="true" /> Last activity</span>
-              <strong>{conversation.lastActivityAt}</strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="case-status-grid">
-          <div className="case-status-card" data-testid="conversation-status">
-            <span>Conversation status</span>
-            <Badge tone="info" dot>{conversationStatusLabel(conversation.status)}</Badge>
-            <small>Case workflow state</small>
-          </div>
-          <div className="case-status-card">
-            <span>Shipment snapshot</span>
-            <strong>{conversation.shipment.tmsSnapshot}</strong>
-            <small>Last recorded sample · {conversation.shipment.tmsSnapshotAt}</small>
-          </div>
-          <div className="case-status-card">
-            <span>NDR reason</span>
-            <strong>{conversation.ndr.reasonLabel}</strong>
-            <small>{conversation.ndr.reasonCode}</small>
-          </div>
-        </div>
+      <Panel>
+        <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.75rem" }}>
+          Synthetic Message Transcript
+        </h2>
+        <ul style={{ display: "grid", gap: "0.75rem", listStyle: "none", padding: 0, margin: 0 }}>
+          {SYNTHETIC_MESSAGES.map((msg) => (
+            <li
+              key={msg.id}
+              style={{
+                padding: "0.75rem",
+                borderRadius: "0.5rem",
+                border: "1px solid var(--border-subtle, #e2e8f0)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "0.25rem" }}>
+                <strong>{msg.direction} ({msg.language})</strong>
+                <span>{msg.timestamp}</span>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.875rem" }}>{msg.body}</p>
+            </li>
+          ))}
+        </ul>
       </Panel>
 
-      <div className="conversation-layout">
-        <div className="conversation-main-column">
-          <Panel className="case-panel transcript-panel">
-            <div className="case-panel__heading">
-              <div className="case-panel__title">
-                <span className="case-panel__icon"><MessageCircle size={17} aria-hidden="true" /></span>
-                <div>
-                  <span className="eyebrow">CUSTOMER COMMUNICATION</span>
-                  <h2>Message transcript</h2>
-                </div>
+      <Panel>
+        <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.75rem" }}>
+          Dual-Source Timeline (TMS vs. RelayX Audit)
+        </h2>
+        <ul style={{ display: "grid", gap: "0.5rem", listStyle: "none", padding: 0, margin: 0 }}>
+          {SYNTHETIC_TIMELINE.map((item) => (
+            <li
+              key={item.id}
+              style={{
+                padding: "0.625rem 0.75rem",
+                borderRadius: "0.5rem",
+                border: "1px solid var(--border-subtle, #e2e8f0)",
+                fontSize: "0.875rem",
+              }}
+            >
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.2rem" }}>
+                <Badge>{item.source}</Badge>
+                <strong>{item.event}</strong>
+                <span style={{ marginLeft: "auto", fontSize: "0.75rem" }}>{item.occurredAt}</span>
               </div>
-              <Badge tone="neutral">Synthetic fixture</Badge>
-            </div>
-            <p className="panel-description">
-              Redacted sample messages only. No provider delivery or read receipt is implied.
-            </p>
-
-            {transcriptIsEmpty ? (
-              <EmptyState
-                icon={<MessageCircle size={19} aria-hidden="true" />}
-                eyebrow="NO SAMPLE MESSAGES"
-                title="This demo transcript is empty."
-                description="The fixture contains no messages. No live conversation was queried."
-              />
-            ) : (
-              <>
-                <ol className="transcript-list" aria-label="Synthetic conversation transcript">
-                  {messages.map((message) => (
-                    <MessageItem key={message.id} message={message} />
-                  ))}
-                </ol>
-                <div className="transcript-pagination">
-                  <p role="status" aria-live="polite">
-                    Showing {messages.length} of {firstPage.kind === "page" ? firstPage.total : 0} synthetic messages
-                  </p>
-                  {transcriptError ? (
-                    <div className="transcript-pagination__error">
-                      <ErrorState title="Could not load the next sample page" description={transcriptError} />
-                      {nextCursor ? (
-                        <Button size="sm" variant="secondary" onClick={loadMoreMessages} disabled={isLoadingMore}>
-                          Try again
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : nextCursor ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={loadMoreMessages}
-                      disabled={isLoadingMore}
-                      aria-label="Load more transcript messages"
-                    >
-                      {isLoadingMore ? "Loading sample messages…" : "Load more messages"}
-                    </Button>
-                  ) : (
-                    <span className="transcript-pagination__complete">
-                      <CheckCircle2 size={14} aria-hidden="true" />
-                      End of sample transcript
-                    </span>
-                  )}
-                  {isLoadingMore ? (
-                    <LoadingState title="Loading next sample page" description="Reading from the local fixture only." />
-                  ) : null}
-                </div>
-              </>
-            )}
-          </Panel>
-
-          <Panel className="case-panel outcome-panel">
-            <div className="case-panel__heading">
-              <div className="case-panel__title">
-                <span className="case-panel__icon"><FileText size={17} aria-hidden="true" /></span>
-                <div>
-                  <span className="eyebrow">STRUCTURED RESULT</span>
-                  <h2>Latest conversation outcome</h2>
-                </div>
-              </div>
-              <Badge tone="neutral">Demo only</Badge>
-            </div>
-            <h3 className="outcome-title">{conversation.latestOutcome.title}</h3>
-            <p className="panel-description">{conversation.latestOutcome.summary}</p>
-            {conversation.latestOutcome.fields.length > 0 ? (
-              <dl className="outcome-fields">
-                {conversation.latestOutcome.fields.map((field) => (
-                  <div key={field.label}>
-                    <dt>{field.label}</dt>
-                    <dd>{field.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="muted-note">No structured outcome is present in this fixture.</p>
-            )}
-          </Panel>
-        </div>
-
-        <aside className="conversation-side-column" aria-label="Case context and action lifecycle">
-          <Panel className="case-panel context-panel">
-            <div className="case-panel__heading">
-              <div className="case-panel__title">
-                <span className="case-panel__icon"><Truck size={17} aria-hidden="true" /></span>
-                <div>
-                  <span className="eyebrow">DELIVERY EXCEPTION</span>
-                  <h2>Shipment context</h2>
-                </div>
-              </div>
-            </div>
-            <dl className="context-list">
-              <div><dt>Masked AWB</dt><dd>{conversation.shipment.maskedAwb}</dd></div>
-              <div><dt>NDR reason</dt><dd>{conversation.ndr.reasonLabel}</dd></div>
-              <div><dt>Attempted</dt><dd>{conversation.ndr.attemptedAt}</dd></div>
-              <div><dt>Courier remark</dt><dd>{conversation.ndr.courierRemark}</dd></div>
-              <div><dt>TMS snapshot</dt><dd>{conversation.shipment.tmsSnapshot}</dd></div>
-            </dl>
-          </Panel>
-
-          <Panel className="case-panel action-panel">
-            <div className="case-panel__heading">
-              <div className="case-panel__title">
-                <span className="case-panel__icon"><Clock3 size={17} aria-hidden="true" /></span>
-                <div>
-                  <span className="eyebrow">SEPARATE LIFECYCLE</span>
-                  <h2>Actions</h2>
-                </div>
-              </div>
-            </div>
-            <p className="panel-description">
-              Action status is distinct from Conversation status. Accepted requests do not mean the shipment was delivered.
-            </p>
-            {conversation.actions.length > 0 ? (
-              <div className="action-list" aria-label="Action status list">
-                {conversation.actions.map((action) => (
-                  <ActionItem key={action.id} action={action} />
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                icon={<Clock3 size={18} aria-hidden="true" />}
-                eyebrow="NO SAMPLE ACTIONS"
-                title="No action fixtures"
-                description="No action has been created or submitted from this view."
-              />
-            )}
-          </Panel>
-
-          <Panel className="case-panel owner-panel">
-            <div className="case-panel__heading">
-              <div className="case-panel__title">
-                <span className="case-panel__icon"><UserRound size={17} aria-hidden="true" /></span>
-                <div>
-                  <span className="eyebrow">HUMAN INTERVENTION</span>
-                  <h2>Ownership</h2>
-                </div>
-              </div>
-              <Badge tone={conversation.owner.state === "ACTIVE" ? "info" : "neutral"}>
-                {conversation.owner.state === "ACTIVE" ? "Active" : conversation.owner.state === "RELEASED" ? "Released" : "Unassigned"}
-              </Badge>
-            </div>
-            <div className="owner-reference">
-              <span className="owner-reference__avatar" aria-hidden="true"><UserRound size={17} /></span>
-              <div><strong>{conversation.owner.reference}</strong><span>Opaque operator reference</span></div>
-            </div>
-            <p className="panel-description">{conversation.owner.reason}</p>
-            <span className="action-item__time">
-              <Clock3 size={13} aria-hidden="true" />
-              Assigned {conversation.owner.assignedAt}
-            </span>
-            <p className="muted-note">Read-only preview. Ownership controls are not available in this demo.</p>
-          </Panel>
-        </aside>
-      </div>
+              <div>{item.detail}</div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
     </div>
   );
-}
-
-export default function ConversationPage() {
-  const params = useParams<{ id: string }>();
-  const conversationId = typeof params.id === "string" ? params.id : "";
-  return <ConversationWorkspace key={conversationId} conversationId={conversationId} />;
 }
