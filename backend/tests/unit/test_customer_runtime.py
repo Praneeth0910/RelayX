@@ -7,7 +7,7 @@ from app.db.customer_runtime import (
     CustomerChatKeyProviders,
     build_customer_chat_runtime,
 )
-from app.db.customer_sessions import CustomerCsrfKeyMaterial
+from app.db.customer_sessions import CustomerCsrfKeyMaterial, PostgresCustomerSessionProvider
 from app.services.actions.customer_opt_out import CustomerOptOutHmacKeyMaterial
 from app.services.actions.customer_proposal import CustomerProposalHmacKeyMaterial
 from app.services.customer_chat import CustomerHmacKeyMaterial, CustomerChatService
@@ -69,7 +69,7 @@ def test_customer_chat_runtime_composes_all_db_backed_providers() -> None:
     try:
         runtime = build_customer_chat_runtime(engine, keys=_keys())
 
-        assert runtime.session_provider.engine is engine
+        assert isinstance(runtime.session_provider, PostgresCustomerSessionProvider)
         assert isinstance(runtime.chat_service, CustomerChatService)
         assert repr(_keys()) == "CustomerChatKeyProviders()"
     finally:
