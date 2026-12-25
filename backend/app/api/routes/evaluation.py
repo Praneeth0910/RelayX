@@ -585,7 +585,7 @@ def _local_today(now: datetime) -> date:
 def _contains_eval_keyword(text: str, keyword: str) -> bool:
     """Avoid matching short English time markers inside ordinary words."""
     if keyword in {"am", "pm"}:
-        pattern = r"(?<![a-z0-9])[0-9]{1,2}[ \\t]*" + keyword + r"(?![a-z0-9])"
+        pattern = r"(?<![a-z0-9])[0-9]{1,2}[ ]*" + keyword + r"(?![a-z0-9])"
         return re.search(pattern, text) is not None
     if keyword.isascii():
         pattern = rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])"
