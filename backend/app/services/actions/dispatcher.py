@@ -543,8 +543,7 @@ def claim_next_action(
     if outbox_id is not None:
         outbox_statement = outbox_statement.where(OutboxEvent.id == outbox_id)
     outbox = session.scalar(
-        outbox_statement
-        .order_by(OutboxEvent.available_at, OutboxEvent.created_at, OutboxEvent.id)
+        outbox_statement.order_by(OutboxEvent.available_at, OutboxEvent.created_at, OutboxEvent.id)
         .limit(1)
         .with_for_update(skip_locked=True, of=OutboxEvent)
     )

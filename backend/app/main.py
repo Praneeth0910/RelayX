@@ -115,7 +115,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=400 if missing_idempotency_key else 422,
                 content={
                     "error": {
-                        "code": "IDEMPOTENCY_KEY_REQUIRED" if missing_idempotency_key else "VALIDATION_ERROR",
+                        "code": "IDEMPOTENCY_KEY_REQUIRED"
+                        if missing_idempotency_key
+                        else "VALIDATION_ERROR",
                         "message": (
                             "Idempotency-Key header is required."
                             if missing_idempotency_key

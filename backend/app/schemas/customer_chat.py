@@ -86,15 +86,18 @@ class CustomerMessageView(BaseModel):
     text: str | None
     language: SupportedLanguage | None
     created_at: datetime
-    display_state: Literal[
-        "NOT_APPLICABLE",
-        "QUEUED",
-        "CLAIMED",
-        "DISPLAYED",
-        "SUPPRESSED",
-        "UNKNOWN_OUTCOME",
-        "FAILED",
-    ] | None = None
+    display_state: (
+        Literal[
+            "NOT_APPLICABLE",
+            "QUEUED",
+            "CLAIMED",
+            "DISPLAYED",
+            "SUPPRESSED",
+            "UNKNOWN_OUTCOME",
+            "FAILED",
+        ]
+        | None
+    ) = None
     displayed_at: datetime | None = None
 
 

@@ -59,8 +59,7 @@ class CustomerSessionProvider(Protocol):
         raw_token: str,
         *,
         now: datetime,
-    ) -> CustomerGrantExchangeResult | None:
-        ...
+    ) -> CustomerGrantExchangeResult | None: ...
 
     def resolve_session(
         self,
@@ -68,18 +67,15 @@ class CustomerSessionProvider(Protocol):
         *,
         now: datetime,
         touch_idle: bool,
-    ) -> CustomerSessionContext | None:
-        ...
+    ) -> CustomerSessionContext | None: ...
 
-    def current_csrf_token(self, context: CustomerSessionContext) -> str:
-        ...
+    def current_csrf_token(self, context: CustomerSessionContext) -> str: ...
 
     def validate_csrf_token(
         self,
         context: CustomerSessionContext,
         supplied_token: str,
-    ) -> bool:
-        ...
+    ) -> bool: ...
 
     def rotate_csrf_token(
         self,
@@ -87,8 +83,7 @@ class CustomerSessionProvider(Protocol):
         *,
         supplied_token: str,
         now: datetime,
-    ) -> CustomerSessionContext | None:
-        ...
+    ) -> CustomerSessionContext | None: ...
 
 
 def _request_id(request: Request) -> str:
