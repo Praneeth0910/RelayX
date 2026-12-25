@@ -4,6 +4,7 @@ import type {
   CustomerConversationResponse,
   SubmitCustomerMessageRequest,
   SubmitCustomerMessageResponse,
+  ConfirmCustomerProposalResponse,
 } from "@/lib/customer-chat/contracts";
 
 export interface ExchangeCustomerSessionRequest {
@@ -62,7 +63,7 @@ export interface CustomerApiClientOptions {
 }
 
 function normalizeBaseUrl(baseUrl?: string): string {
-  const raw = baseUrl ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+  const raw = baseUrl ?? "";
   return raw.replace(/\/+$/, "");
 }
 
@@ -175,6 +176,27 @@ export class CustomerApiClient {
       body: JSON.stringify(payload),
       headers,
     });
+  }
+
+  /** Persist explicit customer confirmation; it is not TMS acceptance. */
+  async confirmProposal(
+    proposalId: string,
+    options: SubmitCustomerMessageOptions,
+  ): Promise<ConfirmCustomerProposalResponse> {
+    const id = proposalId.trim();
+    if (!id) {
+      throw new CustomerApiError({
+        code: "PROPOSAL_ID_REQUIRED",
+        message: "A proposal identifier is required.",
+        status: 400,
+        retryable: false,
+      });
+    }
+    const headers = requireMutationHeaders(options);
+    return this.request<ConfirmCustomerProposalResponse>(
+      "/api/v1/customer/conversation/proposals/" + encodeURIComponent(id) + "/confirm",
+      { method: "POST", body: JSON.stringify({}), headers },
+    );
   }
 
   /**

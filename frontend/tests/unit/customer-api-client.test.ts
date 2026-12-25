@@ -104,6 +104,45 @@ describe("CustomerApiClient", () => {
     });
   });
 
+  it("confirms a proposal with a separate operation idempotency key", async () => {
+    const confirmed = {
+      proposal_id: "proposal-1",
+      status: "CONFIRMED" as const,
+      confirmed_at: "2026-12-25T08:25:00Z",
+      replayed: false,
+      request_id: "req_confirm_1",
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(confirmed));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+    await expect(client.confirmProposal("proposal/1", {
+      idempotencyKey: "proposal-confirm-key-1",
+      csrfToken: "csrf-confirm-1",
+    })).resolves.toEqual(confirmed);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/customer/conversation/proposals/proposal%2F1/confirm",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "proposal-confirm-key-1",
+          "X-CSRF-Token": "csrf-confirm-1",
+        },
+      },
+    );
+  });
+
+  it("rejects an empty proposal ID without making a request", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+    await expect(client.confirmProposal(" ", {
+      idempotencyKey: "proposal-key",
+      csrfToken: "csrf",
+    })).rejects.toMatchObject({ code: "PROPOSAL_ID_REQUIRED", status: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("posts an authenticated render acknowledgement and returns DISPLAYED, not DELIVERED", async () => {
     const displayed = {
       message_id: "outbound-message-1",

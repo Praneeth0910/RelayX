@@ -67,6 +67,15 @@ export interface SubmitCustomerMessageResponse {
 }
 
 /** Authenticated render acknowledgement; DISPLAYED is not provider delivery. */
+/** Persisted explicit customer confirmation; not proof of TMS acceptance. */
+export interface ConfirmCustomerProposalResponse {
+  proposal_id: string;
+  status: "CONFIRMED";
+  confirmed_at: string;
+  replayed: boolean;
+  request_id: string;
+}
+
 export interface AcknowledgeRenderedCustomerMessageResponse {
   message_id: string;
   status: "DISPLAYED";
