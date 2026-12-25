@@ -61,6 +61,12 @@ stateDiagram-v2
 
 All provider-specific statuses MUST be normalized into the following closed enum. Provider capabilities must never be invented (e.g., if a channel/provider does not support `SENT` separately from `PROVIDER_ACCEPTED`, do not fabricate `SENT`).
 
+> **MESSAGING Contract Alignment (`docs/contracts/message-delivery-consent-v1.md`):**
+> - `UNKNOWN` in this contract maps 1:1 to `UNKNOWN_OUTCOME` in `MESSAGING`.
+> - `FAILED` in this contract maps 1:1 to `FAILED_TERMINAL` in `MESSAGING`.
+> - `PROVIDER_ACCEPTED`, `DELIVERED`, and `RECONCILIATION_REQUIRED` share identical semantics across both contracts.
+> - `DELIVERED` and `FAILED` (`FAILED_TERMINAL`) are terminal; conflicting terminal events preserve the existing terminal state and route to `RECONCILIATION_REQUIRED` + audit log.
+
 | Normalized Status | Precedence Rank | Terminal? | Meaning & Authoritative Evidence |
 |---|---|---|---|
 | `MESSAGE_CREATED` | 10 | No | `Message` row created in RelayX DB; no provider interaction yet. |
@@ -93,14 +99,14 @@ All provider-specific statuses MUST be normalized into the following closed enum
 
 External provider callbacks MUST be treated as **untrusted inputs** and **fail closed**:
 
-1. **Callback Authentication & Signature Validation:**
-   - Every callback must carry a cryptographic signature (e.g., `X-RelayX-Provider-Signature` using HMAC-SHA256 or Ed25519 over `<timestamp>.<raw_body>`).
+1. **Callback Authentication & Signature Validation (`PROPOSED` / `UNVERIFIED`):**
+   - **PROPOSED / UNVERIFIED** generic mechanism (pending provider-specific webhook verification): every callback carries a cryptographic signature (e.g., `X-RelayX-Provider-Signature` using HMAC-SHA256 or Ed25519 over `<timestamp>.<raw_body>`).
    - Signatures must be verified using constant-time comparison (`hmac.compare_digest`).
    - Requests missing a signature or failing verification MUST be rejected with `401 Unauthorized` (or `403 Forbidden`) before parsing business fields.
-2. **Timestamp Validation & Replay Protection:**
-   - Callbacks must include a signed timestamp (e.g., `X-RelayX-Provider-Timestamp`, RFC 3339 or Unix epoch seconds).
+2. **Timestamp Validation & Replay Protection (`PROPOSED` / `UNVERIFIED`):**
+   - **PROPOSED / UNVERIFIED** generic window (pending provider-specific webhook verification): callbacks include a signed timestamp (e.g., `X-RelayX-Provider-Timestamp`, RFC 3339 or Unix epoch seconds).
    - Reject timestamps older than **300 seconds** (5 minutes) or more than **60 seconds** in the future (`401`/`400`).
-   - Enforce replay protection by recording `(provider, provider_event_id)` (or signature/nonce hash) in a bounded deduplication store.
+   - Enforce replay protection by recording `(provider, provider_account_id, provider_event_id)` (or signature/nonce hash) in a bounded deduplication store.
 3. **Secret Rotation:**
    - Support key-ID (`kid`) header or dual-active-secret verification window (current + previous secret) so secrets can be rotated without dropping in-flight callbacks.
 4. **Request Validation & Payload Size Constraints:**
@@ -141,9 +147,9 @@ External provider callbacks MUST be treated as **untrusted inputs** and **fail c
 
 Delivery state transitions MUST be **monotonically non-regressive** based on precedence rank, except when `RECONCILIATION_REQUIRED` is resolved by authoritative evidence:
 
-- **Never silently overwrite stronger delivery evidence with weaker evidence** (e.g., `PROVIDER_ACCEPTED` arriving after `DELIVERED` must be recorded in audit history but must NOT downgrade `Message.delivery_status` from `DELIVERED`).
+- **`DELIVERED` and `FAILED` are terminal states.** Never overwrite a terminal state (`DELIVERED` or `FAILED`) with an earlier/weaker state (`PROVIDER_ACCEPTED`, `SENT`, `SUBMISSION_ATTEMPTED`, `MESSAGE_CREATED`); record such late/out-of-order events in the audit log as `IGNORED_OUT_OF_ORDER`.
 - **Duplicate callbacks** (same `provider_event_id`): return `200 OK` idempotently without re-applying state changes.
-- **Conflicting terminal events** (e.g., `FAILED` arriving after `DELIVERED`, or `DELIVERED` after `FAILED`): preserve the existing terminal state, transition/flag `RECONCILIATION_REQUIRED` in audit/reconciliation log, and alert operators/reconciliation.
+- **Conflicting terminal events** (e.g., `FAILED` arriving after `DELIVERED`, or `DELIVERED` arriving after `FAILED`): preserve the existing terminal state on `Message`, route the conflicting event to `RECONCILIATION_REQUIRED` + audit log, and alert operators/reconciliation.
 - **Temporarily unavailable services** (DB/store down): return `503 Service Unavailable` so the provider retries safely.
 
 | Scenario | Current State | Incoming Event | Expected Normalized Result | Audit / Side Effect |

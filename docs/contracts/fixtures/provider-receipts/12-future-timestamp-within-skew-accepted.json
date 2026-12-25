@@ -1,0 +1,29 @@
+{
+  "fixture_id": "12-future-timestamp-within-skew-accepted",
+  "description": "Future timestamp within bounded +60s clock-skew tolerance (+45s) is accepted",
+  "server_now": "2026-12-25T05:02:30Z",
+  "current_state": "PROVIDER_ACCEPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:03:15Z",
+      "X-RelayX-Provider-Signature": "t=1798174995,v1=synthetic_valid_hmac_sig_12",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_account_id": "acct_syn_001",
+      "provider_event_id": "evt_syn_0012",
+      "provider_message_id": "wamid.syn.0012",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:03:15Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "DELIVERED",
+    "state_mutated": true,
+    "audit_outcome": "APPLIED"
+  }
+}
