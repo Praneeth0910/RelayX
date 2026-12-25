@@ -142,3 +142,41 @@ def test_customer_chat_acceptance_rejects_http_origin_in_staging() -> None:
             auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
             database_url="postgresql+psycopg://relayx:relayx@db/relayx",
         )
+
+
+@pytest.mark.parametrize("app_env", ["local", "test", "staging"])
+def test_eval_endpoints_are_allowed_only_in_nonproduction_environments(
+    app_env: str,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env=app_env,
+        enable_eval_endpoints=True,
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+    )
+
+    assert settings.enable_eval_endpoints is True
+
+
+def test_eval_endpoints_reject_production_like_environment() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="ENABLE_EVAL_ENDPOINTS is allowed only in local, test, or staging environments",
+    ):
+        Settings(
+            _env_file=None,
+            app_env="production-like",
+            enable_eval_endpoints=True,
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+        )
+
+
+def test_eval_endpoints_remain_disabled_in_production_like_environment() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production-like",
+        enable_eval_endpoints=False,
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+    )
+
+    assert settings.enable_eval_endpoints is False
