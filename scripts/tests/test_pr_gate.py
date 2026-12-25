@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.ci.pr_gate import UnknownPathError, classify_paths
+from scripts.ci.pr_gate import SUITES, UnknownPathError, classify_paths, evaluate_gate
 
 
 class TestRequiredPrGatePathMap(unittest.TestCase):
@@ -113,7 +113,7 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
 
         infra_flags = classify_paths(["infra/worker/runtime.yml"])
         self.assertTrue(infra_flags["platform"])
-        self.assertFalse(infra_flags["p1"])
+        self.assertTrue(infra_flags["p1"])
 
     def test_known_root_and_agent_paths_are_classified(self) -> None:
         self.assertTrue(classify_paths(["README.md"])["p0"])
@@ -129,6 +129,36 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
         flags = classify_paths(["frontend/src/page.tsx", ".github/dependabot.yml"])
         self.assertTrue(all(flags.values()))
 
+    def test_platform_and_runtime_paths_select_all_relevant_suites(self) -> None:
+        for path in (".dockerignore", ".env.example", "Makefile"):
+            with self.subTest(path=path):
+                flags = classify_paths([path])
+                self.assertTrue(flags["p1"])
+                self.assertTrue(flags["platform"])
+
+        infra_flags = classify_paths(["infra/postgres/01-create-app-role.sql"])
+        self.assertTrue(infra_flags["p1"])
+        self.assertTrue(infra_flags["platform"])
+
+        dockerfile_flags = classify_paths(["backend/Dockerfile"])
+        self.assertTrue(dockerfile_flags["p1"])
+        self.assertTrue(dockerfile_flags["p2"])
+        self.assertTrue(dockerfile_flags["platform"])
+
+    def test_known_root_docs_and_agents_paths(self) -> None:
+        self.assertTrue(classify_paths(["README.md"])["p0"])
+        self.assertTrue(classify_paths([".agents/skills/tool/SKILL.md"])["platform"])
+
+    def test_malformed_paths_fail_closed(self) -> None:
+        for path in (
+            "/tmp/unmapped.txt",
+            r"backend\\app\\main.py",
+            "./README.md",
+            "backend//app/main.py",
+        ):
+            with self.subTest(path=path), self.assertRaises(UnknownPathError):
+                classify_paths([path])
+
     def test_unknown_paths_fail_closed(self) -> None:
         with self.assertRaises(UnknownPathError):
             classify_paths(["new-top-level-runtime/module.py"])
@@ -140,6 +170,73 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
     def test_path_traversal_fails_closed(self) -> None:
         with self.assertRaises(UnknownPathError):
             classify_paths(["../unmapped.txt"])
+
+
+
+class TestRequiredPrGateAggregation(unittest.TestCase):
+    @staticmethod
+    def _required(**overrides: bool) -> dict[str, bool]:
+        return {suite: overrides.get(suite, False) for suite in SUITES}
+
+    @staticmethod
+    def _results(**overrides: str | None) -> dict[str, str | None]:
+        return {suite: overrides.get(suite, "skipped") for suite in SUITES}
+
+    def test_selected_suites_success_and_unselected_suites_skipped(self) -> None:
+        errors = evaluate_gate(
+            "success",
+            self._required(p0=True, p1=True, frontend=True),
+            self._results(p0="success", p1="success", frontend="success"),
+        )
+        self.assertEqual(errors, [])
+
+    def test_selected_suite_failure_cancellation_missing_or_skipped_blocks(self) -> None:
+        for result in ("failure", "cancelled", None, "skipped", "in_progress"):
+            with self.subTest(result=result):
+                errors = evaluate_gate(
+                    "success",
+                    self._required(p1=True),
+                    self._results(p1=result),
+                )
+                self.assertTrue(any("p1" in error for error in errors))
+
+    def test_unselected_suite_must_be_skipped_or_successful(self) -> None:
+        for result in ("failure", "cancelled", None, "in_progress", "timed_out"):
+            with self.subTest(result=result):
+                errors = evaluate_gate(
+                    "success",
+                    self._required(p0=True),
+                    self._results(p0="success", p2=result),
+                )
+                self.assertTrue(any("p2" in error for error in errors))
+
+        self.assertEqual(
+            evaluate_gate(
+                "success",
+                self._required(p0=True),
+                self._results(p0="success", p2="success"),
+            ),
+            [],
+        )
+
+    def test_path_detection_failure_blocks_every_suite(self) -> None:
+        errors = evaluate_gate(
+            "failure",
+            self._required(),
+            self._results(),
+        )
+        self.assertTrue(any("path detection" in error for error in errors))
+
+    def test_missing_or_invalid_suite_decision_fails_closed(self) -> None:
+        required = self._required(p0=True)
+        del required["p2"]
+        errors = evaluate_gate("success", required, self._results(p0="success"))
+        self.assertTrue(any("p2" in error for error in errors))
+
+        required = self._required(p0=True)
+        required["p2"] = None
+        errors = evaluate_gate("success", required, self._results(p0="success"))
+        self.assertTrue(any("p2" in error for error in errors))
 
 
 if __name__ == "__main__":
