@@ -17,6 +17,10 @@ from typing import Protocol
 from uuid import UUID
 
 from app.domain.conversation import SupportedLanguage
+from app.domain.customer_chat_contracts import (
+    CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+    CustomerProposalConfirmation,
+)
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
@@ -218,6 +222,20 @@ class CustomerChatPersistence(Protocol):
         request_id: str,
     ) -> CustomerConversationResponse:
         """Read only the conversation and its allowlisted renderable messages."""
+
+    def confirm_customer_proposal(
+        self,
+        *,
+        context: CustomerSessionContext,
+        proposal_id: UUID,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
+        request_hash: bytes,
+        request_id: str,
+        now: datetime,
+    ) -> CustomerProposalConfirmation:
+        """Persist one explicit proposal confirmation in a single tenant transaction."""
 
 
 class CustomerChatRequestError(ValueError):
@@ -431,3 +449,78 @@ class CustomerChatService:
             raise
         except Exception:
             raise CustomerChatPersistenceError() from None
+
+
+    def confirm_proposal(
+        self,
+        *,
+        context: CustomerSessionContext,
+        proposal_id: UUID,
+        idempotency_key: str | None,
+        request_id: str,
+        now: datetime | None = None,
+    ) -> CustomerProposalConfirmation:
+        """Confirm one pending proposal using an opaque proposal-scoped key digest.
+
+        Calling this method represents an explicit confirmation action from the
+        authenticated customer UI. It does not dispatch TMS work or imply that a
+        carrier-side reattempt has completed.
+        """
+        if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
+            raise CustomerChatRequestError(
+                "CUSTOMER_PROPOSAL_NOT_FOUND",
+                "The customer confirmation is no longer available.",
+                404,
+            )
+        if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("now must be timezone-aware")
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 160:
+            raise CustomerChatRequestError(
+                "INVALID_REQUEST",
+                "The customer confirmation request is invalid.",
+                400,
+            )
+
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        key = self._digest_key(
+            context=context,
+            operation_namespace=CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+            # A key reused for a different proposal is a distinct idempotency scope.
+            raw_key=f"{proposal_id.hex}:{raw_key}",
+        )
+        canonical = json.dumps(
+            {
+                "conversation_id": str(context.conversation_id),
+                "operation": "CONFIRM_REATTEMPT_PROPOSAL",
+                "proposal_id": str(proposal_id),
+                "schema_version": 1,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        request_hash = hashlib.sha256(canonical).digest()
+        try:
+            result = self._persistence.confirm_customer_proposal(
+                context=context,
+                proposal_id=proposal_id,
+                operation_namespace=CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+                key_version=key.key_version,
+                key_digest=key.key_digest,
+                request_hash=request_hash,
+                request_id=request_id,
+                now=(now or datetime.now(UTC)).astimezone(UTC),
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+
+        if (
+            not isinstance(result, CustomerProposalConfirmation)
+            or result.proposal_id != proposal_id
+            or result.status != "CONFIRMED"
+            or result.action_id.int == 0
+        ):
+            raise CustomerChatPersistenceError()
+        return result
