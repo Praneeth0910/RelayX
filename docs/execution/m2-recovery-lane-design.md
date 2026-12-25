@@ -61,16 +61,22 @@ The dispatch claim creates an Attempt and one-shot Permit and writes the lease/f
 
 ### 2.2 Existing recovery side effects — material design finding
 
-The current `recover_expired_action_leases()` behavior is not purely lease metadata:
+The current `recover_expired_action_leases()` behavior is not purely lease metadata. It selects expired Action-dispatch Outbox rows, verifies the same-tenant Action/Attempt/Permit and fencing token, then performs one of these outcomes:
 
-- When no usable provider result exists, it changes an expired `DISPATCHING` Action to `UNKNOWN_OUTCOME`, records `RECONCILIATION_STARTED`, publishes the expired Outbox row and clears lease fields.
-- Missing Attempt/Permit evidence can route a `PENDING` or `DISPATCHING` Action to `HUMAN_REVIEW`.
-- An Action-version mismatch can route an Action to `HUMAN_REVIEW`.
-- **When a matching persisted attempt event contains specific positive evidence, it can set Action status to `ACCEPTED` or `REJECTED`.**
+- Missing Attempt/Permit evidence or a changed Action version routes the affected Action to `HUMAN_REVIEW` with a fixed reason code.
+- No usable result, or an ambiguous result, leaves the Action as `UNKNOWN_OUTCOME`, records `RECONCILIATION_STARTED`, closes the expired Outbox lease and never re-dispatches it.
+- A matching persisted response event may repair the Action projection to `ACCEPTED` or `REJECTED`.
 
-The final bullet is a business-result projection, even though the function does not call the provider. It must not be silently described as metadata-only. The recommended M2 design separates that result-finalization responsibility from the recovery worker. The recovery worker may record that an old permit expired and that a result is unknown; it must not establish success or rejection.
+FORGE's read-only source audit confirms this exact call graph and the scope distinction: `reconcile_customer_actions_once()` calls two independent DB transactions (expired-lease recovery, then age-based UNKNOWN escalation); it has no TMS, executor, LLM or customer-channel client/call. It does not create a retry or new permit. The evidence-backed ACCEPTED/REJECTED repair is therefore not an external side effect, but it is a business-result projection and must be an explicit, narrowly bounded recovery exception—not described as lease metadata.
 
-This design gap is a **pre-implementation acceptance blocker**. FORGE's requested source review must verify the call graph and confirm the resulting interface cannot invoke dispatch, network or provider result projection.
+**SENTINEL recommendation — separate two operations, with an explicit repair exception:**
+
+1. **Lease-only reap** handles the expired Outbox lease and fencing metadata. Its normal disposition is `UNKNOWN_OUTCOME`; missing/mismatched linkage becomes `HUMAN_REVIEW`. It cannot infer provider success or rejection.
+2. **Persisted-response projection repair** may be invoked in the same locked recovery transaction, but as a separately named helper with its own tests and audit classification. It may repair a projection only when the exact pre-existing response evidence satisfies every predicate in §5.1. It does not read the network, call the executor, or create a new Action/Attempt/Permit/Outbox item.
+
+The repair exception is limited to an outcome already returned by the provider, validated by the typed executor, and durably appended for the *same* Action Attempt before the recovery transaction resolves the expired permit. It is not permission to treat lease expiry, an unchanged GET, a timeout, a transport failure, or an uncorrelated timeline event as proof of success/non-application.
+
+This is a **pre-implementation acceptance blocker**: FORGE's audit is complete, but the exact predicates, state transitions and regression cases below must be frozen in the M2 design and independently reviewed before an implementation task.
 
 ## 3. First-lane scope and state contract
 
@@ -105,14 +111,17 @@ The first lane must not:
 
 | Object | From | To | Conditions / allowed evidence |
 |---|---|---|---|
-| Action dispatch Outbox | `LEASED` | `PUBLISHED` | Lease expired by DB clock; attempt/permit inspected; lease owner/expiry cleared; no redispatch. |
-| Action dispatch Outbox | `LEASED` | `DEAD_LETTER` | Only a confirmed irrecoverable linkage/integrity anomaly, with a safe reason code and audit record. This must not be a proxy for an ambiguous provider result. |
-| Action | `DISPATCHING` | `UNKNOWN_OUTCOME` | Expired permit with no already-finalized durable result. This records uncertainty, not success/failure. |
-| Action | `PENDING` or `DISPATCHING` | `HUMAN_REVIEW` | Required Attempt/Permit evidence missing, or expected Action version/fence linkage is inconsistent. Fail closed and audit. |
-| Action | `UNKNOWN_OUTCOME` | `HUMAN_REVIEW` | The configured minimum age has elapsed and the current read-only correlation contract cannot prove an outcome. |
-| Action | any | `ACCEPTED` / `REJECTED` | **Not permitted to the recovery worker.** Keep result projection in the foreground result recorder or a separately reviewed DB-only finalizer with explicit evidence contract. |
+| Action dispatch Outbox | `LEASED` | `PUBLISHED` | Lease expired by DB clock; exact Attempt/Permit linkage inspected; lease owner/expiry cleared; fencing token preserved; no redispatch. |
+| Action dispatch Outbox | `LEASED` | `DEAD_LETTER` | Only a confirmed irrecoverable parent/linkage integrity anomaly with a safe reason code and audit record. Never use DEAD_LETTER as a proxy for an ambiguous provider result. |
+| Action | `DISPATCHING` | `UNKNOWN_OUTCOME` | No qualifying persisted response proof exists. Lease expiry is not proof that the provider did not apply the write. |
+| Action | `DISPATCHING` | `ACCEPTED` | **Narrow projection-repair exception only:** same tenant/Action/Outbox/Attempt/Permit/fence/Action-version linkage, and a qualifying pre-existing `RESPONSE_RECEIVED` event meeting every ACCEPTED predicate in §5.1. No new provider call. |
+| Action | `DISPATCHING` | `REJECTED` | **Narrow projection-repair exception only:** same exact linkage and a qualifying definitive-rejection `RESPONSE_RECEIVED` event meeting every REJECTED predicate in §5.1. No new provider call. |
+| Action | `PENDING` or `DISPATCHING` | `HUMAN_REVIEW` | Required Attempt/Permit evidence missing, Action version/fence/linkage inconsistent, or persisted response evidence malformed/contradictory. Fail closed and audit. |
+| Action | `UNKNOWN_OUTCOME` | `HUMAN_REVIEW` | The configured minimum age has elapsed and an authoritative correlated read/result cannot prove an outcome. This lane performs no TMS GET. |
 
-The worker must not alter the `Conversation` state. ADR-004 places Action uncertainty in the Action lifecycle; if an operator queue projection later needs a corresponding conversation status change, that is a separate application/persistence contract owned and reviewed outside this recovery-only increment.
+The two ACCEPTED/REJECTED rows are a deliberately narrow **projection repair of an already-recorded outcome**, not a retry, reconciliation GET, or new business operation. Any event type other than a qualifying `RESPONSE_RECEIVED` is insufficient. A late result arriving *after* recovery has closed the Outbox lease is not promoted by a later recovery pass; it remains unresolved for a separately authorized reconciliation/human workflow.
+
+The worker must not alter the `Conversation` state. ADR-004 places Action uncertainty in the Action lifecycle; any operator queue projection to a Conversation state is a separate application/persistence contract.
 
 The existing default `minimum_unknown_age` is two minutes. That is a code default, not an approved scheduler cadence or an owner-approved operational SLO. Keep it configurable and fail closed on invalid values. Any change to this threshold needs owner review against operator capacity and the MIP.
 
@@ -175,14 +184,41 @@ No database transaction, row lock or tenant Session may remain open across a pro
 
 This section is a design finding, not a request to edit code now.
 
-### 5.1 Split recovery from result finalization
+### 5.1 Split lease reaping from persisted-response projection repair
 
-The current `recover_expired_action_leases()` function is responsible for both expired lease cleanup and evidence-based Action outcome projection. Recommended interface split:
+The present `recover_expired_action_leases()` contains two logically distinct operations. The implementation design must give them separate names/contracts and tests, even if the M2 recovery invocation composes them in one short transaction while holding the same row locks:
 
-- **Recovery-only operation:** expires the lease, clears lease metadata, preserves immutable fence and sets only `UNKNOWN_OUTCOME` / `HUMAN_REVIEW` as defined by §3.3. It cannot set ACCEPTED/REJECTED.
-- **Result-finalization operation:** if still needed, consume only a previously persisted, validated AttemptEvent bound to the exact tenant, Action, Attempt, Permit, fence and Action version. This must be separately named, tested, reviewed and not be part of the recovery worker's permission or import graph.
+- **Lease-only reap:** select an expired Action-dispatch Outbox row; validate tenant + Action + Attempt + Permit + fence; clear lease owner/expiry; preserve the fence; close the Outbox row; set unresolved Action to `UNKNOWN_OUTCOME` or an integrity/version anomaly to `HUMAN_REVIEW`. This helper cannot set `ACCEPTED` or `REJECTED`.
+- **Persisted-response projection repair:** optionally repair the Action projection only from a validated response event already stored for the exact Attempt before the recovery transaction. This helper cannot make network calls, invoke the executor, create a new attempt/permit, or authorize a retry.
 
-A missing result event must never become ACCEPTED/REJECTED. A response event without all expected linkage is a poison/anomaly and routes to HUMAN_REVIEW. The recovery process must not trust a free-form event payload or provider-supplied status string as independent proof.
+#### Exact ACCEPTED repair predicate
+
+All of the following must hold under the same transaction/row locks:
+
+1. The selected Outbox row is the Action-dispatch event, has `status = LEASED`, and its lease is expired according to the PostgreSQL database clock.
+2. The row is bound to the current tenant and exact Action. The matching Attempt belongs to that Action and has the same fencing token and payload hash as the immutable Action. The matching Permit binds the same tenant, Action, Outbox, Attempt, fencing token and original Action version.
+3. The Action remains `DISPATCHING` and its version equals the Permit's `action_version`. Any changed version, superseding fence, missing row or scope mismatch is an integrity anomaly and routes to `HUMAN_REVIEW`.
+4. The latest **outcome-bearing** event for that exact Attempt is `RESPONSE_RECEIVED`. A later `TRANSPORT_ERROR`, `RECONCILIATION_RESULT` or `HUMAN_DISPOSITION` defeats automatic repair; a `RECONCILIATION_STARTED` marker alone does not change the provider outcome.
+5. The response event carries `result_status = ACCEPTED`, `provider_acknowledged = true`, and a 64-byte SHA-256 response hash. It must have been produced through the validated `record_action_outcome()` contract after the typed executor accepted a well-formed endpoint acknowledgement. For a REATTEMPT, redacted evidence must include the expected `REATTEMPT_SCHEDULED` provider status and a valid normalized next-attempt date/slot; no provider-supplied free-form text is trusted.
+6. The Action transition is still allowed by the canonical state machine. Repair appends a recovery audit record and the same authoritative TMS timeline projection that the foreground recorder would have created, with the source marked TMS and the exact Action identity. The outbox lease is closed in the same commit.
+
+#### Exact REJECTED repair predicate
+
+The same tenant/Action/Outbox/Attempt/Permit/fence/payload-hash/Action-version/current-state checks above apply. In addition:
+
+- The latest outcome-bearing event must be `RESPONSE_RECEIVED`, not `TRANSPORT_ERROR` or `RECONCILIATION_RESULT`.
+- Evidence must state `result_status = REJECTED` and `definitive_rejection = true`, with a persisted HTTP status in the typed definitive 4xx rejection class (never 408 or 425) and the bounded error class produced by the `TmsWriteRejected` handler.
+- The canonical state machine must permit `DISPATCHING -> REJECTED`. Append the redacted recovery audit and corresponding TMS rejection timeline event in the same transaction.
+
+#### Mandatory fallback and idempotency
+
+If *any* predicate is absent, invalid, inconsistent, stale or contradictory, do not repair the outcome. Preserve `UNKNOWN_OUTCOME` where the provider may have applied the write; use `HUMAN_REVIEW` for corrupt/missing linkage or unsafe evidence. Close the expired Outbox lease, preserve the fencing token and never create a new permit/attempt/Action or resend the request.
+
+The repair operation must not select a response event belonging to another tenant, Action, Outbox, Attempt or fence. It must not accept a bare `result_status` field from a free-form `RECONCILIATION_RESULT`; only the typed foreground `RESPONSE_RECEIVED` event and its exact linkage can satisfy the evidence contract. The current helper's broad “latest event among RESPONSE_RECEIVED / TRANSPORT_ERROR / RECONCILIATION_RESULT” selection must be narrowed accordingly.
+
+A result event appended after the recovery commit is late evidence: it does not reopen the Outbox, does not trigger a second recovery projection, and does not authorize redispatch. It remains `UNKNOWN_OUTCOME` / `HUMAN_REVIEW` until a separate, explicitly authorized authoritative reconciliation or human disposition is completed.
+
+FORGE's audit [#8073084861](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8073084861) confirms the current call graph is DB-only and does not call the executor/TMS. This policy is a design contract only; implementation and PostgreSQL race/crash tests still require the separate M2 authorization.
 
 ### 5.2 Least-privilege database role
 
