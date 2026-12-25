@@ -91,3 +91,54 @@ def test_customer_chat_acceptance_rejects_placeholder_database_credentials() -> 
             auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
             database_url="postgresql+psycopg://relayx_app:relayx_app@localhost/relayx",
         )
+
+
+def test_customer_chat_acceptance_requires_nonempty_exact_origin_allowlist() -> None:
+    with pytest.raises(ValidationError, match="CUSTOMER_CHAT_ALLOWED_ORIGINS"):
+        Settings(
+            _env_file=None,
+            app_env="local",
+            customer_chat_acceptance_enabled=True,
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+        )
+
+
+def test_customer_chat_acceptance_accepts_valid_https_origin_allowlist() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="staging",
+        customer_chat_acceptance_enabled=True,
+        customer_chat_allowed_origins=["https://chat.example.test"],
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+        database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+    )
+
+    assert settings.customer_chat_allowed_origins == ["https://chat.example.test"]
+
+
+def test_customer_chat_acceptance_rejects_duplicate_normalized_origins() -> None:
+    with pytest.raises(ValidationError, match="CUSTOMER_CHAT_ALLOWED_ORIGINS"):
+        Settings(
+            _env_file=None,
+            app_env="staging",
+            customer_chat_acceptance_enabled=True,
+            customer_chat_allowed_origins=[
+                "https://chat.example.test",
+                "HTTPS://CHAT.EXAMPLE.TEST:443",
+            ],
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+        )
+
+
+def test_customer_chat_acceptance_rejects_http_origin_in_staging() -> None:
+    with pytest.raises(ValidationError, match="CUSTOMER_CHAT_ALLOWED_ORIGINS"):
+        Settings(
+            _env_file=None,
+            app_env="staging",
+            customer_chat_acceptance_enabled=True,
+            customer_chat_allowed_origins=["http://localhost:8000"],
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+        )
