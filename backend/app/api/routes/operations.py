@@ -189,14 +189,26 @@ def _success_response(
         else intervention.resolution_note_redacted or str(projection.get("outcome", ""))
     )
     intervention_status = "ACTIVE" if is_takeover else "RELEASED"
+    operation_updated_at = intervention.created_at if is_takeover else intervention.resolved_at
+    if operation_updated_at is None:
+        return _error_response(
+            request,
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="IDEMPOTENCY_REPLAY_UNAVAILABLE",
+            message="The saved operation timestamp is temporarily unavailable.",
+            retryable=True,
+        )
     released_at = None if is_takeover else intervention.resolved_at
-    human_owner = OperatorHumanOwnerRef(operator_ref="current_operator") if human_owned_value else None
+    human_owner = (
+        OperatorHumanOwnerRef(operator_ref="current_operator") if human_owned_value else None
+    )
 
     return OperatorConversationOwnershipResponse(
         conversation=OperatorOwnershipConversationRead(
             id=UUID(conversation_id_value),
             status=status_value,
             human_owner=human_owner,
+            updated_at=operation_updated_at,
         ),
         intervention=OperatorOwnershipInterventionRead(
             id=intervention.id,
