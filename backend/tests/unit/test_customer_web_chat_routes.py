@@ -112,6 +112,7 @@ class FakePersistence:
         self.acks: list[tuple] = []
         self.ack_key_candidates: list[tuple[tuple[int, bytes], ...]] = []
         self.confirmations: list[dict] = []
+        self.confirmation_request_id: str | None = None
         self.pending_proposal = None
 
     def accept_customer_message(
@@ -183,6 +184,7 @@ class FakePersistence:
             status="CONFIRMED",
             confirmed_at=now,
             replayed=False,
+            request_id=self.confirmation_request_id or request_id,
         )
 
     def get_customer_conversation(self, *, context, request_id):
@@ -427,6 +429,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
     proposal_id = uuid4()
+    persistence.confirmation_request_id = "persisted-original-confirmation-request"
     path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
 
     missing_csrf = _post(
@@ -447,7 +450,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert payload["proposal_id"] == str(proposal_id)
     assert payload["status"] == "CONFIRMED"
     assert payload["replayed"] is False
-    assert payload["request_id"] == "test-customer-chat-request"
+    assert payload["request_id"] == "persisted-original-confirmation-request"
     assert "action_id" not in payload
     assert "outbox_id" not in payload
     assert isinstance(
