@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -85,6 +86,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         exc: RequestValidationError,
     ) -> JSONResponse:
         """Return field-safe validation errors without echoing submitted values."""
+
+        path = request.url.path
+        is_ownership_mutation = (
+            path.startswith("/api/v1/ops/conversations/")
+            and path.endswith(("/takeover", "/release"))
+        )
+        if not is_ownership_mutation:
+            return await request_validation_exception_handler(request, exc)
 
         locations = [tuple(error.get("loc", ())) for error in exc.errors()]
         missing_idempotency_key = any(
