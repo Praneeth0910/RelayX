@@ -246,6 +246,7 @@ def test_factory_rejects_invalid_payload_encryption_output() -> None:
 
     assert encryptor.calls == 1
 
+
 def test_build_action_never_calls_hmac_resolver_or_payload_encryptor() -> None:
     context = _context()
     conversation = _conversation(context)
