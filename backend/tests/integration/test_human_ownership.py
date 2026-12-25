@@ -36,9 +36,11 @@ from app.db.models import (
     CustomerAccessGrant,
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
+    CustomerProposal,
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
+    CustomerTurnCompletion as CustomerTurnCompletionRecord,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -49,12 +51,24 @@ from app.db.models import (
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
+from app.domain.conversation import (
+    ConversationExtraction,
+    CustomerIntent,
+    ExtractedFields,
+    ReattemptSlot,
+    SupportedLanguage,
+    TextScript,
+)
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.main import create_app
 from app.services.actions.customer_opt_out import (
     CustomerOptOutActionError,
     CustomerOptOutActionFactory,
     CustomerOptOutHmacKeyMaterial,
+)
+from app.services.actions.customer_proposal import (
+    CustomerProposalActionFactory,
+    CustomerProposalHmacKeyMaterial,
 )
 from app.services.actions.dispatcher import (
     ActionDispatchError,
@@ -71,6 +85,12 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
+from app.services.conversations.engine import (
+    ConversationDecision,
+    DecisionKind,
+    ReplyTemplate,
+)
+from app.services.conversations.turn_processor import ConversationTurnResult
 from app.services.customer_chat import (
     CustomerChatPersistenceError,
     CustomerChatRequestError,
