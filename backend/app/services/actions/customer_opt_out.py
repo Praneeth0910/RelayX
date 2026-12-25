@@ -53,6 +53,36 @@ class CustomerOptOutActionError(RuntimeError):
     """Sanitized failure raised before the durable Action can be enqueued."""
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedCustomerOptOutAction:
+    """Scope-bound encrypted Action material resolved before any DB lock."""
+
+    tenant_id: UUID
+    customer_reference_id: UUID
+    idempotency_key: str
+    payload_hash: bytes
+    payload_ciphertext: bytes = field(repr=False)
+    payload_key_ref: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.tenant_id, UUID) or not isinstance(
+            self.customer_reference_id, UUID
+        ):
+            raise ValueError("prepared customer STOP scope is invalid")
+        if not isinstance(self.idempotency_key, str) or not self.idempotency_key:
+            raise ValueError("prepared customer STOP idempotency material is invalid")
+        if not isinstance(self.payload_hash, bytes) or len(self.payload_hash) != 64:
+            raise ValueError("prepared customer STOP payload hash is invalid")
+        if not isinstance(self.payload_ciphertext, bytes) or not self.payload_ciphertext:
+            raise ValueError("prepared customer STOP ciphertext is invalid")
+        if (
+            not isinstance(self.payload_key_ref, str)
+            or not self.payload_key_ref.strip()
+            or len(self.payload_key_ref) > 512
+        ):
+            raise ValueError("prepared customer STOP key reference is invalid")
+
+
 class CustomerOptOutActionFactory:
     """Create one stable, customer-scoped OPT_OUT intent for Phase 3B dispatch."""
 
@@ -90,6 +120,42 @@ class CustomerOptOutActionFactory:
         digest = hmac.new(material.secret, scope, hashlib.sha256).hexdigest()
         return f"customer-opt-out:v{material.key_version}:{digest}"
 
+    def prepare_opt_out_action(
+        self,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+    ) -> PreparedCustomerOptOutAction:
+        """Resolve HMAC/KMS material before opening a database transaction."""
+        idempotency_key = self._idempotency_key(
+            tenant_id=tenant_id,
+            customer_reference_id=customer_reference_id,
+        )
+        try:
+            payload_ciphertext, payload_key_ref = self._payload_encryptor(
+                tenant_id,
+                self._CANONICAL_PAYLOAD,
+            )
+        except Exception:
+            raise CustomerOptOutActionError(
+                "customer STOP payload protection is unavailable"
+            ) from None
+        try:
+            return PreparedCustomerOptOutAction(
+                tenant_id=tenant_id,
+                customer_reference_id=customer_reference_id,
+                idempotency_key=idempotency_key,
+                payload_hash=hashlib.sha256(self._CANONICAL_PAYLOAD).hexdigest().encode(
+                    "ascii"
+                ),
+                payload_ciphertext=payload_ciphertext,
+                payload_key_ref=payload_key_ref,
+            )
+        except ValueError:
+            raise CustomerOptOutActionError(
+                "customer STOP payload protection returned invalid data"
+            ) from None
+
     def build_opt_out_action(
         self,
         *,
@@ -97,8 +163,9 @@ class CustomerOptOutActionFactory:
         context: CustomerSessionContext,
         conversation: Conversation,
         now: datetime,
+        prepared: PreparedCustomerOptOutAction,
     ) -> Action:
-        """Return an Action without committing or making any provider request."""
+        """Build an Action using prepared material; perform no external I/O."""
         if not session.in_transaction():
             raise CustomerOptOutActionError("customer STOP requires an active transaction")
         if now.tzinfo is None or now.utcoffset() is None:
@@ -109,6 +176,14 @@ class CustomerOptOutActionFactory:
             or conversation.shipment_id is None
         ):
             raise CustomerOptOutActionError("customer STOP conversation scope is invalid")
+        if (
+            not isinstance(prepared, PreparedCustomerOptOutAction)
+            or prepared.tenant_id != context.tenant_id
+            or prepared.customer_reference_id != context.customer_reference_id
+        ):
+            raise CustomerOptOutActionError(
+                "prepared customer STOP material does not match trusted identity"
+            )
 
         try:
             tenant_in_transaction = session.execute(
@@ -136,40 +211,16 @@ class CustomerOptOutActionFactory:
                 "customer STOP shipment does not match trusted identity"
             )
 
-        idempotency_key = self._idempotency_key(
-            tenant_id=context.tenant_id,
-            customer_reference_id=context.customer_reference_id,
-        )
-        try:
-            payload_ciphertext, payload_key_ref = self._payload_encryptor(
-                context.tenant_id,
-                self._CANONICAL_PAYLOAD,
-            )
-        except Exception:
-            raise CustomerOptOutActionError(
-                "customer STOP payload protection is unavailable"
-            ) from None
-        if (
-            not isinstance(payload_ciphertext, bytes)
-            or not payload_ciphertext
-            or not isinstance(payload_key_ref, str)
-            or not payload_key_ref.strip()
-            or len(payload_key_ref) > 512
-        ):
-            raise CustomerOptOutActionError(
-                "customer STOP payload protection returned invalid data"
-            )
-
         return Action(
             id=uuid4(),
             tenant_id=context.tenant_id,
             shipment_id=conversation.shipment_id,
             conversation_id=conversation.id,
             action_type=ActionType.OPT_OUT.value,
-            idempotency_key=idempotency_key,
-            payload_hash=hashlib.sha256(self._CANONICAL_PAYLOAD).hexdigest().encode("ascii"),
-            payload_ciphertext=payload_ciphertext,
-            payload_key_ref=payload_key_ref,
+            idempotency_key=prepared.idempotency_key,
+            payload_hash=prepared.payload_hash,
+            payload_ciphertext=prepared.payload_ciphertext,
+            payload_key_ref=prepared.payload_key_ref,
             authorization_evidence_redacted={
                 "confirmation_source": "CUSTOMER_WEB_CHAT_STOP",
                 "explicit_stop": True,

@@ -50,9 +50,21 @@ class _Session:
 class _KeyResolver:
     def __init__(self, secret: bytes = b"k" * 32) -> None:
         self.material = CustomerOptOutHmacKeyMaterial(key_version=3, secret=secret)
+        self.calls = 0
 
     def current_key(self) -> CustomerOptOutHmacKeyMaterial:
+        self.calls += 1
         return self.material
+
+
+class _Encryptor:
+    def __init__(self, result=(b"ciphertext", "kms://optout-v3")) -> None:
+        self.result = result
+        self.calls = 0
+
+    def __call__(self, _tenant, _plaintext):
+        self.calls += 1
+        return self.result
 
 
 def _context(*, tenant_id=None, customer_reference_id=None, conversation_id=None):
@@ -86,9 +98,9 @@ def _default_encryptor(_tenant, plaintext):
     return b"ciphertext", "kms://optout-v3"
 
 
-def _factory(*, encryptor=None) -> CustomerOptOutActionFactory:
+def _factory(*, encryptor=None, resolver=None) -> CustomerOptOutActionFactory:
     return CustomerOptOutActionFactory(
-        key_resolver=_KeyResolver(),
+        key_resolver=resolver or _KeyResolver(),
         payload_encryptor=encryptor or _default_encryptor,
     )
 
@@ -100,11 +112,17 @@ def test_factory_builds_customer_scoped_encrypted_opt_out_action() -> None:
         tenant_id=context.tenant_id,
         customer_reference_id=context.customer_reference_id,
     )
-    action = _factory().build_opt_out_action(
+    factory = _factory()
+    prepared = factory.prepare_opt_out_action(
+        tenant_id=context.tenant_id,
+        customer_reference_id=context.customer_reference_id,
+    )
+    action = factory.build_opt_out_action(
         session=session,
         context=context,
         conversation=conversation,
         now=NOW,
+        prepared=prepared,
     )
 
     assert action.action_type == ActionType.OPT_OUT.value
@@ -141,6 +159,10 @@ def test_factory_idempotency_key_is_stable_for_customer_across_sessions() -> Non
             customer_reference_id=customer_reference_id,
             conversation_id=conversation_id,
         )
+        prepared = factory.prepare_opt_out_action(
+            tenant_id=tenant_id,
+            customer_reference_id=customer_reference_id,
+        )
         action = factory.build_opt_out_action(
             session=_Session(
                 tenant_id=tenant_id,
@@ -149,6 +171,7 @@ def test_factory_idempotency_key_is_stable_for_customer_across_sessions() -> Non
             context=context,
             conversation=_conversation(context),
             now=NOW,
+            prepared=prepared,
         )
         keys.append(action.idempotency_key)
 
@@ -159,6 +182,10 @@ def test_factory_rejects_missing_transaction_or_wrong_tenant_context() -> None:
     context = _context()
     conversation = _conversation(context)
     factory = _factory()
+    prepared = factory.prepare_opt_out_action(
+        tenant_id=context.tenant_id,
+        customer_reference_id=context.customer_reference_id,
+    )
 
     with pytest.raises(CustomerOptOutActionError, match="active transaction"):
         factory.build_opt_out_action(
@@ -170,6 +197,7 @@ def test_factory_rejects_missing_transaction_or_wrong_tenant_context() -> None:
             context=context,
             conversation=conversation,
             now=NOW,
+            prepared=prepared,
         )
 
     wrong_tenant = _Session(
@@ -182,12 +210,17 @@ def test_factory_rejects_missing_transaction_or_wrong_tenant_context() -> None:
             context=context,
             conversation=conversation,
             now=NOW,
+            prepared=prepared,
         )
 
 
 def test_factory_rejects_shipment_outside_trusted_customer_reference() -> None:
     context = _context()
     factory = _factory()
+    prepared = factory.prepare_opt_out_action(
+        tenant_id=context.tenant_id,
+        customer_reference_id=context.customer_reference_id,
+    )
     with pytest.raises(CustomerOptOutActionError, match="does not match trusted identity"):
         factory.build_opt_out_action(
             session=_Session(
@@ -197,18 +230,69 @@ def test_factory_rejects_shipment_outside_trusted_customer_reference() -> None:
             context=context,
             conversation=_conversation(context),
             now=NOW,
+            prepared=prepared,
         )
 
 
 def test_factory_rejects_invalid_payload_encryption_output() -> None:
     context = _context()
+    encryptor = _Encryptor(result=(b"", " "))
+    factory = _factory(encryptor=encryptor)
     with pytest.raises(CustomerOptOutActionError, match="invalid data"):
-        _factory(encryptor=lambda _tenant, _payload: (b"", " ")).build_opt_out_action(
+        factory.prepare_opt_out_action(
+            tenant_id=context.tenant_id,
+            customer_reference_id=context.customer_reference_id,
+        )
+
+    assert encryptor.calls == 1
+
+def test_build_action_never_calls_hmac_resolver_or_payload_encryptor() -> None:
+    context = _context()
+    conversation = _conversation(context)
+    resolver = _KeyResolver()
+    encryptor = _Encryptor()
+    factory = _factory(encryptor=encryptor, resolver=resolver)
+
+    prepared = factory.prepare_opt_out_action(
+        tenant_id=context.tenant_id,
+        customer_reference_id=context.customer_reference_id,
+    )
+    assert resolver.calls == 1
+    assert encryptor.calls == 1
+
+    action = factory.build_opt_out_action(
+        session=_Session(
+            tenant_id=context.tenant_id,
+            customer_reference_id=context.customer_reference_id,
+        ),
+        context=context,
+        conversation=conversation,
+        now=NOW,
+        prepared=prepared,
+    )
+
+    assert action.idempotency_key == prepared.idempotency_key
+    assert action.payload_ciphertext == prepared.payload_ciphertext
+    assert resolver.calls == 1
+    assert encryptor.calls == 1
+
+
+def test_build_action_rejects_prepared_material_for_another_customer() -> None:
+    context = _context()
+    conversation = _conversation(context)
+    prepared = _factory().prepare_opt_out_action(
+        tenant_id=context.tenant_id,
+        customer_reference_id=uuid4(),
+    )
+
+    with pytest.raises(CustomerOptOutActionError, match="does not match trusted identity"):
+        _factory().build_opt_out_action(
             session=_Session(
                 tenant_id=context.tenant_id,
                 customer_reference_id=context.customer_reference_id,
             ),
             context=context,
-            conversation=_conversation(context),
+            conversation=conversation,
             now=NOW,
+            prepared=prepared,
         )
