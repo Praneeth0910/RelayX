@@ -22,6 +22,7 @@
   "expected": {
     "http_status": 200,
     "normalized_status": "FAILED",
+    "messaging_state": "FAILED_TERMINAL",
     "reconciliation_flag": "RECONCILIATION_REQUIRED",
     "state_mutated": false,
     "audit_outcome": "CONFLICTING_TERMINAL_RECONCILIATION_REQUIRED"

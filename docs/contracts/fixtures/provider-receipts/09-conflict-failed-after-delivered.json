@@ -23,6 +23,7 @@
   "expected": {
     "http_status": 200,
     "normalized_status": "DELIVERED",
+    "messaging_state": "DELIVERED",
     "reconciliation_flag": "RECONCILIATION_REQUIRED",
     "state_mutated": false,
     "audit_outcome": "CONFLICTING_TERMINAL_RECONCILIATION_REQUIRED"
