@@ -1,3 +1,5 @@
+> **HISTORICAL EXECUTION RECORD — SUPERSEDED FOR ACTIVE PLANNING (2026-12-25):** Phase 5 final acceptance was completed and merged through PR #106 at `2404a060e3dce25479074a6879e5f8a9983d0c3c`. The Master Implementation Plan is now the active planning authority: [docs/execution/master-implementation-plan.md](master-implementation-plan.md). Current main at the M0 refresh is `abf46ce1cc33267a7544b56d90656db59fa19d75`. The in-progress Step 1/2/3 statuses and pre-merge branches below are retained as historical evidence only; do not use them for new assignments. M3 and later work must follow the accepted MIP and start from fresh current-main SHAs. Production/customer/TMS/LLM activation restrictions remain in force.
+
 # ORCHER — RelayX Phase 5 acceptance-closure execution record
 
 **Last refreshed:** 2026-12-25 UTC
