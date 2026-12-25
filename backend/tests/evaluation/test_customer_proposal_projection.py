@@ -3,7 +3,6 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import pydantic
 import pytest
 
 from app.domain.conversation import SupportedLanguage, TextScript
@@ -26,7 +25,7 @@ def test_pending_proposal_projection_is_opaque_and_pii_minimal() -> None:
 
 @pytest.mark.parametrize("status", ["CONFIRMED", "EXPIRED", "CANCELLED", "SUPERSEDED"])
 def test_non_pending_states_are_not_projected_as_confirmable_proposals(status: str) -> None:
-    with pytest.raises(pydantic.ValidationError):
+    with pytest.raises(ValueError):
         CustomerPendingProposal(
             proposal_id=uuid4(),
             status=status,
@@ -35,7 +34,7 @@ def test_non_pending_states_are_not_projected_as_confirmable_proposals(status: s
 
 
 def test_pending_proposal_requires_timezone_aware_expiry() -> None:
-    with pytest.raises(pydantic.ValidationError, match="timezone-aware"):
+    with pytest.raises(ValueError, match="timezone-aware"):
         CustomerPendingProposal(
             proposal_id=uuid4(),
             status="PENDING",
