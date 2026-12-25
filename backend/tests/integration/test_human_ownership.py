@@ -25,6 +25,8 @@ from app.db.models import (
     Conversation,
     ConversationOutcome,
     CustomerAccessGrant,
+    CustomerMessageIdempotency,
+    CustomerReference,
     CustomerSession,
     HumanIntervention,
     Message,
@@ -68,6 +70,7 @@ class OwnershipScenario:
     shipment_id: UUID
     ndr_event_id: UUID
     conversation_id: UUID
+    customer_reference_id: UUID
 
 
 @pytest.fixture(scope="module")
@@ -109,7 +112,8 @@ def _seed_scenario(
     owner_id: str | None = None,
     active_intervention: bool = False,
 ) -> OwnershipScenario:
-    tenant_id, brand_id, shipment_id, ndr_event_id, conversation_id = (
+    tenant_id, brand_id, shipment_id, ndr_event_id, conversation_id, customer_reference_id = (
+        uuid4(),
         uuid4(),
         uuid4(),
         uuid4(),
@@ -141,10 +145,20 @@ def _seed_scenario(
             )
             session.flush()
             session.add(
+                CustomerReference(
+                    id=customer_reference_id,
+                    tenant_id=tenant_id,
+                    identity_hmac=uuid4().bytes * 4,
+                    encrypted_contact_ref=None,
+                )
+            )
+            session.flush()
+            session.add(
                 Shipment(
                     id=shipment_id,
                     tenant_id=tenant_id,
                     brand_id=brand_id,
+                    customer_reference_id=customer_reference_id,
                     awb_ciphertext=b"encrypted-awb-human-ownership-fixture",
                     awb_lookup_hmac=uuid4().bytes * 2,
                     tms_status="NDR",
@@ -197,6 +211,7 @@ def _seed_scenario(
         shipment_id=shipment_id,
         ndr_event_id=ndr_event_id,
         conversation_id=conversation_id,
+        customer_reference_id=customer_reference_id,
     )
 
 
