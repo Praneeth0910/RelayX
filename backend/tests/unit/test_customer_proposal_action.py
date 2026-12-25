@@ -13,7 +13,6 @@ from app.services.actions.customer_proposal import (
     CustomerProposalHmacKeyMaterial,
 )
 
-
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 PROPOSAL_PAYLOAD = {"date": "2026-12-27", "slot": "afternoon"}
 
