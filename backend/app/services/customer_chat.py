@@ -105,10 +105,10 @@ class VersionedCustomerMessageKeyDigester:
     """Domain-separated HMAC-SHA256 digester for customer-message request keys.
 
     Scope intentionally excludes session_id so a retry after session refresh or
-    re-exchange keeps the same digest. The selected key version must remain
-    stable for the complete 24-hour idempotency retention window; rotate only
-    after that window has elapsed unless the persistence adapter is extended
-    to search retained historical key versions.
+    re-exchange keeps the same digest. New records use the current key version;
+    historical candidates let persistence replay records written under retained
+    versions. Keep old HMAC versions available until every idempotency record
+    written with them has expired (24 hours for message/render/confirmation keys).
     """
 
     _DOMAIN = "relayx.customer-message-idempotency.v1"
