@@ -14,7 +14,6 @@ from app.services.actions.customer_opt_out import (
 )
 from app.services.customer_chat import CustomerSessionContext
 
-
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
 
@@ -83,10 +82,14 @@ def _conversation(context: CustomerSessionContext) -> Conversation:
     )
 
 
+def _default_encryptor(_tenant, plaintext):
+    return b"ciphertext", "kms://optout-v3"
+
+
 def _factory(*, encryptor=None) -> CustomerOptOutActionFactory:
     return CustomerOptOutActionFactory(
         key_resolver=_KeyResolver(),
-        payload_encryptor=encryptor or (lambda _tenant, plaintext: (b"ciphertext", "kms://optout-v3")),
+        payload_encryptor=encryptor or _default_encryptor,
     )
 
 
@@ -117,9 +120,9 @@ def test_factory_builds_customer_scoped_encrypted_opt_out_action() -> None:
     assert action.confirmed_at == NOW
     assert action.policy_version == "customer-chat-stop-v1"
     assert action.authorization_evidence_redacted == {
-        "event_type": "CUSTOMER_STOP_CONFIRMED",
-        "evidence_source": "CUSTOMER_WEB_CHAT_STOP",
-        "reason_code": "CUSTOMER_STOP",
+        "confirmation_source": "CUSTOMER_WEB_CHAT_STOP",
+        "explicit_stop": True,
+        "policy_version": "customer-chat-stop-v1",
     }
     assert str(context.customer_reference_id) not in action.idempotency_key
     assert action.idempotency_key.startswith("customer-opt-out:v3:")

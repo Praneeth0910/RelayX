@@ -132,7 +132,9 @@ class CustomerOptOutActionFactory:
         except Exception:
             raise CustomerOptOutActionError("customer STOP shipment scope is unavailable") from None
         if shipment_customer_reference_id != context.customer_reference_id:
-            raise CustomerOptOutActionError("customer STOP shipment does not match trusted identity")
+            raise CustomerOptOutActionError(
+                "customer STOP shipment does not match trusted identity"
+            )
 
         idempotency_key = self._idempotency_key(
             tenant_id=context.tenant_id,
@@ -144,7 +146,9 @@ class CustomerOptOutActionFactory:
                 self._CANONICAL_PAYLOAD,
             )
         except Exception:
-            raise CustomerOptOutActionError("customer STOP payload protection is unavailable") from None
+            raise CustomerOptOutActionError(
+                "customer STOP payload protection is unavailable"
+            ) from None
         if (
             not isinstance(payload_ciphertext, bytes)
             or not payload_ciphertext
@@ -152,7 +156,9 @@ class CustomerOptOutActionFactory:
             or not payload_key_ref.strip()
             or len(payload_key_ref) > 512
         ):
-            raise CustomerOptOutActionError("customer STOP payload protection returned invalid data")
+            raise CustomerOptOutActionError(
+                "customer STOP payload protection returned invalid data"
+            )
 
         return Action(
             id=uuid4(),
@@ -165,9 +171,9 @@ class CustomerOptOutActionFactory:
             payload_ciphertext=payload_ciphertext,
             payload_key_ref=payload_key_ref,
             authorization_evidence_redacted={
-                "event_type": "CUSTOMER_STOP_CONFIRMED",
-                "evidence_source": "CUSTOMER_WEB_CHAT_STOP",
-                "reason_code": "CUSTOMER_STOP",
+                "confirmation_source": "CUSTOMER_WEB_CHAT_STOP",
+                "explicit_stop": True,
+                "policy_version": self._POLICY_VERSION,
             },
             authorized_by="CUSTOMER_EXPLICIT_STOP",
             authorized_at=now,
