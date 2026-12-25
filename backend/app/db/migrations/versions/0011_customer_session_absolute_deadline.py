@@ -6,8 +6,8 @@ Revises: 0010_customer_message_render_ack_guard
 
 from alembic import op
 
-revision = "0011_customer_session_absolute_deadline"
-down_revision = "0010_customer_message_render_ack_guard"
+revision = "0011_session_abs_deadline"
+down_revision = "0010_message_render_ack"
 branch_labels = None
 depends_on = None
 
