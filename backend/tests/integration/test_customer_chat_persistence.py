@@ -410,11 +410,12 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     )
     idempotency_key = f"customer-confirmation-key-{uuid4()}"
 
+    confirmation_request_id = f"confirm-{uuid4()}"
     confirmed = scenario.runtime.chat_service.confirm_proposal(
         context=scenario.context,
         proposal_id=proposal_id,
         idempotency_key=idempotency_key,
-        request_id=f"confirm-{uuid4()}",
+        request_id=confirmation_request_id,
         now=scenario.now,
     )
     replay = scenario.runtime.chat_service.confirm_proposal(
@@ -427,7 +428,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     assert confirmed.status == "CONFIRMED"
     assert confirmed.replayed is False
     assert replay.replayed is True
-    assert replay.action_id == confirmed.action_id
+    assert replay.request_id == confirmation_request_id
 
     with pytest.raises(CustomerChatRequestError) as conflict:
         scenario.runtime.chat_service.confirm_proposal(
