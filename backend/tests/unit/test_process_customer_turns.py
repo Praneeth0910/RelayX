@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from app.db.customer_chat_persistence import CustomerTurnCompletion, CustomerTurnWorkClaim
+from app.domain.customer_chat_contracts import CustomerTurnCompletion, CustomerTurnWorkClaim
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
 from app.integrations.llm.prompt_assets import PROMPT_VERSION
