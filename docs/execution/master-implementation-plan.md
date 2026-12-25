@@ -306,7 +306,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 1. Record the historical Phase 5 baseline (PR #106 merge 2404a060e3dce25479074a6879e5f8a9983d0c3c), PR #105 monitor merge (ea758c316df56672850789fd9c98054be3205982), PR #107 MIP acceptance (dcaa135028851c10535ea379f667a1e41fdd11dd), PR #108 status sync (abf46ce1cc33267a7544b56d90656db59fa19d75), and current main as verified before each new assignment.
 2. Replace stale “current phase” claims in README and execution entrypoints with the actual Phase 5 merged state and the new master plan.
-3. Update docs/execution/current-status.md with current main SHA, merged PRs #105–#108, exact tested heads and required-gate results, current open PRs, current blockers, branch-protection state and refresh timestamp.
+3. Update docs/execution/current-status.md with current main SHA, merged PRs #105–#109, exact tested heads and required-gate results, current open PRs, current blockers, branch-protection state and refresh timestamp.
 4. Mark obsolete checkpoints in docs/execution/phase-wise-execution-plan.md and phase5-acceptance-closure.md as historical/superseded. Do not delete useful evidence.
 5. Refresh docs/execution/benchmarks.md. Separate correctness-test counts from product performance, sandbox behavior, model metrics and business results. Keep any unmeasured metric explicitly NOT MEASURED.
 6. Update AGENTS.md and README so all agents are required to read this master plan before taking a new implementation task.
@@ -329,7 +329,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - No current entrypoint describes Phase 5 as unmerged or Phase 3B as the current phase.
 - All historical snapshots are clearly labelled historical.
-- PRs #105–#108 and current main are accurately recorded.
+- PRs #105–#109 and current main are accurately recorded.
 - Main branch protection is configured by the owner and verified to require PR review, the aggregate required gate and restricted direct/force pushes.
 - Every active agent can identify the same baseline, next milestone and source-of-truth document.
 
