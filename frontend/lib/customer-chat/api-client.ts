@@ -13,6 +13,12 @@ export interface ExchangeCustomerSessionResponse {
   conversation_id: string;
   expires_at: string;
   request_id: string;
+  mock_only?: boolean;
+}
+
+export interface SubmitCustomerMessageOptions {
+  idempotencyKey: string;
+  csrfToken: string;
 }
 
 export class CustomerApiError extends Error {
@@ -60,7 +66,7 @@ async function parseErrorResponse(response: Response): Promise<CustomerApiError>
       });
     }
   } catch {
-    // Intentionally ignore JSON parse failures and fall back to status-based error.
+    // Fall through to a status-based error when the response is not a valid envelope.
   }
 
   return new CustomerApiError({
@@ -80,9 +86,7 @@ export class CustomerApiClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  /**
-   * Exchanges a one-time customer link token for an HttpOnly session cookie (OD-1).
-   */
+  /** Exchange a one-time link for a session cookie; the token is never stored in browser storage. */
   async exchangeSession(
     payload: ExchangeCustomerSessionRequest,
   ): Promise<ExchangeCustomerSessionResponse> {
@@ -92,26 +96,43 @@ export class CustomerApiClient {
     });
   }
 
-  async getConversation(conversationId: string): Promise<CustomerConversationResponse> {
-    const encodedId = encodeURIComponent(conversationId);
-    return this.request<CustomerConversationResponse>(
-      `/api/v1/customer/conversations/${encodedId}`,
-      { method: "GET" },
-    );
+  /** Read the conversation bound to the HttpOnly customer session, never a client-selected ID. */
+  async getConversation(): Promise<CustomerConversationResponse> {
+    return this.request<CustomerConversationResponse>("/api/v1/customer/conversation", {
+      method: "GET",
+    });
   }
 
+  /** Submit to the session-bound conversation with the owner-approved idempotency and CSRF headers. */
   async submitMessage(
-    conversationId: string,
     payload: SubmitCustomerMessageRequest,
+    options: SubmitCustomerMessageOptions,
   ): Promise<SubmitCustomerMessageResponse> {
-    const encodedId = encodeURIComponent(conversationId);
-    return this.request<SubmitCustomerMessageResponse>(
-      `/api/v1/customer/conversations/${encodedId}/messages`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
+    if (!options.idempotencyKey.trim()) {
+      throw new CustomerApiError({
+        code: "IDEMPOTENCY_KEY_REQUIRED",
+        message: "An idempotency key is required.",
+        status: 400,
+        retryable: false,
+      });
+    }
+    if (!options.csrfToken.trim()) {
+      throw new CustomerApiError({
+        code: "CSRF_TOKEN_REQUIRED",
+        message: "A CSRF token is required for customer message submission.",
+        status: 400,
+        retryable: false,
+      });
+    }
+
+    return this.request<SubmitCustomerMessageResponse>("/api/v1/customer/conversation/messages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      headers: {
+        "Idempotency-Key": options.idempotencyKey,
+        "X-CSRF-Token": options.csrfToken,
       },
-    );
+    });
   }
 
   private async request<T>(path: string, init: RequestInit): Promise<T> {
