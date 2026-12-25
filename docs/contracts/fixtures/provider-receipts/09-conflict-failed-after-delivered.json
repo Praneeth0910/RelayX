@@ -1,0 +1,30 @@
+{
+  "fixture_id": "09-conflict-failed-after-delivered",
+  "description": "Conflicting terminal FAILED event arriving after DELIVERED; preserves DELIVERED and routes to RECONCILIATION_REQUIRED + audit log",
+  "current_state": "DELIVERED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:02:00Z",
+      "X-RelayX-Provider-Signature": "t=1798174920,v1=synthetic_valid_hmac_sig_09",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_account_id": "acct_syn_001",
+      "provider_event_id": "evt_syn_0009",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "failed",
+      "failure_code": "131026",
+      "occurred_at": "2026-12-25T05:02:00Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "DELIVERED",
+    "reconciliation_flag": "RECONCILIATION_REQUIRED",
+    "state_mutated": false,
+    "audit_outcome": "CONFLICTING_TERMINAL_RECONCILIATION_REQUIRED"
+  }
+}

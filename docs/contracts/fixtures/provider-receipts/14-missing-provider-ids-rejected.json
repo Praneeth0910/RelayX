@@ -1,0 +1,26 @@
+{
+  "fixture_id": "14-missing-provider-ids-rejected",
+  "description": "Signed callback missing required provider_event_id or provider_message_id is rejected with 400 and quarantined",
+  "current_state": null,
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:03:00Z",
+      "X-RelayX-Provider-Signature": "t=1798174980,v1=synthetic_valid_hmac_sig_14",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_account_id": "acct_syn_001",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:03:00Z"
+    }
+  },
+  "expected": {
+    "http_status": 400,
+    "normalized_status": null,
+    "state_mutated": false,
+    "audit_outcome": "REJECTED_MISSING_CORRELATION_IDS"
+  }
+}

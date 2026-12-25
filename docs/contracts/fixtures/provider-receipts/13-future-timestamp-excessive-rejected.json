@@ -1,0 +1,29 @@
+{
+  "fixture_id": "13-future-timestamp-excessive-rejected",
+  "description": "Future timestamp exceeding +60s clock-skew tolerance (+120s) is rejected",
+  "server_now": "2026-12-25T05:02:30Z",
+  "current_state": "PROVIDER_ACCEPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:04:30Z",
+      "X-RelayX-Provider-Signature": "t=1798175070,v1=synthetic_valid_hmac_sig_13",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_account_id": "acct_syn_001",
+      "provider_event_id": "evt_syn_0013",
+      "provider_message_id": "wamid.syn.0013",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:04:30Z"
+    }
+  },
+  "expected": {
+    "http_status": 401,
+    "normalized_status": "PROVIDER_ACCEPTED",
+    "state_mutated": false,
+    "audit_outcome": "REJECTED_EXCESSIVE_FUTURE_TIMESTAMP"
+  }
+}

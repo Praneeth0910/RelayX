@@ -1,0 +1,29 @@
+{
+  "fixture_id": "10-conflict-delivered-after-failed",
+  "description": "Conflicting terminal DELIVERED event arriving after FAILED; preserves FAILED and routes to RECONCILIATION_REQUIRED + audit log",
+  "current_state": "FAILED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:02:10Z",
+      "X-RelayX-Provider-Signature": "t=1798174930,v1=synthetic_valid_hmac_sig_10",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_sms",
+      "provider_account_id": "acct_syn_002",
+      "provider_event_id": "evt_syn_0010",
+      "provider_message_id": "sms.syn.0010",
+      "channel": "sms",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:02:10Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "FAILED",
+    "reconciliation_flag": "RECONCILIATION_REQUIRED",
+    "state_mutated": false,
+    "audit_outcome": "CONFLICTING_TERMINAL_RECONCILIATION_REQUIRED"
+  }
+}

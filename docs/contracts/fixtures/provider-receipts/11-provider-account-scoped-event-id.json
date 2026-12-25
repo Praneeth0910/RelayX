@@ -1,0 +1,33 @@
+{
+  "fixture_id": "11-provider-account-scoped-event-id",
+  "description": "Same provider_event_id evt_syn_shared_01 across two different provider_account_id values must NOT collide as duplicates",
+  "current_state": "PROVIDER_ACCEPTED",
+  "prior_processed_event": {
+    "provider": "synthetic_whatsapp",
+    "provider_account_id": "acct_syn_001",
+    "provider_event_id": "evt_syn_shared_01"
+  },
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:02:20Z",
+      "X-RelayX-Provider-Signature": "t=1798174940,v1=synthetic_valid_hmac_sig_11",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_account_id": "acct_syn_002",
+      "provider_event_id": "evt_syn_shared_01",
+      "provider_message_id": "wamid.syn.0011",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:02:20Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "DELIVERED",
+    "state_mutated": true,
+    "audit_outcome": "APPLIED"
+  }
+}
