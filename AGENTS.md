@@ -2,7 +2,7 @@
 
 This repository is the single source of truth for the RelayX multi-agent engineering team.
 
-Before changing code, read:
+Before changing code, read the role-specific prompt under `.cursor/agents/<role>.md` (IDENTITY, MESSAGING, RECEIPTS, INSIGHTS or PHASE4-COORD when applicable), then read:
 - [Agent Coordination Agreement](docs/execution/agent-coordination.md)
 - [Master Engineering Prompt](docs/execution/agent-master-prompt.md)
 - [Current Execution Status](docs/execution/current-status.md)
@@ -76,13 +76,13 @@ When in doubt, stop, report the precise blocker in the workstream issue, and wai
 
 Current accepted main: `8893364e10cb489adfbc7ffc7b15ee052debe0e8`.
 
-- **FORGE:** PR #68 is complete. Conduct read-only API/service reviews of contracts #81–#84; do not infer new route, messaging or worker implementation.
+- **FORGE:** PR #68 is complete. Conduct read-only API/service reviews in merged PR threads #72–#75; do not infer new route, messaging or worker implementation.
 - **PIXEL:** M1 PR #53 is accepted. M2 synthetic-only operator detail workspace is authorized in `frontend/**`; merge current main into the stale branch normally (18 commits behind, zero ahead), then implement. `frontend/package-lock.json` already exists on main; use Node 22.16.0 + npm 11.21.3.
-- **SENTINEL:** PR #69 RLS matrix and PR #40 operator verifier are accepted. Conduct read-only schema/platform/security reviews of #81–#84; no new migrations or platform code until separately authorized.
-- **IDENTITY:** PR #72 contract is merged but PROPOSED; owner-decision and threat-model review in #81.
-- **MESSAGING:** PR #73 contract is merged but PROPOSED; message idempotency/consent review in #82.
-- **RECEIPTS:** PR #74 contract and eight synthetic fixtures are merged but PROPOSED; evidence/fixture review in #83.
-- **INSIGHTS:** PR #75 contract is merged but PROPOSED; source/denominator review in #84.
-- **PHASE4-COORD:** maintain dependency graph, collect blocker/complaint reports and prepare canonical docs update in #85. No production implementation, acceptance or merge authority.
+- **SENTINEL:** PR #69 RLS matrix and PR #40 operator verifier are accepted. Conduct read-only schema/platform/security reviews in merged PR threads #72–#75; no new migrations or platform code until separately authorized.
+- **IDENTITY:** PR #72 contract is merged but PROPOSED; resolve routed reviews and prepare the owner decision packet in the PR #72 discussion.
+- **MESSAGING:** PR #73 contract is merged but PROPOSED; resolve idempotency/consent/outbox reviews in the PR #73 discussion.
+- **RECEIPTS:** PR #74 contract and eight synthetic fixtures are merged but PROPOSED; resolve evidence/fixture review in the PR #74 discussion.
+- **INSIGHTS:** PR #75 contract is merged but PROPOSED; resolve source/denominator review in the PR #75 discussion.
+- **PHASE4-COORD:** maintain the dependency graph, collect blocker/complaint reports and prepare the review/decision register in #80. No production implementation, acceptance or merge authority.
 
 No document merge alone changes an agent's implementation ownership or authorizes external side effects.
