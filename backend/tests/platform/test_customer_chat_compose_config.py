@@ -17,7 +17,7 @@ CUSTOMER_KEY_NAMES = (
 
 def _service_section(compose: str, name: str, next_name: str) -> str:
     marker = f"\\n  {name}:\\n"
-    end_marker = f"\\n  {next_name}:\\n"
+    end_marker = "\\nvolumes:\\n" if next_name == "volumes" else f"\\n  {next_name}:\\n"
     return compose.split(marker, 1)[1].split(end_marker, 1)[0]
 
 
