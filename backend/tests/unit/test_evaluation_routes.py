@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
+import httpx
+
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
@@ -17,7 +19,6 @@ from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteClient
 from app.main import create_app
 from app.services.actions.write_controls import WriteControlSnapshot
-import httpx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
