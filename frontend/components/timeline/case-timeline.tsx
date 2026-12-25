@@ -246,7 +246,7 @@ export function CaseTimeline(props: Readonly<CaseTimelineProps>) {
         </>
       )}
       <p className="case-timeline__audit-note">
-        Audit-only entries are available only to operators with <code>audit:read</code>.
+        Audit-only entries are available only to audit-authorized operators.
         {preview
           ? " This local preview hides them."
           : " The connected service filters them for the authenticated operator."}
