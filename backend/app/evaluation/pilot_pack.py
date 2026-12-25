@@ -8,6 +8,7 @@ contact details, AWBs, or prediction field values.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import zipfile
@@ -16,6 +17,15 @@ from pathlib import Path
 from typing import Any
 
 MEMBERS = {"ndr": "ndr_events.jsonl", "conversations": "sample_conversations.jsonl"}
+REASON_CODES = frozenset(
+    {
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    }
+)
 ACTIONS = frozenset(
     {
         "reattempt",
@@ -97,9 +107,44 @@ def _distribution(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def _source_provenance(archive_path: Path) -> dict[str, Any]:
+    """Return only bounded provenance facts; never copy README content into reports."""
+    try:
+        archive_bytes = archive_path.read_bytes()
+        with zipfile.ZipFile(archive_path) as archive:
+            names = set(archive.namelist())
+            readme = archive.read("README.md").decode("utf-8", errors="replace") if "README.md" in names else ""
+    except (OSError, zipfile.BadZipFile, KeyError):
+        raise PilotPackError("Could not inspect source-pack provenance") from None
+
+    normalized = " ".join(readme.casefold().split())
+    explicitly_synthetic = bool(
+        __import__("re").search(r"\\bsynthetic (?:customer )?conversations\\b", normalized)
+    )
+    return {
+        "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
+        "archive_size_bytes": len(archive_bytes),
+        "readme_present": bool(readme),
+        "readme_describes_sandbox_seeded_ndr_events": (
+            "2,000 ndr events as the tms sandbox seeds them" in normalized
+        ),
+        "readme_describes_sample_conversations_with_gold_outcomes": (
+            "300 customer conversations" in normalized and "gold outcome" in normalized
+        ),
+        "readme_explicitly_labels_conversations_synthetic": explicitly_synthetic,
+        "conversation_provenance": (
+            "explicitly_labelled_synthetic"
+            if explicitly_synthetic
+            else "sample_conversations_not_explicitly_labelled_synthetic"
+        ),
+    }
+
+
 def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
     """Validate the ZIP and emit a PII-safe aggregate data profile."""
-    ndr, conversations = _load(Path(archive_path))
+    source_path = Path(archive_path)
+    ndr, conversations = _load(source_path)
+    provenance = _source_provenance(source_path)
     _unique(ndr, "ndr_id", "NDR")
     _unique(ndr, "awb", "NDR")
     _unique(conversations, "conversation_id", "conversation")
@@ -144,8 +189,16 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
     preferred_languages = [
         {"preferred_language": (row.get("customer") or {}).get("preferred_language")} for row in ndr
     ]
+    conversation_reason_counts = _distribution(conversations, "reason_code")
+    unsupported_reason_codes = {
+        key: value
+        for key, value in conversation_reason_counts.items()
+        if key not in REASON_CODES
+    }
+    turn_counts = [len(row["customer_turns"]) for row in conversations]
     return {
         "pack": "Dellivery NDR rescue pilot pack v1.1",
+        "source": provenance,
         "ndr": {
             "records": len(ndr),
             "unique_ndr_ids": len({row["ndr_id"] for row in ndr}),
@@ -159,7 +212,16 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
         "conversations": {
             "records": len(conversations),
             "languages": _distribution(conversations, "language"),
-            "reason_codes": _distribution(conversations, "reason_code"),
+            "reason_codes": conversation_reason_counts,
+            "canonical_reason_codes": {
+                reason: conversation_reason_counts.get(reason, 0)
+                for reason in sorted(REASON_CODES)
+            },
+            "unsupported_reason_codes": unsupported_reason_codes,
+            "total_customer_turns": sum(turn_counts),
+            "turn_count_distribution": _distribution(
+                [{"turn_count": count} for count in turn_counts], "turn_count"
+            ),
             "gold_actions": _distribution(
                 [{"action": row["gold"]["action"]} for row in conversations], "action"
             ),
@@ -170,7 +232,8 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             "raw_records_in_report": False,
             "customer_turns_in_report": False,
             "addresses_or_contact_details_in_report": False,
-            "case_level_output_uses_conversation_ids_only": True,
+            "source_identifiers_in_report": False,
+            "case_level_failures_use_sequential_case_numbers": True,
         },
     }
 
@@ -203,7 +266,7 @@ def evaluate_predictions(
     failures_out = []
     action_correct = field_correct = field_total = 0
 
-    for case_id, row in gold_by_id.items():
+    for case_number, (case_id, row) in enumerate(gold_by_id.items(), start=1):
         gold = row["gold"]
         action = gold["action"]
         pred = predicted_by_id.get(case_id)
@@ -212,7 +275,8 @@ def evaluate_predictions(
             pred_action, pred_fields, checks = "__missing__", {}, {}
             failures.append("missing_prediction")
         else:
-            pred_action = str(pred.get("action"))
+            raw_action = pred.get("action")
+            pred_action = raw_action if isinstance(raw_action, str) and raw_action in ACTIONS else "__unsupported__"
             pred_fields = pred.get("fields") or {}
             checks = pred.get("safety") or {}
             if not isinstance(pred_fields, dict) or not isinstance(checks, dict):
@@ -273,7 +337,7 @@ def evaluate_predictions(
         if failures:
             failures_out.append(
                 {
-                    "conversation_id": case_id,
+                    "case_number": case_number,
                     "gold_action": action,
                     "predicted_action": pred_action,
                     "failure_codes": sorted(set(failures)),
@@ -324,6 +388,7 @@ def evaluate_predictions(
             "customer_turns_in_report": False,
             "predicted_field_values_in_report": False,
             "addresses_or_contact_details_in_report": False,
+            "source_conversation_identifiers_in_report": False,
         },
     }
 
