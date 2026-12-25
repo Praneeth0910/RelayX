@@ -863,6 +863,40 @@ def test_customer_action_insert_requires_matching_hmac_and_payload_key_versions(
             db.flush()
         db.rollback()
 
+    valid_action_id = uuid4()
+    valid_action = Action(
+        id=valid_action_id,
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type="REATTEMPT",
+        idempotency_key=f"customer-proposal:v1:{uuid4().hex}",
+        idempotency_key_version=1,
+        payload_hash=b"v" * 64,
+        payload_ciphertext=b"test-only-ciphertext",
+        payload_key_ref="test-only:key-reference:v1",
+        payload_key_version=1,
+        authorization_evidence_redacted={"explicit_confirmation": True},
+        authorized_by="CUSTOMER_EXPLICIT_CONFIRMATION",
+        authorized_at=scenario.now,
+        policy_version="customer-chat-reattempt-v1",
+        status="PENDING",
+        confirmed_at=scenario.now,
+    )
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(valid_action)
+
+    with Session(postgres_engine) as db:
+        db.begin()
+        set_tenant_context(db, scenario.tenant_id)
+        stored_action = db.get(Action, valid_action_id)
+        assert stored_action is not None
+        stored_action.payload_key_version = 2
+        with pytest.raises(IntegrityError):
+            db.flush()
+        db.rollback()
+
 
 def test_render_ack_is_linked_to_message_and_replays_across_hmac_rotation(
     postgres_engine: Engine,
