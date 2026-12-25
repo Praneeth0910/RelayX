@@ -143,9 +143,7 @@ class CustomerOptOutActionFactory:
                 tenant_id=tenant_id,
                 customer_reference_id=customer_reference_id,
                 idempotency_key=idempotency_key,
-                payload_hash=hashlib.sha256(self._CANONICAL_PAYLOAD).hexdigest().encode(
-                    "ascii"
-                ),
+                payload_hash=hashlib.sha256(self._CANONICAL_PAYLOAD).hexdigest().encode("ascii"),
                 payload_ciphertext=payload_ciphertext,
                 payload_key_ref=payload_key_ref,
             )

@@ -1910,7 +1910,7 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 message.available_at = available_at + timedelta(seconds=1)
                 session.flush()
 
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError) as exc_info:
         with Session(postgres_engine, expire_on_commit=False) as session:
             with session.begin():
                 set_tenant_context(session, scenario.tenant_id)
@@ -1918,6 +1918,9 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 assert message is not None
                 message.displayed_at = displayed_at + timedelta(seconds=1)
                 session.flush()
+
+    assert getattr(exc_info.value.orig, "sqlstate", None) == "55000"
+    assert "displayed_at is immutable once recorded" in str(exc_info.value.orig)
 
 
 @pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME", "SUPPRESSED"])
