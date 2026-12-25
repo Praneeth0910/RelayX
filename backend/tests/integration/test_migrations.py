@@ -151,7 +151,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0009_customer_render_ack_idempotency"
+    assert revision == "0010_customer_message_render_ack_guard"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -514,3 +514,34 @@ def test_customer_maintenance_role_is_least_privileged_and_not_assumable(
     assert app_can_assume is False
     assert app_can_access_bootstrap_index is False
     assert app_can_execute_purge is False
+
+
+def test_message_lifecycle_trigger_requires_ack_and_guards_initial_insert(
+    engine: Engine,
+) -> None:
+    with engine.connect() as connection:
+        trigger_type = connection.scalar(
+            text(
+                """
+                SELECT tgtype
+                FROM pg_trigger
+                WHERE tgname = 'relayx_message_display_lifecycle_guard'
+                  AND NOT tgisinternal
+                """
+            )
+        )
+        function_definition = connection.scalar(
+            text(
+                """
+                SELECT pg_get_functiondef('public.relayx_guard_message_display_lifecycle()'::regprocedure)
+                """
+            )
+        )
+    assert trigger_type is not None
+    # BEFORE (2), ROW (1), INSERT (4), UPDATE (16).
+    assert trigger_type & 2
+    assert trigger_type & 1
+    assert trigger_type & 4
+    assert trigger_type & 16
+    assert "customer_render_ack_idempotency" in function_definition
+    assert "persisted authenticated render acknowledgement" in function_definition
