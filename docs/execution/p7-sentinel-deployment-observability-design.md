@@ -1,10 +1,10 @@
 
 # SENTINEL P7 — Deployment and Observability Boundary Design
 
-**Status:** DESIGN PROPOSAL ONLY — not implementation authorization  
-**Owner:** SENTINEL (platform/deployment/secret boundary/observability)  
-**Related work:** FORGE P7 worker runtime contract, [Issue #27 comment #8045105069](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8045105069)  
-**Design base:** `main` at `2146d0711aea6832bef9630c25623799692b8974`  
+**Status:** DESIGN PROPOSAL ONLY — not implementation authorization
+**Owner:** SENTINEL (platform/deployment/secret boundary/observability)
+**Related work:** FORGE P7 worker runtime contract, [Issue #27 comment #8045105069](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8045105069)
+**Design base:** `main` at `2146d0711aea6832bef9630c25623799692b8974`
 **Scope:** deployment, credential isolation, scheduling boundary, operational telemetry and failure response. No code, schema, Compose, scheduler or live-provider changes are included.
 
 ## 1. Executive decision
