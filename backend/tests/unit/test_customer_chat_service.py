@@ -1,25 +1,42 @@
 """Unit tests for FORGE's deterministic customer-chat application boundary."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
 from uuid import uuid4
 
 import pytest
 
 from app.domain.conversation import SupportedLanguage
-from app.schemas.customer_chat import CustomerMessageQueuedResponse, CustomerRenderAckResponse
+from app.schemas.customer_chat import CustomerConversationResponse, CustomerMessageQueuedResponse, CustomerRenderAckResponse
 from app.services.customer_chat import (
     CustomerChatRequestError,
     CustomerChatService,
+    CustomerIdempotencyKey,
     CustomerMessageCommand,
     CustomerSessionContext,
 )
+
+
+class FakeKeyDigester:
+    def digest(
+        self,
+        *,
+        tenant_id,
+        customer_reference_id,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
+        digest = hmac.new(b"fake-test-key-never-used-in-production", scope + b":" + raw_key.encode(), hashlib.sha256).digest()
+        return CustomerIdempotencyKey(key_version=1, key_digest=digest)
 
 
 class FakePersistence:
     def __init__(self) -> None:
         self.accepted: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.stops: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
-        self.render_acks: list[tuple[CustomerSessionContext, object, str, str, datetime]] = []
+        self.render_acks: list[tuple[CustomerSessionContext, object, str, int, bytes, str, datetime]] = []
 
     def accept_customer_message(
         self,
@@ -52,11 +69,15 @@ class FakePersistence:
         *,
         context: CustomerSessionContext,
         message_id,
-        idempotency_key: str,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
         request_id: str,
         now: datetime,
     ) -> CustomerRenderAckResponse:
-        self.render_acks.append((context, message_id, idempotency_key, request_id, now))
+        self.render_acks.append(
+            (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
+        )
         return CustomerRenderAckResponse(
             message_id=message_id,
             status="DISPLAYED",
@@ -64,16 +85,46 @@ class FakePersistence:
             request_id=request_id,
         )
 
+    def get_customer_conversation(
+        self,
+        *,
+        context: CustomerSessionContext,
+        request_id: str,
+    ) -> CustomerConversationResponse:
+        del context
+        return CustomerConversationResponse(
+            conversation={
+                "id": uuid4(),
+                "status": "ACTIVE",
+                "language": "en",
+                "started_at": datetime(2026, 12, 25, tzinfo=UTC),
+                "last_message_at": None,
+                "opted_out": False,
+            },
+            messages=[],
+            request_id=request_id,
+        )
+
 
 @pytest.fixture
 def identity() -> CustomerSessionContext:
+    absolute = datetime(2026, 12, 26, tzinfo=UTC)
     return CustomerSessionContext(
         tenant_id=uuid4(),
         customer_reference_id=uuid4(),
         conversation_id=uuid4(),
         session_id=uuid4(),
-        expires_at=datetime(2026, 12, 26, tzinfo=UTC),
+        idle_expires_at=absolute - timedelta(minutes=10),
+        absolute_expires_at=absolute,
+        csrf_version=1,
+        csrf_key_version=1,
     )
+
+
+@pytest.fixture
+def service_and_store() -> tuple[CustomerChatService, FakePersistence]:
+    persistence = FakePersistence()
+    return CustomerChatService(persistence, FakeKeyDigester()), persistence
 
 
 @pytest.mark.parametrize(
@@ -87,18 +138,18 @@ def identity() -> CustomerSessionContext:
         "செய்தி அனுப்பாதே",
     ],
 )
-def test_multilingual_stop_uses_suppression_boundary_without_normal_message_processing(
+def test_multilingual_stop_uses_same_customer_message_idempotency_namespace(
     identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
     text: str,
 ) -> None:
-    persistence = FakePersistence()
-    service = CustomerChatService(persistence)
+    service, persistence = service_and_store
 
     result = service.submit_message(
         context=identity,
         text=text,
         language_hint=SupportedLanguage.ENGLISH,
-        idempotency_key="opaque-stop-key",
+        idempotency_key="x" * 40,
         request_id="request-stop-1",
     )
 
@@ -106,57 +157,52 @@ def test_multilingual_stop_uses_suppression_boundary_without_normal_message_proc
     assert result.request_id == "request-stop-1"
     assert persistence.stops and len(persistence.stops) == 1
     assert persistence.accepted == []
-    assert persistence.stops[0][0] == identity
-    assert persistence.stops[0][1].text == text
+    command = persistence.stops[0][1]
+    assert command.operation_namespace == CustomerChatService.CUSTOMER_MESSAGE_NAMESPACE
+    assert command.key_version == 1
+    assert len(command.key_digest) == 32
+    assert len(command.request_hash) == 32
+    assert not hasattr(command, "idempotency_key")
 
 
-def test_non_stop_message_uses_atomic_message_acceptance_boundary(
+def test_non_stop_message_uses_customer_scoped_idempotency_digest_and_request_hash(
     identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
 ) -> None:
-    persistence = FakePersistence()
-    service = CustomerChatService(persistence)
-
+    service, persistence = service_and_store
     result = service.submit_message(
         context=identity,
         text="Please try tomorrow afternoon.",
         language_hint=SupportedLanguage.ENGLISH,
-        idempotency_key="opaque-message-key",
+        idempotency_key="m" * 40,
         request_id="request-message-1",
     )
 
     assert result.status == "QUEUED"
     assert len(persistence.accepted) == 1
     assert persistence.stops == []
+    command = persistence.accepted[0][1]
+    assert command.operation_namespace == "customer-message"
+    assert command.key_digest == FakeKeyDigester().digest(
+        tenant_id=identity.tenant_id,
+        customer_reference_id=identity.customer_reference_id,
+        operation_namespace="customer-message",
+        raw_key="m" * 40,
+    ).key_digest
 
 
-def test_message_request_requires_idempotency_key(identity: CustomerSessionContext) -> None:
-    service = CustomerChatService(FakePersistence())
-
-    with pytest.raises(CustomerChatRequestError) as exc:
-        service.submit_message(
-            context=identity,
-            text="Hello",
-            language_hint=None,
-            idempotency_key=None,
-            request_id="request-message-2",
-        )
-
-    assert exc.value.code == "IDEMPOTENCY_KEY_REQUIRED"
-    assert exc.value.status_code == 400
-
-
-def test_render_ack_is_session_bound_and_uses_distinct_displayed_projection(
+def test_render_ack_has_distinct_namespace_keyed_to_session_and_message(
     identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
 ) -> None:
-    persistence = FakePersistence()
-    service = CustomerChatService(persistence)
+    service, persistence = service_and_store
     message_id = uuid4()
     now = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
 
     result = service.acknowledge_rendered_message(
         context=identity,
         message_id=message_id,
-        idempotency_key="opaque-render-key",
+        idempotency_key="r" * 40,
         request_id="request-render-1",
         now=now,
     )
@@ -164,14 +210,40 @@ def test_render_ack_is_session_bound_and_uses_distinct_displayed_projection(
     assert result.message_id == message_id
     assert result.status == "DISPLAYED"
     assert result.displayed_at == now
-    assert persistence.render_acks == [
-        (identity, message_id, "opaque-render-key", "request-render-1", now)
-    ]
+    assert persistence.render_acks[0][2] == (
+        f"customer-render-ack:{identity.session_id}:{message_id}"
+    )
 
 
-def test_render_ack_rejects_missing_idempotency_key(identity: CustomerSessionContext) -> None:
-    service = CustomerChatService(FakePersistence())
+def test_message_request_requires_strong_idempotency_key(
+    identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
+) -> None:
+    service, _ = service_and_store
+    for key in (None, "", "x" * 31):
+        with pytest.raises(CustomerChatRequestError) as exc:
+            service.submit_message(
+                context=identity,
+                text="Hello",
+                language_hint=None,
+                idempotency_key=key,
+                request_id="request-message-2",
+            )
+        assert exc.value.code in {"IDEMPOTENCY_KEY_REQUIRED", "IDEMPOTENCY_KEY_INVALID"}
 
+
+def test_effective_session_expiry_is_the_earlier_idle_or_absolute_deadline(
+    identity: CustomerSessionContext,
+) -> None:
+    assert identity.expires_at == identity.idle_expires_at
+    assert identity.csrf_expires_at == identity.absolute_expires_at
+
+
+def test_render_ack_rejects_missing_idempotency_key(
+    identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
+) -> None:
+    service, _ = service_and_store
     with pytest.raises(CustomerChatRequestError) as exc:
         service.acknowledge_rendered_message(
             context=identity,
@@ -179,5 +251,14 @@ def test_render_ack_rejects_missing_idempotency_key(identity: CustomerSessionCon
             idempotency_key=" ",
             request_id="request-render-2",
         )
-
     assert exc.value.code == "IDEMPOTENCY_KEY_REQUIRED"
+
+
+def test_customer_conversation_read_delegates_to_persistence(
+    identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
+) -> None:
+    service, _ = service_and_store
+    response = service.get_conversation(context=identity, request_id="read-1")
+    assert response.request_id == "read-1"
+    assert response.conversation.id

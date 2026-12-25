@@ -1,21 +1,23 @@
 """Application boundary for durable customer web-chat commands.
 
-The service performs deterministic policy routing only. Database transactions,
-idempotency reservation, customer locking, durable suppression, Message +
-Outbox writes, session/CSRF validation and timeline append operations are
-provided by SENTINEL's persistence adapter. This module never stores a raw
-Idempotency-Key and never invokes an LLM/interpreter.
+STOP and ordinary inbound messages share the same customer-message idempotency
+namespace. This layer derives a request hash and asks an injected HMAC key
+resolver to digest the raw header for the verified customer scope. It never
+persists or logs the raw Idempotency-Key and never invokes an LLM/interpreter.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from app.domain.conversation import SupportedLanguage
 from app.schemas.customer_chat import (
+    CustomerConversationResponse,
     CustomerMessageQueuedResponse,
     CustomerRenderAckResponse,
 )
@@ -24,32 +26,77 @@ from app.services.conversations.policy import detect_opt_out
 
 @dataclass(frozen=True, slots=True)
 class CustomerSessionContext:
-    """Server-derived identity only; no field is accepted from the browser."""
+    """Server-derived identity and immutable session deadline metadata."""
 
     tenant_id: UUID
     customer_reference_id: UUID
     conversation_id: UUID
     session_id: UUID
-    expires_at: datetime
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
+    csrf_version: int
+    csrf_key_version: int
+
+    def __post_init__(self) -> None:
+        for name in ("idle_expires_at", "absolute_expires_at"):
+            value = getattr(self, name)
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name} must be timezone-aware")
+        if self.absolute_expires_at <= self.idle_expires_at:
+            # Idle may be capped at absolute expiry, in which case equality is valid.
+            if self.absolute_expires_at != self.idle_expires_at:
+                raise ValueError("idle expiry cannot exceed absolute expiry")
+        if self.csrf_version < 1 or self.csrf_key_version < 1:
+            raise ValueError("CSRF versions must be positive")
+
+    @property
+    def expires_at(self) -> datetime:
+        return min(self.idle_expires_at, self.absolute_expires_at)
+
+    @property
+    def csrf_expires_at(self) -> datetime:
+        return self.absolute_expires_at
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerIdempotencyKey:
+    key_version: int
+    key_digest: bytes
+
+
+class CustomerMessageKeyDigester(Protocol):
+    """SENTINEL-backed, versioned HMAC key resolver; raw keys never cross storage."""
+
+    def digest(
+        self,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        ...
 
 
 @dataclass(frozen=True, slots=True)
 class CustomerMessageCommand:
     text: str
     language_hint: SupportedLanguage | None
-    idempotency_key: str
+    operation_namespace: str
+    key_version: int
+    key_digest: bytes
+    request_hash: bytes
     request_id: str
     now: datetime
 
 
 class CustomerChatPersistence(Protocol):
-    """SENTINEL adapter contract; every mutating method owns one DB transaction.
+    """SENTINEL adapter contract; each mutation is one caller-owned DB transaction.
 
-    Implementations must derive a versioned HMAC digest from the raw key and
-    never persist/log it. Message acceptance is atomic across inbound Message,
-    24-hour idempotency projection and OutboxEvent(message_id). STOP persistence
-    is atomic across inbound Message, idempotency, irreversible suppression,
-    queued-message cancellation and one logical OPT_OUT Action + Action Outbox.
+    Customer-message idempotency is shared by ordinary messages and STOP and is
+    scoped by tenant + verified CustomerReference + operation namespace + HMAC
+    key digest, never by session ID. The adapter follows the lock order
+    CustomerReference -> Conversation (when needed) -> OutboxEvent -> Message.
     """
 
     def accept_customer_message(
@@ -58,7 +105,7 @@ class CustomerChatPersistence(Protocol):
         context: CustomerSessionContext,
         command: CustomerMessageCommand,
     ) -> CustomerMessageQueuedResponse:
-        """Persist/replay a non-STOP inbound message and its processing outbox."""
+        """Persist/replay inbound Message + 24h idempotency + OutboxEvent(message_id)."""
 
     def record_customer_stop(
         self,
@@ -66,18 +113,28 @@ class CustomerChatPersistence(Protocol):
         context: CustomerSessionContext,
         command: CustomerMessageCommand,
     ) -> CustomerMessageQueuedResponse:
-        """Persist STOP and suppression; emit no customer-facing outbound message."""
+        """Use the same message idempotency store; atomically suppress and enqueue OPT_OUT."""
 
     def record_render_ack(
         self,
         *,
         context: CustomerSessionContext,
         message_id: UUID,
-        idempotency_key: str,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
         request_id: str,
         now: datetime,
     ) -> CustomerRenderAckResponse:
         """Idempotently append DISPLAYED evidence for a bound OUTBOUND message."""
+
+    def get_customer_conversation(
+        self,
+        *,
+        context: CustomerSessionContext,
+        request_id: str,
+    ) -> CustomerConversationResponse:
+        """Read only the conversation and its allowlisted renderable messages."""
 
 
 class CustomerChatRequestError(ValueError):
@@ -89,11 +146,27 @@ class CustomerChatRequestError(ValueError):
         self.status_code = status_code
 
 
+class CustomerChatPersistenceError(RuntimeError):
+    """Sanitized adapter failure; callers must not surface DB/driver details."""
+
+    def __init__(self, code: str = "PERSISTENCE_UNAVAILABLE") -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class CustomerChatService:
     """Deterministic customer-chat application service over SENTINEL persistence."""
 
-    def __init__(self, persistence: CustomerChatPersistence) -> None:
+    CUSTOMER_MESSAGE_NAMESPACE = "customer-message"
+    RENDER_ACK_NAMESPACE = "customer-render-ack"
+
+    def __init__(
+        self,
+        persistence: CustomerChatPersistence,
+        key_digester: CustomerMessageKeyDigester,
+    ) -> None:
         self._persistence = persistence
+        self._key_digester = key_digester
 
     @staticmethod
     def _validate_idempotency_key(value: str | None) -> str:
@@ -103,9 +176,73 @@ class CustomerChatService:
                 "Idempotency-Key header is required.",
                 400,
             )
-        # Retain the opaque key only for the duration of this call. The
-        # persistence layer digests it before any storage/logging boundary.
-        return value.strip()
+        normalized = value.strip()
+        if len(normalized.encode("utf-8")) < 32 or len(normalized) > 256:
+            raise CustomerChatRequestError(
+                "IDEMPOTENCY_KEY_INVALID",
+                "Idempotency-Key must contain at least 32 bytes.",
+                400,
+            )
+        return normalized
+
+    def _digest_key(
+        self,
+        *,
+        context: CustomerSessionContext,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        try:
+            result = self._key_digester.digest(
+                tenant_id=context.tenant_id,
+                customer_reference_id=context.customer_reference_id,
+                operation_namespace=operation_namespace,
+                raw_key=raw_key,
+            )
+        except Exception:
+            raise CustomerChatPersistenceError() from None
+        if (
+            not isinstance(result, CustomerIdempotencyKey)
+            or result.key_version < 1
+            or len(result.key_digest) != 32
+        ):
+            raise CustomerChatPersistenceError()
+        return result
+
+    @staticmethod
+    def _request_hash(
+        *,
+        context: CustomerSessionContext,
+        text: str,
+        language_hint: SupportedLanguage | None,
+    ) -> bytes:
+        canonical = json.dumps(
+            {
+                "conversation_id": str(context.conversation_id),
+                "language_hint": language_hint.value if language_hint is not None else None,
+                "text": text,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).digest()
+
+    def get_conversation(
+        self,
+        *,
+        context: CustomerSessionContext,
+        request_id: str,
+    ) -> CustomerConversationResponse:
+        try:
+            return self._persistence.get_customer_conversation(
+                context=context,
+                request_id=request_id,
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
 
     def submit_message(
         self,
@@ -117,7 +254,7 @@ class CustomerChatService:
         request_id: str,
         now: datetime | None = None,
     ) -> CustomerMessageQueuedResponse:
-        """Accept an inbound turn; deterministic STOP bypasses all LLM processing."""
+        """Accept inbound text; deterministic STOP bypasses all interpretation."""
 
         if not isinstance(text, str) or not text.strip():
             raise CustomerChatRequestError(
@@ -134,22 +271,41 @@ class CustomerChatService:
         if now is not None and (now.tzinfo is None or now.utcoffset() is None):
             raise ValueError("now must be timezone-aware")
 
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        operation_namespace = self.CUSTOMER_MESSAGE_NAMESPACE
+        key = self._digest_key(
+            context=context,
+            operation_namespace=operation_namespace,
+            raw_key=raw_key,
+        )
         command = CustomerMessageCommand(
             text=text,
             language_hint=language_hint,
-            idempotency_key=self._validate_idempotency_key(idempotency_key),
+            operation_namespace=operation_namespace,
+            key_version=key.key_version,
+            key_digest=key.key_digest,
+            request_hash=self._request_hash(
+                context=context,
+                text=text,
+                language_hint=language_hint,
+            ),
             request_id=request_id,
             now=(now or datetime.now(UTC)).astimezone(UTC),
         )
-        if detect_opt_out(text):
-            return self._persistence.record_customer_stop(
+        try:
+            if detect_opt_out(text):
+                return self._persistence.record_customer_stop(
+                    context=context,
+                    command=command,
+                )
+            return self._persistence.accept_customer_message(
                 context=context,
                 command=command,
             )
-        return self._persistence.accept_customer_message(
-            context=context,
-            command=command,
-        )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None
 
     def acknowledge_rendered_message(
         self,
@@ -160,21 +316,31 @@ class CustomerChatService:
         request_id: str,
         now: datetime | None = None,
     ) -> CustomerRenderAckResponse:
-        """Record an acknowledgement only after the frontend confirms actual render.
-
-        The persistence adapter must prove that message_id is an OUTBOUND
-        message in this session-bound conversation and append DISPLAYED
-        evidence idempotently. A queue acceptance is not a render acknowledgement.
-        """
+        """Record DISPLAYED only after the frontend confirms actual DOM render."""
 
         if message_id.int == 0:
             raise CustomerChatRequestError("MESSAGE_NOT_FOUND", "Message was not found.", 404)
         if now is not None and (now.tzinfo is None or now.utcoffset() is None):
             raise ValueError("now must be timezone-aware")
-        return self._persistence.record_render_ack(
+
+        raw_key = self._validate_idempotency_key(idempotency_key)
+        operation_namespace = f"{self.RENDER_ACK_NAMESPACE}:{context.session_id}:{message_id}"
+        key = self._digest_key(
             context=context,
-            message_id=message_id,
-            idempotency_key=self._validate_idempotency_key(idempotency_key),
-            request_id=request_id,
-            now=(now or datetime.now(UTC)).astimezone(UTC),
+            operation_namespace=operation_namespace,
+            raw_key=raw_key,
         )
+        try:
+            return self._persistence.record_render_ack(
+                context=context,
+                message_id=message_id,
+                operation_namespace=operation_namespace,
+                key_version=key.key_version,
+                key_digest=key.key_digest,
+                request_id=request_id,
+                now=(now or datetime.now(UTC)).astimezone(UTC),
+            )
+        except CustomerChatRequestError:
+            raise
+        except Exception:
+            raise CustomerChatPersistenceError() from None

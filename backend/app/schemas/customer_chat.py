@@ -1,8 +1,4 @@
-"""Strict public schemas for the session-scoped customer web-chat API.
-
-These are the production contract types. The legacy CustomerChatStore schemas
-remain isolated in the test-only fixture router.
-"""
+"""Strict public schemas for the session-scoped customer web-chat API."""
 
 from __future__ import annotations
 
@@ -26,17 +22,22 @@ class CustomerSessionExchangeResponse(BaseModel):
 
     conversation_id: UUID
     expires_at: datetime
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
     request_id: str
 
 
 class CustomerSessionResponse(BaseModel):
-    """Session-bound CSRF token is returned only to the authenticated browser."""
+    """A repeatable, session-bound CSRF token; GET does not rotate it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     conversation_id: UUID
     expires_at: datetime
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
     csrf_token: str = Field(min_length=32, max_length=256)
+    csrf_expires_at: datetime
     request_id: str
 
 
@@ -53,8 +54,6 @@ class CustomerMessageSubmitRequest(BaseModel):
     def reject_blank_text(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("text must not be blank")
-        # Preserve the exact user text; canonical hashing belongs to the
-        # persistence layer and must not silently change message meaning.
         return value
 
 
