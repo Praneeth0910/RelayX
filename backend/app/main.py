@@ -145,7 +145,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     application.include_router(health_router)
-    application.include_router(customer_chat_router)
+    # CustomerChatStore is an in-memory test fixture, never an application runtime.
+    if runtime_settings.app_env == "test":
+        application.include_router(customer_chat_router)
     application.include_router(operations_router)
     application.include_router(tenants_router)
     if runtime_settings.enable_eval_endpoints:
