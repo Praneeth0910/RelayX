@@ -960,4 +960,3 @@ The owner confirmed that the five additional roles were already provisioned with
 - **Disposition:** ORCHER static review found the intended representation comparisons and sanitized errors in place. PR #124 is ready for owner review; it has not been merged. M1.1 remains NOT ACCEPTED / BLOCKED in main until the owner merges the correction and ORCHER records formal acceptance.
 - **Governance:** main branch metadata remains `protected=false`; OD-12 remains an owner-side settings action.
 - **External operations:** no customer traffic/messages, production secrets, provider calls, worker scheduling, TMS writes or deployment were performed or authorized by PR #124.
-
