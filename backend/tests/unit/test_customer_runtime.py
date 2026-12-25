@@ -1,7 +1,6 @@
 """Tests for fail-closed customer-chat provider composition."""
 
 import pytest
-
 from app.db.customer_runtime import (
     CustomerChatKeyProviders,
     MappingCustomerHmacKeyResolver,
