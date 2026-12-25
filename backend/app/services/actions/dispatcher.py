@@ -516,6 +516,7 @@ def claim_next_action(
     global_writes_enabled: bool,
     dry_run: bool,
     lease_ttl: timedelta = DISPATCH_LEASE_TTL,
+    outbox_id: UUID | None = None,
     now: datetime | None = None,
 ) -> ActionDispatchClaim:
     """Atomically claim one action, STARTED attempt, and one-shot permit.
@@ -531,16 +532,18 @@ def claim_next_action(
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
 
+    outbox_statement = select(OutboxEvent).where(
+        OutboxEvent.tenant_id == tenant_id,
+        OutboxEvent.action_id.is_not(None),
+        OutboxEvent.message_id.is_(None),
+        OutboxEvent.event_type == ACTION_DISPATCH_EVENT,
+        OutboxEvent.status == "PENDING",
+        OutboxEvent.available_at <= current_time,
+    )
+    if outbox_id is not None:
+        outbox_statement = outbox_statement.where(OutboxEvent.id == outbox_id)
     outbox = session.scalar(
-        select(OutboxEvent)
-        .where(
-            OutboxEvent.tenant_id == tenant_id,
-            OutboxEvent.action_id.is_not(None),
-            OutboxEvent.message_id.is_(None),
-            OutboxEvent.event_type == ACTION_DISPATCH_EVENT,
-            OutboxEvent.status == "PENDING",
-            OutboxEvent.available_at <= current_time,
-        )
+        outbox_statement
         .order_by(OutboxEvent.available_at, OutboxEvent.created_at, OutboxEvent.id)
         .limit(1)
         .with_for_update(skip_locked=True, of=OutboxEvent)
