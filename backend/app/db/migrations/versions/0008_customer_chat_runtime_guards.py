@@ -225,7 +225,7 @@ def upgrade() -> None:
         RETURNS TABLE (tenant_id uuid, entity_id uuid)
         LANGUAGE sql
         SECURITY DEFINER
-        STABLE
+        VOLATILE
         SET search_path = pg_catalog, public
         AS $relayx$
             SELECT idx.tenant_id, idx.entity_id
