@@ -34,7 +34,9 @@ def upgrade() -> None:
                 idempotency_key,
                 '^customer-(proposal|opt-out)' || chr(58) || 'v([1-9][0-9]*):'
             ))[2]::integer
-        WHERE idempotency_key ~ '^customer-(proposal|opt-out)' || chr(58) || 'v[1-9][0-9]*:'
+        WHERE idempotency_key ~ (
+            '^customer-(proposal|opt-out)' || chr(58) || 'v[1-9][0-9]*:'
+        )
         """
     )
 
