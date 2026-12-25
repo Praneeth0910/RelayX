@@ -270,13 +270,22 @@ When blocked, write the exact question and the smallest required decision in the
 
 ## Current authorized parallel workstreams (2026-12-25)
 
-**Current accepted main:** `71182de75ac46b101c527de78a16d22afa691514` (PR #87 merged after PR #86).
+**Current accepted main:** `41f3446652e0cd2fc34679aee08a36392bedbd12` (PR #91 merge; PR #92 integration-readiness report also merged).
 
 - **FORGE:** PR #68 detail-read API increment is complete/accepted. Provide the requested read-only API/service review in merged PR threads #72–#75. Do not begin further messaging, consent, provider, timeline or worker implementation until the relevant contracts and a bounded owner authorization exist.
-- **PIXEL:** M1 PR #53 is accepted. M2 operator conversation detail workspace remains owner-authorized and is the active implementation lane on `frontend/**`. The existing branch was fast-forward synchronized to current main `71182de75ac46b101c527de78a16d22afa691514` (it had 0 unique commits; current compare is 0 ahead / 0 behind). The stale-base blocker is resolved; first implementation commit and agent-authored acknowledgement remain pending. The lockfile is present; use Node 22.16.0 + npm 11.21.3. Keep the workspace synthetic-only/disconnected with the persistent demo disclosure; no auth/API/live data/operational controls.
+- **PIXEL:** M1 PR #53 and synthetic-only M2 PR #89 are accepted. Final selector/mobile correction PR #91 is merged at `41f3446652e0cd2fc34679aee08a36392bedbd12`; exact-head Frontend Validation #51741649354 and required aggregate gate #51741649327 passed, including desktop/tablet/mobile Playwright. The UI remains disconnected; no auth/API/live data/operational controls. The legacy feature branch has a divergent two-commit reduced-mock follow-up (2 ahead / 15 behind) and must not be merged over the richer PR #89 implementation.
 - **SENTINEL:** PR #69 tenant-read-isolation increment and PR #40 platform verifier are accepted. Review schema/RLS/auth/secret-custody implications in merged PR threads #72–#75; no new migration, runtime or deployment task is inferred.
 - **IDENTITY:** PR #72 proposal is merged but remains PROPOSED; resolve routed security/API/browser review findings and prepare the owner decision packet in the PR #72 discussion.
 - **MESSAGING:** PR #73 proposal is merged but remains PROPOSED; resolve routed persistence/API/consent review findings and cross-align with PR #74 in the PR #73 discussion.
 - **RECEIPTS:** PR #74 proposal and eight offline fixtures are merged but remain PROPOSED; validate provider evidence and fixture coverage in the PR #74 discussion.
 - **INSIGHTS:** PR #75 proposal is merged but remains PROPOSED; validate source fields and metric definitions in the PR #75 discussion.
-- **PHASE4-COORD:** coordinate review dependencies, collect blockers/complaints and maintain the Phase 4 decision map in #80; no production code, owner decisions or merge authority.
+- **PHASE4-COORD:** integration-readiness report [PR #92](https://github.com/Praneeth0910/RelayX/pull/92) is merged at `dc2d348cc082b8095fe2984569dee1eaf566e022`; report path `docs/execution/phase4-contract-integration-review.md`. Maintain the owner decision register only; no production code or merge authority.
+
+### Phase 4 specialist branch checkpoint — 2026-12-25
+
+- IDENTITY: `709e1f68f730ba72131c67be7f85f9d34aea99ed`, 2 ahead / 46 behind; branch diff still carries five out-of-date `.cursor/agents/*.md` files plus the customer-access contract.
+- MESSAGING: `d0e17dfef8298740515ddf7579240943697490c3`, 1 ahead / 45 behind.
+- RECEIPTS: `14fb08b120f97ccaa9653159102efbab18a4c706`, 3 ahead / 16 behind; seven synthetic edge-case fixtures (09–15) are present on this branch only.
+- INSIGHTS: `09bc9e3c332f4ad8cf0e9e926cd4382dc1e0b064`, 1 ahead / 45 behind.
+- Reviewer/specialist-authored line-by-line dispositions were not visible in the canonical PR #72–#75 threads at this check. A branch commit is progress evidence, not completed review acknowledgement.
+- All four contracts remain PROPOSED. Each specialist must sync main normally, retain a narrow one-contract diff, resolve outstanding semantics and submit a consolidated revision PR. No runtime/schema/provider work is authorized until the owner accepts the relevant contract and issues a bounded implementation assignment.
