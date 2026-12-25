@@ -1831,36 +1831,25 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
             message.available_at = available_at
             session.flush()
 
-            # A timestamp without the corresponding state transition is not
-            # an ACK, even when the current state is AVAILABLE.
+            # A timestamp without the state transition is not a render ACK.
             with pytest.raises(IntegrityError):
-                message.displayed_at = displayed_at
-                session.flush()
-            session.rollback()
+                with session.begin_nested():
+                    message.displayed_at = displayed_at
+                    session.flush()
+            assert message.displayed_at is None
 
-    # Re-create the message so the expected transition is exercised in a
-    # clean transaction after the deliberately rejected mutation.
-    with Session(postgres_engine, expire_on_commit=False) as session:
-        with session.begin():
-            set_tenant_context(session, scenario.tenant_id)
-            message = Message(
-                id=message_id,
-                tenant_id=scenario.tenant_id,
-                conversation_id=scenario.conversation_id,
-                direction="OUTBOUND",
-                channel="RELAYX_WEB_CHAT",
-                body_redacted="A redacted synthetic prompt.",
-                pii_scrubbed=True,
-                display_state="QUEUED",
-            )
-            session.add(message)
-            session.flush()
-            message.display_state = "AVAILABLE"
-            message.available_at = available_at
-            session.flush()
             message.display_state = "DISPLAYED"
             message.displayed_at = displayed_at
             session.flush()
+
+    with pytest.raises(IntegrityError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                message = session.get(Message, message_id)
+                assert message is not None
+                message.available_at = available_at + timedelta(seconds=1)
+                session.flush()
 
     with pytest.raises(IntegrityError):
         with Session(postgres_engine, expire_on_commit=False) as session:
