@@ -1,18 +1,91 @@
-# PIXEL — Frontend Foundation Workstream (M1)
+# PIXEL — Frontend & Product Experience Workstream
 
-- **Status:** READY FOR CONSOLIDATED PR REVIEW (M1)
+- **Current status:** M1 frontend foundation and the M2 synthetic operations preview are merged. The live customer/operator integration remains **BLOCKED pending M1 runtime/security and M3 backend/API prerequisites**.
 - **Last checked:** 2026-12-25 (UTC)
+- **Current accepted main:** `abf46ce1cc33267a7544b56d90656db59fa19d75` (includes Phase 5 PR #106, MIP PR #107 and M0 status-ledger correction PR #108).
+- **Active planning authority:** [Master Implementation Plan](master-implementation-plan.md), v1.0, accepted through [PR #107](https://github.com/Praneeth0910/RelayX/pull/107) at `dcaa135028851c10535ea379f667a1e41fdd11dd`.
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28)
 - **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
-- **Active branch:** `agent/pixel-28-frontend-foundation`
-- **Accepted main base:** `b4516d72b9bf045691817868388fb3f99f062927` (PR #47 / PR #48)
-- **Mainline synchronization commit:** `d34c0fb169b58c3b5d942e22a04a1239a652dccf`
-  - **First parent (`origin/main`):** `b4516d72b9bf045691817868388fb3f99f062927`
-  - **Second parent (previous PIXEL HEAD):** `f28ac54f0fda7b03620da0e0edcb0a594cde0102`
-- **Dependency remediation:** `jsdom` updated to `^29.1.1` in `frontend/package.json` (`fa499c806dd30b672505ef94225e8e1666139fd4`); candidate lockfile generated in run [#51647644375](https://github.com/Praneeth0910/RelayX/actions/runs/51647644375) and committed to `frontend/package-lock.json` at `f1e7f52f5f63a6ebd8769bd58beeaafdbcb1a4bb` (`jsdom@29.1.1`, `parse5@8.1.1`).
-- **Frontend design standard:** `anthropics/skills` `frontend-design` installed at `.agents/skills/frontend-design/SKILL.md` and reviewed for all future UI work.
+- **This record refresh:** `agent/pixel-28-current-readiness-2026-12-25`, based on `abf46ce1cc33267a7544b56d90656db59fa19d75`; scope is this PIXEL-owned workstream record only.
+- **Frontend design standard:** `anthropics/skills` `frontend-design` was installed and reviewed at `.agents/skills/frontend-design/SKILL.md`.
 
-This is PIXEL's workstream record. The orchestrator owns the canonical project-wide status, engineering log and phase plan.
+This file is PIXEL's workstream record. ORCHER retains ownership of the canonical project status, engineering log and master plan. GitHub issues and PRs are the agent coordination channel.
+
+## 1. Current readiness checkpoint — 2026-12-25
+
+### Accepted frontend baseline
+
+- PIXEL's frontend foundation PR #53 is merged.
+- The synthetic operator conversation workspace PR #89 and its Playwright selector correction PR #91 are merged.
+- Phase 5 final acceptance PR #106 is merged at `2404a060e3dce25479074a6879e5f8a9983d0c3c`; the frontend tree included in that acceptance was tested at `e411ec124c8c7cbb5c20541e66373f9e59b63498`.
+- Frontend validation run [#51792136938](https://github.com/Praneeth0910/RelayX/actions/runs/51792136938) passed ESLint, TypeScript, production build, 24 test files / 103 unit-component tests, 54 desktop/tablet/mobile Playwright journeys and `npm audit` with zero vulnerabilities.
+- The merge-triggered frontend run [#51805412195](https://github.com/Praneeth0910/RelayX/actions/runs/51805412195) also passed on the merged frontend baseline.
+- PRs #107 and #108 change planning/status documentation, not `frontend/**`; the frontend implementation remains the accepted Phase 5-tested tree.
+
+### Current user-visible frontend behavior
+
+The preview remains deliberately disconnected; do not treat the existence of a client class or component as a live integration.
+
+- Customer `/chat` still mounts `MockCustomerChatPage`. `LiveCustomerChatPage` and `CustomerApiClient` exist but are not mounted by the route.
+- Dashboard and queue remain explicitly synthetic/fixture-backed. No live queue-list or dashboard-metrics endpoint was found in the current operations router; operational metrics remain `Not yet known`.
+- Conversation detail and transcript remain fixture-backed in the page. `CaseTimeline` defaults to the mock timeline loader.
+- `OperatorApiClient` already exposes the current implemented brand-read, conversation-detail, timeline, takeover and release calls. It requires an injected short-lived access-token provider and intentionally does not mint or persist credentials.
+- No customer/operations UI is allowed to silently fall back to fixtures after a failed live request. A future live mode must have explicit configuration and visibly truthful disconnected, loading, stale, error and unknown states.
+
+### Backend and platform integration gates
+
+**Customer runtime — BLOCKED / FAIL-CLOSED**
+
+- Customer route handlers are present in `backend/app/api/routes/customer_web_chat.py`, but the router is mounted only when `customer_chat_acceptance_enabled` is explicitly enabled.
+- The application lifespan requires a complete injected `CustomerChatKeyProviders` graph. The normal module-level `app = create_app()` composition does not supply it; setting the flag alone fails startup safely.
+- Do not mount the live page, change the flag, invent key providers, add default/plaintext secrets, or send requests to the endpoint until SENTINEL publishes the accepted non-production composition and FORGE confirms the frozen consumer contract.
+- Customer grant delivery, session/cookie lifecycle, CSRF, message idempotency, delivery evidence and proposal-read projection must be accepted before the browser can rely on them.
+
+**Operator runtime — PARTIAL**
+
+- Current implemented route families in `backend/app/api/routes/operations.py` include brand reads, conversation detail, takeover/release and conversation timeline.
+- The operator frontend client is deliberately dependency-injected with a short-lived token provider. No approved browser-side issuer/token acquisition or BFF handoff is present in the current PIXEL app.
+- The current operations router does not expose queue-list or dashboard aggregate endpoints. Keep those screens visibly preview-only; do not derive queue counts or performance metrics from fixtures.
+- The existing API proposal is not proof of route implementation. Consumer-facing request/response, permission, cursor, error and retry contracts must be confirmed against the current tested backend/OpenAPI revision before integration.
+
+**Other milestone prerequisites**
+
+- M1: owner decision on deployment target, workload identity, secret manager/KMS, key custody, trusted operator token issuer and permitted origins/cookie settings; SENTINEL owns the resulting platform/runtime composition.
+- M2: separately permissioned bounded worker/scheduler topology and operational health/recovery evidence from SENTINEL + FORGE.
+- M3: FORGE + SENTINEL must complete the PostgreSQL-backed deterministic reattempt slice and publish/freeze the customer/operator session, CSRF, idempotency and route contracts. PIXEL's M3 pre-work is limited to consumer review until those contracts are stable.
+- M4/M5: sandbox Experiment A and privacy/DLP/model-benchmark gates remain independent release prerequisites in the MIP; PIXEL must not imply they passed.
+
+## 2. PIXEL coordination record
+
+The following updates were posted in the canonical GitHub workstream threads:
+
+- [PIXEL readiness audit in #28](https://github.com/Praneeth0910/RelayX/issues/28#issuecomment-8070003752) — current frontend behavior, backend route inventory and M6 blockers.
+- [Consumer-contract request to FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8070004369) — exact OpenAPI/path, payload, permissions, cursor and current queue/metrics route status.
+- [Runtime and identity request to SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8070004958) — customer provider composition, cookie/CSRF/origin rules and externally issued operator token handoff.
+- [Readiness and assignment request to ORCHER #32](https://github.com/Praneeth0910/RelayX/issues/32#issuecomment-8070005584) — asked for a bounded PIXEL assignment after dependencies are accepted.
+- ORCHER recorded acceptance of the MIP in [#32 comment #8070049638](https://github.com/Praneeth0910/RelayX/issues/32#issuecomment-8070049638). The active roadmap is now M0–M10; the earlier draft hold is superseded.
+
+These requests do not assume that another agent has accepted or completed the requested work. Replies, tested SHAs and contracts must be refreshed before implementation.
+
+## 3. Next PIXEL execution boundary
+
+PIXEL owns `frontend/**` and this agent-specific workstream record only. No backend, migration, workflow, shared runtime-secret or canonical ORCHER status files may be edited from this workstream.
+
+1. Keep `/chat`, dashboard, queue, detail and timeline explicitly in preview/mock mode until the respective backend and session prerequisites are accepted.
+2. Review FORGE's frozen API/OpenAPI and SENTINEL's accepted token/session/runtime handoff against the current frontend client types. Record exact consumer-visible mismatches before changing UI behavior.
+3. Once the MIP dependency gates are satisfied and ORCHER/owner assigns the bounded M3/M6 frontend integration increment, add runtime response validation and typed API adapters for the accepted endpoints.
+4. Mount live customer/operations journeys only when their dependencies are available. Preserve HttpOnly/Secure/SameSite session handling as specified by the accepted contract; do not store bearer/session secrets in localStorage or sessionStorage.
+5. Keep mock mode an explicit development/test choice. A live network error must never become a fixture success.
+6. Run exact-head frontend lint, strict typecheck, unit/component/accessibility checks, production build and desktop/tablet/mobile Playwright against real backend test services for integration acceptance. Report NOT RUN/BLOCKED separately from PASS.
+7. Open one consolidated PIXEL PR on the exact accepted base SHA. The owner reviews and merges; PIXEL does not self-merge.
+
+**Current disposition:** the read-only readiness audit and cross-agent handoffs are complete. No new live API integration or UI activation is claimed. This documentation branch records the verified boundary and does not close or bypass M1–M5 prerequisites.
+
+---
+
+## Historical M1/M2 foundation record
+
+> The following sections preserve the original M1/M2 proposal, foundation implementation history and earlier contract notes. They are historical context; the current status, exact baseline and dependency boundary are defined above.
 
 ## 1. M1 objective and strict scope
 
