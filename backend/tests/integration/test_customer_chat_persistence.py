@@ -293,9 +293,10 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
     suppression_count = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
-        select(func.count()).select_from(CustomerCommunicationSuppression).where(
-            CustomerCommunicationSuppression.customer_reference_id
-            == scenario.customer_reference_id
+        select(func.count())
+        .select_from(CustomerCommunicationSuppression)
+        .where(
+            CustomerCommunicationSuppression.customer_reference_id == scenario.customer_reference_id
         ),
     )
     assert suppression_count == 1
@@ -303,7 +304,9 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
     accepted_outbox_rows = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
-        select(func.count()).select_from(OutboxEvent).where(
+        select(func.count())
+        .select_from(OutboxEvent)
+        .where(
             OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
             OutboxEvent.status == "CANCELLED",
         ),
@@ -438,7 +441,9 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     action_count = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
-        select(func.count()).select_from(Action).where(
+        select(func.count())
+        .select_from(Action)
+        .where(
             Action.action_type == "REATTEMPT",
             Action.conversation_id == scenario.conversation_id,
         ),
@@ -547,9 +552,7 @@ def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated
         )
         assert (
             db.scalar(
-                select(CustomerSession.id).where(
-                    CustomerSession.id == tenant_b.context.session_id
-                )
+                select(CustomerSession.id).where(CustomerSession.id == tenant_b.context.session_id)
             )
             is None
         )
