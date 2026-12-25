@@ -81,8 +81,8 @@ export default async function ConversationPage({
       </div>
 
       <PageHeading
-        eyebrow="WORKSPACE / CASE DETAIL (M2 PREVIEW)"
-        title={`Conversation ${id}`}
+        eyebrow={`WORKSPACE / CASE DETAIL (M2 PREVIEW — ${id})`}
+        title="Conversation workspace"
         description="Synthetic read-only preview aligned with API v1 §5.3. No live APIs, authentication, or operational controls are active."
       />
 

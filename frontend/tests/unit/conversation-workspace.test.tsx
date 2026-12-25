@@ -12,7 +12,7 @@ describe("ConversationPage (M2 synthetic workspace)", () => {
     expect(
       screen.getByText("DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Conversation conv-demo-001")).toBeInTheDocument();
+    expect(screen.getByText("Conversation workspace")).toBeInTheDocument();
     expect(screen.getByText("AWB-****-9042")).toBeInTheDocument();
     expect(screen.getByText("Synthetic Message Transcript")).toBeInTheDocument();
     expect(
