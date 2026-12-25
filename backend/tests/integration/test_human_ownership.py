@@ -1120,6 +1120,7 @@ def test_invalid_route_values_are_not_echoed_in_validation_errors(
     assert invalid_reason not in response.text
     assert invalid_extra not in response.text
 
+
 def _operator_detail_principal(
     tenant_id: UUID,
     *,
@@ -1129,8 +1130,7 @@ def _operator_detail_principal(
     return OperatorPrincipal(
         tenant_id=tenant_id,
         subject=subject,
-        permissions=permissions
-        or frozenset({OperatorPermission.CONVERSATION_READ}),
+        permissions=permissions or frozenset({OperatorPermission.CONVERSATION_READ}),
         expires_at=datetime(2027, 1, 1, tzinfo=UTC),
         issuer="https://identity.example.test",
     )
@@ -1145,9 +1145,7 @@ def test_operator_conversation_detail_uses_same_404_for_missing_and_foreign_tena
 
     with TestClient(_operator_route_app(principal)) as client:
         missing = client.get(f"/api/v1/ops/conversations/{uuid4()}")
-        foreign_response = client.get(
-            f"/api/v1/ops/conversations/{foreign.conversation_id}"
-        )
+        foreign_response = client.get(f"/api/v1/ops/conversations/{foreign.conversation_id}")
 
     assert missing.status_code == foreign_response.status_code == 404
     assert missing.json() == foreign_response.json()
@@ -1164,9 +1162,7 @@ def test_operator_conversation_detail_requires_conversation_read_permission(
     )
 
     with TestClient(_operator_route_app(principal)) as client:
-        response = client.get(
-            f"/api/v1/ops/conversations/{scenario.conversation_id}"
-        )
+        response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Operator permission denied"
@@ -1455,9 +1451,7 @@ def test_operator_conversation_detail_handles_empty_related_data_and_is_read_onl
     event.listen(app.state.engine, "before_cursor_execute", capture_sql)
     try:
         with TestClient(app) as client:
-            response = client.get(
-                f"/api/v1/ops/conversations/{scenario.conversation_id}"
-            )
+            response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
     finally:
         event.remove(app.state.engine, "before_cursor_execute", capture_sql)
 
@@ -1511,4 +1505,3 @@ def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads
             encoded + "=",
             conversation_id,
         )
-
