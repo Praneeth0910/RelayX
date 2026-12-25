@@ -24,6 +24,7 @@ from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
     CustomerMessageSubmitRequest,
+    CustomerProposalConfirmationResponse,
     CustomerRenderAckResponse,
     CustomerSessionExchangeRequest,
     CustomerSessionExchangeResponse,
@@ -560,3 +561,71 @@ def acknowledge_customer_message_render(
         )
     except (CustomerChatRequestError, CustomerChatPersistenceError) as exc:
         return _map_service_error(request, exc)
+
+
+
+@router.post(
+    "/conversation/proposals/{proposal_id}/confirm",
+    response_model=CustomerProposalConfirmationResponse,
+)
+def confirm_customer_proposal(
+    proposal_id: UUID,
+    request: Request,
+    response: Response,
+    relayx_customer_session: str | None = Cookie(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+) -> CustomerProposalConfirmationResponse | JSONResponse:
+    """Record an explicit, authenticated customer confirmation; never dispatch TMS here."""
+
+    provider, context, unavailable = _effective_context(
+        request,
+        relayx_customer_session,
+        touch_idle=False,
+    )
+    error = _session_resolution_error(
+        request,
+        provider=provider,
+        context=context,
+        unavailable=unavailable,
+    )
+    if error is not None:
+        return error
+    assert provider is not None and context is not None
+    csrf_error = _validate_mutation_csrf(request, provider, context, x_csrf_token)
+    if csrf_error is not None:
+        return csrf_error
+    context, refresh_error = _refresh_after_valid_csrf(
+        request,
+        response,
+        provider,
+        relayx_customer_session,
+    )
+    if refresh_error is not None:
+        return refresh_error
+    assert context is not None
+    service = _chat_service(request)
+    if service is None:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="Customer proposal confirmation is not configured.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    try:
+        result = service.confirm_proposal(
+            context=context,
+            proposal_id=proposal_id,
+            idempotency_key=idempotency_key,
+            request_id=_request_id(request),
+        )
+    except (CustomerChatRequestError, CustomerChatPersistenceError) as exc:
+        return _map_service_error(request, exc)
+    return CustomerProposalConfirmationResponse(
+        proposal_id=result.proposal_id,
+        status="CONFIRMED",
+        confirmed_at=result.confirmed_at,
+        replayed=result.replayed,
+        request_id=_request_id(request),
+    )
