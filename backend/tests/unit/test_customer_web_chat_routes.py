@@ -1,0 +1,237 @@
+"""Route contract tests using injected session/persistence fakes (no DB or provider calls)."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
+from uuid import uuid4
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.routes.customer_web_chat import (
+    CUSTOMER_SESSION_COOKIE,
+    CustomerGrantExchangeResult,
+    router,
+)
+from app.schemas.customer_chat import CustomerConversationResponse, CustomerMessageQueuedResponse, CustomerRenderAckResponse
+from app.services.customer_chat import (
+    CustomerChatService,
+    CustomerIdempotencyKey,
+    CustomerMessageCommand,
+    CustomerSessionContext,
+)
+
+
+class FakeSessionProvider:
+    def __init__(self) -> None:
+        now = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+        absolute = now + timedelta(hours=8)
+        self.context = CustomerSessionContext(
+            tenant_id=uuid4(),
+            customer_reference_id=uuid4(),
+            conversation_id=uuid4(),
+            session_id=uuid4(),
+            session_token_digest=hashlib.sha256(b"test-cookie").digest(),
+            idle_expires_at=now + timedelta(minutes=30),
+            absolute_expires_at=absolute,
+            csrf_version=1,
+            csrf_key_version=1,
+        )
+        self.cookie_value = "opaque-test-customer-session-cookie-value"
+        self.rotations = 0
+        self._csrf = "csrf-token-version-1-" + ("c" * 40)
+
+    def exchange_grant(self, raw_token: str, *, now: datetime):
+        if raw_token != "g" * 48:
+            return None
+        return CustomerGrantExchangeResult(context=self.context, cookie_value=self.cookie_value)
+
+    def resolve_session(self, cookie_value: str | None, *, now: datetime, touch_idle: bool):
+        del now, touch_idle
+        if cookie_value != self.cookie_value:
+            return None
+        return self.context
+
+    def current_csrf_token(self, context: CustomerSessionContext) -> str:
+        assert context.session_id == self.context.session_id
+        return self._csrf
+
+    def validate_csrf_token(self, context: CustomerSessionContext, supplied_token: str) -> bool:
+        return (
+            context.session_id == self.context.session_id
+            and hmac.compare_digest(self._csrf, supplied_token)
+        )
+
+    def rotate_csrf_token(self, context: CustomerSessionContext, *, supplied_token: str, now: datetime):
+        del now
+        if not self.validate_csrf_token(context, supplied_token):
+            return None
+        self.rotations += 1
+        self.context = replace(self.context, csrf_version=self.context.csrf_version + 1)
+        self._csrf = f"csrf-token-version-{self.context.csrf_version}-" + ("c" * 40)
+        return self.context
+
+
+class FakeKeyDigester:
+    def digest(self, *, tenant_id, customer_reference_id, operation_namespace, raw_key):
+        scope = f"{tenant_id}:{customer_reference_id}:{operation_namespace}".encode()
+        return CustomerIdempotencyKey(
+            key_version=1,
+            key_digest=hmac.new(b"route-test-key-never-prod", scope + raw_key.encode(), hashlib.sha256).digest(),
+        )
+
+
+class FakePersistence:
+    def __init__(self) -> None:
+        self.accepted: list[CustomerMessageCommand] = []
+        self.stops: list[CustomerMessageCommand] = []
+        self.acks: list[tuple] = []
+
+    def accept_customer_message(self, *, context: CustomerSessionContext, command: CustomerMessageCommand):
+        self.accepted.append(command)
+        return CustomerMessageQueuedResponse(message_id=uuid4(), status="QUEUED", request_id=command.request_id)
+
+    def record_customer_stop(self, *, context: CustomerSessionContext, command: CustomerMessageCommand):
+        self.stops.append(command)
+        return CustomerMessageQueuedResponse(message_id=uuid4(), status="QUEUED", request_id=command.request_id)
+
+    def record_render_ack(self, *, context, message_id, operation_namespace, key_version, key_digest, request_id, now):
+        self.acks.append((context, message_id, operation_namespace, key_version, key_digest, request_id, now))
+        return CustomerRenderAckResponse(message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id)
+
+    def get_customer_conversation(self, *, context, request_id):
+        return CustomerConversationResponse(
+            conversation={
+                "id": context.conversation_id,
+                "status": "ACTIVE",
+                "language": "en",
+                "started_at": datetime(2026, 12, 25, tzinfo=UTC),
+                "last_message_at": None,
+                "opted_out": False,
+            },
+            messages=[],
+            request_id=request_id,
+        )
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(router)
+    provider = FakeSessionProvider()
+    persistence = FakePersistence()
+    app.state.customer_session_provider = provider
+    app.state.customer_chat_service = CustomerChatService(persistence, FakeKeyDigester())
+    return TestClient(app, base_url="https://testserver"), provider, persistence
+
+
+def _exchange(client: TestClient):
+    response = client.post(
+        "/api/v1/customer/session/exchange",
+        json={"token": "g" * 48},
+    )
+    assert response.status_code == 200, response.text
+    return response
+
+
+def test_grant_exchange_sets_httponly_secure_cookie_and_returns_effective_expiry():
+    client, provider, _persistence = _client()
+    response = _exchange(client)
+    assert response.json()["conversation_id"] == str(provider.context.conversation_id)
+    assert response.json()["expires_at"] == provider.context.expires_at.isoformat()
+    cookie = response.headers["set-cookie"].lower()
+    assert CUSTOMER_SESSION_COOKIE in response.headers["set-cookie"]
+    assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+
+
+def test_get_session_returns_stable_derived_csrf_and_explicit_expiry_metadata():
+    client, provider, _persistence = _client()
+    _exchange(client)
+    first = client.get("/api/v1/customer/session")
+    second = client.get("/api/v1/customer/session")
+    assert first.status_code == 200
+    assert first.json()["csrf_token"] == second.json()["csrf_token"]
+    assert first.json()["idle_expires_at"] == provider.context.idle_expires_at.isoformat()
+    assert first.json()["absolute_expires_at"] == provider.context.absolute_expires_at.isoformat()
+    assert first.json()["csrf_expires_at"] == provider.context.absolute_expires_at.isoformat()
+
+
+def test_explicit_csrf_rotation_immediately_invalidates_previous_token():
+    client, provider, _persistence = _client()
+    _exchange(client)
+    old = client.get("/api/v1/customer/session").json()["csrf_token"]
+    rotated = client.post(
+        "/api/v1/customer/session/csrf/rotate",
+        headers={"X-CSRF-Token": old},
+    )
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["csrf_token"] != old
+    assert provider.rotations == 1
+    rejected = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "hello"},
+        headers={"X-CSRF-Token": old, "Idempotency-Key": "k" * 40},
+    )
+    assert rejected.status_code == 403
+    accepted = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "hello"},
+        headers={"X-CSRF-Token": rotated.json()["csrf_token"], "Idempotency-Key": "k" * 40},
+    )
+    assert accepted.status_code == 202
+
+
+def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued():
+    client, provider, persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    missing = client.post("/api/v1/customer/conversation/messages", json={"text": "hello"})
+    assert missing.status_code == 403
+    accepted = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "hello", "language_hint": "en"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "m" * 40},
+    )
+    assert accepted.status_code == 202, accepted.text
+    assert accepted.json()["status"] == "QUEUED"
+    assert len(persistence.accepted) == 1
+    assert len(persistence.accepted[0].key_digest) == 32
+    assert not hasattr(persistence.accepted[0], "idempotency_key")
+
+
+def test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply():
+    client, _provider, persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    stopped = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "STOP"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "s" * 40},
+    )
+    assert stopped.status_code == 202
+    assert stopped.json()["status"] == "QUEUED"
+    assert len(persistence.stops) == 1
+    assert persistence.stops[0].operation_namespace == "customer-message"
+    assert persistence.accepted == []
+
+
+def test_render_ack_is_session_csrf_and_message_bound():
+    client, _provider, persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    message_id = uuid4()
+    ack = client.post(
+        f"/api/v1/customer/conversation/messages/{message_id}/render-ack",
+        json={},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "a" * 40},
+    )
+    assert ack.status_code == 200, ack.text
+    assert ack.json()["status"] == "DISPLAYED"
+    assert persistence.acks[0][1] == message_id
+
+
+def test_missing_session_fails_closed_with_sanitized_error():
+    client, _provider, _persistence = _client()
+    response = client.get("/api/v1/customer/session")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "CUSTOMER_SESSION_EXPIRED"
