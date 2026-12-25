@@ -2,7 +2,7 @@
 
 **Last refreshed:** 2026-12-25 UTC  
 **Repository:** https://github.com/Praneeth0910/RelayX  
-**Current main:** 2404a060e3dce25479074a6879e5f8a9983d0c3c  
+**Current main:** ea758c316df56672850789fd9c98054be3205982  
 **Accepted milestone:** Phase 5 final acceptance, PR #106 — MERGED  
 **Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
@@ -11,7 +11,8 @@
 ## Current accepted baseline
 
 - PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
-- PR #106 merge commit/current main: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- PR #105 monitor-hardening merge commit/current main: ea758c316df56672850789fd9c98054be3205982.
 - PostgreSQL 16 / P1 full backend suite: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed. Run [51804252295](https://github.com/Praneeth0910/RelayX/actions/runs/51804252295).
 - P2 TMS/unit/contract/platform suite passed; its ten PostgreSQL-only skips were covered by P1. Dedicated evaluation API/pilot-pack regressions: 16 passed. Run [51804252257](https://github.com/Praneeth0910/RelayX/actions/runs/51804252257).
 - P0 offline Ubuntu/Windows: PASS. Run [51804252304](https://github.com/Praneeth0910/RelayX/actions/runs/51804252304).
@@ -19,9 +20,9 @@
 - Aggregate required PR gate: PASS. Run [51804252286](https://github.com/Praneeth0910/RelayX/actions/runs/51804252286).
 - Merge-triggered frontend validation on main commit: PASS. Run [51805412195](https://github.com/Praneeth0910/RelayX/actions/runs/51805412195).
 
-## Open governance item
+## Governance status
 
-- PR #105 remains Draft/open for ORCHER monitor hardening. Live compare: 2 commits ahead / 0 behind main; observed aggregate workflow [51805954240](https://github.com/Praneeth0910/RelayX/actions/runs/51805954240) succeeded. It still requires diff review and owner disposition.
+- PR #105 ORCHER monitor hardening is **MERGED** at ea758c316df56672850789fd9c98054be3205982. Its observed aggregate PR workflow [51805954240](https://github.com/Praneeth0910/RelayX/actions/runs/51805954240) succeeded.
 - Main branch protection is UNVERIFIED through the connected integration. The legacy branch protection endpoint returned 403 and the rulesets query returned an empty result. The owner must manually verify required review, required aggregate check and direct-push restrictions in GitHub Settings.
 
 ## Product readiness — do not conflate with CI
