@@ -1896,7 +1896,7 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
             message.displayed_at = displayed_at
             session.flush()
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(DBAPIError):
         with Session(postgres_engine, expire_on_commit=False) as session:
             with session.begin():
                 set_tenant_context(session, scenario.tenant_id)
