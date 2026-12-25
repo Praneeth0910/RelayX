@@ -458,6 +458,7 @@ def test_confirmation_request_id_is_preserved_or_fails_closed_on_replay(
         outbox_id=uuid4(),
         status="CONFIRMED",
         confirmed_at=datetime(2026, 12, 25, 9, 0, tzinfo=UTC),
+        request_id="original-confirmation-request",
         replayed=False,
     )
     first_service = CustomerChatService(ConfirmationPersistence(first_result), FakeKeyDigester())
@@ -497,6 +498,7 @@ def test_confirmation_request_id_is_preserved_or_fails_closed_on_replay(
         outbox_id=first_result.outbox_id,
         status="CONFIRMED",
         confirmed_at=first_result.confirmed_at,
+        request_id=None,
         replayed=True,
     )
     missing_replay_service = CustomerChatService(
