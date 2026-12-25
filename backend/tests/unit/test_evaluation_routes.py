@@ -1,7 +1,6 @@
 """Route-level contract for the trusted, non-production evaluation workflow."""
 from __future__ import annotations
 
-from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -9,9 +8,6 @@ import pytest
 from app.api.routes.evaluation import EvaluationActionResult, EvaluationTrustedContext
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.core.config import Settings
-from app.domain.conversation import (
-    NdrReasonCode,
-)
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
@@ -75,7 +71,6 @@ class _DurableFakeDispatcher:
         self.calls.append("proposal")
         assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
         assert kwargs["trusted_context"].conversation_id.int != 0
-        assert is_redacted_text(kwargs["redacted_message"]) if False else True
         self.proposals.append(kwargs)
         self.proposal_id = kwargs["proposal_id"]
         return SimpleNamespace(
@@ -145,16 +140,6 @@ def _build_client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED"
             tenant_writes_enabled=True,
         )
 
-    tomorrow = date.today() + timedelta(days=1)
-    if tomorrow.weekday() == 6:
-        tomorrow += timedelta(days=1)
-    extraction = ConversationExtraction(
-        language=SupportedLanguage.ENGLISH,
-        script=TextScript.LATIN,
-        intent="REATTEMPT_REQUEST",
-        confidence=0.99,
-        fields=ExtractedFields(reattempt_date=tomorrow, reattempt_slot="afternoon"),
-    )
     dispatcher = _DurableFakeDispatcher(acknowledge=acknowledge)
     app.state.evaluation_tms_client_factory = reader_factory
     app.state.evaluation_context_resolver = context_resolver
