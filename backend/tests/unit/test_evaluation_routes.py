@@ -4,6 +4,8 @@ from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import httpx
+
+from app.integrations.llm.redaction import is_redacted_text
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
@@ -239,7 +241,10 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert proposal.json()["messages"]
         assert dispatcher.proposal_persisted == 1
         assert len(application.state.evaluation_interpreted_texts) == 1
-        assert "AWB-EVAL-001" not in application.state.evaluation_interpreted_texts[0]
+        redacted_input = application.state.evaluation_interpreted_texts[0]
+        assert is_redacted_text(redacted_input)
+        assert "AWB-EVAL-001" not in redacted_input.value
+        assert redacted_input.replacements >= 1
 
         confirmation = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
