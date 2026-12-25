@@ -7,14 +7,13 @@ persistence is validated. There is no in-memory production fallback.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Header, Request, Response, status
 from fastapi.responses import JSONResponse
 
+from app.domain.customer_chat_contracts import CustomerGrantExchangeResult, CustomerSessionProvider
 from app.schemas.customer_chat import (
     CustomerChatErrorResponse,
     CustomerConversationResponse,
@@ -34,56 +33,6 @@ from app.services.customer_chat import (
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
-
-
-@dataclass(frozen=True, slots=True)
-class CustomerGrantExchangeResult:
-    """Internal grant exchange result; raw cookie material is transient/redacted."""
-
-    context: CustomerSessionContext
-    cookie_value: str = field(repr=False)
-
-
-class CustomerSessionProvider(Protocol):
-    """SENTINEL-owned session/grant/CSRF boundary.
-
-    Grant and session cookies are resolved by digest-only lookup under forced
-    RLS. CSRF is base64url(HMAC-SHA256(versioned_key, session_token_digest ||
-    csrf_version || absolute_expires_at)); only its version/key ID is persisted.
-    GET returns the stable current token. Explicit rotation is compare-and-swap,
-    immediately invalidates the old token and provides no token grace window.
-    """
-
-    def exchange_grant(
-        self,
-        raw_token: str,
-        *,
-        now: datetime,
-    ) -> CustomerGrantExchangeResult | None: ...
-
-    def resolve_session(
-        self,
-        cookie_value: str | None,
-        *,
-        now: datetime,
-        touch_idle: bool,
-    ) -> CustomerSessionContext | None: ...
-
-    def current_csrf_token(self, context: CustomerSessionContext) -> str: ...
-
-    def validate_csrf_token(
-        self,
-        context: CustomerSessionContext,
-        supplied_token: str,
-    ) -> bool: ...
-
-    def rotate_csrf_token(
-        self,
-        context: CustomerSessionContext,
-        *,
-        supplied_token: str,
-        now: datetime,
-    ) -> CustomerSessionContext | None: ...
 
 
 def _request_id(request: Request) -> str:

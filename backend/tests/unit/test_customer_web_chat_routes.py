@@ -6,11 +6,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from app.api.routes.customer_web_chat import (
-    CUSTOMER_SESSION_COOKIE,
-    CustomerGrantExchangeResult,
-    router,
-)
+from app.api.routes.customer_web_chat import CUSTOMER_SESSION_COOKIE, router
+from app.domain.customer_chat_contracts import CustomerGrantExchangeResult
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
