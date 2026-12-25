@@ -20,6 +20,7 @@ from app.db.models import (
     Conversation,
     CustomerAccessGrant,
     CustomerCommunicationSuppression,
+    CustomerMessageIdempotency,
     CustomerProposal,
     CustomerReference,
     CustomerSession,
@@ -509,3 +510,64 @@ def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
         ),
     )
     assert reattempt_count in {0, 1}
+
+
+def test_customer_chat_tables_fail_closed_without_tenant_context(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    _submit_message(
+        scenario,
+        "A synthetic customer message for the RLS check.",
+        now=scenario.now,
+    )
+
+    with Session(postgres_engine) as db, db.begin():
+        assert db.scalar(select(func.count()).select_from(CustomerReference)) == 0
+        assert db.scalar(select(func.count()).select_from(CustomerAccessGrant)) == 0
+        assert db.scalar(select(func.count()).select_from(CustomerSession)) == 0
+        assert db.scalar(select(func.count()).select_from(CustomerMessageIdempotency)) == 0
+
+
+def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated(
+    postgres_engine: Engine,
+) -> None:
+    tenant_a = _seed_customer_scenario(postgres_engine)
+    tenant_b = _seed_customer_scenario(postgres_engine)
+    _submit_message(tenant_b, "STOP", now=tenant_b.now)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, tenant_a.tenant_id)
+        assert (
+            db.scalar(
+                select(CustomerReference.id).where(
+                    CustomerReference.id == tenant_b.customer_reference_id
+                )
+            )
+            is None
+        )
+        assert (
+            db.scalar(
+                select(CustomerSession.id).where(
+                    CustomerSession.id == tenant_b.context.session_id
+                )
+            )
+            is None
+        )
+        assert (
+            db.scalar(
+                select(CustomerAccessGrant.id).where(
+                    CustomerAccessGrant.conversation_id == tenant_b.conversation_id
+                )
+            )
+            is None
+        )
+        assert (
+            db.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == tenant_b.customer_reference_id
+                )
+            )
+            is None
+        )
