@@ -28,26 +28,32 @@ def _address_case() -> dict:
     }
 
 
-def _write_pack(path: Path, conversations: list[dict]) -> None:
-    ndr = [
-        {
-            "ndr_id": "NDR-1",
-            "awb": "AWB-1",
-            "brand": "Demo",
-            "reason_code": "CUSTOMER_NOT_REACHABLE",
-            "attempt_no": 1,
-            "attempted_at": "2026-12-20T10:00:00Z",
-            "payment_mode": "COD",
-            "customer": {"preferred_language": "en", "phone": "DO-NOT-PRINT"},
-        }
-    ]
+def _write_pack(
+    path: Path,
+    conversations: list[dict],
+    *,
+    ndr_rows: list[dict] | None = None,
+) -> None:
+    if ndr_rows is None:
+        ndr_rows = [
+            {
+                "ndr_id": "NDR-1",
+                "awb": "AWB-1",
+                "brand": "Demo",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "attempt_no": 1,
+                "attempted_at": "2026-12-20T10:00:00Z",
+                "payment_mode": "COD",
+                "customer": {"preferred_language": "en", "phone": "DO-NOT-PRINT"},
+            }
+        ]
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "README.md",
             "2,000 NDR events as the TMS sandbox seeds them; "
             "300 customer conversations with a gold outcome.",
         )
-        archive.writestr("ndr_events.jsonl", "\n".join(json.dumps(row) for row in ndr))
+        archive.writestr("ndr_events.jsonl", "\n".join(json.dumps(row) for row in ndr_rows))
         archive.writestr(
             "sample_conversations.jsonl",
             "\n".join(json.dumps(row) for row in conversations),
@@ -72,6 +78,43 @@ def test_audit_emits_aggregate_counts_without_raw_content(tmp_path: Path) -> Non
     )
     assert "Private address" not in rendered
     assert "DO-NOT-PRINT" not in rendered
+
+
+def test_audit_buckets_untrusted_dimension_values_instead_of_echoing_them(
+    tmp_path: Path,
+) -> None:
+    marker = "customer@example.test"
+    archive = tmp_path / "untrusted-dimensions.zip"
+    case = _address_case()
+    case["reason_code"] = marker
+    case["language"] = marker
+    case["brand"] = marker
+    ndr_rows = [
+        {
+            "ndr_id": "NDR-1",
+            "awb": "AWB-1",
+            "brand": marker,
+            "reason_code": marker,
+            "attempt_no": marker,
+            "attempted_at": "2026-12-20T10:00:00Z",
+            "payment_mode": marker,
+            "customer": {"preferred_language": marker, "phone": marker},
+        }
+    ]
+
+    _write_pack(archive, [case], ndr_rows=ndr_rows)
+    report = audit_pilot_pack(archive)
+    rendered = json.dumps(report)
+
+    assert marker not in rendered
+    assert report["ndr"]["distinct_brand_count"] == 1
+    assert report["ndr"]["reason_codes"] == {"__unsupported__": 1}
+    assert report["ndr"]["payment_modes"] == {"__unsupported__": 1}
+    assert report["ndr"]["attempt_numbers"] == {"__unsupported__": 1}
+    assert report["ndr"]["preferred_languages"] == {"__unsupported__": 1}
+    assert report["conversations"]["languages"] == {"__unsupported__": 1}
+    assert report["conversations"]["reason_codes"] == {"__unsupported__": 1}
+    assert report["conversations"]["unsupported_reason_code_records"] == 1
 
 
 def test_audit_rejects_duplicate_conversation_ids(tmp_path: Path) -> None:
