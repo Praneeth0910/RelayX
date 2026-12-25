@@ -399,6 +399,9 @@ _DETAIL_MAX_ACTIONS = 25
 _DETAIL_CODE_PATTERN = re.compile(r"^[A-Z0-9_]{1,80}$")
 _DETAIL_VALIDATION_PATTERN = re.compile(r"^[A-Z0-9_]{1,40}$")
 _DETAIL_REATTEMPT_SLOTS = frozenset({"morning", "afternoon", "evening"})
+_DETAIL_SUPPORTED_LANGUAGES = frozenset({"en", "hi", "hinglish", "ta"})
+_DETAIL_SUPPORTED_SCRIPTS = frozenset({"LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"})
+_DETAIL_SUPPORTED_CHANNELS = frozenset({"WHATSAPP", "SMS", "WEB", "WEB_CHAT", "SYSTEM"})
 _DETAIL_ACTION_REASON_CODES = frozenset(
     {
         "TmsWriteRejected",
@@ -480,6 +483,21 @@ def _safe_detail_code(value: object, *, max_length: int = 80) -> str | None:
     return value if _DETAIL_CODE_PATTERN.fullmatch(value) else None
 
 
+def _safe_detail_language(value: object) -> str | None:
+    return value if isinstance(value, str) and value in _DETAIL_SUPPORTED_LANGUAGES else None
+
+
+def _safe_detail_script(value: object) -> str | None:
+    return value if isinstance(value, str) and value in _DETAIL_SUPPORTED_SCRIPTS else None
+
+
+def _safe_detail_channel(value: object) -> str:
+    if not isinstance(value, str):
+        return "UNAVAILABLE"
+    normalized = value.upper()
+    return normalized if normalized in _DETAIL_SUPPORTED_CHANNELS else "UNAVAILABLE"
+
+
 def _safe_detail_outcome_fields(
     action_type: ActionType,
     outcome_date: object,
@@ -516,14 +534,14 @@ def _detail_message_read(row: object) -> OperatorConversationDetailMessageRead:
     return OperatorConversationDetailMessageRead(
         id=row.id,
         direction=row.direction,
-        channel=row.channel,
+        channel=_safe_detail_channel(row.channel),
         text=text_value,
         redaction_state=redaction_state,
         text_truncated=(
             redaction_state == "PII_SCRUBBED"
             and len(redacted_body) > _DETAIL_MESSAGE_TEXT_MAX_LENGTH
         ),
-        language=row.language,
+        language=_safe_detail_language(row.language),
         processing_state="UNAVAILABLE",
         created_at=row.created_at,
     )
@@ -755,7 +773,7 @@ def get_operator_conversation_detail(
     )
     payment_mode = (
         shipment_row.payment_mode
-        if shipment_row.payment_mode in {"COD", "PREPAID"}
+        if shipment_row.payment_mode in {"COD", "PREPAID", "PREPAID_PENDING"}
         else None
     )
     ndr_reason_code = _safe_detail_code(ndr_row.reason_code) or "UNAVAILABLE"
@@ -769,8 +787,8 @@ def get_operator_conversation_detail(
         conversation=OperatorConversationDetailConversationRead(
             id=conversation_row.id,
             status=ConversationStatus(conversation_row.status),
-            language=conversation_row.language,
-            script=conversation_row.script,
+            language=_safe_detail_language(conversation_row.language),
+            script=_safe_detail_script(conversation_row.script),
             started_at=conversation_row.started_at,
             last_message_at=conversation_row.last_message_at,
             closed_at=conversation_row.closed_at,
