@@ -192,7 +192,7 @@ def test_exact_start_and_message_contract_never_dispatches_after_chat_confirmati
         assert proposal.status_code == 200, proposal.text
         assert set(proposal.json()) == {"messages"}
         assert proposal.json()["messages"]
-        assert dispatcher.proposal_persisted == 1
+        assert dispatcher.proposal_persisted == 0
         assert len(application.state.evaluation_interpreted_texts) == 1
         redacted_input = application.state.evaluation_interpreted_texts[0]
         assert is_redacted_text(redacted_input)
@@ -226,29 +226,43 @@ def test_exact_start_and_message_contract_never_dispatches_after_chat_confirmati
         assert api_key not in repr(application.state.evaluation_sessions._sessions)
 
 
-def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fails(
+def test_evaluation_proposal_is_ephemeral_even_if_durable_adapter_would_fail(
     monkeypatch,
 ) -> None:
-    client, _application, dispatcher, _readers = _client(monkeypatch)
+    client, application, dispatcher, _readers = _client(monkeypatch)
     with client:
 
         def fail_proposal_persistence(*, trusted_context) -> None:
-            raise RuntimeError("persistence unavailable")
+            raise AssertionError("evaluation must not invoke durable proposal persistence")
 
         dispatcher.record_reattempt_proposal = fail_proposal_persistence
         created = client.post(
             "/api/eval/conversations",
             json={"awb": "AWB-EVAL-001", "tms_api_key": "synthetic-key"},
         )
+        assert created.status_code == 200, created.text
         conversation_id = created.json()["conversation_id"]
         response = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
             json={"text": "Please reattempt delivery tomorrow afternoon."},
         )
+        assert response.status_code == 200, response.text
+        assert response.json()["messages"]
+        session = application.state.evaluation_sessions.get(UUID(conversation_id))
+        assert session is not None
+        assert session.pending_extraction is not None
+        assert session.pending_reattempt is not None
+        assert dispatcher.proposal_persisted == 0
+        assert dispatcher.dispatch_attempts == 0
 
-    assert response.status_code == 503
-    assert response.json()["detail"] == "The customer proposal could not be persisted safely."
-    assert dispatcher.dispatch_attempts == 0
+        confirmation = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Yes, please."},
+        )
+        assert confirmation.status_code == 200, confirmation.text
+        assert "support team" in confirmation.json()["messages"][0]["text"].lower()
+        assert dispatcher.proposal_persisted == 0
+        assert dispatcher.dispatch_attempts == 0
 
 
 def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None:
