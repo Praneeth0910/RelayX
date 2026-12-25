@@ -1,0 +1,27 @@
+{
+  "fixture_id": "03-out-of-order-accepted-after-delivered",
+  "description": "Out-of-order weaker accepted event arriving after DELIVERED; must not downgrade",
+  "current_state": "DELIVERED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:00:20Z",
+      "X-RelayX-Provider-Signature": "t=1798174820,v1=synthetic_valid_hmac_sig_03",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0003",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "accepted",
+      "occurred_at": "2026-12-25T05:00:01Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "DELIVERED",
+    "state_mutated": false,
+    "audit_outcome": "IGNORED_OUT_OF_ORDER"
+  }
+}

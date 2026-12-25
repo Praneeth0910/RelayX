@@ -1,0 +1,27 @@
+{
+  "fixture_id": "05-forged-signature-rejected",
+  "description": "Forged or invalid HMAC signature must fail closed with 401",
+  "current_state": "PROVIDER_ACCEPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:00:30Z",
+      "X-RelayX-Provider-Signature": "t=1798174830,v1=invalid_forged_signature",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0005",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:00:30Z"
+    }
+  },
+  "expected": {
+    "http_status": 401,
+    "normalized_status": "PROVIDER_ACCEPTED",
+    "state_mutated": false,
+    "audit_outcome": "REJECTED_INVALID_SIGNATURE"
+  }
+}

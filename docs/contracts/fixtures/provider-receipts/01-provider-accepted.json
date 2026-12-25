@@ -1,0 +1,27 @@
+{
+  "fixture_id": "01-provider-accepted",
+  "description": "Normal provider acceptance callback after SUBMISSION_ATTEMPTED",
+  "current_state": "SUBMISSION_ATTEMPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:00:00Z",
+      "X-RelayX-Provider-Signature": "t=1798174800,v1=synthetic_valid_hmac_sig_01",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0001",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "accepted",
+      "occurred_at": "2026-12-25T05:00:00Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "PROVIDER_ACCEPTED",
+    "state_mutated": true,
+    "audit_outcome": "APPLIED"
+  }
+}

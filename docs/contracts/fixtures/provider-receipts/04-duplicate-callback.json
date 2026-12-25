@@ -1,0 +1,27 @@
+{
+  "fixture_id": "04-duplicate-callback",
+  "description": "Duplicate callback with already-processed provider_event_id evt_syn_0002",
+  "current_state": "DELIVERED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T05:00:25Z",
+      "X-RelayX-Provider-Signature": "t=1798174825,v1=synthetic_valid_hmac_sig_04",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0002",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T05:00:12Z"
+    }
+  },
+  "expected": {
+    "http_status": 200,
+    "normalized_status": "DELIVERED",
+    "state_mutated": false,
+    "audit_outcome": "DUPLICATE_IGNORED"
+  }
+}

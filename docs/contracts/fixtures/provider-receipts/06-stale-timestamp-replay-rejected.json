@@ -1,0 +1,27 @@
+{
+  "fixture_id": "06-stale-timestamp-replay-rejected",
+  "description": "Stale timestamp (>300s skew) rejected to prevent replay attacks",
+  "current_state": "PROVIDER_ACCEPTED",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RelayX-Provider-Timestamp": "2026-12-25T04:50:00Z",
+      "X-RelayX-Provider-Signature": "t=1798174200,v1=synthetic_valid_hmac_sig_06",
+      "X-RelayX-Key-Id": "kid-synthetic-v1"
+    },
+    "body": {
+      "provider": "synthetic_whatsapp",
+      "provider_event_id": "evt_syn_0006",
+      "provider_message_id": "wamid.syn.0001",
+      "channel": "whatsapp",
+      "raw_status": "delivered",
+      "occurred_at": "2026-12-25T04:50:00Z"
+    }
+  },
+  "expected": {
+    "http_status": 401,
+    "normalized_status": "PROVIDER_ACCEPTED",
+    "state_mutated": false,
+    "audit_outcome": "REJECTED_STALE_TIMESTAMP"
+  }
+}
