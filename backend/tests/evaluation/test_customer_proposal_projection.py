@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
 from app.schemas.customer_chat import CustomerConversationView, CustomerPendingProposal
-from pydantic import ValidationError
 
 
 def test_pending_proposal_projection_is_opaque_and_pii_minimal() -> None:
