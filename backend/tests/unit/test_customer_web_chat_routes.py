@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 
 class FakeSessionProvider:
     def __init__(self) -> None:
-        now = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+        now = datetime.now(UTC)
         absolute = now + timedelta(hours=8)
         self.context = CustomerSessionContext(
             tenant_id=uuid4(),
@@ -52,9 +52,16 @@ class FakeSessionProvider:
         return CustomerGrantExchangeResult(context=self.context, cookie_value=self.cookie_value)
 
     def resolve_session(self, cookie_value: str | None, *, now: datetime, touch_idle: bool):
-        del now, touch_idle
-        if cookie_value != self.cookie_value:
+        if cookie_value != self.cookie_value or now >= self.context.expires_at:
             return None
+        if touch_idle:
+            self.context = replace(
+                self.context,
+                idle_expires_at=min(
+                    now + timedelta(minutes=30),
+                    self.context.absolute_expires_at,
+                ),
+            )
         return self.context
 
     def current_csrf_token(self, context: CustomerSessionContext) -> str:
@@ -160,6 +167,64 @@ def test_get_session_returns_stable_derived_csrf_and_explicit_expiry_metadata():
     assert first.json()["idle_expires_at"] == provider.context.idle_expires_at.isoformat()
     assert first.json()["absolute_expires_at"] == provider.context.absolute_expires_at.isoformat()
     assert first.json()["csrf_expires_at"] == provider.context.absolute_expires_at.isoformat()
+
+
+def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_expiry():
+    client, provider, _persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    now = datetime.now(UTC)
+    absolute = now + timedelta(minutes=12)
+    provider.context = replace(
+        provider.context,
+        idle_expires_at=now + timedelta(minutes=1),
+        absolute_expires_at=absolute,
+    )
+
+    response = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "hello"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "m" * 40},
+    )
+
+    assert response.status_code == 202, response.text
+    assert provider.context.idle_expires_at == absolute
+    assert response.headers.get("set-cookie")
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+    assert "max-age=" in cookie and "expires=" in cookie
+
+
+def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
+    client, provider, _persistence = _client()
+    _exchange(client)
+    now = datetime.now(UTC)
+    idle_deadline = now + timedelta(minutes=2)
+    provider.context = replace(provider.context, idle_expires_at=idle_deadline)
+
+    response = client.post(
+        "/api/v1/customer/conversation/messages",
+        json={"text": "hello"},
+        headers={"X-CSRF-Token": "stale-csrf-token", "Idempotency-Key": "m" * 40},
+    )
+
+    assert response.status_code == 403
+    assert provider.context.idle_expires_at == idle_deadline
+    assert "set-cookie" not in response.headers
+
+
+def test_idle_expired_customer_session_is_rejected():
+    client, provider, _persistence = _client()
+    _exchange(client)
+    provider.context = replace(
+        provider.context,
+        idle_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+
+    response = client.get("/api/v1/customer/session")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "CUSTOMER_SESSION_EXPIRED"
 
 
 def test_explicit_csrf_rotation_immediately_invalidates_previous_token():
