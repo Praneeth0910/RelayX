@@ -79,7 +79,10 @@ def test_persistent_router_is_mounted_with_explicit_acceptance_dependencies(monk
             application.state.customer_chat_persistence
             is application.state.customer_chat_runtime.persistence
         )
-        assert application.state.customer_chat_service is application.state.customer_chat_runtime.chat_service
+        assert (
+            application.state.customer_chat_service
+            is application.state.customer_chat_runtime.chat_service
+        )
         assert application.state.customer_origin_policy is not None
         assert application.state.customer_chat_worker_session_factory is not None
         assert not hasattr(application.state, "customer_chat_store")
