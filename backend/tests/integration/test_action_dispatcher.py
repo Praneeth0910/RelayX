@@ -1262,7 +1262,7 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
             b"encrypted-payload-from-test-kms",
             "kms://tenant-test-key",
         ),
-        payload_decryptor=lambda tenant_id, key_ref, ciphertext: canonical_payload,
+        payload_decryptor=lambda tenant_id, key_ref, key_version, ciphertext: canonical_payload,
         awb_resolver=lambda tenant_id, shipment_id, ciphertext, lookup_hmac: "AWB-TEST-1",
         writer_factory=lambda tenant_id: nullcontext(writer),
         controls_resolver=lambda tenant_id, action_type: live_controls,
