@@ -36,6 +36,8 @@ from app.db.models import (
     Message,
     NdrEvent,
     Shipment,
+    ShipmentTimelineEvent,
+    AuditEvent,
 )
 from app.db.session import get_operator_session
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
@@ -50,6 +52,8 @@ from app.schemas import (
     OperatorConversationDetailOutcomeRead,
     OperatorConversationDetailResponse,
     OperatorConversationDetailShipmentRead,
+    OperatorConversationTimelineResponse,
+    OperatorTimelineEventRead,
     OperatorConversationOwnershipResponse,
     OperatorHumanOwnerRef,
     OperatorOwnershipConversationRead,
@@ -1049,3 +1053,378 @@ def release_operator_conversation(
         projection=projection,
     )
     return _success_response(request, session, principal, projection)
+
+_TIMELINE_CURSOR_MAX_LENGTH = 512
+_TIMELINE_PROGRESS_LABELS = {
+    "CONTACTED": "Contacted",
+    "RECOVERY_SECURED": "Recovery secured",
+    "RESOLVED": "Resolved",
+    "RESCUED": "Rescued",
+    "NOT_YET_KNOWN": "Not yet known",
+}
+_TIMELINE_DETAIL_KEYS = frozenset(
+    {
+        "action_type",
+        "action_status",
+        "attempt_no",
+        "provider_status",
+        "next_attempt_date",
+        "next_attempt_slot",
+        "reason_code",
+        "delivery_status",
+        "shipment_status",
+    }
+)
+
+
+def _encode_timeline_cursor(
+    tenant_id: UUID,
+    conversation_id: UUID,
+    occurred_at: datetime,
+    event_id: UUID,
+) -> str:
+    if occurred_at.tzinfo is None or occurred_at.utcoffset() is None:
+        raise ValueError("timeline cursor timestamps must be timezone-aware")
+    payload = {
+        "v": 1,
+        "tenant_id": str(tenant_id),
+        "conversation_id": str(conversation_id),
+        "sort": "occurred_at_desc_id_desc",
+        "occurred_at": occurred_at.isoformat(timespec="microseconds"),
+        "event_id": str(event_id),
+    }
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii")
+    )
+    return encoded.decode("ascii").rstrip("=")
+
+
+def _decode_timeline_cursor(
+    cursor: str,
+    tenant_id: UUID,
+    conversation_id: UUID,
+) -> tuple[datetime, UUID]:
+    if not cursor or len(cursor) > _TIMELINE_CURSOR_MAX_LENGTH:
+        raise ValueError("invalid cursor length")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", cursor) is None:
+        raise ValueError("invalid cursor encoding")
+    try:
+        decoded = base64.b64decode(
+            cursor + ("=" * (-len(cursor) % 4)),
+            altchars=b"-_",
+            validate=True,
+        )
+        if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != cursor:
+            raise ValueError("non-canonical cursor encoding")
+        payload = json.loads(decoded.decode("ascii"))
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid cursor payload") from exc
+    if not isinstance(payload, dict) or set(payload) != {
+        "v",
+        "tenant_id",
+        "conversation_id",
+        "sort",
+        "occurred_at",
+        "event_id",
+    }:
+        raise ValueError("invalid cursor fields")
+    if (
+        type(payload["v"]) is not int
+        or payload["v"] != 1
+        or payload["tenant_id"] != str(tenant_id)
+        or payload["conversation_id"] != str(conversation_id)
+        or payload["sort"] != "occurred_at_desc_id_desc"
+    ):
+        raise ValueError("cursor scope mismatch")
+    if not isinstance(payload["occurred_at"], str) or not isinstance(payload["event_id"], str):
+        raise ValueError("invalid cursor values")
+    try:
+        occurred_at = datetime.fromisoformat(payload["occurred_at"])
+        event_id = UUID(payload["event_id"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid cursor values") from exc
+    if occurred_at.tzinfo is None or occurred_at.utcoffset() is None:
+        raise ValueError("cursor timestamp must include a timezone")
+    if str(event_id) != payload["event_id"]:
+        raise ValueError("cursor UUID is not canonical")
+    return occurred_at, event_id
+
+
+def _safe_timeline_details(value: object) -> dict[str, str | int]:
+    if not isinstance(value, dict):
+        return {}
+    safe: dict[str, str | int] = {}
+    for key, item in value.items():
+        if key not in _TIMELINE_DETAIL_KEYS:
+            continue
+        if key == "attempt_no":
+            if isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= 1000:
+                safe[key] = item
+            continue
+        if key == "next_attempt_slot":
+            if isinstance(item, str) and item in _DETAIL_REATTEMPT_SLOTS:
+                safe[key] = item
+            continue
+        if key == "next_attempt_date":
+            if isinstance(item, str):
+                try:
+                    parsed = date.fromisoformat(item)
+                except ValueError:
+                    continue
+                if parsed.isoformat() == item:
+                    safe[key] = item
+            continue
+        if isinstance(item, str) and _DETAIL_CODE_PATTERN.fullmatch(item):
+            safe[key] = item
+    return safe
+
+
+def _timeline_title(event_type: str, details: dict[str, str | int]) -> str:
+    if event_type == "ACTION_ENQUEUED" and details.get("action_type") == "REATTEMPT":
+        return "Reattempt requested"
+    titles = {
+        "REATTEMPT_ACCEPTED": "Recovery secured",
+        "REATTEMPT_REJECTED": "Reattempt not accepted",
+        "REATTEMPT_OUTCOME_UNKNOWN": "Reattempt status not yet known",
+        "REATTEMPT_HUMAN_REVIEW": "Reattempt needs review",
+        "CUSTOMER_MESSAGE_DELIVERED": "Contacted",
+        "OUTBOUND_MESSAGE_DELIVERED": "Contacted",
+        "FINAL_OUTCOME_CONFIRMED": "Resolved",
+        "SHIPMENT_DELIVERED": "Rescued",
+        "DELIVERY_CONFIRMED": "Rescued",
+    }
+    return titles.get(event_type, "Activity recorded")
+
+
+def _audit_timeline_details(before: object, after: object) -> dict[str, str | int]:
+    safe: dict[str, str | int] = {}
+    for source, key in ((before, "before_status"), (after, "after_status")):
+        if not isinstance(source, dict):
+            continue
+        value = source.get("status")
+        if isinstance(value, str) and _DETAIL_CODE_PATTERN.fullmatch(value):
+            safe[key] = value
+    return safe
+
+
+@router.get(
+    "/conversations/{conversation_id}/timeline",
+    response_model=OperatorConversationTimelineResponse,
+    responses={
+        400: {"description": "Malformed timeline cursor"},
+        403: {"description": "Operator lacks conversation:read"},
+        404: {"description": "Conversation not found"},
+    },
+)
+def get_operator_conversation_timeline(
+    conversation_id: UUID,
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=_TIMELINE_CURSOR_MAX_LENGTH),
+    principal: OperatorPrincipal = Depends(_require_conversation_read),
+    session: Session = Depends(get_operator_session),
+) -> OperatorConversationTimelineResponse:
+    """Return a tenant-scoped event timeline; audit rows require audit:read."""
+
+    cursor_values: tuple[datetime, UUID] | None = None
+    if cursor is not None:
+        try:
+            cursor_values = _decode_timeline_cursor(cursor, principal.tenant_id, conversation_id)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid timeline cursor.",
+            ) from exc
+
+    conversation = session.execute(
+        select(Conversation.id, Conversation.shipment_id, Conversation.status).where(
+            Conversation.id == conversation_id,
+            Conversation.tenant_id == principal.tenant_id,
+        )
+    ).one_or_none()
+    if conversation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+
+    timeline_statement = select(
+        ShipmentTimelineEvent.id,
+        ShipmentTimelineEvent.source,
+        ShipmentTimelineEvent.event_type,
+        ShipmentTimelineEvent.action_id,
+        ShipmentTimelineEvent.occurred_at,
+        ShipmentTimelineEvent.created_at.label("observed_at"),
+        ShipmentTimelineEvent.detail_redacted,
+    ).where(
+        ShipmentTimelineEvent.tenant_id == principal.tenant_id,
+        ShipmentTimelineEvent.shipment_id == conversation.shipment_id,
+        ShipmentTimelineEvent.conversation_id == conversation_id,
+    )
+    if cursor_values is not None:
+        cursor_time, cursor_id = cursor_values
+        timeline_statement = timeline_statement.where(
+            or_(
+                ShipmentTimelineEvent.occurred_at < cursor_time,
+                and_(
+                    ShipmentTimelineEvent.occurred_at == cursor_time,
+                    ShipmentTimelineEvent.id < cursor_id,
+                ),
+            )
+        )
+    timeline_rows = session.execute(
+        timeline_statement.order_by(
+            ShipmentTimelineEvent.occurred_at.desc(),
+            ShipmentTimelineEvent.id.desc(),
+        ).limit(limit + 1)
+    ).all()
+
+    audit_rows = []
+    if OperatorPermission.AUDIT_READ in principal.permissions:
+        action_ids = select(Action.id).where(
+            Action.tenant_id == principal.tenant_id,
+            Action.conversation_id == conversation_id,
+        )
+        audit_statement = select(
+            AuditEvent.id,
+            AuditEvent.event_type,
+            AuditEvent.entity_type,
+            AuditEvent.entity_id,
+            AuditEvent.created_at.label("occurred_at"),
+            AuditEvent.created_at.label("observed_at"),
+            AuditEvent.before_redacted,
+            AuditEvent.after_redacted,
+        ).where(
+            AuditEvent.tenant_id == principal.tenant_id,
+            or_(
+                and_(
+                    AuditEvent.entity_type == "CONVERSATION",
+                    AuditEvent.entity_id == conversation_id,
+                ),
+                and_(
+                    AuditEvent.entity_type == "ACTION",
+                    AuditEvent.entity_id.in_(action_ids),
+                ),
+            ),
+        )
+        if cursor_values is not None:
+            cursor_time, cursor_id = cursor_values
+            audit_statement = audit_statement.where(
+                or_(
+                    AuditEvent.created_at < cursor_time,
+                    and_(
+                        AuditEvent.created_at == cursor_time,
+                        AuditEvent.id < cursor_id,
+                    ),
+                )
+            )
+        audit_rows = list(
+            session.execute(
+                audit_statement.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(
+                    limit + 1
+                )
+            ).all()
+        )
+
+    combined: list[dict[str, object]] = []
+    for row in timeline_rows:
+        event_type = _safe_detail_code(row.event_type, max_length=100) or "UNAVAILABLE"
+        details = _safe_timeline_details(row.detail_redacted)
+        source = row.source if row.source in {"TMS", "RELAYX"} else "RELAYX"
+        combined.append(
+            {
+                "id": row.id,
+                "source": source,
+                "event_type": event_type,
+                "title": _timeline_title(event_type, details),
+                "action_id": row.action_id,
+                "occurred_at": row.occurred_at,
+                "observed_at": row.observed_at,
+                "details": details,
+            }
+        )
+    for row in audit_rows:
+        event_type = _safe_detail_code(row.event_type, max_length=100) or "UNAVAILABLE"
+        details = _audit_timeline_details(row.before_redacted, row.after_redacted)
+        combined.append(
+            {
+                "id": row.id,
+                "source": "AUDIT",
+                "event_type": event_type,
+                "title": "Operator activity",
+                "action_id": row.entity_id if row.entity_type == "ACTION" else None,
+                "occurred_at": row.occurred_at,
+                "observed_at": row.observed_at,
+                "details": details,
+            }
+        )
+    combined.sort(key=lambda item: (item["occurred_at"], str(item["id"])), reverse=True)
+    has_more = len(combined) > limit
+    page = combined[:limit]
+    next_cursor = (
+        _encode_timeline_cursor(
+            principal.tenant_id,
+            conversation_id,
+            page[-1]["occurred_at"],
+            page[-1]["id"],
+        )
+        if has_more and page
+        else None
+    )
+    items = [OperatorTimelineEventRead.model_validate(item) for item in page]
+
+    progress_events = session.execute(
+        select(ShipmentTimelineEvent.source, ShipmentTimelineEvent.event_type).where(
+            ShipmentTimelineEvent.tenant_id == principal.tenant_id,
+            ShipmentTimelineEvent.shipment_id == conversation.shipment_id,
+            ShipmentTimelineEvent.conversation_id == conversation_id,
+            ShipmentTimelineEvent.event_type.in_(
+                (
+                    "CUSTOMER_MESSAGE_DELIVERED",
+                    "OUTBOUND_MESSAGE_DELIVERED",
+                    "REATTEMPT_ACCEPTED",
+                    "FINAL_OUTCOME_CONFIRMED",
+                    "SHIPMENT_DELIVERED",
+                    "DELIVERY_CONFIRMED",
+                )
+            ),
+        )
+    ).all()
+    delivered = any(
+        source == "TMS" and event_type in {"SHIPMENT_DELIVERED", "DELIVERY_CONFIRMED"}
+        for source, event_type in progress_events
+    )
+    resolved = any(
+        source == "TMS" and event_type == "FINAL_OUTCOME_CONFIRMED"
+        for source, event_type in progress_events
+    )
+    recovery_secured = any(
+        source == "TMS" and event_type == "REATTEMPT_ACCEPTED"
+        for source, event_type in progress_events
+    )
+    contacted = any(
+        source == "RELAYX" and event_type in {"CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED"}
+        for source, event_type in progress_events
+    )
+    if delivered:
+        progress_status = "RESCUED"
+    elif resolved:
+        progress_status = "RESOLVED"
+    elif recovery_secured:
+        progress_status = "RECOVERY_SECURED"
+    elif contacted:
+        progress_status = "CONTACTED"
+    else:
+        progress_status = "NOT_YET_KNOWN"
+
+    return OperatorConversationTimelineResponse(
+        conversation_id=conversation_id,
+        progress_status=progress_status,
+        progress_label=_TIMELINE_PROGRESS_LABELS[progress_status],
+        items=items,
+        limit=limit,
+        next_cursor=next_cursor,
+        has_more=has_more,
+        request_id=_request_id(request),
+    )
+
