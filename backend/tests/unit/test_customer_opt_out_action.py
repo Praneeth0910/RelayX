@@ -12,8 +12,8 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutActionFactory,
     CustomerOptOutHmacKeyMaterial,
 )
-from app.services.customer_chat import CustomerSessionContext
 from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
+from app.services.customer_chat import CustomerSessionContext
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
