@@ -1,8 +1,8 @@
 # ORCHER — RelayX Phase 5 acceptance-closure execution record
 
-**Last refreshed:** 2026-12-25 UTC  
-**Coordinator:** ORCHER  
-**Owner:** Praneeth0910  
+**Last refreshed:** 2026-12-25 UTC
+**Coordinator:** ORCHER
+**Owner:** Praneeth0910
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 
 ## Authoritative baseline
