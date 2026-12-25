@@ -67,9 +67,9 @@ class CustomerOutboundMessageClaim:
 
 
 class CustomerOptOutActionFactory(Protocol):
-    """Synchronous factory for a tenant-encrypted, customer-keyed OPT_OUT Action."""
+    """Synchronous FORGE factory for a tenant-encrypted customer OPT_OUT Action."""
 
-    def __call__(
+    def build_opt_out_action(
         self,
         *,
         session: Session,
@@ -319,10 +319,13 @@ class PostgresCustomerChatPersistence:
         *,
         opt_out_action_factory: CustomerOptOutActionFactory,
     ) -> None:
-        if not callable(opt_out_action_factory):
+        factory_method = getattr(opt_out_action_factory, "build_opt_out_action", None)
+        self._opt_out_action_factory = (
+            factory_method if callable(factory_method) else opt_out_action_factory
+        )
+        if not callable(self._opt_out_action_factory):
             raise ValueError("a transaction-local OPT_OUT Action factory is required")
         self._engine = engine
-        self._opt_out_action_factory = opt_out_action_factory
 
     def accept_customer_message(
         self,
@@ -507,7 +510,7 @@ class PostgresCustomerChatPersistence:
                             OutboxEvent.tenant_id == context.tenant_id,
                             OutboxEvent.message_id.is_not(None),
                             OutboxEvent.status == "PENDING",
-                            OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+                            OutboxEvent.event_type == "CUSTOMER_CHAT_OUTBOUND_READY",
                             Message.direction == "OUTBOUND",
                             Message.display_state == "QUEUED",
                             Shipment.customer_reference_id == context.customer_reference_id,
