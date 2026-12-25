@@ -883,3 +883,10 @@ The owner confirmed that the five additional roles were already provisioned with
 - Live GitHub branch metadata reports `main.protected=false`. Branch protection is an actual configuration blocker; owner must enable required PR review, aggregate required check and direct-push/force-push restrictions.
 - Master Implementation Plan PR #107 is accepted and remains the source of truth. PR #105 monitor hardening is merged; no product runtime readiness is implied.
 - No production customer traffic/messages, external LLM provider activation, live TMS writes, scheduled workers or production deployment were enabled by PR #108 or this M0 refresh.
+
+## 2026-12-25 — PR #109 PIXEL readiness record merged
+
+- PR #109 merged at 08921b2e9793f369be23cdb6abcca5960f9ab120. It updates only `docs/execution/pixel-workstream.md`; no frontend runtime behavior changed.
+- PIXEL confirmed the M1 frontend foundation and M2 synthetic operations preview are accepted, while live customer/operator integration remains blocked by M1 runtime/security and M3 backend/API prerequisites.
+- Current UI remains preview/disconnected: customer `/chat` mounts the mock page; dashboard/queue/detail/timeline remain fixture-backed. No live queue-list or dashboard-aggregate endpoint was found. The operator client requires a short-lived token provider; no approved browser token issuer/handoff is present.
+- The current main baseline for M0 docs reconciliation is now 08921b2e9793f369be23cdb6abcca5960f9ab120.
