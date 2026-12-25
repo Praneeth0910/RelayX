@@ -70,8 +70,7 @@ class MappingCustomerCsrfKeyResolver:
         if current_version not in copied:
             raise ValueError("current CSRF key version is missing")
         self._keys = {
-            version: CustomerCsrfKeyMaterial(version, secret)
-            for version, secret in copied.items()
+            version: CustomerCsrfKeyMaterial(version, secret) for version, secret in copied.items()
         }
         self._current_version = current_version
 
@@ -174,7 +173,11 @@ class PostgresCustomerSessionProvider:
                     or grant.expires_at <= current_time
                     or not hmac.compare_digest(bytes(grant.token_digest), grant_digest)
                 ):
-                    if grant is not None and grant.status == "ACTIVE" and grant.expires_at <= current_time:
+                    if (
+                        grant is not None
+                        and grant.status == "ACTIVE"
+                        and grant.expires_at <= current_time
+                    ):
                         grant.status = "EXPIRED"
                     return None
 
@@ -328,7 +331,9 @@ class PostgresCustomerSessionProvider:
 
     def _derive_csrf(self, context: CustomerSessionContext) -> str:
         key = self._csrf_keys.key_for(context.csrf_key_version)
-        absolute = _utc(context.absolute_expires_at).isoformat(timespec="microseconds").encode("ascii")
+        absolute = (
+            _utc(context.absolute_expires_at).isoformat(timespec="microseconds").encode("ascii")
+        )
         payload = (
             self._CSRF_DOMAIN
             + context.session_token_digest
