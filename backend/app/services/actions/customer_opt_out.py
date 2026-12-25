@@ -65,9 +65,7 @@ class PreparedCustomerOptOutAction:
     payload_key_ref: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.tenant_id, UUID) or not isinstance(
-            self.customer_reference_id, UUID
-        ):
+        if not isinstance(self.tenant_id, UUID) or not isinstance(self.customer_reference_id, UUID):
             raise ValueError("prepared customer STOP scope is invalid")
         if not isinstance(self.idempotency_key, str) or not self.idempotency_key:
             raise ValueError("prepared customer STOP idempotency material is invalid")
