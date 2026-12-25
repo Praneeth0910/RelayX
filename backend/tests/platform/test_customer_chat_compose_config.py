@@ -44,7 +44,10 @@ def test_compose_maps_customer_runtime_secrets_only_to_api_allowlist() -> None:
             flags=re.MULTILINE,
         ), f"{name} must be explicitly mapped with a safe empty/default value"
 
-    assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED: " + "$" + "{CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}" in api
+    assert (
+        "CUSTOMER_CHAT_ACCEPTANCE_ENABLED: " + "$" + "{CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}"
+        in api
+    )
     assert "CUSTOMER_CHAT_ALLOWED_ORIGINS: " + "$" + "{CUSTOMER_CHAT_ALLOWED_ORIGINS:-[]}" in api
     assert not any(name in migrate for name in CUSTOMER_KEY_NAMES)
     assert "OPERATOR_IDEMPOTENCY_HMAC_SECRET" not in migrate
