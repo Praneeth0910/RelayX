@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from app.api.routes import operations as operations_routes
@@ -36,6 +37,7 @@ from app.db.models import (
     CustomerAccessGrant,
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
+    CustomerProposal,
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
@@ -3529,3 +3531,227 @@ def test_customer_turn_expired_lease_fences_stale_worker_and_completion_replays_
         assert outbox.status == "PUBLISHED"
         assert outbox.lease_owner is None
         assert outbox.lease_expires_at is None
+
+
+def _add_customer_proposal(
+    engine: Engine,
+    scenario: OwnershipScenario,
+    *,
+    source_message_id: UUID,
+    now: datetime,
+) -> UUID:
+    local_date = (now + timedelta(days=1)).astimezone(ZoneInfo("Asia/Kolkata")).date()
+    while local_date.weekday() == 6:
+        local_date += timedelta(days=1)
+    proposal_id = uuid4()
+    with Session(engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                CustomerProposal(
+                    id=proposal_id,
+                    tenant_id=scenario.tenant_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    conversation_id=scenario.conversation_id,
+                    shipment_id=scenario.shipment_id,
+                    source_message_id=source_message_id,
+                    action_type=ActionType.REATTEMPT.value,
+                    payload_redacted={
+                        "date": local_date.isoformat(),
+                        "slot": "morning",
+                    },
+                    status="PENDING",
+                    expires_at=now + timedelta(minutes=10),
+                    created_at=now,
+                )
+            )
+            session.flush()
+    return proposal_id
+
+
+def test_customer_proposal_explicit_confirmation_is_idempotent_and_conflict_safe(
+    postgres_engine: Engine,
+) -> None:
+    now = datetime.now(UTC)
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.AWAITING_CONFIRMATION.value,
+    )
+    provider, _grant, exchanged = _exchange_customer_session(
+        postgres_engine,
+        scenario,
+        now=now,
+    )
+    context = provider.resolve_session(exchanged.cookie_value, now=now, touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine, with_proposals=True)
+    queued = persistence.accept_customer_message(
+        context=context,
+        command=_customer_message_command(
+            context,
+            text_value="Please try delivery tomorrow morning.",
+            key_digest=hashlib.sha256(b"proposal-source-message-key").digest(),
+            request_id="proposal-source-message",
+            now=now,
+        ),
+    )
+    proposal_id = _add_customer_proposal(
+        postgres_engine,
+        scenario,
+        source_message_id=queued.message_id,
+        now=now,
+    )
+    key_digest = hashlib.sha256(b"explicit-proposal-confirmation-key").digest()
+    request_hash = hashlib.sha256(b"explicit-proposal-confirmation-request").digest()
+    confirmation_args = {
+        "context": context,
+        "proposal_id": proposal_id,
+        "operation_namespace": customer_chat_persistence_module.CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+        "key_version": 3,
+        "key_digest": key_digest,
+        "request_hash": request_hash,
+        "request_id": "proposal-confirmation-request",
+    }
+
+    first = persistence.confirm_customer_proposal(
+        **confirmation_args,
+        now=now + timedelta(seconds=1),
+    )
+    replay = persistence.confirm_customer_proposal(
+        **confirmation_args,
+        now=now + timedelta(seconds=2),
+    )
+    assert first.status == replay.status == "CONFIRMED"
+    assert first.replayed is False
+    assert replay.replayed is True
+    assert replay.action_id == first.action_id
+    assert replay.outbox_id == first.outbox_id
+
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        persistence.confirm_customer_proposal(
+            **{**confirmation_args, "request_hash": hashlib.sha256(b"changed-request").digest()},
+            now=now + timedelta(seconds=3),
+        )
+    assert conflict.value.code == "IDEMPOTENCY_CONFLICT"
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        proposal = session.get(CustomerProposal, proposal_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        actions = list(
+            session.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                )
+            ).all()
+        )
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == first.action_id,
+                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+            )
+        )
+        confirmations = list(
+            session.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.event_type == "CUSTOMER_PROPOSAL_CONFIRMED",
+                )
+            ).all()
+        )
+        assert proposal is not None and proposal.status == "CONFIRMED"
+        assert proposal.confirmed_by == "CUSTOMER_EXPLICIT_CONFIRMATION"
+        assert proposal.confirmation_source == "CUSTOMER_WEB_CHAT_CONFIRM_BUTTON"
+        assert proposal.confirmation_key_digest == key_digest
+        assert proposal.confirmation_request_hash == request_hash
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.ACTION_PENDING.value
+        assert len(actions) == 1
+        assert actions[0].id == first.action_id
+        assert actions[0].authorized_by == "CUSTOMER_EXPLICIT_CONFIRMATION"
+        assert actions[0].authorization_evidence_redacted["explicit_confirmation"] is True
+        assert outbox is not None
+        assert len(confirmations) == 1
+
+
+def test_customer_stop_cancels_pending_proposal_before_action_creation(
+    postgres_engine: Engine,
+) -> None:
+    now = datetime.now(UTC)
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.AWAITING_CONFIRMATION.value,
+    )
+    provider, _grant, exchanged = _exchange_customer_session(
+        postgres_engine,
+        scenario,
+        now=now,
+    )
+    context = provider.resolve_session(exchanged.cookie_value, now=now, touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine, with_proposals=True)
+    queued = persistence.accept_customer_message(
+        context=context,
+        command=_customer_message_command(
+            context,
+            text_value="Please try delivery tomorrow morning.",
+            key_digest=hashlib.sha256(b"stop-proposal-source-message-key").digest(),
+            request_id="stop-proposal-source-message",
+            now=now,
+        ),
+    )
+    proposal_id = _add_customer_proposal(
+        postgres_engine,
+        scenario,
+        source_message_id=queued.message_id,
+        now=now,
+    )
+    persistence.record_customer_stop(
+        context=context,
+        command=_customer_message_command(
+            context,
+            text_value="STOP",
+            key_digest=hashlib.sha256(b"customer-stop-before-confirmation").digest(),
+            request_id="customer-stop-before-confirmation",
+            now=now + timedelta(seconds=1),
+        ),
+    )
+
+    with pytest.raises(CustomerChatRequestError) as blocked:
+        persistence.confirm_customer_proposal(
+            context=context,
+            proposal_id=proposal_id,
+            operation_namespace=customer_chat_persistence_module.CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+            key_version=3,
+            key_digest=hashlib.sha256(b"stop-confirmation-key").digest(),
+            request_hash=hashlib.sha256(b"stop-confirmation-request").digest(),
+            request_id="stop-confirmation-request",
+            now=now + timedelta(seconds=2),
+        )
+    assert blocked.value.code == "CUSTOMER_COMMUNICATION_SUPPRESSED"
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        proposal = session.get(CustomerProposal, proposal_id)
+        actions = list(
+            session.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                )
+            ).all()
+        )
+        suppressions = list(
+            session.scalars(
+                select(CustomerCommunicationSuppression).where(
+                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == scenario.customer_reference_id,
+                )
+            ).all()
+        )
+        assert proposal is not None and proposal.status == "CANCELLED"
+        assert len(suppressions) == 1
+        assert actions == []
