@@ -759,9 +759,7 @@ def get_operator_conversation_detail(
                 action_type=action_type,
                 validation_status=validation_status,
                 confidence=(
-                    float(outcome_row.confidence)
-                    if outcome_row.confidence is not None
-                    else None
+                    float(outcome_row.confidence) if outcome_row.confidence is not None else None
                 ),
                 fields=_safe_detail_outcome_fields(
                     action_type,
