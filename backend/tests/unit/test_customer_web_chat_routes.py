@@ -183,6 +183,14 @@ class FakePersistence:
 
 def _client():
     app = FastAPI()
+
+    @app.middleware("http")
+    async def add_test_request_id(request, call_next):
+        # Mirror create_app's request-correlation middleware so service calls
+        # receive the same non-empty request ID as production traffic.
+        request.state.request_id = "test-customer-chat-request"
+        return await call_next(request)
+
     app.include_router(router)
     provider = FakeSessionProvider()
     persistence = FakePersistence()
@@ -394,6 +402,7 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert payload["proposal_id"] == str(proposal_id)
     assert payload["status"] == "CONFIRMED"
     assert payload["replayed"] is False
+    assert payload["request_id"] == "test-customer-chat-request"
     assert "action_id" not in payload
     assert "outbox_id" not in payload
     assert isinstance(
