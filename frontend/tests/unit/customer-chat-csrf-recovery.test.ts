@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
+import { CustomerApiClient } from "@/lib/customer-chat/api-client";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
 import { CustomerMessageSubmissionCoordinator } from "@/lib/customer-chat/submission-coordinator";
 import { submitCustomerMessageWithCsrfRecovery } from "@/lib/customer-chat/submit-with-csrf-recovery";
