@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Action, Conversation
+from app.db.models import Action, AuditEvent, Conversation
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNextAttempt
@@ -88,6 +88,95 @@ class DurableEvaluationActionDispatcher:
         self._global_writes_enabled = global_writes_enabled
         self._dry_run = dry_run
         self._worker_id = worker_id
+
+    def record_reattempt_proposal(
+        self,
+        *,
+        trusted_context: TrustedEvaluationContext,
+    ) -> None:
+        """Persist the validated proposal state before asking for confirmation."""
+
+        current_time = datetime.now(UTC)
+        with self._session_factory() as session, session.begin():
+            set_tenant_context(session, trusted_context.tenant_id)
+            conversation = session.scalar(
+                select(Conversation)
+                .where(
+                    Conversation.tenant_id == trusted_context.tenant_id,
+                    Conversation.id == trusted_context.conversation_id,
+                    Conversation.shipment_id == trusted_context.shipment_id,
+                )
+                .with_for_update()
+            )
+            if conversation is None:
+                raise ActionIntentError("trusted evaluation conversation was not found")
+            if (
+                conversation.human_owner_id is not None
+                or conversation.status
+                in {
+                    ConversationStatus.HUMAN_QUEUE.value,
+                    ConversationStatus.HUMAN_ACTIVE.value,
+                    ConversationStatus.OPTED_OUT.value,
+                    ConversationStatus.RESOLVED.value,
+                    ConversationStatus.CLOSED_REFUSED.value,
+                    ConversationStatus.ACTION_PENDING.value,
+                }
+            ):
+                raise ActionIntentError("conversation is not eligible for automated reattempt")
+
+            if conversation.status == ConversationStatus.AWAITING_CONFIRMATION.value:
+                return
+
+            # The first customer turn may arrive while the persisted NDR is
+            # NDR_RECEIVED, CONTACT_PENDING, REMINDER_SENT or NEEDS_CLARIFICATION.
+            # Follow only the canonical graph; never jump a terminal/human state.
+            transition_path = {
+                ConversationStatus.NDR_RECEIVED: (
+                    ConversationStatus.CONTACT_PENDING,
+                    ConversationStatus.ACTIVE,
+                    ConversationStatus.AWAITING_CONFIRMATION,
+                ),
+                ConversationStatus.CONTACT_PENDING: (
+                    ConversationStatus.ACTIVE,
+                    ConversationStatus.AWAITING_CONFIRMATION,
+                ),
+                ConversationStatus.REMINDER_SENT: (
+                    ConversationStatus.ACTIVE,
+                    ConversationStatus.AWAITING_CONFIRMATION,
+                ),
+                ConversationStatus.NEEDS_CLARIFICATION: (
+                    ConversationStatus.ACTIVE,
+                    ConversationStatus.AWAITING_CONFIRMATION,
+                ),
+                ConversationStatus.ACTIVE: (ConversationStatus.AWAITING_CONFIRMATION,),
+            }
+            try:
+                source = ConversationStatus(conversation.status)
+                targets = transition_path[source]
+            except (KeyError, ValueError):
+                raise ActionIntentError(
+                    "conversation cannot enter customer confirmation from its current state"
+                ) from None
+
+            for target in targets:
+                try:
+                    validated = transition_conversation(source, target)
+                except InvalidConversationTransition:
+                    raise ActionIntentError("customer proposal transition is invalid") from None
+                session.add(
+                    AuditEvent(
+                        tenant_id=trusted_context.tenant_id,
+                        actor_type="SYSTEM",
+                        actor_id="EVALUATION_PIPELINE",
+                        entity_type="CONVERSATION",
+                        entity_id=conversation.id,
+                        event_type="CONVERSATION_STATUS_CHANGED",
+                        before_redacted={"status": source.value},
+                        after_redacted={"status": validated.value},
+                    )
+                )
+                source = validated
+            conversation.status = source.value
 
     def dispatch_reattempt(
         self,
