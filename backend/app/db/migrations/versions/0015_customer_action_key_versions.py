@@ -32,9 +32,9 @@ def upgrade() -> None:
         SET idempotency_key_version =
             (regexp_match(
                 idempotency_key,
-                '^customer-(proposal|opt-out):v([1-9][0-9]*):'
+                '^customer-(proposal|opt-out)' || chr(58) || 'v([1-9][0-9]*):'
             ))[2]::integer
-        WHERE idempotency_key ~ '^customer-(proposal|opt-out):v[1-9][0-9]*:'
+        WHERE idempotency_key ~ '^customer-(proposal|opt-out)' || chr(58) || 'v[1-9][0-9]*:'
         """
     )
 
@@ -69,8 +69,8 @@ def upgrade() -> None:
                 RETURN NEW;
             END IF;
 
-            IF NEW.idempotency_key LIKE 'customer-proposal:v%'
-               OR NEW.idempotency_key LIKE 'customer-opt-out:v%' THEN
+            IF NEW.idempotency_key LIKE 'customer-proposal' || chr(58) || 'v%'
+               OR NEW.idempotency_key LIKE 'customer-opt-out' || chr(58) || 'v%' THEN
                 version_match := regexp_match(
                     NEW.idempotency_key,
                     '^customer-(proposal|opt-out):v([1-9][0-9]*):'
