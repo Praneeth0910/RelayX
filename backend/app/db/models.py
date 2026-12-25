@@ -953,5 +953,103 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
     grant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     session_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
+    # `expires_at` remains the effective deadline for compatibility.
+    # The two explicit limits keep sliding idle expiry from extending absolute life.
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    idle_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    absolute_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    csrf_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    csrf_key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerCommunicationSuppression(Base, UUIDPrimaryKey, CreatedAt):
+    """Irreversible tenant/customer-wide customer-chat STOP suppression."""
+
+    __tablename__ = "customer_communication_suppressions"
+    __table_args__ = (
+        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            name="uq_customer_suppression_tenant_customer",
+        ),
+        CheckConstraint(
+            "reason_code = 'CUSTOMER_STOP'",
+            name="reason_code_is_customer_stop",
+        ),
+        CheckConstraint(
+            "channel = 'RELAYX_WEB_CHAT'",
+            name="channel_is_relayx_web_chat",
+        ),
+        Index(
+            "ix_customer_suppression_tenant_created",
+            "tenant_id",
+            "created_at",
+        ),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_message_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    reason_code: Mapped[str] = mapped_column(String(32), nullable=False, server_default="CUSTOMER_STOP")
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, server_default="RELAYX_WEB_CHAT")
+
+
+class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
+    """Twenty-four-hour immutable acceptance replay for customer chat messages."""
+
+    __tablename__ = "customer_message_idempotency"
+    __table_args__ = (
+        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            "operation_namespace",
+            "key_digest",
+            name="uq_cmi_scope_key",
+        ),
+        CheckConstraint("length(trim(operation_namespace)) BETWEEN 1 AND 80", name="namespace_valid"),
+        CheckConstraint("key_version > 0", name="key_version_positive"),
+        CheckConstraint("octet_length(key_digest) = 32", name="key_digest_sha256"),
+        CheckConstraint("octet_length(request_hash) = 32", name="request_hash_sha256"),
+        CheckConstraint("status IN ('IN_PROGRESS', 'COMPLETED')", name="status_valid"),
+        CheckConstraint(
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL "
+            "AND response_status_code = 202 AND response_projection IS NOT NULL "
+            "AND jsonb_typeof(response_projection) = 'object') "
+            "OR (status = 'IN_PROGRESS' AND completed_at IS NULL "
+            "AND response_status_code IS NULL AND response_projection IS NULL)",
+            name="completion_fields_match_status",
+        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        Index("ix_cmi_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    operation_namespace: Mapped[str] = mapped_column(String(80), nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="IN_PROGRESS")
+    response_status_code: Mapped[int | None] = mapped_column(Integer)
+    response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+

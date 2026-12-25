@@ -1,0 +1,217 @@
+"""Durable customer STOP suppression, message idempotency and session expiry.
+
+Revision ID: 0007_customer_chat_persistence
+Revises: 0006_customer_grant_scope
+"""
+
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0007_customer_chat_persistence"
+down_revision = "0006_customer_grant_scope"
+branch_labels = None
+depends_on = None
+
+
+def _tenant_rls(table: str, policy: str) -> None:
+    op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
+    op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+    op.execute(
+        f"""
+        CREATE POLICY {policy} ON "{table}"
+        USING (tenant_id = NULLIF(current_setting('relayx.tenant_id', true), '')::uuid)
+        WITH CHECK (tenant_id = NULLIF(current_setting('relayx.tenant_id', true), '')::uuid)
+        """
+    )
+
+
+def upgrade() -> None:
+    # Upgrade existing sessions without extending their original lifetime:
+    # the existing expires_at is the legacy absolute deadline.
+    op.add_column(
+        "customer_sessions",
+        sa.Column("idle_expires_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "customer_sessions",
+        sa.Column("absolute_expires_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "customer_sessions",
+        sa.Column("csrf_version", sa.Integer(), server_default="1", nullable=False),
+    )
+    op.add_column(
+        "customer_sessions",
+        sa.Column("csrf_key_version", sa.Integer(), server_default="1", nullable=False),
+    )
+    op.execute(
+        """
+        UPDATE customer_sessions
+        SET idle_expires_at = LEAST(expires_at, created_at + INTERVAL '30 minutes'),
+            absolute_expires_at = expires_at
+        """
+    )
+    op.alter_column("customer_sessions", "idle_expires_at", nullable=False)
+    op.alter_column("customer_sessions", "absolute_expires_at", nullable=False)
+    op.create_check_constraint(
+        "ck_customer_sessions_idle_expiry_after_creation",
+        "customer_sessions",
+        "idle_expires_at > created_at",
+    )
+    op.create_check_constraint(
+        "ck_customer_sessions_absolute_expiry_after_creation",
+        "customer_sessions",
+        "absolute_expires_at > created_at",
+    )
+    op.create_check_constraint(
+        "ck_customer_sessions_idle_not_after_absolute",
+        "customer_sessions",
+        "idle_expires_at <= absolute_expires_at",
+    )
+    op.create_check_constraint(
+        "ck_customer_sessions_csrf_version_positive",
+        "customer_sessions",
+        "csrf_version > 0 AND csrf_key_version > 0",
+    )
+    op.create_index(
+        "ix_customer_sessions_tenant_idle_expires",
+        "customer_sessions",
+        ["tenant_id", "idle_expires_at"],
+    )
+
+    op.create_table(
+        "customer_communication_suppressions",
+        sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("tenant_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("customer_reference_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("source_message_id", sa.Uuid(as_uuid=True), nullable=True),
+        sa.Column("reason_code", sa.String(length=32), server_default="CUSTOMER_STOP", nullable=False),
+        sa.Column("channel", sa.String(length=32), server_default="RELAYX_WEB_CHAT", nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "source_message_id"],
+            ["messages.tenant_id", "messages.id"],
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_customer_communication_suppressions")),
+        sa.UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            name="uq_customer_suppression_tenant_customer",
+        ),
+        sa.CheckConstraint("reason_code = 'CUSTOMER_STOP'", name="ck_customer_communication_suppressions_reason_code_is_customer_stop"),
+        sa.CheckConstraint("channel = 'RELAYX_WEB_CHAT'", name="ck_customer_communication_suppressions_channel_is_relayx_web_chat"),
+    )
+    op.create_index(
+        "ix_customer_suppression_tenant_created",
+        "customer_communication_suppressions",
+        ["tenant_id", "created_at"],
+    )
+    _tenant_rls(
+        "customer_communication_suppressions",
+        "tenant_isolation_customer_communication_suppressions",
+    )
+    op.execute(
+        """
+        CREATE TRIGGER relayx_append_only_guard
+        BEFORE UPDATE OR DELETE ON customer_communication_suppressions
+        FOR EACH ROW EXECUTE FUNCTION relayx_reject_append_only_mutation()
+        """
+    )
+
+    op.create_table(
+        "customer_message_idempotency",
+        sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("tenant_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("customer_reference_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("operation_namespace", sa.String(length=80), nullable=False),
+        sa.Column("key_digest", sa.LargeBinary(length=32), nullable=False),
+        sa.Column("key_version", sa.Integer(), nullable=False),
+        sa.Column("request_hash", sa.LargeBinary(length=32), nullable=False),
+        sa.Column("status", sa.String(length=24), server_default="IN_PROGRESS", nullable=False),
+        sa.Column("response_status_code", sa.Integer(), nullable=True),
+        sa.Column("response_projection", sa.JSON(), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_customer_message_idempotency")),
+        sa.UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            "operation_namespace",
+            "key_digest",
+            name="uq_cmi_scope_key",
+        ),
+        sa.CheckConstraint("length(trim(operation_namespace)) BETWEEN 1 AND 80", name="ck_customer_message_idempotency_namespace_valid"),
+        sa.CheckConstraint("key_version > 0", name="ck_customer_message_idempotency_key_version_positive"),
+        sa.CheckConstraint("octet_length(key_digest) = 32", name="ck_customer_message_idempotency_key_digest_sha256"),
+        sa.CheckConstraint("octet_length(request_hash) = 32", name="ck_customer_message_idempotency_request_hash_sha256"),
+        sa.CheckConstraint("status IN ('IN_PROGRESS', 'COMPLETED')", name="ck_customer_message_idempotency_status_valid"),
+        sa.CheckConstraint(
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL "
+            "AND response_status_code = 202 AND response_projection IS NOT NULL "
+            "AND jsonb_typeof(response_projection) = 'object') "
+            "OR (status = 'IN_PROGRESS' AND completed_at IS NULL "
+            "AND response_status_code IS NULL AND response_projection IS NULL)",
+            name="ck_customer_message_idempotency_completion_fields_match_status",
+        ),
+        sa.CheckConstraint("expires_at > created_at", name="ck_customer_message_idempotency_expiry_after_creation"),
+    )
+    op.create_index(
+        "ix_cmi_tenant_expires",
+        "customer_message_idempotency",
+        ["tenant_id", "expires_at"],
+    )
+    _tenant_rls(
+        "customer_message_idempotency",
+        "tenant_isolation_customer_message_idempotency",
+    )
+    op.execute(
+        """
+        GRANT SELECT, INSERT, UPDATE ON customer_message_idempotency TO relayx_app;
+        GRANT SELECT, INSERT ON customer_communication_suppressions TO relayx_app;
+        """
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("customer_message_idempotency")
+    op.execute("DROP TRIGGER IF EXISTS relayx_append_only_guard ON customer_communication_suppressions")
+    op.drop_table("customer_communication_suppressions")
+    op.drop_index("ix_customer_sessions_tenant_idle_expires", table_name="customer_sessions")
+    op.drop_constraint(
+        "ck_customer_sessions_csrf_version_positive",
+        "customer_sessions",
+        type_="check",
+    )
+    op.drop_constraint(
+        "ck_customer_sessions_idle_not_after_absolute",
+        "customer_sessions",
+        type_="check",
+    )
+    op.drop_constraint(
+        "ck_customer_sessions_absolute_expiry_after_creation",
+        "customer_sessions",
+        type_="check",
+    )
+    op.drop_constraint(
+        "ck_customer_sessions_idle_expiry_after_creation",
+        "customer_sessions",
+        type_="check",
+    )
+    op.drop_column("customer_sessions", "csrf_key_version")
+    op.drop_column("customer_sessions", "csrf_version")
+    op.drop_column("customer_sessions", "absolute_expires_at")
+    op.drop_column("customer_sessions", "idle_expires_at")
