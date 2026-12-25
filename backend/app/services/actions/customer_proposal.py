@@ -42,9 +42,13 @@ class CustomerProposalHmacKeyMaterial:
 
 
 class CustomerProposalHmacKeyResolver(Protocol):
-    """Return the active customer-proposal key, distinct from STOP/JWT/operator keys."""
+    """Resolve active and retained proposal HMAC keys, separate from other purposes."""
 
     def current_key(self) -> CustomerProposalHmacKeyMaterial: ...
+
+    def key_for(self, key_version: int) -> CustomerProposalHmacKeyMaterial: ...
+
+    def key_versions(self) -> tuple[int, ...]: ...
 
 
 class CustomerProposalPayloadEncryptor(Protocol):
