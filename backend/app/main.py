@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
+from app.api.routes.customer_web_chat import router as customer_web_chat_router
 from app.api.routes.evaluation import EvaluationSessionStore
 from app.api.routes.evaluation import router as evaluation_router
 from app.api.routes.health import router as health_router
@@ -21,36 +22,72 @@ from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
+from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
 from app.db.session import build_engine
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 logger = logging.getLogger("relayx.http")
 
 
-@asynccontextmanager
-async def app_lifespan(application: FastAPI):
-    """Dispose database connections when the ASGI application shuts down."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    customer_chat_keys: CustomerChatKeyProviders | None = None,
+) -> FastAPI:
+    """Create an isolated FastAPI application instance.
 
-    try:
-        yield
-    finally:
-        application.state.engine.dispose()
-
-
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create an isolated FastAPI application instance."""
+    Engine creation and customer-chat composition are lifespan-owned. Persistent
+    customer chat is an explicit non-production acceptance capability and never
+    falls back to development keys or the in-memory fixture router.
+    """
 
     runtime_settings = settings or get_settings()
     configure_logging(runtime_settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        engine = None
+        try:
+            engine = build_engine(runtime_settings.database_url)
+            if runtime_settings.customer_chat_acceptance_enabled:
+                try:
+                    if runtime_settings.app_env not in {"local", "test", "staging"}:
+                        raise ValueError("customer chat acceptance is not allowed in this environment")
+                    if runtime_settings.tms_writes_enabled or not runtime_settings.tms_dry_run:
+                        raise ValueError(
+                            "customer chat acceptance requires TMS writes disabled and dry-run"
+                        )
+                    if customer_chat_keys is None:
+                        raise ValueError("customer chat key providers are required")
+                    customer_chat_runtime = build_customer_chat_runtime(
+                        engine,
+                        keys=customer_chat_keys,
+                    )
+                except Exception:
+                    raise RuntimeError(
+                        "Customer web-chat acceptance runtime could not be initialized safely."
+                    ) from None
+
+                # Publish state only after the complete provider graph validates.
+                application.state.customer_chat_runtime = customer_chat_runtime
+                application.state.customer_session_provider = (
+                    customer_chat_runtime.session_provider
+                )
+                application.state.customer_chat_service = customer_chat_runtime.chat_service
+
+            application.state.engine = engine
+            yield
+        finally:
+            if engine is not None:
+                engine.dispose()
 
     application = FastAPI(
         title=runtime_settings.app_name,
         version=runtime_settings.app_version or __version__,
         description="RelayX NDR recovery backend foundation",
-        lifespan=app_lifespan,
+        lifespan=lifespan,
     )
     application.state.settings = runtime_settings
-    application.state.engine = build_engine(runtime_settings.database_url)
 
     @application.exception_handler(HTTPException)
     async def sanitized_operator_http_error(
@@ -172,8 +209,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     application.include_router(health_router)
-    # CustomerChatStore is an in-memory test fixture, never an application runtime.
-    if runtime_settings.app_env == "test":
+    # The in-memory CustomerChatStore is test-only. The persistent router is
+    # opt-in and is never mounted alongside the fixture router.
+    if runtime_settings.customer_chat_acceptance_enabled:
+        application.include_router(customer_web_chat_router)
+    elif runtime_settings.app_env == "test":
         application.include_router(customer_chat_router)
     application.include_router(operations_router)
     application.include_router(tenants_router)

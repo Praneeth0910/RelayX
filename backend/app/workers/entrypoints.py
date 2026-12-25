@@ -1,0 +1,149 @@
+"""Explicit bounded worker entrypoints for customer-chat acceptance.
+
+These functions perform one bounded unit of work and return. Scheduling and
+process lifetime belong to the deployment/orchestrator; this module starts no
+background loop, network client, or implicit worker task.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.domain.customer_chat_contracts import CustomerTurnCompletion, CustomerTurnPersistence
+from app.integrations.llm.client import ConversationInterpreter
+from app.services.actions.dispatcher import ActionDispatchRun
+from app.services.actions.write_controls import WriteControlSnapshot
+from app.workers.process_customer_turns import CustomerTurnWorker
+from app.workers.process_outbox import ActionExecutor, dispatch_next_action
+from app.workers.publish_customer_chat import publish_customer_outbound_messages
+from app.workers.reconcile_actions import (
+    recover_tenant_action_leases,
+    route_old_unknown_actions_to_human_review,
+)
+
+SessionFactory = Callable[[], Session]
+
+
+@dataclass(frozen=True, slots=True)
+class ActionReconciliationRun:
+    """Bounded reconciliation counts; unknown outcomes are only escalated."""
+
+    expired_leases_recovered: int
+    unknown_outcomes_routed_to_human_review: int
+
+
+def build_worker_session_factory(engine: Engine) -> SessionFactory:
+    """Build short-lived Sessions bound to the lifespan-owned PostgreSQL Engine."""
+
+    if not isinstance(engine, Engine) or engine.dialect.name != "postgresql":
+        raise ValueError("worker entrypoints require an application-owned PostgreSQL Engine")
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def process_one_customer_turn(
+    persistence: CustomerTurnPersistence,
+    *,
+    tenant_id: UUID,
+    worker_id: str,
+    now: datetime,
+    interpreter: ConversationInterpreter | None = None,
+    lease_seconds: int = 60,
+) -> CustomerTurnCompletion | None:
+    """Claim and complete at most one inbound turn; processing runs outside DB locks."""
+
+    worker = CustomerTurnWorker(
+        persistence=persistence,
+        interpreter=interpreter,
+        lease_seconds=lease_seconds,
+    )
+    return worker.run_once(tenant_id=tenant_id, worker_id=worker_id, now=now)
+
+
+def dispatch_one_action_outbox_item(
+    session_factory: SessionFactory,
+    tenant_id: UUID,
+    *,
+    worker_id: str,
+    executor: ActionExecutor,
+    outbox_id: UUID | None = None,
+    now: datetime | None = None,
+) -> ActionDispatchRun:
+    """Run the accepted dispatcher once with globally disabled, dry-run controls.
+
+    This entrypoint never constructs a TMS writer and cannot enable live writes.
+    Fake executors belong only in isolated acceptance tests at the dispatcher
+    boundary; production runtime controls remain separately gated.
+    """
+
+    return dispatch_next_action(
+        session_factory,
+        tenant_id,
+        worker_id=worker_id,
+        controls=WriteControlSnapshot(),
+        executor=executor,
+        global_writes_enabled=False,
+        dry_run=True,
+        outbox_id=outbox_id,
+        now=now,
+    )
+
+
+def publish_customer_messages_once(
+    session_factory: SessionFactory,
+    tenant_id: UUID,
+    *,
+    worker_id: str,
+    now: datetime | None = None,
+    batch_size: int = 25,
+) -> int:
+    """Publish at most 100 queued web-chat messages into the authenticated read model."""
+
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 100:
+        raise ValueError("batch_size must be an integer between 1 and 100")
+    return publish_customer_outbound_messages(
+        session_factory,
+        tenant_id,
+        worker_id=worker_id,
+        now=now,
+        batch_size=batch_size,
+    )
+
+
+def reconcile_customer_actions_once(
+    session_factory: SessionFactory,
+    tenant_id: UUID,
+    *,
+    now: datetime | None = None,
+    minimum_unknown_age: timedelta = timedelta(minutes=2),
+    batch_size: int = 25,
+) -> ActionReconciliationRun:
+    """Recover a bounded set of expired leases and route unknown outcomes to humans."""
+
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 100:
+        raise ValueError("batch_size must be an integer between 1 and 100")
+    if minimum_unknown_age < timedelta(0):
+        raise ValueError("minimum_unknown_age cannot be negative")
+
+    recovered = recover_tenant_action_leases(
+        session_factory,
+        tenant_id,
+        batch_size=batch_size,
+        now=now,
+    )
+    sent_to_human = route_old_unknown_actions_to_human_review(
+        session_factory,
+        tenant_id,
+        minimum_age=minimum_unknown_age,
+        batch_size=batch_size,
+        now=now,
+    )
+    return ActionReconciliationRun(
+        expired_leases_recovered=recovered,
+        unknown_outcomes_routed_to_human_review=sent_to_human,
+    )
