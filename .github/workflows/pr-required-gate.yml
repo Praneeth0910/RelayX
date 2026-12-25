@@ -1,0 +1,366 @@
+name: RelayX
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relayx-required-pr-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: detect-required-suites
+    runs-on: ubuntu-latest
+    outputs:
+      p0: ${{ steps.paths.outputs.p0 }}
+      p1: ${{ steps.paths.outputs.p1 }}
+      p2: ${{ steps.paths.outputs.p2 }}
+      frontend: ${{ steps.paths.outputs.frontend }}
+      platform: ${{ steps.paths.outputs.platform }}
+      full_matrix: ${{ steps.paths.outputs.full_matrix }}
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch exact pull-request base commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags origin "$BASE_SHA"
+
+      - name: Classify changed paths (unknown paths fail closed)
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/ci/pr_gate.py --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  offline:
+    name: P0 offline and documentation checks (${{ matrix.os }})
+    needs: detect
+    if: needs.detect.outputs.p0 == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile offline tools, validators and gate logic
+        run: python -m compileall -q experiments/fault-proxy scripts
+
+      - name: Test documentation and gate path contracts
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Validate canonical conversation status documentation
+        run: python scripts/validate_docs.py
+
+      - name: Run loopback-guarded offline proxy suite
+        run: python experiments/fault-proxy/audit_network.py
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check "$BASE_SHA...$HEAD_SHA"
+
+  backend:
+    name: P1 PostgreSQL and complete backend suite
+    needs: detect
+    if: needs.detect.outputs.p1 == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: relayx
+          POSTGRES_USER: relayx_admin
+          POSTGRES_PASSWORD: relayx_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relayx_admin -d relayx"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      APP_ENV: test
+      LOG_LEVEL: WARNING
+      AUTH_JWT_SECRET: test-only-signing-secret-not-for-production-0001
+      AUTH_JWT_ISSUER: relayx-test
+      AUTH_JWT_AUDIENCE: relayx-api-test
+      DATABASE_URL: postgresql+psycopg://relayx_app:relayx_app@127.0.0.1:5432/relayx
+      MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+      RELAYX_REQUIRE_POSTGRES_TESTS: "1"
+      ENABLE_EVAL_ENDPOINTS: "false"
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11 with pip cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend and test dependencies
+        working-directory: backend
+        run: python -m pip install -e ".[dev]"
+
+      - name: Create least-privilege application role
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          connection_url = os.environ["MIGRATION_DATABASE_URL"].replace("+psycopg", "")
+          with psycopg.connect(connection_url) as connection:
+              connection.execute(
+                  "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
+              )
+              connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
+              connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
+          PY
+
+      - name: Verify patched PyJWT security behavior
+        run: |
+          python -m pip install "PyJWT[crypto]==2.14.0"
+          python -m pytest -c backend/pyproject.toml backend/tests/platform/test_operator_auth.py -k "patched_pyjwt" -v
+
+      - name: Compile backend
+        run: python -m compileall -q backend/app backend/tests
+
+      - name: Ruff lint and format
+        run: |
+          ruff check --config backend/pyproject.toml backend
+          ruff format --check --config backend/pyproject.toml backend
+
+      - name: Migrate fresh PostgreSQL database and verify idempotence
+        env:
+          MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
+        run: |
+          alembic -c backend/alembic.ini upgrade head
+          alembic -c backend/alembic.ini upgrade head
+          alembic -c backend/alembic.ini current
+
+      - name: Run complete backend unit and PostgreSQL integration suite
+        run: python -m pytest -c backend/pyproject.toml backend/tests -v
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check "$BASE_SHA...$HEAD_SHA"
+
+  tms:
+    name: P2 TMS, unit, contract and platform suite
+    needs: detect
+    if: needs.detect.outputs.p2 == 'true'
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11 with pip cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend and test dependencies
+        working-directory: backend
+        run: python -m pip install -e ".[dev]"
+
+      - name: Verify patched PyJWT security behavior
+        run: |
+          python -m pip install "PyJWT[crypto]==2.14.0"
+          python -m pytest -c backend/pyproject.toml backend/tests/platform/test_operator_auth.py -k "patched_pyjwt" -v
+
+      - name: Compile backend
+        run: python -m compileall -q backend/app backend/tests
+
+      - name: Ruff lint and format
+        run: |
+          ruff check --config backend/pyproject.toml backend
+          ruff format --check --config backend/pyproject.toml backend
+
+      - name: Run TMS, unit, contract and platform tests
+        run: python -m pytest -c backend/pyproject.toml backend/tests/unit backend/tests/contract backend/tests/platform -v
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check "$BASE_SHA...$HEAD_SHA"
+
+  frontend:
+    name: Frontend lint, audit, tests, build and browser journeys
+    needs: detect
+    if: needs.detect.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+
+      - name: Set up Node.js 22.16.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Pin npm 11.21.3
+        run: |
+          npm install --global npm@11.21.3
+          test "$(node --version)" = "v22.16.0"
+          test "$(npm --version)" = "11.21.3"
+
+      - name: Require committed lockfile and install exact dependencies
+        working-directory: frontend
+        run: |
+          test -f package-lock.json
+          npm ci
+
+      - name: Require a clean dependency audit
+        working-directory: frontend
+        run: npm audit --audit-level=low
+
+      - name: Lint, typecheck, unit tests and production build
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Install Chromium and operating-system dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run desktop, tablet and mobile browser tests
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run test:e2e
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relayx-required-gate-playwright-failures
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  platform:
+    name: Platform, workflow and Compose configuration
+    needs: detect
+    if: needs.detect.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Validate GitHub Actions workflow YAML
+        shell: bash
+        run: |
+          ruby <<'RUBY'
+          require "yaml"
+          Dir.glob(".github/workflows/*.{yml,yaml}").sort.each do |path|
+            YAML.load_file(path, aliases: true)
+            puts "YAML syntax: PASS - #{path}"
+          end
+          RUBY
+
+      - name: Validate Docker Compose configuration when relevant
+        shell: bash
+        run: |
+          changed="$(git diff --name-only --no-renames "$BASE_SHA" "$HEAD_SHA")"
+          if grep -Eq '^(docker-compose\.yml|\.env\.example|\.dockerignore|Makefile|backend/Dockerfile|infra/)' <<< "$changed"; then
+            cp .env.example .env
+            docker compose config --quiet
+          else
+            echo "No Compose/Docker/infra paths changed; platform YAML validation completed."
+          fi
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check "$BASE_SHA...$HEAD_SHA"
+
+  required-pr-gate:
+    name: required-pr-gate
+    if: always()
+    needs: [detect, offline, backend, tms, frontend, platform]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Evaluate every required suite result (fail closed)
+        env:
+          DETECT_RESULT: ${{ needs.detect.result }}
+          P0_REQUIRED: ${{ needs.detect.outputs.p0 }}
+          P1_REQUIRED: ${{ needs.detect.outputs.p1 }}
+          P2_REQUIRED: ${{ needs.detect.outputs.p2 }}
+          FRONTEND_REQUIRED: ${{ needs.detect.outputs.frontend }}
+          PLATFORM_REQUIRED: ${{ needs.detect.outputs.platform }}
+          P0_RESULT: ${{ needs.offline.result }}
+          P1_RESULT: ${{ needs.backend.result }}
+          P2_RESULT: ${{ needs.tms.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          PLATFORM_RESULT: ${{ needs.platform.result }}
+        run: python scripts/ci/pr_gate.py --evaluate
