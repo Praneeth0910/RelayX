@@ -284,13 +284,9 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
 
 def test_customer_message_check_constraint_names_match_metadata(engine: Engine) -> None:
     inspector = inspect(engine)
-    database_names = {
-        item["name"] for item in inspector.get_check_constraints("messages")
-    }
+    database_names = {item["name"] for item in inspector.get_check_constraints("messages")}
     metadata_names = {
-        item.name
-        for item in Message.__table__.constraints
-        if isinstance(item, CheckConstraint)
+        item.name for item in Message.__table__.constraints if isinstance(item, CheckConstraint)
     }
     assert metadata_names.issubset(database_names)
     assert {
@@ -372,19 +368,23 @@ def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
                 """
             )
         ).one()
-        triggers = connection.execute(
-            text(
-                """
-                SELECT tgname
-                FROM pg_trigger
-                WHERE NOT tgisinternal
-                  AND tgname IN (
-                    'relayx_customer_grant_bootstrap_index',
-                    'relayx_customer_session_bootstrap_index'
-                  )
-                """
+        triggers = (
+            connection.execute(
+                text(
+                    """
+                    SELECT tgname
+                    FROM pg_trigger
+                    WHERE NOT tgisinternal
+                      AND tgname IN (
+                        'relayx_customer_grant_bootstrap_index',
+                        'relayx_customer_session_bootstrap_index'
+                      )
+                    """
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
     assert (app_can_select, app_can_insert, app_can_update, app_can_delete) == (
         False,
@@ -497,10 +497,7 @@ def test_customer_maintenance_role_is_least_privileged_and_not_assumable(
             )
         ).one()
         app_can_assume = connection.scalar(
-            text(
-                "SELECT pg_has_role("
-                "'relayx_app', 'relayx_maintenance', 'MEMBER')"
-            )
+            text("SELECT pg_has_role('relayx_app', 'relayx_maintenance', 'MEMBER')")
         )
         app_can_access_bootstrap_index = connection.scalar(
             text(
