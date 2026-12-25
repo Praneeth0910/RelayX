@@ -71,16 +71,35 @@ jobs:
                 }
                 return [...latest.values()];
               };
+
+              // A queued or in-progress run should not remain invisible forever.
+              // Alert only after a generous threshold to avoid flagging normal CI startup.
+              const STALE_AFTER_MINUTES = 30;
+              const staleBefore = Date.now() - STALE_AFTER_MINUTES * 60 * 1000;
+              const staleChecks = latestPerName(exactChecks)
+                .filter(check => check.status !== "completed" &&
+                  Date.parse(check.started_at || check.created_at || "1970-01-01T00:00:00Z") < staleBefore)
+                .map(check => ({
+                  id: check.id, name: check.name, status: check.status, url: check.html_url
+                }));
+              const staleRuns = latestPerName(exactRuns)
+                .filter(run => run.status !== "completed" &&
+                  Date.parse(run.run_started_at || run.created_at || "1970-01-01T00:00:00Z") < staleBefore)
+                .map(run => ({
+                  id: run.id, name: run.name, status: run.status, url: run.html_url
+                }));
+              const missingCi = exactRuns.length === 0 && exactChecks.length === 0 &&
+                Date.parse(pr.updated_at || pr.created_at || "1970-01-01T00:00:00Z") < staleBefore;
               const failedChecks = latestPerName(exactChecks)
                 .filter(check => check.status === "completed" &&
-                  ["failure", "timed_out", "action_required"].includes(check.conclusion))
+                  ["failure", "timed_out", "action_required", "cancelled", "startup_failure", "stale"].includes(check.conclusion))
                 .map(check => ({
                   id: check.id, name: check.name,
                   conclusion: check.conclusion, url: check.html_url
                 }));
               const failedRuns = latestPerName(exactRuns)
                 .filter(run => run.status === "completed" &&
-                  ["failure", "timed_out", "action_required"].includes(run.conclusion))
+                  ["failure", "timed_out", "action_required", "cancelled", "startup_failure", "stale"].includes(run.conclusion))
                 .map(run => ({
                   id: run.id, name: run.name,
                   conclusion: run.conclusion, url: run.html_url
@@ -101,10 +120,24 @@ jobs:
               }
 
               const blockers = [];
-              const failedItems = failedChecks.length ? failedChecks : failedRuns;
+              // Keep both check-level and workflow-level failures. A failed check
+              // must not mask a separate failed workflow with no corresponding check run.
+              const failedItems = [
+                ...failedChecks.map(item => ({ ...item, source: "check" })),
+                ...failedRuns.map(item => ({ ...item, source: "workflow" }))
+              ];
               blockers.push(...failedItems.map(item =>
-                `- **${item.name}**: ${item.conclusion} — ${item.url}`
+                `- **${item.name}** (${item.source}): ${item.conclusion} — ${item.url}`
               ));
+              blockers.push(...staleChecks.map(item =>
+                `- **${item.name}**: still ${item.status} for more than ${STALE_AFTER_MINUTES} minutes — ${item.url}`
+              ));
+              blockers.push(...staleRuns.map(item =>
+                `- **${item.name}** workflow: still ${item.status} for more than ${STALE_AFTER_MINUTES} minutes — ${item.url}`
+              ));
+              if (missingCi) {
+                blockers.push(`- No workflow runs or check runs have appeared for this exact head after ${STALE_AFTER_MINUTES} minutes.`);
+              }
               if (comparison && comparison.behind > 0) {
                 blockers.push(`- Branch is ${comparison.behind} commit(s) behind ${pr.base.ref}; reconcile before review.`);
               }
@@ -127,6 +160,9 @@ jobs:
               const fingerprintInput = [
                 ...failedChecks.map(item => `check:${item.id}:${item.conclusion}`),
                 ...failedRuns.map(item => `run:${item.id}:${item.conclusion}`),
+                ...staleChecks.map(item => `stale-check:${item.id}:${item.status}`),
+                ...staleRuns.map(item => `stale-run:${item.id}:${item.status}`),
+                missingCi ? "missing-ci" : "",
                 comparison && comparison.behind > 0 ? `behind:${comparison.behind}` : "",
                 pr.mergeable === false ? "mergeable:false" : ""
               ].filter(Boolean).sort().join("|");
