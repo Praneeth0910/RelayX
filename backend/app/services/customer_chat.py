@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -561,6 +561,21 @@ class CustomerChatService:
             or result.proposal_id != proposal_id
             or result.status != "CONFIRMED"
             or result.action_id.int == 0
+        ):
+            raise CustomerChatPersistenceError()
+
+        # The first response may safely use this request's correlation ID if
+        # the adapter has not yet returned the newly persisted value. A replay
+        # must carry the original stored ID from persistence; never replace it
+        # with the retry's request ID.
+        if result.request_id is None:
+            if result.replayed:
+                raise CustomerChatPersistenceError()
+            result = replace(result, request_id=request_id)
+        if (
+            not isinstance(result.request_id, str)
+            or not result.request_id.strip()
+            or len(result.request_id) > 160
         ):
             raise CustomerChatPersistenceError()
         return result
