@@ -133,7 +133,7 @@ export function CaseTimeline(props: Readonly<CaseTimelineProps>) {
     return () => {
       active = false;
     };
-  }, [conversationId, loadTimeline]);
+  }, [conversationId, loadTimeline, preview]);
 
   const currentState =
     viewState?.conversationId === conversationId ? viewState : null;

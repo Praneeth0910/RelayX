@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AcknowledgeRenderedCustomerMessageResponse,
+  CustomerConversationResponse,
   CustomerMessage,
   SubmitCustomerMessageRequest,
 } from "@/lib/customer-chat/contracts";
@@ -11,6 +12,7 @@ import {
   PendingCustomerSubmissionError,
 } from "@/lib/customer-chat/submission-coordinator";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
+import { LiveCustomerChatPage } from "@/components/customer-chat/live-customer-chat";
 import {
   CustomerMessageRenderAckQueue,
   useOutboundMessageRenderAcknowledgements,
@@ -21,6 +23,10 @@ const accepted = {
   status: "QUEUED" as const,
   request_id: "request-accepted-1",
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function message(
   id: string,
@@ -234,6 +240,7 @@ describe("customer chat frontend lifecycle boundaries", () => {
         "conversation-active",
         messages,
         async (_conversationId, messageId, _idempotencyKey) => {
+          expect(_idempotencyKey).toBeTruthy();
           outboundWasInDom = Boolean(screen.getByText("outbound-1 text"));
           acknowledged.push(messageId);
           return {
@@ -408,6 +415,79 @@ describe("customer chat frontend lifecycle boundaries", () => {
     expect(memory.getIdleExpiresAt()).toBe(rotated.idle_expires_at);
     expect(memory.getAbsoluteExpiresAt()).toBe(rotated.absolute_expires_at);
     expect(memory.getCsrfExpiresAt()).toBe(rotated.csrf_expires_at);
+  });
+
+  it("locks the composer immediately on STOP and renders one final server-confirmed state", async () => {
+    const sessionResponse = {
+      conversation_id: "stop-conversation",
+      expires_at: "2026-12-25T16:00:00Z",
+      idle_expires_at: "2026-12-25T09:00:00Z",
+      absolute_expires_at: "2026-12-25T16:00:00Z",
+      csrf_token: "stop-csrf",
+      csrf_expires_at: "2026-12-25T16:00:00Z",
+      request_id: "stop-session",
+    };
+    const conversationResponse = (optedOut: boolean): CustomerConversationResponse => ({
+      conversation: {
+        id: "stop-conversation",
+        status: optedOut ? "OPTED_OUT" : "ACTIVE",
+        language: "en",
+        script: "LATIN",
+        started_at: "2026-12-25T08:00:00Z",
+        last_message_at: null,
+        opted_out: optedOut,
+        pending_prompt: null,
+      },
+      messages: [],
+      request_id: optedOut ? "stop-confirmed" : "stop-active",
+    });
+
+    let resolveWrite!: (response: Response) => void;
+    const writeGate = new Promise<Response>((resolve) => {
+      resolveWrite = resolve;
+    });
+    let conversationReads = 0;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/customer/session") && init?.method === "GET") {
+        return jsonResponse(sessionResponse);
+      }
+      if (url.endsWith("/api/v1/customer/conversation/messages") && init?.method === "POST") {
+        return writeGate;
+      }
+      if (url.endsWith("/api/v1/customer/conversation") && init?.method === "GET") {
+        conversationReads += 1;
+        return jsonResponse(conversationResponse(conversationReads > 1));
+      }
+      return jsonResponse({ error: { code: "NOT_FOUND", message: "Not found", retryable: false } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LiveCustomerChatPage />);
+    const composer = await screen.findByRole("textbox", { name: "Write a message" });
+    await waitFor(() => expect(composer).not.toBeDisabled());
+
+    fireEvent.change(composer, { target: { value: "STOP" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    // The STOP lock must apply while the POST is still unresolved.
+    await waitFor(() => expect(composer).toBeDisabled());
+    expect(screen.queryByText("Messaging is switched off")).toBeNull();
+
+    await act(async () => {
+      resolveWrite(jsonResponse({
+        message_id: "stop-message-1",
+        status: "QUEUED",
+        request_id: "stop-queued",
+      }, 202));
+    });
+
+    await screen.findByText("Messaging is switched off");
+    expect(screen.getAllByText("Messaging is switched off")).toHaveLength(1);
+    expect(screen.queryByRole("textbox", { name: "Write a message" })).toBeNull();
+    expect(screen.queryByTestId("customer-chat-notice")).toBeNull();
+    expect(screen.queryByText(/opt-out request accepted/i)).toBeNull();
+    expect(conversationReads).toBe(2);
   });
 
 });

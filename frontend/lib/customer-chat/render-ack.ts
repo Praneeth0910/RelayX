@@ -113,7 +113,7 @@ export function useOutboundMessageRenderAcknowledgements(
 ): void {
   const queue = useMemo(
     () => new CustomerMessageRenderAckQueue(),
-    [activeConversationId],
+    [],
   );
   const activeConversationRef = useRef(activeConversationId);
   const acknowledgeRef = useRef(acknowledge);
