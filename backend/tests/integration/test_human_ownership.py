@@ -36,7 +36,6 @@ from app.db.models import (
     CustomerAccessGrant,
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
-    CustomerProposal,
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
@@ -51,14 +50,6 @@ from app.db.models import (
 )
 from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import build_engine, set_tenant_context
-from app.domain.conversation import (
-    ConversationExtraction,
-    CustomerIntent,
-    ExtractedFields,
-    ReattemptSlot,
-    SupportedLanguage,
-    TextScript,
-)
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.main import create_app
 from app.services.actions.customer_opt_out import (
