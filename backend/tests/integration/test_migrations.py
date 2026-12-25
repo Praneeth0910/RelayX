@@ -281,7 +281,6 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
     )
 
 
-
 def test_customer_message_check_constraint_names_match_metadata(engine: Engine) -> None:
     inspector = inspect(engine)
     database_names = {item["name"] for item in inspector.get_check_constraints("messages")}
@@ -408,14 +407,12 @@ def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
     }
 
 
-
 def test_customer_render_ack_idempotency_matches_metadata_and_is_append_only(
     engine: Engine,
 ) -> None:
     inspector = inspect(engine)
     database_names = {
-        item["name"]
-        for item in inspector.get_check_constraints("customer_render_ack_idempotency")
+        item["name"] for item in inspector.get_check_constraints("customer_render_ack_idempotency")
     }
     metadata_names = {
         item.name
