@@ -59,8 +59,8 @@ export interface SubmitCustomerMessageResponse {
   request_id: string;
 }
 
-/** Authenticated acknowledgement that an outbound web-chat bubble was rendered. */
-export interface CustomerMessageRenderAcknowledgementResponse {
+/** Authenticated render acknowledgement; DISPLAYED is not a provider delivery receipt. */
+export interface AcknowledgeRenderedCustomerMessageResponse {
   message_id: string;
   status: "DISPLAYED";
   request_id: string;

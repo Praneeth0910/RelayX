@@ -1,130 +1,128 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { CustomerMessage } from "@/lib/customer-chat/contracts";
 
-import type { CustomerMessageRenderAcknowledgementResponse } from "@/lib/customer-chat/contracts";
-
-export type AcknowledgeOutboundMessage = (
+export type AcknowledgeRenderedMessage = (
+  conversationId: string,
   messageId: string,
-) => Promise<CustomerMessageRenderAcknowledgementResponse>;
+  idempotencyKey: string,
+) => Promise<void>;
+
+export class StaleRenderAcknowledgementError extends Error {
+  constructor() {
+    super("The message no longer belongs to the active conversation.");
+    this.name = "StaleRenderAcknowledgementError";
+  }
+}
+
+function createIdempotencyKey(): string {
+  if (!globalThis.crypto?.randomUUID) {
+    throw new Error("A secure random UUID generator is required for render acknowledgement.");
+  }
+  return globalThis.crypto.randomUUID();
+}
 
 /**
- * Coalesces duplicate render acknowledgements in this browser runtime.
- *
- * The server remains the source of durable idempotency. If the response is
- * ambiguous, a later attempt may call this method again with the same message
- * ID; the server must treat that acknowledgement idempotently.
+ * Deduplicates a render acknowledgement across Strict Mode effects, rerenders
+ * and overlapping message-list updates. Each message retains its own stable
+ * Idempotency-Key if the transport outcome is ambiguous.
  */
-export class CustomerRenderAcknowledgementScheduler {
+export class CustomerMessageRenderAckQueue {
   private readonly acknowledged = new Set<string>();
-  private readonly inFlight = new Map<
-    string,
-    Promise<CustomerMessageRenderAcknowledgementResponse>
-  >();
+  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly idempotencyKeys = new Map<string, string>();
+
+  constructor(private readonly createKey: () => string = createIdempotencyKey) {}
+
+  acknowledgeRendered(
+    messageId: string,
+    acknowledge: (messageId: string, idempotencyKey: string) => Promise<void>,
+  ): Promise<void> {
+    const id = messageId.trim();
+    if (!id) return Promise.reject(new Error("MESSAGE_ID_REQUIRED"));
+    if (this.acknowledged.has(id)) return Promise.resolve();
+
+    const existing = this.inFlight.get(id);
+    if (existing) return existing;
+
+    let idempotencyKey = this.idempotencyKeys.get(id);
+    if (!idempotencyKey) {
+      idempotencyKey = this.createKey();
+      if (!idempotencyKey.trim()) {
+        return Promise.reject(new Error("The idempotency key generator returned an empty value."));
+      }
+      this.idempotencyKeys.set(id, idempotencyKey);
+    }
+
+    const pending = Promise.resolve()
+      .then(() => acknowledge(id, idempotencyKey))
+      .then(() => {
+        this.acknowledged.add(id);
+        this.idempotencyKeys.delete(id);
+      })
+      .finally(() => {
+        this.inFlight.delete(id);
+      });
+
+    this.inFlight.set(id, pending);
+    return pending;
+  }
 
   hasAcknowledged(messageId: string): boolean {
     return this.acknowledged.has(messageId);
   }
-
-  acknowledge(
-    messageId: string,
-    acknowledgeOutbound: AcknowledgeOutboundMessage,
-  ): Promise<CustomerMessageRenderAcknowledgementResponse> {
-    if (!messageId.trim()) {
-      return Promise.reject(new Error("A message ID is required for render acknowledgement."));
-    }
-
-    if (this.acknowledged.has(messageId)) {
-      return Promise.resolve();
-    }
-
-    const pending = this.inFlight.get(messageId);
-    if (pending) {
-      return pending;
-    }
-
-    const request = Promise.resolve()
-      .then(() => acknowledgeOutbound(messageId))
-      .then((response) => {
-        this.acknowledged.add(messageId);
-        return response;
-      })
-      .finally(() => {
-        this.inFlight.delete(messageId);
-      });
-
-    this.inFlight.set(messageId, request);
-    return request;
-  }
-}
-
-const browserRenderAcknowledgements = new CustomerRenderAcknowledgementScheduler();
-
-export interface UseCustomerRenderAcknowledgementOptions {
-  messageId: string | null | undefined;
-  conversationId: string;
-  activeConversationId: string | null;
-  /** Set true only in the message component whose DOM bubble has committed. */
-  rendered: boolean;
-  acknowledge?: AcknowledgeOutboundMessage;
-  /** Increment to retry a failed acknowledgement for the same message ID. */
-  retryToken?: number;
-  onAcknowledged?: (
-    messageId: string,
-    response: CustomerMessageRenderAcknowledgementResponse,
-  ) => void;
-  onError?: (messageId: string, error: unknown) => void;
 }
 
 /**
- * Runs after React commits the bubble to the DOM. No endpoint is assumed:
- * the caller injects the authenticated API adapter once FORGE publishes it.
+ * Invoke this hook in the customer conversation component after mapping the
+ * message list. Its effect runs after React commits the message DOM. Only
+ * OUTBOUND messages are eligible; QUEUED inbound requests are never receipts.
+ *
+ * FORGE's route is session-bound. The active conversation ID is used only as
+ * a local stale-data guard; it is not sent as a tenant/conversation selector.
  */
-export function useCustomerRenderAcknowledgement({
-  messageId,
-  conversationId,
-  activeConversationId,
-  rendered,
-  acknowledge,
-  retryToken = 0,
-  onAcknowledged,
-  onError,
-}: UseCustomerRenderAcknowledgementOptions): void {
+export function useOutboundMessageRenderAcknowledgements(
+  conversationId: string,
+  messages: readonly CustomerMessage[],
+  acknowledge: AcknowledgeRenderedMessage,
+  onError?: (messageId: string, error: unknown) => void,
+): void {
+  const queue = useRef<CustomerMessageRenderAckQueue | null>(null);
+  const activeConversation = useRef(conversationId);
+  const acknowledgeRef = useRef(acknowledge);
+  const onErrorRef = useRef(onError);
+
+  if (queue.current === null) {
+    queue.current = new CustomerMessageRenderAckQueue();
+  }
+  activeConversation.current = conversationId;
+  acknowledgeRef.current = acknowledge;
+  onErrorRef.current = onError;
+
   useEffect(() => {
-    if (
-      !rendered ||
-      !messageId ||
-      !acknowledge ||
-      activeConversationId !== conversationId
-    ) {
-      return;
+    const currentQueue = queue.current;
+    const renderedConversationId = conversationId;
+    if (!currentQueue) return;
+
+    for (const message of messages) {
+      if (message.direction !== "OUTBOUND") continue;
+
+      void currentQueue
+        .acknowledgeRendered(message.id, (messageId, idempotencyKey) => {
+          if (activeConversation.current !== renderedConversationId) {
+            throw new StaleRenderAcknowledgementError();
+          }
+          return acknowledgeRef.current(
+            renderedConversationId,
+            messageId,
+            idempotencyKey,
+          );
+        })
+        .catch((error: unknown) => {
+          if (error instanceof StaleRenderAcknowledgementError) return;
+          onErrorRef.current?.(message.id, error);
+        });
     }
-
-    let active = true;
-    void browserRenderAcknowledgements
-      .acknowledge(messageId, acknowledge)
-      .then((response) => {
-        if (active) {
-          onAcknowledged?.(messageId, response);
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          onError?.(messageId, error);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    acknowledge,
-    activeConversationId,
-    conversationId,
-    messageId,
-    onAcknowledged,
-    onError,
-    rendered,
-    retryToken,
-  ]);
+  }, [conversationId, messages]);
 }

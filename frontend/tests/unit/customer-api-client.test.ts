@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
-import type {
-  PreparedCustomerMessageSubmission,
-  PreparedCustomerRenderAcknowledgement,
-} from "@/lib/customer-chat/submission";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -103,6 +99,63 @@ describe("CustomerApiClient", () => {
     });
   });
 
+  it("posts an authenticated render acknowledgement and returns DISPLAYED, not DELIVERED", async () => {
+    const displayed = {
+      message_id: "outbound-message-1",
+      status: "DISPLAYED" as const,
+      request_id: "req_render_1",
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(displayed, 200));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    const result = await client.acknowledgeRenderedMessage("outbound/message-1", {
+      idempotencyKey: "render-ack-key-1",
+      csrfToken: "csrf-render-1",
+    });
+
+    expect(result).toEqual(displayed);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/customer/conversation/messages/outbound%2Fmessage-1/render-ack",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "render-ack-key-1",
+          "X-CSRF-Token": "csrf-render-1",
+        },
+      },
+    );
+  });
+
+  it("parses IDEMPOTENCY_KEY_REUSED as a definitive 409 conflict", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        error: {
+          code: "IDEMPOTENCY_KEY_REUSED",
+          message: "The key was already used with different content.",
+          retryable: false,
+          request_id: "req_conflict",
+        },
+      }, 409),
+    );
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(
+      client.submitMessage({ text: "changed text" }, {
+        idempotencyKey: "reused-key",
+        csrfToken: "csrf",
+      }),
+    ).rejects.toMatchObject({
+      name: "CustomerApiError",
+      code: "IDEMPOTENCY_KEY_REUSED",
+      status: 409,
+      retryable: false,
+      requestId: "req_conflict",
+    } satisfies Partial<CustomerApiError>);
+  });
+
   it("fails closed when idempotency or CSRF values are absent", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
@@ -110,11 +163,15 @@ describe("CustomerApiClient", () => {
     await expect(client.submitMessage({ text: "hello" }, {
       idempotencyKey: "",
       csrfToken: "csrf",
-    })).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REQUIRED" });
+    })).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400 });
     await expect(client.submitMessage({ text: "hello" }, {
       idempotencyKey: "key",
       csrfToken: "",
-    })).rejects.toMatchObject({ code: "CSRF_TOKEN_REQUIRED" });
+    })).rejects.toMatchObject({ code: "CSRF_TOKEN_REQUIRED", status: 403 });
+    await expect(client.acknowledgeRenderedMessage("", {
+      idempotencyKey: "key",
+      csrfToken: "csrf",
+    })).rejects.toMatchObject({ code: "MESSAGE_ID_REQUIRED", status: 400 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -122,17 +179,17 @@ describe("CustomerApiClient", () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
         error: {
-          code: "SESSION_EXPIRED",
+          code: "CUSTOMER_SESSION_EXPIRED",
           message: "This link has expired.",
           retryable: false,
           request_id: "req_err_1",
         },
-      }, 410),
+      }, 401),
     );
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
 
     await expect(client.exchangeSession({ token: "expired" })).rejects.toMatchObject({
-      name: "CustomerApiError", code: "SESSION_EXPIRED", status: 410,
+      name: "CustomerApiError", code: "CUSTOMER_SESSION_EXPIRED", status: 401,
       retryable: false, requestId: "req_err_1",
     } satisfies Partial<CustomerApiError>);
   });
@@ -147,149 +204,4 @@ describe("CustomerApiClient", () => {
       name: "CustomerApiError", code: "HTTP_503", status: 503, retryable: true,
     } satisfies Partial<CustomerApiError>);
   });
-  it("reuses the same prepared payload and idempotency key after an ambiguous transport failure", async () => {
-    const accepted = { message_id: "msg_retry", status: "QUEUED" as const, request_id: "req_retry" };
-    const fetchMock = vi.fn<typeof fetch>()
-      .mockRejectedValueOnce(new TypeError("connection reset after request write"))
-      .mockResolvedValueOnce(jsonResponse(accepted, 202));
-    const keyFactory = vi.fn(() => "logical-submission-1");
-    const client = new CustomerApiClient({
-      baseUrl: "",
-      fetchImpl: fetchMock,
-      idempotencyKeyFactory: keyFactory,
-    });
-    const originalPayload = { text: "Please try tomorrow afternoon.", language_hint: "en" as const };
-    const prepared: PreparedCustomerMessageSubmission = client.prepareMessage(originalPayload);
-
-    expect(prepared.idempotencyKey).toBe("logical-submission-1");
-    expect(Object.isFrozen(prepared)).toBe(true);
-    expect(Object.isFrozen(prepared.payload)).toBe(true);
-
-    originalPayload.text = "Changed after prepare";
-    await expect(client.submitPreparedMessage(prepared, "csrf-token-1")).rejects.toThrow(
-      "connection reset after request write",
-    );
-
-    const result = await client.submitPreparedMessage(prepared, "csrf-token-1");
-
-    expect(result).toEqual(accepted);
-    expect(keyFactory).toHaveBeenCalledTimes(1);
-    const firstCall = fetchMock.mock.calls[0];
-    const secondCall = fetchMock.mock.calls[1];
-    expect(firstCall[0]).toBe("/api/v1/customer/conversation/messages");
-    expect(secondCall[0]).toBe(firstCall[0]);
-    expect(firstCall[1]?.body).toBe(secondCall[1]?.body);
-    expect(firstCall[1]?.headers).toEqual(secondCall[1]?.headers);
-    expect(firstCall[1]?.headers).toMatchObject({
-      "Idempotency-Key": "logical-submission-1",
-      "X-CSRF-Token": "csrf-token-1",
-    });
-  });
-
-  it("surfaces a 409 idempotency payload conflict as a non-retryable API error", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      jsonResponse({
-        error: {
-          code: "IDEMPOTENCY_KEY_REUSED",
-          message: "The key was already used with a different payload.",
-          retryable: false,
-          request_id: "req_conflict",
-        },
-      }, 409),
-    );
-    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
-
-    await expect(
-      client.submitMessage(
-        { text: "A changed request" },
-        { idempotencyKey: "already-used", csrfToken: "csrf-token" },
-      ),
-    ).rejects.toMatchObject({
-      name: "CustomerApiError",
-      code: "IDEMPOTENCY_KEY_REUSED",
-      status: 409,
-      retryable: false,
-      requestId: "req_conflict",
-    } satisfies Partial<CustomerApiError>);
-  });
-
-  it("creates a new key for a separately prepared logical submission", () => {
-    const keys = ["logical-1", "logical-2"];
-    const keyFactory = vi.fn(() => keys.shift() ?? "");
-    const client = new CustomerApiClient({ fetchImpl: vi.fn(), idempotencyKeyFactory: keyFactory });
-
-    const first = client.prepareMessage({ text: "First message" });
-    const second = client.prepareMessage({ text: "Second message" });
-
-    expect(first.idempotencyKey).toBe("logical-1");
-    expect(second.idempotencyKey).toBe("logical-2");
-    expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
-  });
-
-  it("posts the exact authenticated render-ack contract and returns DISPLAYED evidence", async () => {
-    const displayed = {
-      message_id: "outbound-message-42",
-      status: "DISPLAYED" as const,
-      request_id: "req_displayed",
-    };
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(displayed, 200));
-    const client = new CustomerApiClient({
-      baseUrl: "https://api.relayx.test",
-      fetchImpl: fetchMock,
-      idempotencyKeyFactory: () => "render-ack-key-1",
-    });
-    const prepared: PreparedCustomerRenderAcknowledgement =
-      client.prepareRenderAcknowledgement("outbound-message-42");
-
-    const result = await client.acknowledgeRenderedMessage(prepared, "csrf-current");
-
-    expect(result).toEqual(displayed);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.relayx.test/api/v1/customer/conversation/messages/outbound-message-42/render-ack",
-      {
-        method: "POST",
-        body: "{}",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": "render-ack-key-1",
-          "X-CSRF-Token": "csrf-current",
-        },
-      },
-    );
-  });
-
-  it("reuses the same render-ack key after an ambiguous response", async () => {
-    const displayed = {
-      message_id: "outbound-message-ambiguous",
-      status: "DISPLAYED" as const,
-      request_id: "req_displayed_retry",
-    };
-    const fetchMock = vi.fn<typeof fetch>()
-      .mockRejectedValueOnce(new TypeError("ack response lost"))
-      .mockResolvedValueOnce(jsonResponse(displayed));
-    const client = new CustomerApiClient({
-      baseUrl: "",
-      fetchImpl: fetchMock,
-      idempotencyKeyFactory: () => "render-ack-stable-key",
-    });
-    const prepared = client.prepareRenderAcknowledgement("outbound-message-ambiguous");
-
-    await expect(client.acknowledgeRenderedMessage(prepared, "csrf-current")).rejects.toThrow(
-      "ack response lost",
-    );
-    await expect(
-      client.acknowledgeRenderedMessage(prepared, "csrf-current"),
-    ).resolves.toEqual(displayed);
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1]?.body).toBe("{}");
-    expect(fetchMock.mock.calls[1][1]?.body).toBe("{}");
-    expect(fetchMock.mock.calls[0][1]?.headers).toEqual(fetchMock.mock.calls[1][1]?.headers);
-    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({
-      "Idempotency-Key": "render-ack-stable-key",
-      "X-CSRF-Token": "csrf-current",
-    });
-  });
-
 });
