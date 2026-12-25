@@ -3,7 +3,8 @@
 import pytest
 from app.core.config import get_settings
 from app.db.session import build_engine
-from sqlalchemy import inspect, text
+from app.db.models import Message
+from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
 
 
@@ -54,6 +55,7 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "customer_sessions",
         "customer_communication_suppressions",
         "customer_message_idempotency",
+        "customer_token_bootstrap_index",
     }
     assert expected.issubset(tables)
 
@@ -91,7 +93,6 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "consent_records",
         "human_interventions",
         "audit_events",
-        "operator_request_idempotency",
         "operator_request_idempotency",
         "customer_access_grants",
         "customer_sessions",
@@ -148,7 +149,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0007_customer_chat_persistence"
+    assert revision == "0008_customer_chat_runtime_guards"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -276,3 +277,130 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
         and fk["referred_columns"] == ["tenant_id", "id"]
         for fk in foreign_keys
     )
+
+
+
+def test_customer_message_check_constraint_names_match_metadata(engine: Engine) -> None:
+    inspector = inspect(engine)
+    database_names = {
+        item["name"] for item in inspector.get_check_constraints("messages")
+    }
+    metadata_names = {
+        item.name
+        for item in Message.__table__.constraints
+        if isinstance(item, CheckConstraint)
+    }
+    assert metadata_names.issubset(database_names)
+    assert {
+        "ck_messages_message_display_state_valid",
+        "ck_messages_message_display_timestamps_valid",
+    }.issubset(database_names)
+
+
+def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
+    with engine.connect() as connection:
+        app_can_select = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'customer_token_bootstrap_index', 'SELECT')"
+            )
+        )
+        app_can_insert = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'customer_token_bootstrap_index', 'INSERT')"
+            )
+        )
+        app_can_update = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'customer_token_bootstrap_index', 'UPDATE')"
+            )
+        )
+        app_can_delete = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'customer_token_bootstrap_index', 'DELETE')"
+            )
+        )
+        app_can_lookup = connection.scalar(
+            text(
+                "SELECT has_function_privilege("
+                "'relayx_app', "
+                "'public.relayx_customer_token_lookup(text,bytea)', 'EXECUTE')"
+            )
+        )
+        app_can_purge = connection.scalar(
+            text(
+                "SELECT has_function_privilege("
+                "'relayx_app', "
+                "'public.relayx_purge_customer_token_bootstrap_index(integer)', 'EXECUTE')"
+            )
+        )
+        owner, security_definer, search_path = connection.execute(
+            text(
+                """
+                SELECT owner_role.rolname, proc.prosecdef, proc.proconfig
+                FROM pg_proc AS proc
+                JOIN pg_roles AS owner_role ON owner_role.oid = proc.proowner
+                WHERE proc.proname = 'relayx_customer_token_lookup'
+                  AND pg_catalog.pg_get_function_identity_arguments(proc.oid) = 'p_token_kind text, p_token_digest bytea'
+                """
+            )
+        ).one()
+        maintenance = connection.execute(
+            text(
+                """
+                SELECT rolcanlogin, rolsuper, rolbypassrls
+                FROM pg_roles WHERE rolname = 'relayx_maintenance'
+                """
+            )
+        ).one()
+        maintenance_can_read_index = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_maintenance', 'customer_token_bootstrap_index', 'SELECT')"
+            )
+        )
+        rls_enabled, rls_forced = connection.execute(
+            text(
+                """
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class WHERE oid = 'customer_token_bootstrap_index'::regclass
+                """
+            )
+        ).one()
+        triggers = connection.execute(
+            text(
+                """
+                SELECT tgname
+                FROM pg_trigger
+                WHERE NOT tgisinternal
+                  AND tgname IN (
+                    'relayx_customer_grant_bootstrap_index',
+                    'relayx_customer_session_bootstrap_index'
+                  )
+                """
+            )
+        ).scalars().all()
+
+    assert (app_can_select, app_can_insert, app_can_update, app_can_delete) == (
+        False,
+        False,
+        False,
+        False,
+    )
+    assert app_can_lookup is True
+    assert app_can_purge is False
+    assert owner == "relayx_maintenance"
+    assert security_definer is True
+    assert search_path == ["search_path=pg_catalog, public"]
+    assert maintenance == (False, False, False)
+    assert maintenance_can_read_index is True
+    # The isolated digest directory is intentionally non-RLS: only its
+    # SECURITY DEFINER owner can access it, never the application role.
+    assert (rls_enabled, rls_forced) == (False, False)
+    assert set(triggers) == {
+        "relayx_customer_grant_bootstrap_index",
+        "relayx_customer_session_bootstrap_index",
+    }
