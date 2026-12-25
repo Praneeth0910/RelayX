@@ -151,7 +151,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0011_session_abs_deadline"
+    assert revision == "0012_customer_chat_privileges"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -456,6 +456,59 @@ def test_customer_render_ack_idempotency_matches_metadata_and_is_append_only(
                 SELECT EXISTS (
                     SELECT 1 FROM pg_trigger
                     WHERE tgname = 'relayx_customer_render_ack_append_only'
+                      AND NOT tgisinternal
+                )
+                """
+            )
+        )
+
+    assert (can_select, can_insert, can_update, can_delete) == (
+        True,
+        True,
+        False,
+        False,
+    )
+    assert (rls_enabled, rls_forced) == (True, True)
+    assert trigger_exists is True
+
+
+def test_customer_communication_suppression_is_select_insert_only(engine: Engine) -> None:
+    with engine.connect() as connection:
+        can_select, can_insert, can_update, can_delete = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege(
+                        'relayx_app', 'customer_communication_suppressions', 'SELECT'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_communication_suppressions', 'INSERT'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_communication_suppressions', 'UPDATE'
+                    ),
+                    has_table_privilege(
+                        'relayx_app', 'customer_communication_suppressions', 'DELETE'
+                    )
+                """
+            )
+        ).one()
+        rls_enabled, rls_forced = connection.execute(
+            text(
+                """
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class
+                WHERE oid = 'customer_communication_suppressions'::regclass
+                """
+            )
+        ).one()
+        trigger_exists = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'relayx_append_only_guard'
+                      AND tgrelid = 'customer_communication_suppressions'::regclass
                       AND NOT tgisinternal
                 )
                 """
