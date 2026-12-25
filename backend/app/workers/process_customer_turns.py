@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Protocol
 from uuid import UUID
 
-from app.db.customer_chat_persistence import (
+from app.domain.customer_chat_contracts import (
     CustomerTurnCompletion,
+    CustomerTurnPersistence,
     CustomerTurnWorkClaim,
 )
 from app.domain.conversation import NdrReasonCode
@@ -24,27 +24,6 @@ from app.services.conversations.turn_processor import (
     ConversationTurnResult,
     process_customer_turn,
 )
-
-
-class CustomerTurnPersistence(Protocol):
-    """Narrow adapter seam; implementation owns claim and completion transactions."""
-
-    def claim_next_customer_turn(
-        self,
-        *,
-        tenant_id: UUID,
-        worker_id: str,
-        now: datetime,
-        lease_seconds: int = 60,
-    ) -> CustomerTurnWorkClaim | None: ...
-
-    def complete_customer_turn(
-        self,
-        *,
-        claim: CustomerTurnWorkClaim,
-        result: ConversationTurnResult,
-        now: datetime,
-    ) -> CustomerTurnCompletion: ...
 
 
 class CustomerTurnWorkerError(RuntimeError):
