@@ -43,6 +43,9 @@ def test_origin_policy_rejects_non_matching_scheme_host_or_port() -> None:
         "https://chat.example.test:invalid",
         "https://chat.example.test:0",
         "https://chat.example.test:65536",
+        "https://chat.example.test:",
+        "https://chat.example.test?",
+        "https://chat.example.test#",
         "not-an-origin",
     ],
 )
