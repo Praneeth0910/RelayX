@@ -1,13 +1,21 @@
 """PostgreSQL-only tenant isolation and append-only integration tests."""
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from app.core.config import get_settings
 from app.db.models import (
+    Action,
     AuditEvent,
     Brand,
+    ConsentRecord,
+    Conversation,
+    ConversationOutcome,
+    CustomerReference,
+    HumanIntervention,
+    Message,
     NdrEvent,
     NdrIngestionOutbox,
     NdrIngestionReceipt,
@@ -674,3 +682,250 @@ def test_tenant_poll_runner_composes_read_client_with_durable_ingestion(
             assert verify.scalar(select(func.count()).select_from(NdrEvent)) == 1
             assert verify.scalar(select(func.count()).select_from(NdrIngestionReceipt)) == 2
             assert verify.scalar(select(func.count()).select_from(NdrIngestionOutbox)) == 1
+
+
+# The tenant-owned conversation read graph must remain isolated at every table.
+_CONVERSATION_READ_GRAPH_MODELS = (
+    ("conversations", Conversation),
+    ("messages", Message),
+    ("shipments", Shipment),
+    ("ndr_events", NdrEvent),
+    ("conversation_outcomes", ConversationOutcome),
+    ("human_interventions", HumanIntervention),
+    ("actions", Action),
+    ("consent_records", ConsentRecord),
+)
+
+
+def _seed_conversation_read_graph(
+    postgres_engine: Engine,
+    tenant_pair: tuple,
+) -> tuple:
+    """Seed one complete, synthetic conversation graph for each isolated tenant."""
+
+    tenant_a, tenant_b, brand_a, brand_b = tenant_pair
+    graph_ids: dict[object, dict[str, object]] = {}
+    occurred_at = datetime(2026, 12, 25, 5, 0, tzinfo=UTC)
+
+    with Session(postgres_engine) as session:
+        for tenant_id, brand_id in ((tenant_a, brand_a), (tenant_b, brand_b)):
+            ids = {table_name: uuid4() for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS}
+            customer_reference_id = uuid4()
+            with session.begin():
+                _set_tenant(session, tenant_id)
+
+                customer_reference = CustomerReference(
+                    id=customer_reference_id,
+                    tenant_id=tenant_id,
+                    identity_hmac=uuid4().bytes * 4,
+                    encrypted_contact_ref="synthetic://conversation-read-matrix",
+                )
+                session.add(customer_reference)
+                session.flush()
+
+                shipment = Shipment(
+                    id=ids["shipments"],
+                    tenant_id=tenant_id,
+                    brand_id=brand_id,
+                    customer_reference_id=customer_reference_id,
+                    awb_ciphertext=b"synthetic-awb-ciphertext",
+                    awb_lookup_hmac=uuid4().bytes * 4,
+                    tms_status="NDR",
+                )
+                session.add(shipment)
+                session.flush()
+
+                ndr_event = NdrEvent(
+                    id=ids["ndr_events"],
+                    tenant_id=tenant_id,
+                    shipment_id=shipment.id,
+                    dedupe_fingerprint=uuid4().bytes * 4,
+                    reason_code="CUSTOMER_UNAVAILABLE",
+                    attempt_no=1,
+                    attempted_at=occurred_at,
+                    occurred_at=occurred_at,
+                    source="POLL",
+                    payload_hash=uuid4().bytes * 4,
+                )
+                session.add(ndr_event)
+                session.flush()
+
+                conversation = Conversation(
+                    id=ids["conversations"],
+                    tenant_id=tenant_id,
+                    shipment_id=shipment.id,
+                    ndr_event_id=ndr_event.id,
+                    status="HUMAN_ACTIVE",
+                    language="en",
+                    script="neutral",
+                    current_intent="DELIVERY_QUERY",
+                    confidence=Decimal("0.9000"),
+                    reminder_count=0,
+                    human_owner_id="synthetic-operator",
+                    started_at=occurred_at,
+                )
+                session.add(conversation)
+                session.flush()
+
+                message = Message(
+                    id=ids["messages"],
+                    tenant_id=tenant_id,
+                    conversation_id=conversation.id,
+                    direction="INBOUND",
+                    channel="WHATSAPP",
+                    body_redacted="Synthetic redacted test message",
+                    body_ciphertext=b"synthetic-message-ciphertext",
+                    language="en",
+                    intent="DELIVERY_QUERY",
+                    pii_scrubbed=True,
+                )
+                outcome = ConversationOutcome(
+                    id=ids["conversation_outcomes"],
+                    tenant_id=tenant_id,
+                    conversation_id=conversation.id,
+                    action_type="REATTEMPT",
+                    structured_payload_redacted={"date": "2026-12-26", "slot": "MORNING"},
+                    confidence=Decimal("0.9000"),
+                    validation_status="VALIDATED",
+                )
+                intervention = HumanIntervention(
+                    id=ids["human_interventions"],
+                    tenant_id=tenant_id,
+                    conversation_id=conversation.id,
+                    owner_id="synthetic-operator",
+                    reason="SYNTHETIC_TEST_ONLY",
+                    status="ACTIVE",
+                )
+                action = Action(
+                    id=ids["actions"],
+                    tenant_id=tenant_id,
+                    shipment_id=shipment.id,
+                    conversation_id=conversation.id,
+                    action_type="REATTEMPT",
+                    idempotency_key=f"read-matrix-{uuid4()}",
+                    payload_hash=uuid4().bytes * 4,
+                    payload_ciphertext=b"synthetic-action-ciphertext",
+                    payload_key_ref="secret://synthetic/read-matrix",
+                    authorization_evidence_redacted={"synthetic": True},
+                    authorized_by="synthetic-operator",
+                    policy_version="read-matrix-test-v1",
+                    status="PENDING",
+                )
+                session.add_all([message, outcome, intervention, action])
+                session.flush()
+
+                consent = ConsentRecord(
+                    id=ids["consent_records"],
+                    tenant_id=tenant_id,
+                    customer_reference_id=customer_reference_id,
+                    scope="SHIPMENT",
+                    shipment_id=shipment.id,
+                    channel="WHATSAPP",
+                    state="OPTED_OUT",
+                    source_message_id=message.id,
+                    effective_at=occurred_at,
+                )
+                session.add(consent)
+                session.flush()
+
+            graph_ids[tenant_id] = ids
+
+    return tenant_a, tenant_b, graph_ids[tenant_a], graph_ids[tenant_b]
+
+
+def _visible_conversation_graph_ids(executor) -> dict[str, set]:
+    """Read only primary keys from each tenant-owned table in the conversation graph."""
+
+    return {
+        table_name: set(executor.execute(select(model.id)).scalars().all())
+        for table_name, model in _CONVERSATION_READ_GRAPH_MODELS
+    }
+
+
+def _expected_conversation_graph_ids(graph_ids: dict[str, object]) -> dict[str, set]:
+    return {
+        table_name: {graph_ids[table_name]} for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS
+    }
+
+
+def test_conversation_read_graph_is_tenant_isolated_on_independent_sessions(
+    postgres_engine: Engine,
+    tenant_pair: tuple,
+) -> None:
+    """Each tenant sees its own complete graph on a separate PostgreSQL backend."""
+
+    tenant_a, tenant_b, graph_a, graph_b = _seed_conversation_read_graph(
+        postgres_engine,
+        tenant_pair,
+    )
+
+    with Session(postgres_engine) as session_a, Session(postgres_engine) as session_b:
+        with session_a.begin(), session_b.begin():
+            _set_tenant(session_a, tenant_a)
+            _set_tenant(session_b, tenant_b)
+            backend_a = session_a.scalar(text("SELECT pg_backend_pid()"))
+            backend_b = session_b.scalar(text("SELECT pg_backend_pid()"))
+            visible_a = _visible_conversation_graph_ids(session_a)
+            visible_b = _visible_conversation_graph_ids(session_b)
+
+    assert backend_a != backend_b
+    assert visible_a == _expected_conversation_graph_ids(graph_a)
+    assert visible_b == _expected_conversation_graph_ids(graph_b)
+    for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS:
+        assert graph_b[table_name] not in visible_a[table_name]
+        assert graph_a[table_name] not in visible_b[table_name]
+
+
+def test_missing_tenant_context_returns_no_conversation_graph_rows(
+    postgres_engine: Engine,
+    tenant_pair: tuple,
+) -> None:
+    """No tenant setting returns no rows from any tenant-owned conversation table."""
+
+    _seed_conversation_read_graph(postgres_engine, tenant_pair)
+
+    with Session(postgres_engine) as session, session.begin():
+        visible_without_context = _visible_conversation_graph_ids(session)
+
+    assert visible_without_context == {
+        table_name: set() for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS
+    }
+
+
+def test_conversation_graph_tenant_context_resets_after_commit_and_rollback(
+    postgres_engine: Engine,
+    tenant_pair: tuple,
+) -> None:
+    """The same physical connection cannot retain a tenant across transaction ends."""
+
+    tenant_a, tenant_b, graph_a, graph_b = _seed_conversation_read_graph(
+        postgres_engine,
+        tenant_pair,
+    )
+    empty_graph = {table_name: set() for table_name, _ in _CONVERSATION_READ_GRAPH_MODELS}
+
+    with postgres_engine.connect() as connection:
+        with connection.begin():
+            connection.execute(
+                text("SELECT set_config('relayx.tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(tenant_a)},
+            )
+            assert _visible_conversation_graph_ids(connection) == (
+                _expected_conversation_graph_ids(graph_a)
+            )
+
+        with connection.begin():
+            assert _visible_conversation_graph_ids(connection) == empty_graph
+
+        rollback_transaction = connection.begin()
+        connection.execute(
+            text("SELECT set_config('relayx.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_b)},
+        )
+        assert _visible_conversation_graph_ids(connection) == (
+            _expected_conversation_graph_ids(graph_b)
+        )
+        rollback_transaction.rollback()
+
+        with connection.begin():
+            assert _visible_conversation_graph_ids(connection) == empty_graph
