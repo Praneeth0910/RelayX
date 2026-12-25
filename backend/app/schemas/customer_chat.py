@@ -6,9 +6,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
 from app.domain.conversation import SupportedLanguage, TextScript
 from app.domain.enums import ConversationStatus
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class CustomerSessionExchangeRequest(BaseModel):
