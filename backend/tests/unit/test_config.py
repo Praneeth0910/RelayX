@@ -39,3 +39,55 @@ def test_settings_enforce_tms_rate_limit_ceiling() -> None:
             auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
             tms_rpm_limit=31,
         )
+
+
+def test_customer_chat_acceptance_is_disabled_by_default() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="local",
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+    )
+
+    assert settings.customer_chat_acceptance_enabled is False
+
+
+def test_customer_chat_acceptance_rejects_production_like_environment() -> None:
+    with pytest.raises(ValidationError, match="only in non-production"):
+        Settings(
+            _env_file=None,
+            app_env="production-like",
+            customer_chat_acceptance_enabled=True,
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+        )
+
+
+@pytest.mark.parametrize(
+    ("tms_writes_enabled", "tms_dry_run"),
+    [(True, True), (False, False)],
+)
+def test_customer_chat_acceptance_requires_tms_writes_disabled_and_dry_run(
+    tms_writes_enabled: bool,
+    tms_dry_run: bool,
+) -> None:
+    with pytest.raises(ValidationError, match="TMS_WRITES_ENABLED=false"):
+        Settings(
+            _env_file=None,
+            app_env="local",
+            customer_chat_acceptance_enabled=True,
+            tms_writes_enabled=tms_writes_enabled,
+            tms_dry_run=tms_dry_run,
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx:relayx@db/relayx",
+        )
+
+
+def test_customer_chat_acceptance_rejects_placeholder_database_credentials() -> None:
+    with pytest.raises(ValidationError, match="explicitly configured"):
+        Settings(
+            _env_file=None,
+            app_env="local",
+            customer_chat_acceptance_enabled=True,
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+            database_url="postgresql+psycopg://relayx_app:relayx_app@localhost/relayx",
+        )
