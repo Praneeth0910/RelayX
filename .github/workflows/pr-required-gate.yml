@@ -113,6 +113,7 @@ jobs:
       AUTH_JWT_ISSUER: relayx-test
       AUTH_JWT_AUDIENCE: relayx-api-test
       DATABASE_URL: postgresql+psycopg://relayx_app:relayx_app@127.0.0.1:5432/relayx
+      MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
       RELAYX_REQUIRE_POSTGRES_TESTS: "1"
       ENABLE_EVAL_ENDPOINTS: "false"
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
