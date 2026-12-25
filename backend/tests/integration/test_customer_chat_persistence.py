@@ -302,6 +302,18 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
     )
     assert suppression_count == 1
 
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        opt_out_action = db.scalar(
+            select(Action).where(
+                Action.conversation_id == scenario.conversation_id,
+                Action.action_type == "OPT_OUT",
+            )
+        )
+        assert opt_out_action is not None
+        assert opt_out_action.idempotency_key_version == 1
+        assert opt_out_action.payload_key_version == 1
+
     accepted_outbox_rows = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
@@ -426,6 +438,8 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         assert proposal.confirmation_key_version == 1
         original_action = db.get(Action, proposal.action_id)
         assert original_action is not None
+        assert original_action.idempotency_key_version == 1
+        assert original_action.payload_key_version == 1
         original_action_key = original_action.idempotency_key
         assert original_action_key.startswith("customer-proposal:v1:")
 
@@ -458,6 +472,8 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         replayed_action = db.get(Action, proposal.action_id)
         assert replayed_action is not None
         assert replayed_action.idempotency_key == original_action_key
+        assert replayed_action.idempotency_key_version == 1
+        assert replayed_action.payload_key_version == 1
 
     with pytest.raises(CustomerChatRequestError) as conflict:
         scenario.runtime.chat_service.confirm_proposal(
