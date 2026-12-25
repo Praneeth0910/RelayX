@@ -5,11 +5,13 @@ import binascii
 import json
 import re
 from datetime import date, datetime
+from statistics import median
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.operator_auth import (
@@ -52,9 +54,12 @@ from app.schemas import (
     OperatorConversationDetailOutcomeRead,
     OperatorConversationDetailResponse,
     OperatorConversationDetailShipmentRead,
+    OperatorConversationListItemRead,
+    OperatorConversationListResponse,
     OperatorConversationOwnershipResponse,
     OperatorConversationTimelineResponse,
     OperatorHumanOwnerRef,
+    OperatorMetricsResponse,
     OperatorOwnershipConversationRead,
     OperatorOwnershipErrorResponse,
     OperatorOwnershipInterventionRead,
@@ -558,6 +563,349 @@ def _detail_message_read(row: object) -> OperatorConversationDetailMessageRead:
         language=_safe_detail_language(row.language),
         processing_state="UNAVAILABLE",
         created_at=row.created_at,
+    )
+
+
+_LIST_CURSOR_MAX_LENGTH = 512
+
+
+def _escape_like_pattern(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _encode_list_cursor(
+    tenant_id: UUID,
+    activity_at: datetime,
+    conversation_id: UUID,
+) -> str:
+    if activity_at.tzinfo is None or activity_at.utcoffset() is None:
+        raise ValueError("list cursor timestamps must be timezone-aware")
+    payload = {
+        "v": 1,
+        "tenant_id": str(tenant_id),
+        "sort": "activity_desc_id_desc",
+        "activity_at": activity_at.isoformat(timespec="microseconds"),
+        "conversation_id": str(conversation_id),
+    }
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii")
+    )
+    return encoded.decode("ascii").rstrip("=")
+
+
+def _decode_list_cursor(cursor: str, tenant_id: UUID) -> tuple[datetime, UUID]:
+    if not cursor or len(cursor) > _LIST_CURSOR_MAX_LENGTH:
+        raise ValueError("invalid cursor length")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", cursor) is None:
+        raise ValueError("invalid cursor encoding")
+    try:
+        decoded = base64.b64decode(
+            cursor + ("=" * (-len(cursor) % 4)),
+            altchars=b"-_",
+            validate=True,
+        )
+        if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != cursor:
+            raise ValueError("non-canonical cursor encoding")
+        payload = json.loads(decoded.decode("ascii"))
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid cursor payload") from exc
+    if not isinstance(payload, dict) or set(payload) != {
+        "v",
+        "tenant_id",
+        "sort",
+        "activity_at",
+        "conversation_id",
+    }:
+        raise ValueError("invalid cursor fields")
+    if (
+        type(payload["v"]) is not int
+        or payload["v"] != 1
+        or payload["tenant_id"] != str(tenant_id)
+        or payload["sort"] != "activity_desc_id_desc"
+    ):
+        raise ValueError("cursor scope mismatch")
+    if not isinstance(payload["activity_at"], str) or not isinstance(
+        payload["conversation_id"], str
+    ):
+        raise ValueError("invalid cursor values")
+    try:
+        activity_at = datetime.fromisoformat(payload["activity_at"])
+        conversation_id = UUID(payload["conversation_id"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid cursor values") from exc
+    if activity_at.tzinfo is None or activity_at.utcoffset() is None:
+        raise ValueError("cursor timestamp must include a timezone")
+    if str(conversation_id) != payload["conversation_id"]:
+        raise ValueError("cursor UUID is not canonical")
+    return activity_at, conversation_id
+
+
+@router.get(
+    "/conversations",
+    response_model=OperatorConversationListResponse,
+    responses={
+        400: {"description": "Malformed pagination cursor or parameters"},
+        403: {"description": "Operator lacks conversation:read"},
+    },
+)
+def list_operator_conversations(
+    request: Request,
+    status_filter: ConversationStatus | None = Query(default=None, alias="status"),
+    owner: Literal["ALL", "ASSIGNED", "UNASSIGNED"] = Query(default="ALL"),
+    query: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=_LIST_CURSOR_MAX_LENGTH),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    principal: OperatorPrincipal = Depends(_require_conversation_read),
+    session: Session = Depends(get_operator_session),
+) -> OperatorConversationListResponse:
+    """List tenant-scoped conversations with filtering and cursor/offset pagination."""
+
+    if cursor is not None and offset > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either cursor or offset, not both.",
+        )
+
+    cursor_values: tuple[datetime, UUID] | None = None
+    if cursor is not None:
+        try:
+            cursor_values = _decode_list_cursor(cursor, principal.tenant_id)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid pagination cursor.",
+            ) from exc
+
+    activity_expr = func.coalesce(Conversation.last_message_at, Conversation.started_at)
+    statement = (
+        select(
+            Conversation.id,
+            Conversation.status,
+            Conversation.language,
+            Conversation.script,
+            Conversation.started_at,
+            Conversation.last_message_at,
+            Conversation.updated_at,
+            NdrEvent.reason_code,
+            Shipment.tms_status,
+            Shipment.last_tms_sync_at,
+            Shipment.payment_mode,
+            activity_expr.label("activity_at"),
+            case(
+                (Conversation.human_owner_id.is_(None), None),
+                (Conversation.human_owner_id == principal.subject, "current_operator"),
+                else_="assigned_operator",
+            ).label("operator_ref"),
+        )
+        .join(
+            Shipment,
+            and_(
+                Shipment.id == Conversation.shipment_id,
+                Shipment.tenant_id == principal.tenant_id,
+            ),
+        )
+        .join(
+            NdrEvent,
+            and_(
+                NdrEvent.id == Conversation.ndr_event_id,
+                NdrEvent.tenant_id == principal.tenant_id,
+            ),
+        )
+        .where(Conversation.tenant_id == principal.tenant_id)
+    )
+
+    if status_filter is not None:
+        statement = statement.where(Conversation.status == status_filter.value)
+    if owner == "ASSIGNED":
+        statement = statement.where(Conversation.human_owner_id.is_not(None))
+    elif owner == "UNASSIGNED":
+        statement = statement.where(Conversation.human_owner_id.is_(None))
+
+    if query is not None:
+        cleaned = query.strip()
+        if cleaned:
+            pattern = f"%{_escape_like_pattern(cleaned)}%"
+            statement = statement.where(
+                or_(
+                    cast(Conversation.id, String).ilike(pattern, escape="\\"),
+                    NdrEvent.reason_code.ilike(pattern, escape="\\"),
+                    and_(
+                        Shipment.last_tms_sync_at.is_not(None),
+                        Shipment.tms_status.ilike(pattern, escape="\\"),
+                    ),
+                    Shipment.payment_mode.ilike(pattern, escape="\\"),
+                )
+            )
+
+    if cursor_values is not None:
+        cursor_activity_at, cursor_id = cursor_values
+        statement = statement.where(
+            or_(
+                activity_expr < cursor_activity_at,
+                and_(
+                    activity_expr == cursor_activity_at,
+                    Conversation.id < cursor_id,
+                ),
+            )
+        )
+
+    statement = statement.order_by(activity_expr.desc(), Conversation.id.desc())
+    if offset > 0:
+        statement = statement.offset(offset)
+    rows = session.execute(statement.limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
+    next_cursor = (
+        _encode_list_cursor(
+            principal.tenant_id,
+            page_rows[-1].activity_at,
+            page_rows[-1].id,
+        )
+        if has_more and page_rows and offset == 0
+        else None
+    )
+
+    items = [
+        OperatorConversationListItemRead(
+            id=row.id,
+            status=ConversationStatus(row.status),
+            language=_safe_detail_language(row.language),
+            script=_safe_detail_script(row.script),
+            ndr_reason_code=_safe_detail_code(row.reason_code) or "UNAVAILABLE",
+            tms_status=(
+                _safe_detail_code(row.tms_status) if row.last_tms_sync_at is not None else None
+            ),
+            payment_mode=(
+                row.payment_mode
+                if row.payment_mode in {"COD", "PREPAID", "PREPAID_PENDING"}
+                else None
+            ),
+            human_owner=(
+                OperatorHumanOwnerRef(operator_ref=row.operator_ref)
+                if row.operator_ref in {"current_operator", "assigned_operator"}
+                else None
+            ),
+            started_at=row.started_at,
+            last_message_at=row.last_message_at,
+            updated_at=row.updated_at,
+        )
+        for row in page_rows
+    ]
+    return OperatorConversationListResponse(
+        items=items,
+        limit=limit,
+        next_cursor=next_cursor,
+        has_more=has_more,
+        request_id=_request_id(request),
+    )
+
+
+@router.get(
+    "/metrics",
+    response_model=OperatorMetricsResponse,
+    responses={
+        403: {"description": "Operator lacks conversation:read"},
+    },
+)
+def get_operator_metrics(
+    request: Request,
+    principal: OperatorPrincipal = Depends(_require_conversation_read),
+    session: Session = Depends(get_operator_session),
+) -> OperatorMetricsResponse:
+    """Return real tenant-scoped operational counts without inventing unavailable metrics."""
+
+    tenant_id = principal.tenant_id
+    total_conversations = (
+        session.scalar(
+            select(func.count(Conversation.id)).where(Conversation.tenant_id == tenant_id)
+        )
+        or 0
+    )
+
+    displayed_message_ids = select(Message.conversation_id).where(
+        Message.tenant_id == tenant_id,
+        Message.direction == "OUTBOUND",
+        Message.display_state == "DISPLAYED",
+    )
+    contacted_event_ids = select(ShipmentTimelineEvent.conversation_id).where(
+        ShipmentTimelineEvent.tenant_id == tenant_id,
+        ShipmentTimelineEvent.conversation_id.is_not(None),
+        ShipmentTimelineEvent.source == "RELAYX",
+        ShipmentTimelineEvent.event_type.in_(
+            ("CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED")
+        ),
+    )
+    contacted = (
+        session.scalar(
+            select(func.count(Conversation.id)).where(
+                Conversation.tenant_id == tenant_id,
+                or_(
+                    Conversation.id.in_(displayed_message_ids),
+                    Conversation.id.in_(contacted_event_ids),
+                ),
+            )
+        )
+        or 0
+    )
+
+    resolved_event_ids = select(ShipmentTimelineEvent.conversation_id).where(
+        ShipmentTimelineEvent.tenant_id == tenant_id,
+        ShipmentTimelineEvent.conversation_id.is_not(None),
+        ShipmentTimelineEvent.source == "TMS",
+        ShipmentTimelineEvent.event_type == "FINAL_OUTCOME_CONFIRMED",
+    )
+    resolved = (
+        session.scalar(
+            select(func.count(Conversation.id)).where(
+                Conversation.tenant_id == tenant_id,
+                or_(
+                    Conversation.status == ConversationStatus.RESOLVED.value,
+                    Conversation.id.in_(resolved_event_ids),
+                ),
+            )
+        )
+        or 0
+    )
+
+    rescued_event_ids = select(ShipmentTimelineEvent.conversation_id).where(
+        ShipmentTimelineEvent.tenant_id == tenant_id,
+        ShipmentTimelineEvent.conversation_id.is_not(None),
+        ShipmentTimelineEvent.source == "TMS",
+        ShipmentTimelineEvent.event_type.in_(("SHIPMENT_DELIVERED", "DELIVERY_CONFIRMED")),
+    )
+    rescued = (
+        session.scalar(
+            select(func.count(Conversation.id)).where(
+                Conversation.tenant_id == tenant_id,
+                Conversation.id.in_(rescued_event_ids),
+            )
+        )
+        or 0
+    )
+
+    resolved_times = session.execute(
+        select(Conversation.started_at, Conversation.closed_at).where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.status == ConversationStatus.RESOLVED.value,
+            Conversation.closed_at.is_not(None),
+        )
+    ).all()
+    durations = [
+        (closed_at - started_at).total_seconds()
+        for started_at, closed_at in resolved_times
+        if closed_at is not None and closed_at >= started_at
+    ]
+    median_time_to_resolve_seconds = float(median(durations)) if durations else None
+
+    return OperatorMetricsResponse(
+        total_conversations=int(total_conversations),
+        contacted=int(contacted),
+        resolved=int(resolved),
+        rescued=int(rescued),
+        median_time_to_resolve_seconds=median_time_to_resolve_seconds,
+        cost_per_rescued_inr=None,
+        request_id=_request_id(request),
     )
 
 

@@ -119,6 +119,9 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
         self.assertTrue(classify_paths(["README.md"])["p0"])
         self.assertTrue(classify_paths([".agents/skills/tool/SKILL.md"])["platform"])
         self.assertTrue(classify_paths([".dockerignore"])["platform"])
+        eval_flags = classify_paths(["eval/metrics.py", "eval/run_eval.py"])
+        self.assertTrue(eval_flags["p0"])
+        self.assertTrue(eval_flags["p1"])
 
     def test_absolute_and_windows_paths_fail_closed(self) -> None:
         for path in ("/tmp/unmapped.txt", r"backend\\app\\main.py"):

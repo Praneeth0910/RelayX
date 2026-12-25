@@ -15,35 +15,47 @@ import {
   type OperatorConversationDetailResponse,
 } from "@/lib/ops/api-client";
 
+function generateOperatorIdempotencyKey(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 function formatLabel(value: string): string {
   return value.toLowerCase().split("_").map((part) => part[0]?.toUpperCase() + part.slice(1)).join(" ");
 }
 
 export function LiveConversationWorkspace({ conversationId }: Readonly<{ conversationId: string }>) {
   const { client } = useOperatorSession();
-  const [detail, setDetail] = useState<OperatorConversationDetailResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [viewState, setViewState] = useState<{
+    key: string;
+    detail: OperatorConversationDetailResponse | null;
+    loading: boolean;
+    error: string | null;
+  }>({ key: "", detail: null, loading: true, error: null });
   const [mutating, setMutating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const requestKey = `${conversationId}`;
 
   const loadDetail = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    setViewState({ key: requestKey, detail: null, loading: true, error: null });
     try {
       const response = await client.getConversationDetail(conversationId);
-      setDetail(response);
+      setViewState({ key: requestKey, detail: response, loading: false, error: null });
     } catch (cause) {
-      if (cause instanceof OperatorApiError) {
-        setError(`${cause.message} (${cause.code})`);
-      } else {
-        setError("Could not load conversation detail from the API.");
-      }
-      setDetail(null);
-    } finally {
-      setLoading(false);
+      setViewState({
+        key: requestKey,
+        detail: null,
+        loading: false,
+        error:
+          cause instanceof OperatorApiError
+            ? `${cause.message} (${cause.code})`
+            : "Could not load conversation detail from the API.",
+      });
     }
-  }, [client, conversationId]);
+  }, [client, conversationId, requestKey]);
 
   useEffect(() => {
     let active = true;
@@ -51,27 +63,31 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
       .getConversationDetail(conversationId)
       .then((response) => {
         if (active) {
-          setDetail(response);
-          setError(null);
+          setViewState({ key: requestKey, detail: response, loading: false, error: null });
         }
       })
       .catch((cause: unknown) => {
         if (active) {
-          setDetail(null);
-          setError(
-            cause instanceof OperatorApiError
-              ? `${cause.message} (${cause.code})`
-              : "Could not load conversation detail from the API.",
-          );
+          setViewState({
+            key: requestKey,
+            detail: null,
+            loading: false,
+            error:
+              cause instanceof OperatorApiError
+                ? `${cause.message} (${cause.code})`
+                : "Could not load conversation detail from the API.",
+          });
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [client, conversationId]);
+  }, [client, conversationId, requestKey]);
+
+  const currentView = viewState.key === requestKey ? viewState : null;
+  const detail = currentView?.detail ?? null;
+  const loading = currentView?.loading ?? true;
+  const error = currentView?.error ?? null;
 
   const loadTimeline = useCallback(
     async (id: string, cursor: string | null, limit: number) => {
@@ -93,8 +109,7 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
     if (!detail || mutating) return;
     setMutating(true);
     setNotice(null);
-    setError(null);
-    const idempotencyKey = `${action.toLowerCase()}-${crypto.randomUUID()}`;
+    const idempotencyKey = generateOperatorIdempotencyKey();
     const reason = action === "TAKEOVER" ? "Operator manual takeover from live workspace" : "Operator released conversation from live workspace";
     try {
       if (action === "TAKEOVER") {
@@ -105,7 +120,11 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
       setNotice(action === "TAKEOVER" ? "Conversation taken over." : "Conversation released.");
       await loadDetail();
     } catch (cause) {
-      setError(cause instanceof OperatorApiError ? `${cause.message} (${cause.code})` : "Ownership update failed.");
+      setViewState((prev) => ({
+        ...prev,
+        key: requestKey,
+        error: cause instanceof OperatorApiError ? `${cause.message} (${cause.code})` : "Ownership update failed.",
+      }));
     } finally {
       setMutating(false);
     }

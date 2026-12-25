@@ -280,3 +280,47 @@ class OperatorConversationTimelineResponse(BaseModel):
     next_cursor: str | None
     has_more: bool
     request_id: str
+
+
+class OperatorConversationListItemRead(BaseModel):
+    """Allowlisted, tenant-scoped conversation summary for the operator queue."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    status: ConversationStatus
+    language: Literal["en", "hi", "hinglish", "ta"] | None
+    script: Literal["LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"] | None
+    ndr_reason_code: str
+    tms_status: str | None
+    payment_mode: Literal["COD", "PREPAID", "PREPAID_PENDING"] | None
+    human_owner: OperatorHumanOwnerRef | None
+    started_at: datetime
+    last_message_at: datetime | None
+    updated_at: datetime
+
+
+class OperatorConversationListResponse(BaseModel):
+    """Paginated tenant-scoped queue projection."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[OperatorConversationListItemRead]
+    limit: int
+    next_cursor: str | None
+    has_more: bool
+    request_id: str
+
+
+class OperatorMetricsResponse(BaseModel):
+    """Real tenant-scoped counts; nullable fields remain null when unavailable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total_conversations: int
+    contacted: int
+    resolved: int
+    rescued: int
+    median_time_to_resolve_seconds: float | None
+    cost_per_rescued_inr: float | None
+    request_id: str
