@@ -30,7 +30,7 @@ class _DummyEngine:
 
 class _FakeTmsReader:
     def __init__(self, *, api_key: SecretStr, awb: str) -> None:
-        self._api_key = api_key
+        self.key_was_supplied = bool(api_key.get_secret_value())
         self._awb = awb
         self.closed = False
 
@@ -80,6 +80,7 @@ class _FakeEvaluationActionDispatcher:
         self.reattempt_writes = 0
         self.seen_idempotency_keys: list[str] = []
         self.seen_authorization_headers: list[str] = []
+        self._tenant_test_key = SecretStr("fake-tenant-secret-from-test-resolver")
 
     def dispatch_reattempt(
         self,
@@ -88,7 +89,6 @@ class _FakeEvaluationActionDispatcher:
         awb: str,
         write_request: ReattemptWriteRequest,
         idempotency_key: str,
-        tms_api_key: SecretStr,
     ):
         assert ActionType.REATTEMPT in trusted_context.allowed_action_types
         self.seen_idempotency_keys.append(idempotency_key)
@@ -109,7 +109,7 @@ class _FakeEvaluationActionDispatcher:
 
         with TmsWriteClient(
             base_url="https://tms.example.test",
-            api_key=tms_api_key,
+            api_key=self._tenant_test_key,
             tms_writes_enabled=True,
             tms_dry_run=False,
             transport=httpx.MockTransport(handler),
@@ -226,7 +226,7 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert confirmation.json()["messages"]
         assert dispatcher.reattempt_writes == 1
         assert len(set(dispatcher.seen_idempotency_keys)) == 1
-        assert dispatcher.seen_authorization_headers == [f"Bearer {api_key}"]
+        assert dispatcher.seen_authorization_headers == ["Bearer fake-tenant-secret-from-test-resolver"]
 
         replay = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
@@ -243,6 +243,7 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         )
         assert session is not None
         assert api_key not in repr(session)
+        assert not hasattr(session, "tms_api_key")
         assert api_key not in repr(application.state.evaluation_sessions._sessions)
 
 
