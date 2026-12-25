@@ -2,8 +2,8 @@
 
 import pytest
 from app.core.config import get_settings
-from app.db.session import build_engine
 from app.db.models import CustomerRenderAckIdempotency, Message
+from app.db.session import build_engine
 from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
 
@@ -473,3 +473,51 @@ def test_customer_render_ack_idempotency_matches_metadata_and_is_append_only(
     )
     assert (rls_enabled, rls_forced) == (True, True)
     assert trigger_exists is True
+
+
+
+def test_customer_maintenance_role_is_least_privileged_and_not_assumable(
+    engine: Engine,
+) -> None:
+    with engine.connect() as connection:
+        role_flags = connection.execute(
+            text(
+                """
+                SELECT
+                    rolcanlogin,
+                    rolsuper,
+                    rolcreatedb,
+                    rolcreaterole,
+                    rolinherit,
+                    rolreplication,
+                    rolbypassrls
+                FROM pg_roles
+                WHERE rolname = 'relayx_maintenance'
+                """
+            )
+        ).one()
+        app_can_assume = connection.scalar(
+            text(
+                "SELECT pg_has_role("
+                "'relayx_app', 'relayx_maintenance', 'MEMBER')"
+            )
+        )
+        app_can_access_bootstrap_index = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'customer_token_bootstrap_index', 'SELECT')"
+            )
+        )
+        app_can_execute_purge = connection.scalar(
+            text(
+                "SELECT has_function_privilege("
+                "'relayx_app', "
+                "'public.relayx_purge_customer_token_bootstrap_index(integer)', "
+                "'EXECUTE')"
+            )
+        )
+
+    assert role_flags == (False, False, False, False, False, False, False)
+    assert app_can_assume is False
+    assert app_can_access_bootstrap_index is False
+    assert app_can_execute_purge is False
