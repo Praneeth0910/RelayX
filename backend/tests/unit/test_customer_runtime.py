@@ -4,8 +4,6 @@ import base64
 from uuid import UUID
 
 import pytest
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.db.customer_runtime import (
     CustomerChatKeyProviders,
     MappingCustomerHmacKeyResolver,
@@ -18,6 +16,8 @@ from app.db.customer_sessions import (
     PostgresCustomerSessionProvider,
 )
 from app.services.customer_chat import CustomerChatService, CustomerHmacKeyMaterial
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import create_engine
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
