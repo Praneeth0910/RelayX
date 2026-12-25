@@ -520,9 +520,7 @@ def test_customer_session_absolute_deadline_matches_metadata_and_is_guarded(
     engine: Engine,
 ) -> None:
     inspector = inspect(engine)
-    database_names = {
-        item["name"] for item in inspector.get_check_constraints("customer_sessions")
-    }
+    database_names = {item["name"] for item in inspector.get_check_constraints("customer_sessions")}
     metadata_names = {
         item.name
         for item in CustomerSession.__table__.constraints
