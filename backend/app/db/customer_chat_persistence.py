@@ -55,6 +55,7 @@ from app.schemas.customer_chat import (
     CustomerConversationView,
     CustomerMessageQueuedResponse,
     CustomerMessageView,
+    CustomerPendingProposal,
     CustomerRenderAckResponse,
 )
 from app.services.actions.customer_opt_out import (
@@ -522,8 +523,8 @@ class PostgresCustomerChatPersistence:
         _require_command(command)
         if command.operation_namespace != "customer-message":
             raise ValueError("STOP must share the customer-message idempotency namespace")
-        if command.text.strip().upper() != "STOP":
-            raise ValueError("record_customer_stop accepts only deterministic STOP messages")
+        if not detect_opt_out(command.text):
+            raise ValueError("record_customer_stop accepts only deterministic opt-out messages")
 
         # HMAC key resolution and payload encryption may call external
         # secret-manager/KMS services. Prepare immutable material before
@@ -926,6 +927,26 @@ class PostgresCustomerChatPersistence:
                     )
                     for message in message_rows
                 ]
+                pending_proposal: CustomerPendingProposal | None = None
+                if not opted_out:
+                    proposal_row = db.execute(
+                        select(CustomerProposal.id, CustomerProposal.expires_at)
+                        .where(
+                            CustomerProposal.tenant_id == context.tenant_id,
+                            CustomerProposal.customer_reference_id == context.customer_reference_id,
+                            CustomerProposal.conversation_id == context.conversation_id,
+                            CustomerProposal.status == "PENDING",
+                            CustomerProposal.expires_at > current_time,
+                        )
+                        .order_by(CustomerProposal.created_at.desc(), CustomerProposal.id.desc())
+                        .limit(1)
+                    ).first()
+                    if proposal_row is not None:
+                        pending_proposal = CustomerPendingProposal(
+                            proposal_id=proposal_row.id,
+                            status="PENDING",
+                            expires_at=proposal_row.expires_at,
+                        )
                 conversation = CustomerConversationView(
                     id=scope.conversation.id,
                     status=scope.conversation.status,
@@ -935,6 +956,7 @@ class PostgresCustomerChatPersistence:
                     last_message_at=scope.conversation.last_message_at,
                     opted_out=opted_out,
                     pending_prompt=None,
+                    pending_proposal=pending_proposal,
                 )
                 return CustomerConversationResponse(
                     conversation=conversation,
@@ -1741,6 +1763,7 @@ class PostgresCustomerChatPersistence:
         with Session(self._engine, expire_on_commit=False) as db:
             with db.begin():
                 set_tenant_context(db, context.tenant_id)
+                _scope(db, context, now=now, lock=True)
                 customer = db.scalar(
                     select(CustomerReference)
                     .where(
