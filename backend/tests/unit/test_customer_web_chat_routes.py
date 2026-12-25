@@ -7,10 +7,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from app.api.routes.customer_web_chat import CUSTOMER_SESSION_COOKIE, router
-from app.domain.customer_chat_contracts import CustomerGrantExchangeResult
+from app.domain.customer_chat_contracts import (
+    CustomerGrantExchangeResult,
+    CustomerProposalConfirmation,
+)
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
+    CustomerProposalConfirmationResponse,
     CustomerRenderAckResponse,
 )
 from app.services.customer_chat import (
@@ -99,6 +103,7 @@ class FakePersistence:
         self.accepted: list[CustomerMessageCommand] = []
         self.stops: list[CustomerMessageCommand] = []
         self.acks: list[tuple] = []
+        self.confirmations: list[dict] = []
 
     def accept_customer_message(
         self, *, context: CustomerSessionContext, command: CustomerMessageCommand
@@ -124,6 +129,39 @@ class FakePersistence:
         )
         return CustomerRenderAckResponse(
             message_id=message_id, status="DISPLAYED", displayed_at=now, request_id=request_id
+        )
+
+    def confirm_customer_proposal(
+        self,
+        *,
+        context,
+        proposal_id,
+        operation_namespace,
+        key_version,
+        key_digest,
+        request_hash,
+        request_id,
+        now,
+    ):
+        self.confirmations.append(
+            {
+                "context": context,
+                "proposal_id": proposal_id,
+                "operation_namespace": operation_namespace,
+                "key_version": key_version,
+                "key_digest": key_digest,
+                "request_hash": request_hash,
+                "request_id": request_id,
+                "now": now,
+            }
+        )
+        return CustomerProposalConfirmation(
+            proposal_id=proposal_id,
+            action_id=uuid4(),
+            outbox_id=uuid4(),
+            status="CONFIRMED",
+            confirmed_at=now,
+            replayed=False,
         )
 
     def get_customer_conversation(self, *, context, request_id):
@@ -331,3 +369,58 @@ def test_missing_session_fails_closed_with_sanitized_error():
     response = client.get("/api/v1/customer/session")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "CUSTOMER_SESSION_EXPIRED"
+
+
+
+def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
+    client, _provider, persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    proposal_id = uuid4()
+    path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
+
+    missing_csrf = client.post(
+        path,
+        headers={"Idempotency-Key": "p" * 40},
+    )
+    assert missing_csrf.status_code == 403
+    assert persistence.confirmations == []
+
+    confirmed = client.post(
+        path,
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "p" * 40},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["proposal_id"] == str(proposal_id)
+    assert payload["status"] == "CONFIRMED"
+    assert payload["replayed"] is False
+    assert "action_id" not in payload
+    assert "outbox_id" not in payload
+    assert isinstance(
+        CustomerProposalConfirmationResponse.model_validate(payload),
+        CustomerProposalConfirmationResponse,
+    )
+
+    assert len(persistence.confirmations) == 1
+    command = persistence.confirmations[0]
+    assert command["proposal_id"] == proposal_id
+    assert command["operation_namespace"] == "customer-proposal-confirm"
+    assert command["key_version"] == 1
+    assert len(command["key_digest"]) == 32
+    assert len(command["request_hash"]) == 32
+    assert command["request_id"]
+    assert command["now"].tzinfo is not None
+
+
+def test_proposal_confirmation_rejects_missing_idempotency_key_without_persisting():
+    client, _provider, persistence = _client()
+    _exchange(client)
+    csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+    response = client.post(
+        f"/api/v1/customer/conversation/proposals/{uuid4()}/confirm",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+    assert persistence.confirmations == []
