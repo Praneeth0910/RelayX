@@ -131,6 +131,20 @@ def _scope(
             401,
         )
 
+    # Match the existing dispatcher lock order after the customer-wide
+    # serialization lock. enqueue_action_intent locks Shipment before
+    # Conversation; holding Conversations first here would permit a cycle.
+    if lock:
+        db.scalars(
+            select(Shipment)
+            .where(
+                Shipment.tenant_id == context.tenant_id,
+                Shipment.customer_reference_id == context.customer_reference_id,
+            )
+            .order_by(Shipment.id)
+            .with_for_update()
+        ).all()
+
     conversations_statement = (
         select(Conversation, Shipment)
         .join(
