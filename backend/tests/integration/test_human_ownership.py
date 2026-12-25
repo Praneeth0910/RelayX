@@ -2138,7 +2138,11 @@ def _customer_message_command(
     )
 
 
-def _customer_chat_persistence(engine: Engine) -> PostgresCustomerChatPersistence:
+def _customer_chat_persistence(
+    engine: Engine,
+    *,
+    with_proposals: bool = False,
+) -> PostgresCustomerChatPersistence:
     class _Resolver:
         @staticmethod
         def current_key() -> CustomerOptOutHmacKeyMaterial:
@@ -2154,9 +2158,27 @@ def _customer_chat_persistence(engine: Engine) -> PostgresCustomerChatPersistenc
             "kms://test/customer-opt-out",
         ),
     )
+    proposal_factory = None
+    if with_proposals:
+        class _ProposalResolver:
+            @staticmethod
+            def current_key() -> CustomerProposalHmacKeyMaterial:
+                return CustomerProposalHmacKeyMaterial(
+                    key_version=3,
+                    secret=b"customer-proposal-hmac-test-key-0003",
+                )
+
+        proposal_factory = CustomerProposalActionFactory(
+            key_resolver=_ProposalResolver(),
+            payload_encryptor=lambda _tenant_id, plaintext: (
+                b"test-encrypted-proposal:" + plaintext,
+                "kms://test/customer-proposal",
+            ),
+        )
     return PostgresCustomerChatPersistence(
         engine,
         opt_out_action_factory=factory,
+        proposal_action_factory=proposal_factory,
     )
 
 
