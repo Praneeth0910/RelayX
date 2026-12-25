@@ -728,6 +728,7 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
             assert takeover.status_code == 200, takeover.text
             takeover_payload = takeover.json()
             assert takeover_payload["conversation"]["status"] == "HUMAN_ACTIVE"
+            assert takeover_payload["conversation"]["updated_at"]
             assert takeover_payload["conversation"]["human_owner"]["operator_ref"] == (
                 "current_operator"
             )
@@ -746,6 +747,10 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
             release_payload = released.json()
             assert release_payload["conversation"]["status"] == "ACTIVE"
             assert release_payload["conversation"]["human_owner"] is None
+            assert (
+                release_payload["conversation"]["updated_at"]
+                == release_payload["intervention"]["released_at"]
+            )
             assert release_payload["intervention"]["status"] == "RELEASED"
             assert release_payload["intervention"]["reason_code"] == "OPERATOR_RELEASED"
             assert release_payload["intervention"]["released_at"] is not None
@@ -761,6 +766,10 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
             assert release_replay.status_code == 200, release_replay.text
             assert release_replay.json()["intervention"] == release_payload["intervention"]
             assert release_replay.json()["conversation"] == release_payload["conversation"]
+            assert (
+                release_replay.json()["conversation"]["updated_at"]
+                == release_payload["conversation"]["updated_at"]
+            )
 
             # A takeover replay remains the original ACTIVE takeover result
             # even though the same intervention has since been released.
@@ -772,6 +781,10 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
             assert takeover_replay.status_code == 200, takeover_replay.text
             assert takeover_replay.json()["conversation"] == takeover_payload["conversation"]
             assert takeover_replay.json()["intervention"] == takeover_payload["intervention"]
+            assert (
+                takeover_replay.json()["conversation"]["updated_at"]
+                == takeover_payload["conversation"]["updated_at"]
+            )
 
             # Reusing a key inside the same operation with a changed canonical
             # payload is rejected and cannot execute another takeover.
@@ -804,6 +817,19 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
         correlations = {event.correlation_id for event in events}
         assert takeover_request_id in correlations
         assert release_request_id in correlations
+        conversation = observer.get(Conversation, scenario.conversation_id)
+        intervention = observer.scalar(
+            select(HumanIntervention).where(
+                HumanIntervention.tenant_id == scenario.tenant_id,
+                HumanIntervention.conversation_id == scenario.conversation_id,
+            )
+        )
+        assert conversation is not None and intervention is not None
+        assert conversation.updated_at == intervention.resolved_at
+        assert (
+            datetime.fromisoformat(takeover_payload["conversation"]["updated_at"].replace("Z", "+00:00"))
+            == intervention.created_at
+        )
 
 
 def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
