@@ -27,7 +27,7 @@ export async function postMockCustomerMessage(body:SubmitCustomerMessageRequest,
   await delay();
   const text=body.text.trim();
   if(!text)throw new CustomerChatMockError("VALIDATION_ERROR","Enter a message before sending.",422);
-  if(text.length>4000)throw new CustomerChatMockError("MESSAGE_TOO_LONG","Messages must be 4,000 characters or fewer.",422);
+  if(text.length>2000)throw new CustomerChatMockError("MESSAGE_TOO_LONG","Messages must be 2,000 characters or fewer.",422);
   if(!idempotencyKey)throw new CustomerChatMockError("IDEMPOTENCY_KEY_REQUIRED","A message request key is required.",422);
   const previous=idempotent.get(idempotencyKey);
   if(previous){

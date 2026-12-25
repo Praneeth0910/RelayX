@@ -150,9 +150,9 @@ export default function CustomerChatPage(){
         <ShieldCheck size={18} aria-hidden="true"/><div><strong>Messaging is switched off</strong><p>This preview has recorded STOP. The production service must suppress queued and future messages across the customer’s shipments; this UI offers no re-opt-in.</p></div>
       </div>:<form className="customer-chat-composer" onSubmit={onSubmit}>
         <label className="sr-only" htmlFor="customer-chat-draft">Write a message</label>
-        <textarea id="customer-chat-draft" aria-label="Write a message" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="Write a message…" rows={2} maxLength={4000} disabled={sending}/>
+        <textarea id="customer-chat-draft" aria-label="Write a message" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="Write a message…" rows={2} maxLength={2000} disabled={sending}/>
         <div className="customer-chat-composer__footer">
-          <span>Up to 4,000 characters · STOP to opt out</span>
+          <span>Up to 2,000 characters · STOP to opt out</span>
           <Button type="submit" size="md" disabled={!draft.trim()||sending} aria-label="Send message">{sending?"Sending…":"Send"}<ArrowUp size={15} aria-hidden="true"/></Button>
         </div>
       </form>}
