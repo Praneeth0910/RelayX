@@ -11,8 +11,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from app.api.routes import operations as operations_routes
 from app.core.config import get_settings
 from app.core.operator_auth import (
     OperatorPermission,
@@ -26,15 +25,14 @@ from app.db.models import (
     Conversation,
     HumanIntervention,
     NdrEvent,
-    OutboxEvent,
     OperatorRequestIdempotency,
+    OutboxEvent,
     Shipment,
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
-from app.main import create_app
-from app.api.routes import operations as operations_routes
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.main import create_app
 from app.services.actions.dispatcher import (
     ActionDispatchError,
     DispatchClaimStatus,
@@ -50,6 +48,8 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
