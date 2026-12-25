@@ -728,3 +728,16 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - [PR #63](https://github.com/Praneeth0910/RelayX/pull/63) contains one documentation-only deployment/observability design file. Exact-head Phase 0, Phase 1/PostgreSQL, Phase 2 and stable required-gate checks passed.
 - It documents workload and credential/egress boundaries, tenant binding, one-shot scheduling contracts, observability, shutdown and staged enablement.
 - It adds no worker command, recurring scheduler, Compose/infra service, DB schema/role, secret, polling, or provider write. P7/Phase 8 remain incomplete pending separate owner decisions and implementation authorization.
+
+### 2026-12-25 — PR #65 documentation-inclusive exact-head validation
+
+- **Route PR:** [#65](https://github.com/Praneeth0910/RelayX/pull/65), branch `agent/forge-27-operator-ownership-routes`, current exact head `226d29d0a7e23421436614125496e40a0c90c20c`, base main `2146d0711aea6832bef9630c25623799692b8974`, 43 ahead / 0 behind. The only change after the previously green five-path code head `519e13daaf2a133b30c60856767e49ba74ff5402` is a documentation-only update to the FORGE-owned Phase 4 report.
+- **Push Phase 1/PostgreSQL #51725577635:** SUCCESS — compile, Ruff lint/format, fresh/repeat PostgreSQL migrations, Alembic head, full backend/PostgreSQL suite and patch check; 411 passed, 1 warning.
+- **Push Phase 2 #51725577630:** SUCCESS — 336 passed, 10 PostgreSQL-only skips, 1 warning.
+- **PR Phase 0 #51725583505:** SUCCESS — Ubuntu and Windows offline/documentation validation.
+- **PR Phase 1/PostgreSQL #51725583549:** SUCCESS — 411 passed, 1 warning.
+- **PR Phase 2 #51725583485:** SUCCESS — 336 passed, 10 PostgreSQL-only skips, 1 warning.
+- **Stable PR gate #51725583481:** SUCCESS — detector and fail-closed aggregate passed; P0/P1/P2 executed; frontend/platform were correctly path-skipped.
+- Phase 1 and Phase 2 test totals overlap and are not additive unique-test counts. The ten Phase 2 skips are PostgreSQL-backed platform tests; Phase 1 covers those with PostgreSQL.
+- PR #65 remains open, mergeable, and pending owner review/merge. SENTINEL's requested read-only P0 security/transaction/replay review and PIXEL's read-only consumer-contract review have been requested; no findings are recorded yet. Phase 4 remains partially accepted.
+- No mainline merge, repository-setting change, live TMS/provider/customer action, poller, worker or scheduler activation occurred.
