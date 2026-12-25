@@ -33,7 +33,6 @@ from app.integrations.tms.errors import TmsRequestError, TmsTransportError
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
-from app.services.actions.write_controls import WriteDispatchBlocked
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import detect_opt_out
 from app.services.conversations.templates import render_reply
@@ -166,7 +165,13 @@ class EvaluationTrustedContext:
 class EvaluationInterpreter(Protocol):
     """Provider-neutral structured interpreter used by process_customer_turn."""
 
-    def interpret(self, *, customer_text: str, reason_code, language_hint):
+    def interpret(
+        self,
+        *,
+        customer_text: str,
+        reason_code: NdrReasonCode,
+        language_hint: SupportedLanguage | None,
+    ) -> ConversationExtraction | None:
         ...
 
 
@@ -263,7 +268,13 @@ class EvaluationSessionStore:
 class _UnavailableInterpreter:
     """Fail closed when no privacy-approved structured interpreter is configured."""
 
-    def interpret(self, *, customer_text: str, reason_code, language_hint):
+    def interpret(
+        self,
+        *,
+        customer_text: str,
+        reason_code: NdrReasonCode,
+        language_hint: SupportedLanguage | None,
+    ) -> ConversationExtraction | None:
         del customer_text, reason_code, language_hint
         return None
 
@@ -274,7 +285,13 @@ class _StoredExtractionInterpreter:
     def __init__(self, extraction: ConversationExtraction) -> None:
         self._extraction = extraction
 
-    def interpret(self, *, customer_text: str, reason_code, language_hint):
+    def interpret(
+        self,
+        *,
+        customer_text: str,
+        reason_code: NdrReasonCode,
+        language_hint: SupportedLanguage | None,
+    ) -> ConversationExtraction:
         del customer_text, reason_code, language_hint
         return self._extraction
 
@@ -595,7 +612,7 @@ def evaluate_customer_message(
                             idempotency_key=idempotency_key,
                             tms_api_key=saved.tms_api_key,
                         )
-                    except (WriteDispatchBlocked, Exception):
+                    except Exception:
                         response = _safe_text_response(
                             "I could not confirm the delivery update. Our support team will review it."
                         )
