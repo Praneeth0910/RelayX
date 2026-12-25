@@ -127,30 +127,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     }
                 },
             )
-        if path.startswith("/api/v1/customer/"):
-            locations = [tuple(error.get("loc", ())) for error in exc.errors()]
-            missing_idempotency_key = any(
-                len(location) >= 2
-                and location[0] == "header"
-                and str(location[1]).lower() == "idempotency-key"
-                for location in locations
-            )
-            return JSONResponse(
-                status_code=400 if missing_idempotency_key else 422,
-                content={
-                    "error": {
-                        "code": "IDEMPOTENCY_KEY_REQUIRED" if missing_idempotency_key else "VALIDATION_ERROR",
-                        "message": (
-                            "Idempotency-Key header is required."
-                            if missing_idempotency_key
-                            else "The customer request is invalid. Check the documented fields."
-                        ),
-                        "retryable": False,
-                        "request_id": str(getattr(request.state, "request_id", "")),
-                        "field_errors": [],
-                    }
-                },
-            )
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
         )
