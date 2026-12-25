@@ -1966,7 +1966,6 @@ class PostgresCustomerChatPersistence:
         return replay_response
 
 
-
 def claim_customer_outbound_message(
     session: Session,
     *,
