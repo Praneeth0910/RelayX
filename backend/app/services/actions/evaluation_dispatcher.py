@@ -209,7 +209,12 @@ class DurableEvaluationActionDispatcher:
             )
         except Exception:
             raise ActionIntentError("action payload protection is unavailable") from None
-        if not payload_ciphertext or not isinstance(payload_key_ref, str) or not payload_key_ref:
+        if (
+            not isinstance(payload_ciphertext, bytes)
+            or not payload_ciphertext
+            or not isinstance(payload_key_ref, str)
+            or not payload_key_ref.strip()
+        ):
             raise ActionIntentError("action payload protection returned an invalid result")
 
         current_time = datetime.now(UTC)
