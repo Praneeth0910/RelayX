@@ -161,6 +161,9 @@ function MockCustomerChatPage(){
           {SLOTS.filter(value=>pendingPrompt.allowed_values.includes(value)).map(value=><Button key={value} size="sm" variant={slot===value?"primary":"secondary"} aria-pressed={slot===value} onClick={()=>setSlot(value)}>{value[0].toUpperCase()+value.slice(1)}</Button>)}
         </div>
         <span className="customer-chat-confirmation__hint">Your preference is not a confirmation that a reattempt has been scheduled.</span>
+        <Button size="lg" className="customer-chat-confirm-button" disabled={sending||proposalSubmitting} onClick={()=>void submit(`I can be available in the ${slot} slot.`,false)}>
+          {sending?"Sending preference…":`Send preference · ${slot}`}
+        </Button>
       </section>:null}
       {optedOut?<div className="customer-chat-optout" role="status">
         <ShieldCheck size={18} aria-hidden="true"/><div><strong>Messaging is switched off</strong><p>This preview has recorded STOP. The production service must suppress queued and future messages across the customer’s shipments; this UI offers no re-opt-in.</p></div>
