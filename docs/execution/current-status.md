@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `8fda9219353a9b9fe55be324d8eed6a3d935da1d` (PR #65 merge commit).
+**Current main:** `9323e712cbe960bd631155e2c3c9d1bec51741d4` (PR #69 merge commit; contains merged PRs #68 and #69).
 
 ## At a glance — accepted-main checkpoint
 
@@ -20,11 +20,13 @@
 | FORGE — human ownership service and Action guards | ACCEPTED / MERGED | PR #49; row-locked tenant-scoped takeover/release primitives. |
 | FORGE — same-shipment dispatch contention proof | ACCEPTED / MERGED | PR #60; independent PostgreSQL workers prove one in-flight claim/permit per shipment. |
 | FORGE — operator takeover/release HTTP routes | ACCEPTED / MERGED | PR #65 merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, tested head `226d29d0a7e23421436614125496e40a0c90c20c`. Exact PR Phase 0 #51725583505 (Ubuntu/Windows), Phase 1 #51725583549 (411 passed, 1 warning), Phase 2 #51725583485 (336 passed, 10 PostgreSQL-only skips, 1 warning) and stable required gate #51725583481 all passed. |
+| FORGE — operator conversation detail API + audit redaction | ACCEPTED / MERGED | PR #68 merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`, tested head `2e6d8925ea81cdb71e2c56d8c956ebde93a9f095`. Tenant-safe `conversation:read` GET, bounded redacted transcript, safe allowlist; raw operator subjects removed from redacted takeover/release audit JSON. PR Phase 1 #51730709540: 417 passed / 1 warning; Phase 2 #51730709553: 336 passed / 10 PostgreSQL-only skips / 1 warning; stable gate #51730709616 passed. |
+| SENTINEL — conversation read-graph RLS matrix | ACCEPTED / MERGED | PR #69 merged at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, tested head `7185127b03dff674ae599f4e854186bc80000254`. Test-only PostgreSQL matrix over Conversation, Message, Shipment, NdrEvent, ConversationOutcome, HumanIntervention, Action and ConsentRecord; independent-session isolation, missing-context empty reads, commit/rollback context reset. PR Phase 1 #51730891932: 414 passed / 1 warning; Phase 2 #51730891893: 336 passed / 10 PostgreSQL-only skips / 1 warning; stable gate #51730891911 passed. |
 | SENTINEL — P7 deployment/observability boundaries | DOCUMENTATION ACCEPTED / MERGED; IMPLEMENTATION NOT STARTED | PR #63 merged at `ca23580a8255a4241c248e6b6fe4cafe5cffd9aa`. Design only; no scheduler, worker, Compose service or provider activation. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge npm ci, audit, lint, typecheck, 9 unit tests, production build and 18 Playwright tests passed. Disconnected foundation only. |
-| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core, brand reads, human ownership, P0 idempotency and takeover/release routes are merged. Read-only conversation detail, customer grants/session, message delivery/idempotency, effective consent, provider receipts, timeline and metrics remain separate gates. |
+| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core, brand reads, human ownership, P0 idempotency, takeover/release routes and the §5.3 operator detail GET are merged. SENTINEL's eight-table PostgreSQL RLS matrix is also merged. Customer grants/session, message delivery/idempotency, effective consent, provider receipts, timeline and metrics remain separate gates. |
 | Phase 5 — end-to-end orchestration | NOT STARTED | Requires accepted conversation reads, consent/message/provider boundaries and end-to-end evidence. |
-| Phase 6 — operations console | NOT COMPLETE | PIXEL M1 is a disconnected foundation. M2 synthetic-only operator conversation workspace is newly authorized; it is not live integration or Phase 6 acceptance. |
+| Phase 6 — operations console | NOT COMPLETE; M2 NOT STARTED | PIXEL M1 is a disconnected foundation. M2 synthetic-only operator conversation workspace is owner-authorized but has no PIXEL acknowledgement or branch yet; no live integration or Phase 6 acceptance is claimed. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
 | Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
 | Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or performed. |
@@ -36,18 +38,18 @@
 - Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique-test counts.
 - Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by these merges.
 - No scheduler/worker/Compose service has been deployed or activated.
-- No open PRs were present at the time of this checkpoint. All new work below starts from the exact accepted main SHA above.
+- PRs #68 and #69 have since been owner-merged into the current main SHA shown above. PIXEL M2 remains the only unstarted item in the last parallel allocation.
 
 ## Active coordination and dependency gates
 
-New task comments were posted to the canonical agent issues and the control tower at base `8fda9219353a9b9fe55be324d8eed6a3d935da1d`:
+The last parallel allocation was made from `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, then the workstreams were validated against accepted main `3a133e12c80dbf7ddc573140918022f3363080bd` before owner merge:
 
-- **FORGE #27 — next Phase 4 coding increment:** read-only `GET /api/v1/ops/conversations/{conversation_id}` per approved API v1 §5.3. The task requires verified `conversation:read`, tenant/RLS-safe 404 behavior, bounded keyset pagination, redacted/allowlisted detail data and no unsupported provider-delivery claims. It does not authorize customer routes, messaging, consent, provider or LLM integration.
-- **PIXEL #28 — M2 coding increment:** issue reopened after accepted M1. Build a responsive synthetic-only operations conversation workspace in `frontend/**`, prominently labelled demo, with accessible states. No API, auth/session, live records or operational takeover/release controls.
-- **SENTINEL #30 — platform test increment:** add PostgreSQL tenant read-isolation coverage for the existing conversation data graph. Test-only; no migration, schema, route, worker or deployment changes. PR #63 remains design-only.
-- **Agent Control Tower #32:** sequencing, base SHA, path ownership and acceptance requirements are recorded there.
+- **FORGE #27 — §5.3 operator conversation detail:** ACCEPTED / MERGED via PR #68 at `e62ee5da05f0d99d1306447449fe4a185736ef2f`. The endpoint requires verified `conversation:read`, tenant/RLS-safe 404, bounded keyset pagination, redacted/allowlisted detail data and no unsupported provider-delivery claims. The same PR contains the owner-authorized privacy fix replacing raw operator subjects in redacted takeover/release audit maps with a presence flag. No customer routes, messaging, consent, provider or LLM integration was added.
+- **SENTINEL #30 — PostgreSQL tenant read-isolation matrix:** ACCEPTED / MERGED via PR #69 at current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`. Three PostgreSQL tests cover independent-session tenant visibility and missing-context reads across the eight-table conversation graph, plus transaction-local context reset after commit and rollback. Test-only; no migration, schema, route or runtime changes.
+- **PIXEL #28 — M2 synthetic-only workspace:** OWNER-AUTHORIZED / NOT STARTED. M1 remains accepted. The requested responsive synthetic-only workspace in `frontend/**` must prominently disclose demo data, provide accessible states, and remain disconnected from APIs/auth/live records and operational controls. No M2 branch or acknowledgement has been observed as of this update.
+- **Agent Control Tower #32:** records sequencing, path ownership and acceptance requirements.
 
-These are posted assignments, not evidence of agent acknowledgement or implementation. Each agent must report its actual branch/SHA, changed paths, test results and exact-head CI links. The owner retains merge/acceptance authority.
+FORGE and SENTINEL report actual merged branches, exact-head CI and acceptance. PIXEL must still acknowledge and report its branch/SHA before M2 can be considered underway. The owner retains merge/acceptance authority.
 
 Phase 4 remains partially accepted until remaining data, security and delivery contracts are implemented and validated. Phase 5 is not started; Phase 6 is not complete; Phases 7–8 are incomplete.
 
@@ -55,11 +57,10 @@ No live TMS writes, shipment changes, customer messages, webhook registrations, 
 
 ## Phase 4 current implementation sequence
 
-1. Operator conversation detail read API (FORGE #27), based only on the approved §5.3 contract.
-2. M2 disconnected synthetic operator detail workspace (PIXEL #28), independently mergeable from the backend.
-3. PostgreSQL tenant read-isolation regression matrix (SENTINEL #30).
-4. Reconcile exact merge/CI evidence into the Phase 4 report and canonical engineering log.
-5. Only after separate owner-approved contracts: customer grants/session, message idempotency/provider delivery, effective consent/suppression, authoritative receipts, timeline and metric projections.
+1. **Accepted:** operator conversation detail GET and takeover/release audit privacy correction (FORGE PR #68).
+2. **Accepted:** PostgreSQL read-isolation matrix across the conversation graph (SENTINEL PR #69).
+3. **Next bounded product increment:** PIXEL M2 synthetic-only operator conversation workspace; awaiting acknowledgement/branch. This remains disconnected and does not complete Phase 6.
+4. Only after separate owner-approved contracts: customer grants/session, message idempotency/provider delivery, effective consent/suppression, authoritative receipts, timeline and metric projections.
 
 ## Phase 1 delivered
 
