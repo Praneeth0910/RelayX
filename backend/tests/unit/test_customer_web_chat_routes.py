@@ -271,7 +271,6 @@ def test_valid_message_activity_slides_idle_cookie_but_never_exceeds_absolute_ex
     )
 
     response = _post(
-
         client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
@@ -294,7 +293,6 @@ def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     provider.context = replace(provider.context, idle_expires_at=idle_deadline)
 
     response = _post(
-
         client,
         "/api/v1/customer/conversation/messages",
         json={"text": "hello"},
@@ -353,7 +351,7 @@ def test_message_submit_requires_session_csrf_and_idempotency_and_returns_queued
     client, provider, persistence = _client()
     _exchange(client)
     csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
-    missing = _post(client,"/api/v1/customer/conversation/messages", json={"text": "hello"})
+    missing = _post(client, "/api/v1/customer/conversation/messages", json={"text": "hello"})
     assert missing.status_code == 403
     accepted = _post(
         client,
@@ -416,7 +414,6 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
 
     missing_csrf = _post(
-
         client,
         path,
         headers={"Idempotency-Key": "p" * 40},
@@ -425,7 +422,6 @@ def test_explicit_proposal_confirmation_requires_session_csrf_and_idempotency():
     assert persistence.confirmations == []
 
     confirmed = _post(
-
         client,
         path,
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "p" * 40},
