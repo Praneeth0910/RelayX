@@ -23,6 +23,7 @@ from app.db.models import (
     CustomerProposal,
     CustomerReference,
     CustomerSession,
+    Message,
     NdrEvent,
     OutboxEvent,
     Shipment,
@@ -576,3 +577,61 @@ def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated
             )
             is None
         )
+
+
+def test_customer_message_idempotency_replays_acceptance_and_rejects_changed_payload(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    idempotency_key = f"customer-message-idempotency-{uuid4()}"
+
+    def send(text_value: str, request_id: str):
+        return scenario.runtime.chat_service.submit_message(
+            context=scenario.context,
+            text=text_value,
+            language_hint=None,
+            idempotency_key=idempotency_key,
+            request_id=request_id,
+            now=scenario.now,
+        )
+
+    first = send("Please help me reschedule this delivery.", f"first-{uuid4()}")
+    replay = send("Please help me reschedule this delivery.", f"replay-{uuid4()}")
+    assert first.replayed is False
+    assert replay.replayed is True
+    assert replay.message_id == first.message_id
+
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        send("Change the original message payload.", f"conflict-{uuid4()}")
+    assert conflict.value.code == "IDEMPOTENCY_CONFLICT"
+
+    inbound_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count())
+        .select_from(Message)
+        .where(
+            Message.conversation_id == scenario.conversation_id,
+            Message.direction == "INBOUND",
+        ),
+    )
+    accepted_outbox_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count())
+        .select_from(OutboxEvent)
+        .where(
+            OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+            OutboxEvent.message_id == first.message_id,
+        ),
+    )
+    idempotency_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count())
+        .select_from(CustomerMessageIdempotency)
+        .where(CustomerMessageIdempotency.conversation_id == scenario.conversation_id),
+    )
+    assert inbound_count == 1
+    assert accepted_outbox_count == 1
+    assert idempotency_count == 1
