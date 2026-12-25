@@ -308,13 +308,15 @@ jobs:
           fetch-depth: 0
 
       - name: Validate GitHub Actions workflow YAML
-        shell: ruby
+        shell: bash
         run: |
+          ruby <<'RUBY'
           require "yaml"
           Dir.glob(".github/workflows/*.{yml,yaml}").sort.each do |path|
             YAML.load_file(path, aliases: true)
             puts "YAML syntax: PASS - #{path}"
           end
+          RUBY
 
       - name: Validate Docker Compose configuration when relevant
         shell: bash
@@ -337,7 +339,18 @@ jobs:
     needs: [detect, offline, backend, tms, frontend, platform]
     runs-on: ubuntu-latest
     steps:
-      - name: Fail unless every required suite completed successfully
+      - name: Check out the exact pull-request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Evaluate every required suite result (fail closed)
         env:
           DETECT_RESULT: ${{ needs.detect.result }}
           P0_REQUIRED: ${{ needs.detect.outputs.p0 }}
@@ -350,37 +363,4 @@ jobs:
           P2_RESULT: ${{ needs.tms.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           PLATFORM_RESULT: ${{ needs.platform.result }}
-        run: |
-          set -euo pipefail
-
-          if [[ "$DETECT_RESULT" != "success" ]]; then
-            echo "::error::Path detection did not succeed ($DETECT_RESULT); refusing to skip validation."
-            exit 1
-          fi
-
-          check_suite() {
-            local suite="$1"
-            local required="$2"
-            local result="$3"
-            if [[ "$required" == "true" ]]; then
-              if [[ "$result" != "success" ]]; then
-                echo "::error::$suite is required but completed with '$result'."
-                return 1
-              fi
-              echo "$suite: required and successful."
-              return 0
-            fi
-            if [[ "$result" != "skipped" && "$result" != "success" ]]; then
-              echo "::error::$suite was not required but unexpectedly completed with '$result'."
-              return 1
-            fi
-            echo "$suite: not required (result: $result)."
-          }
-
-          check_suite "P0" "$P0_REQUIRED" "$P0_RESULT"
-          check_suite "P1" "$P1_REQUIRED" "$P1_RESULT"
-          check_suite "P2" "$P2_REQUIRED" "$P2_RESULT"
-          check_suite "Frontend" "$FRONTEND_REQUIRED" "$FRONTEND_RESULT"
-          check_suite "Platform" "$PLATFORM_REQUIRED" "$PLATFORM_RESULT"
-
-          echo "RelayX required PR gate: PASS"
+        run: python scripts/ci/pr_gate.py --evaluate
