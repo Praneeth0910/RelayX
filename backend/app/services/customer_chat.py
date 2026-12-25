@@ -28,7 +28,10 @@ from app.schemas.customer_chat import (
 )
 from app.services.conversations.policy import detect_opt_out
 
+
 @dataclass(frozen=True, slots=True)
+
+
 class CustomerSessionContext:
     """Server-derived identity and immutable session deadline metadata."""
 
@@ -64,12 +67,18 @@ class CustomerSessionContext:
     def csrf_expires_at(self) -> datetime:
         return self.absolute_expires_at
 
+
 @dataclass(frozen=True, slots=True)
+
+
 class CustomerIdempotencyKey:
     key_version: int
     key_digest: bytes
 
+
 @dataclass(frozen=True, slots=True)
+
+
 class CustomerHmacKeyMaterial:
     """Dedicated idempotency HMAC secret and positive key version.
 
@@ -86,10 +95,12 @@ class CustomerHmacKeyMaterial:
         if not isinstance(self.secret, bytes) or len(self.secret) < 32:
             raise ValueError("customer idempotency HMAC secret must contain at least 32 bytes")
 
+
 class CustomerMessageHmacKeyResolver(Protocol):
     """Resolve the active dedicated key; never return credentials from a browser."""
 
     def current_key(self) -> CustomerHmacKeyMaterial: ...
+
 
 class VersionedCustomerMessageKeyDigester:
     """Domain-separated HMAC-SHA256 digester for customer-message request keys.
@@ -146,6 +157,7 @@ class VersionedCustomerMessageKeyDigester:
             key_digest=digest,
         )
 
+
 class CustomerMessageKeyDigester(Protocol):
     """SENTINEL-backed, versioned HMAC key resolver; raw keys never cross storage."""
 
@@ -158,7 +170,10 @@ class CustomerMessageKeyDigester(Protocol):
         raw_key: str,
     ) -> CustomerIdempotencyKey: ...
 
+
 @dataclass(frozen=True, slots=True)
+
+
 class CustomerMessageCommand:
     text: str
     language_hint: SupportedLanguage | None
@@ -168,6 +183,7 @@ class CustomerMessageCommand:
     request_hash: bytes
     request_id: str
     now: datetime
+
 
 class CustomerChatPersistence(Protocol):
     """SENTINEL adapter contract; each mutation is one caller-owned DB transaction.
@@ -229,6 +245,7 @@ class CustomerChatPersistence(Protocol):
     ) -> CustomerProposalConfirmation:
         """Persist one explicit proposal confirmation in a single tenant transaction."""
 
+
 class CustomerChatRequestError(ValueError):
     """Safe request error; callers translate this to the public API envelope."""
 
@@ -237,12 +254,14 @@ class CustomerChatRequestError(ValueError):
         self.code = code
         self.status_code = status_code
 
+
 class CustomerChatPersistenceError(RuntimeError):
     """Sanitized adapter failure; callers must not surface DB/driver details."""
 
     def __init__(self, code: str = "PERSISTENCE_UNAVAILABLE") -> None:
         super().__init__(code)
         self.code = code
+
 
 class CustomerChatService:
     """Deterministic customer-chat application service over SENTINEL persistence."""
