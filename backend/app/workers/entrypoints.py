@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from app.domain.customer_chat_contracts import CustomerTurnCompletion, CustomerTurnPersistence
+from app.db.customer_runtime import CustomerChatRuntime
+from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
 from app.services.actions.dispatcher import ActionDispatchRun
 from app.services.actions.write_controls import WriteControlSnapshot
@@ -23,7 +24,6 @@ from app.workers.reconcile_actions import (
     recover_tenant_action_leases,
     route_old_unknown_actions_to_human_review,
 )
-
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,18 +47,18 @@ def build_worker_session_factory(engine: Engine) -> SessionFactory:
 
 
 def process_one_customer_turn(
-    persistence: CustomerTurnPersistence,
+    runtime: CustomerChatRuntime,
     *,
     tenant_id: UUID,
     worker_id: str,
     now: datetime,
-    interpreter: ConversationInterpreter | None = None,
+    interpreter: ConversationInterpreter,
     lease_seconds: int = 60,
 ) -> CustomerTurnCompletion | None:
-    """Claim and complete at most one inbound turn; processing runs outside DB locks."""
+    """Process one turn with the shared runtime adapter and explicit interpreter."""
 
     worker = CustomerTurnWorker(
-        persistence=persistence,
+        persistence=runtime.persistence,
         interpreter=interpreter,
         lease_seconds=lease_seconds,
     )

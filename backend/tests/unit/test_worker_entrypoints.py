@@ -1,6 +1,7 @@
 """Tests for explicit bounded customer-chat worker entrypoints."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -19,7 +20,8 @@ def test_worker_session_factory_requires_postgresql_engine() -> None:
 
 
 def test_process_one_customer_turn_invokes_exactly_one_worker(monkeypatch) -> None:
-    persistence = object()
+    runtime = SimpleNamespace(persistence=object())
+    interpreter = Mock()
     completion = object()
     worker = Mock()
     worker.run_once.return_value = completion
@@ -29,14 +31,19 @@ def test_process_one_customer_turn_invokes_exactly_one_worker(monkeypatch) -> No
     tenant_id = uuid4()
 
     result = entrypoints.process_one_customer_turn(
-        persistence,  # type: ignore[arg-type]
+        runtime,
         tenant_id=tenant_id,
         worker_id="acceptance-worker",
         now=now,
+        interpreter=interpreter,
     )
 
     assert result is completion
-    constructor.assert_called_once_with(persistence=persistence, interpreter=None, lease_seconds=60)
+    constructor.assert_called_once_with(
+        persistence=runtime.persistence,
+        interpreter=interpreter,
+        lease_seconds=60,
+    )
     worker.run_once.assert_called_once_with(
         tenant_id=tenant_id,
         worker_id="acceptance-worker",

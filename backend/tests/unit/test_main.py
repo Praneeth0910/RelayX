@@ -10,7 +10,6 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine
-
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 _TEST_SECRET = "test-only-signing-secret-not-for-production-0001"
@@ -22,6 +21,7 @@ def _settings(*, app_env: str = "local", acceptance_enabled: bool = False) -> Se
         _env_file=None,
         app_env=app_env,
         customer_chat_acceptance_enabled=acceptance_enabled,
+        customer_chat_allowed_origins=["https://chat.example.test"] if acceptance_enabled else [],
         database_url=_TEST_DATABASE_URL,
         auth_jwt_secret=SecretStr(_TEST_SECRET),
         tms_writes_enabled=False,
@@ -75,7 +75,13 @@ def test_persistent_router_is_mounted_with_explicit_acceptance_dependencies(monk
         assert "/api/v1/customer/session/csrf/rotate" in paths
         assert "/api/v1/customer/conversation/messages" in paths
         assert application.state.customer_session_provider is not None
-        assert application.state.customer_chat_service is not None
+        assert (
+            application.state.customer_chat_persistence
+            is application.state.customer_chat_runtime.persistence
+        )
+        assert application.state.customer_chat_service is application.state.customer_chat_runtime.chat_service
+        assert application.state.customer_origin_policy is not None
+        assert application.state.customer_chat_worker_session_factory is not None
         assert not hasattr(application.state, "customer_chat_store")
 
     assert dispose.call_count == 1
@@ -106,7 +112,9 @@ def test_missing_acceptance_keys_fail_startup_and_dispose_engine_once(monkeypatc
     assert dispose.call_count == 1
     assert not hasattr(application.state, "engine")
     assert not hasattr(application.state, "customer_session_provider")
+    assert not hasattr(application.state, "customer_chat_persistence")
     assert not hasattr(application.state, "customer_chat_service")
+    assert not hasattr(application.state, "customer_origin_policy")
 
 
 def test_invalid_acceptance_keys_fail_startup_and_dispose_engine_once(monkeypatch) -> None:
@@ -132,6 +140,8 @@ def test_invalid_acceptance_keys_fail_startup_and_dispose_engine_once(monkeypatc
     assert dispose.call_count == 1
     assert not hasattr(application.state, "engine")
     assert not hasattr(application.state, "customer_chat_runtime")
+    assert not hasattr(application.state, "customer_chat_persistence")
+    assert not hasattr(application.state, "customer_origin_policy")
 
 
 @pytest.mark.parametrize(
