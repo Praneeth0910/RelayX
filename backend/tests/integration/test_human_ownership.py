@@ -1670,4 +1670,3 @@ def test_operator_timeline_cursor_rejects_scope_mismatch() -> None:
             tenant_id,
             uuid4(),
         )
-
