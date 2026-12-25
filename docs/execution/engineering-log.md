@@ -860,3 +860,10 @@ The owner confirmed that the five additional roles were already provisioned with
 - Active planning authority is now docs/execution/master-implementation-plan.md. Earlier current-status and phase-wise checkpoints are historical snapshots and must not be used as current assignments.
 - Product readiness remains incomplete despite Phase 5 merge: customer runtime/key custody, workers/scheduler, live backend/frontend integration, the narrow authorized TMS Experiment A, privacy-approved 300-case model benchmark, security/load validation and staging operations remain gated.
 - No production customer traffic/messages, live TMS writes, external LLM activation or deployment was enabled by the merge or this planning update.
+
+## 2026-12-25 — PR #105 monitor hardening merged
+
+- PR #105, ORCHER monitor blocker-detection hardening, merged into main at ea758c316df56672850789fd9c98054be3205982.
+- This merge is a workflow/monitoring improvement; it does not change RelayX product runtime readiness or any external-effect authorization.
+- New current main baseline for planning and future branches: ea758c316df56672850789fd9c98054be3205982.
+- Main branch-protection settings remain UNVERIFIED through the connected GitHub integration and require owner verification in repository Settings.
