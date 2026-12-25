@@ -57,6 +57,8 @@ def process_one_customer_turn(
 ) -> CustomerTurnCompletion | None:
     """Process one turn with the shared runtime adapter and explicit interpreter."""
 
+    if interpreter is None:
+        raise ValueError("customer turn entrypoint requires an explicitly injected interpreter")
     worker = CustomerTurnWorker(
         persistence=runtime.persistence,
         interpreter=interpreter,

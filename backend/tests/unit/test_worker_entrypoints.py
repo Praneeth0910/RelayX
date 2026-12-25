@@ -129,3 +129,19 @@ def test_reconcile_entrypoint_runs_each_bounded_recovery_once(monkeypatch) -> No
             tenant_id,
             minimum_unknown_age=timedelta(seconds=-1),
         )
+
+
+def test_process_one_customer_turn_rejects_none_interpreter(monkeypatch) -> None:
+    constructor = Mock()
+    monkeypatch.setattr(entrypoints, "CustomerTurnWorker", constructor)
+
+    with pytest.raises(ValueError, match="explicitly injected interpreter"):
+        entrypoints.process_one_customer_turn(
+            SimpleNamespace(persistence=object()),
+            tenant_id=uuid4(),
+            worker_id="acceptance-worker",
+            now=datetime.now(UTC),
+            interpreter=None,  # type: ignore[arg-type]
+        )
+
+    constructor.assert_not_called()
