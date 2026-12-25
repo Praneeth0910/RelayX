@@ -28,10 +28,10 @@ from app.schemas import (
     OperatorBrandListResponse,
     OperatorBrandResponse,
     OperatorConversationOwnershipResponse,
+    OperatorHumanOwnerRef,
+    OperatorOwnershipConversationRead,
     OperatorOwnershipErrorResponse,
     OperatorOwnershipInterventionRead,
-    OperatorOwnershipConversationRead,
-    OperatorHumanOwnerRef,
     OperatorReleaseRequest,
     OperatorTakeoverRequest,
 )
