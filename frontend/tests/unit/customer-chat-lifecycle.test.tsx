@@ -240,4 +240,103 @@ describe("customer chat frontend lifecycle boundaries", () => {
     await act(async () => { await Promise.resolve(); });
     expect(acknowledge).not.toHaveBeenCalled();
   });
+
+  it("keeps the same pending message key across session re-exchange", async () => {
+    const memory = new CustomerSessionMemory();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        conversation_id: "conversation-session-1",
+        expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
+        request_id: "exchange-1",
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        conversation_id: "conversation-session-1",
+        expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
+        csrf_token: "csrf-first-session",
+        csrf_expires_at: "2026-12-25T16:00:00Z",
+        request_id: "session-1",
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        conversation_id: "conversation-session-1",
+        expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:30:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
+        request_id: "exchange-2",
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        conversation_id: "conversation-session-1",
+        expires_at: "2026-12-25T16:00:00Z",
+        idle_expires_at: "2026-12-25T09:30:00Z",
+        absolute_expires_at: "2026-12-25T16:00:00Z",
+        csrf_token: "csrf-second-session",
+        csrf_expires_at: "2026-12-25T16:00:00Z",
+        request_id: "session-2",
+      }));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+    await client.exchangeSession({ token: "one-time-token-initial" });
+    await memory.refresh(client);
+
+    const coordinator = new CustomerMessageSubmissionCoordinator(() => "customer-message-key-replay");
+    const payload: SubmitCustomerMessageRequest = {
+      text: "Please try tomorrow afternoon.",
+      language_hint: "en",
+    };
+    const send = vi.fn()
+      .mockRejectedValueOnce(new TypeError("response was lost"))
+      .mockResolvedValueOnce(accepted);
+
+    await expect(coordinator.submit(payload, memory.requireCsrfToken(), send))
+      .rejects.toThrow("response was lost");
+    expect(coordinator.pendingIdempotencyKey).toBe("customer-message-key-replay");
+
+    await client.exchangeSession({ token: "one-time-token-re-exchange" });
+    await memory.refresh(client);
+    await expect(coordinator.submit(payload, memory.requireCsrfToken(), send))
+      .resolves.toEqual(accepted);
+
+    expect(send).toHaveBeenNthCalledWith(1, payload, {
+      idempotencyKey: "customer-message-key-replay",
+      csrfToken: "csrf-first-session",
+    });
+    expect(send).toHaveBeenNthCalledWith(2, payload, {
+      idempotencyKey: "customer-message-key-replay",
+      csrfToken: "csrf-second-session",
+    });
+    expect(coordinator.pendingIdempotencyKey).toBeNull();
+  });
+
+  it("clears cached CSRF/session metadata on a 403 without losing the pending submission key", async () => {
+    const memory = new CustomerSessionMemory();
+    memory.setFromSessionResponse({
+      conversation_id: "conversation-session-1",
+      expires_at: "2026-12-25T16:00:00Z",
+      idle_expires_at: "2026-12-25T09:00:00Z",
+      absolute_expires_at: "2026-12-25T16:00:00Z",
+      csrf_token: "csrf-to-clear",
+      csrf_expires_at: "2026-12-25T16:00:00Z",
+      request_id: "session-request",
+    });
+    const coordinator = new CustomerMessageSubmissionCoordinator(() => "preserve-this-key");
+    const payload = { text: "Same logical customer message" };
+    const error = new CustomerApiError({
+      code: "CSRF_TOKEN_INVALID",
+      message: "Refresh session CSRF token.",
+      status: 403,
+      retryable: false,
+    });
+    const send = vi.fn().mockRejectedValue(error);
+
+    await expect(coordinator.submit(payload, memory.requireCsrfToken(), send))
+      .rejects.toMatchObject({ status: 403 });
+    expect(memory.clearForAuthorizationFailure(error)).toBe(true);
+    expect(memory.getCsrfToken()).toBeNull();
+    expect(memory.getAbsoluteExpiresAt()).toBeNull();
+    expect(memory.getCsrfExpiresAt()).toBeNull();
+    expect(coordinator.pendingIdempotencyKey).toBe("preserve-this-key");
+  });
+
 });

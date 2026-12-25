@@ -7,12 +7,16 @@ export const CUSTOMER_CONVERSATION_STATUSES = [
 export type CustomerConversationStatus = (typeof CUSTOMER_CONVERSATION_STATUSES)[number];
 export type CustomerLanguage = "en" | "hi" | "hinglish" | "ta";
 export type CustomerScript = "LATIN" | "DEVANAGARI" | "TAMIL" | "MIXED" | "UNKNOWN";
-export type CustomerMessageDirection = "INBOUND" | "OUTBOUND";
+export type CustomerMessageDirection = "INBOUND" | "OUTBOUND" | "SYSTEM";
+
+/** RelayX web-chat lifecycle; these values do not imply a third-party provider receipt. */
 export type CustomerMessageProcessingState =
-  | "PROVIDER_ACCEPTED"
-  | "PROVIDER_REJECTED"
-  | "UNKNOWN"
-  | "SUPPRESSED";
+  | "QUEUED"
+  | "CLAIMED"
+  | "DISPLAYED"
+  | "SUPPRESSED"
+  | "UNKNOWN_OUTCOME"
+  | "FAILED";
 
 export interface CustomerPendingPrompt {
   kind: "REATTEMPT_SLOT";
@@ -24,17 +28,18 @@ export interface CustomerConversation {
   id: string;
   status: CustomerConversationStatus;
   language: CustomerLanguage | null;
-  script: CustomerScript | null;
+  script?: CustomerScript | null;
   started_at: string;
   last_message_at: string | null;
   opted_out: boolean;
-  pending_prompt: CustomerPendingPrompt | null;
+  pending_prompt?: CustomerPendingPrompt | null;
 }
 
 export interface CustomerMessage {
   id: string;
   direction: CustomerMessageDirection;
-  text: string;
+  /** Null when the server redacts message text from this session's projection. */
+  text: string | null;
   language: CustomerLanguage | null;
   created_at: string;
   processing_state: CustomerMessageProcessingState | null;
@@ -59,10 +64,11 @@ export interface SubmitCustomerMessageResponse {
   request_id: string;
 }
 
-/** Authenticated render acknowledgement; DISPLAYED is not a provider delivery receipt. */
+/** Authenticated render acknowledgement; DISPLAYED is not provider delivery. */
 export interface AcknowledgeRenderedCustomerMessageResponse {
   message_id: string;
   status: "DISPLAYED";
+  displayed_at: string;
   request_id: string;
 }
 

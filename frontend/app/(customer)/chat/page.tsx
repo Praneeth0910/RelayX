@@ -26,10 +26,21 @@ function formatTime(value:string):string {
   if(Number.isNaN(date.getTime())) return "Time unavailable";
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
-function stateLabel(message:CustomerMessage,queuedMessageId:string|null):string {
-  if(message.id===queuedMessageId) return "Queued · preview";
-  if(message.processing_state==="SUPPRESSED") return "Suppressed";
-  return "Delivery status not yet known";
+function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
+  if (message.id === queuedMessageId) return "Queued · preview";
+  const labels = {
+    QUEUED: "Queued",
+    CLAIMED: "Sending in chat",
+    DISPLAYED: "Displayed in chat",
+    SUPPRESSED: "Suppressed",
+    UNKNOWN_OUTCOME: "Status not yet known",
+    FAILED: "Not sent",
+  } as const;
+  return message.processing_state
+    ? labels[message.processing_state]
+    : message.direction === "OUTBOUND"
+      ? "Preview"
+      : "Status not yet known";
 }
 
 export default function CustomerChatPage(){
@@ -117,7 +128,7 @@ export default function CustomerChatPage(){
         <ol className="customer-chat-messages" aria-label="Conversation messages" role="log">
           {data.messages.map(message=><li key={message.id} className={message.direction==="OUTBOUND"?"customer-chat-message customer-chat-message--relayx":"customer-chat-message customer-chat-message--customer"} data-testid="customer-chat-message">
             <article className="customer-chat-bubble">
-              <p>{message.text}</p>
+              <p>{message.text ?? "Message content unavailable."}</p>
               <div className="customer-chat-message__meta">
                 <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
                 <span>{message.direction==="INBOUND"?stateLabel(message,queuedMessageId):"Preview"}</span>

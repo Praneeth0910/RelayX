@@ -103,6 +103,7 @@ describe("CustomerApiClient", () => {
     const displayed = {
       message_id: "outbound-message-1",
       status: "DISPLAYED" as const,
+      displayed_at: "2026-12-25T08:20:00Z",
       request_id: "req_render_1",
     };
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(displayed, 200));
@@ -204,4 +205,30 @@ describe("CustomerApiClient", () => {
       name: "CustomerApiError", code: "HTTP_503", status: 503, retryable: true,
     } satisfies Partial<CustomerApiError>);
   });
+
+  it("rotates CSRF only through the explicit session rotation endpoint", async () => {
+    const rotated = {
+      conversation_id: "conv_123",
+      expires_at: "2026-12-26T00:00:00Z",
+      idle_expires_at: "2026-12-25T09:30:00Z",
+      absolute_expires_at: "2026-12-26T00:00:00Z",
+      csrf_token: "csrf-after-rotate",
+      csrf_expires_at: "2026-12-26T00:00:00Z",
+      request_id: "req_rotate",
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(rotated));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.rotateCsrfToken("csrf-current")).resolves.toEqual(rotated);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/session/csrf/rotate", {
+      method: "POST",
+      body: JSON.stringify({}),
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": "csrf-current",
+      },
+    });
+  });
+
 });

@@ -13,14 +13,19 @@ export interface ExchangeCustomerSessionRequest {
 export interface ExchangeCustomerSessionResponse {
   conversation_id: string;
   expires_at: string;
+  idle_expires_at: string;
+  absolute_expires_at: string;
   request_id: string;
-  mock_only?: boolean;
 }
 
 export interface CustomerSessionResponse {
   conversation_id: string;
+  /** Effective expiry: min(idle_expires_at, absolute_expires_at). */
   expires_at: string;
+  idle_expires_at: string;
+  absolute_expires_at: string;
   csrf_token: string;
+  csrf_expires_at: string;
   request_id: string;
 }
 
@@ -131,6 +136,24 @@ export class CustomerApiClient {
   async getSession(): Promise<CustomerSessionResponse> {
     return this.request<CustomerSessionResponse>("/api/v1/customer/session", {
       method: "GET",
+    });
+  }
+
+
+  /** Explicit security-driven CSRF rotation; GET /session itself never rotates the token. */
+  async rotateCsrfToken(currentCsrfToken: string): Promise<CustomerSessionResponse> {
+    if (!currentCsrfToken.trim()) {
+      throw new CustomerApiError({
+        code: "CSRF_TOKEN_REQUIRED",
+        message: "The current CSRF token is required for rotation.",
+        status: 403,
+        retryable: false,
+      });
+    }
+    return this.request<CustomerSessionResponse>("/api/v1/customer/session/csrf/rotate", {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "X-CSRF-Token": currentCsrfToken },
     });
   }
 
