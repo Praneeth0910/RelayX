@@ -5,9 +5,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
-
 import app.workers.publish_customer_chat as publisher
+import pytest
 
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
