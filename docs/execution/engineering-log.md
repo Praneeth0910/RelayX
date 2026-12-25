@@ -851,3 +851,12 @@ The owner confirmed that the five additional roles were already provisioned with
 - **Specialist branch compares against current main:** IDENTITY 2 ahead / 46 behind, with the contract plus five already-merged role-prompt files in its diff; MESSAGING 1 ahead / 45 behind, one contract path; RECEIPTS 3 ahead / 16 behind, seven added synthetic edge fixtures plus contract/README; INSIGHTS 1 ahead / 45 behind, one contract path. None is accepted or merged as a revision.
 - **Review responses:** no agent-authored acknowledgement/disposition was visible in canonical PR #72–#75, FORGE #27, SENTINEL #30 or PHASE4-COORD #80 discussions at this checkpoint. No agent complaint/blocker was reported.
 - **Next:** continue specialist contract-only corrections and obtain independent FORGE/SENTINEL source-backed reviews. Keep all contracts PROPOSED pending explicit owner decisions. No customer grant/session/BFF, migrations, message worker, provider callback, timeline/metrics runtime or external side effect is authorized by PR #91 or #92.
+
+## 2026-12-25 — Phase 5 merged; Master Implementation Plan established
+
+- PR #106, Phase 5 final acceptance, merged into main at 2404a060e3dce25479074a6879e5f8a9983d0c3c. Tested PR head e411ec124c8c7cbb5c20541e66373f9e59b63498.
+- Exact tested PR head passed P1 PostgreSQL/backend, P2 TMS/unit/contract/platform, P0 offline Ubuntu/Windows, frontend/browser and aggregate required-gate checks. P1 recorded 653 passed and zero failures; dedicated evaluation API/pilot-pack suite recorded 16 passed.
+- PR #105 remains Draft/open for ORCHER monitor hardening. Live compare showed 2 ahead / 0 behind main and observed aggregate run 51805954240 succeeded; owner review remains required.
+- Active planning authority is now docs/execution/master-implementation-plan.md. Earlier current-status and phase-wise checkpoints are historical snapshots and must not be used as current assignments.
+- Product readiness remains incomplete despite Phase 5 merge: customer runtime/key custody, workers/scheduler, live backend/frontend integration, the narrow authorized TMS Experiment A, privacy-approved 300-case model benchmark, security/load validation and staging operations remain gated.
+- No production customer traffic/messages, live TMS writes, external LLM activation or deployment was enabled by the merge or this planning update.
