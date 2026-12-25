@@ -768,9 +768,7 @@ def test_customer_message_idempotency_replays_acceptance_and_rejects_changed_pay
         scenario.tenant_id,
         select(func.count())
         .select_from(CustomerMessageIdempotency)
-        .where(
-            CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id
-        ),
+        .where(CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id),
     )
     assert inbound_count == 1
     assert accepted_outbox_count == 1
