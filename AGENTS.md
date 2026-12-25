@@ -74,10 +74,10 @@ When in doubt, stop, report the precise blocker in the workstream issue, and wai
 
 ## Current authorized parallel workstreams (2026-12-25)
 
-Current accepted main: `8893364e10cb489adfbc7ffc7b15ee052debe0e8`.
+Current accepted main: `457f07234ebe63e95e77b6d7078786e2cb2acca9` (PR #86 merge).
 
 - **FORGE:** PR #68 is complete. Conduct read-only API/service reviews in merged PR threads #72–#75; do not infer new route, messaging or worker implementation.
-- **PIXEL:** M1 PR #53 is accepted. M2 synthetic-only operator detail workspace is authorized in `frontend/**`; merge current main into the stale branch normally (18 commits behind, zero ahead), then implement. `frontend/package-lock.json` already exists on main; use Node 22.16.0 + npm 11.21.3.
+- **PIXEL:** M1 PR #53 is accepted. M2 synthetic-only operator detail workspace is authorized in `frontend/**`; merge current main into the stale branch normally (32 commits behind, zero ahead), then implement. `frontend/package-lock.json` already exists on main; use Node 22.16.0 + npm 11.21.3.
 - **SENTINEL:** PR #69 RLS matrix and PR #40 operator verifier are accepted. Conduct read-only schema/platform/security reviews in merged PR threads #72–#75; no new migrations or platform code until separately authorized.
 - **IDENTITY:** PR #72 contract is merged but PROPOSED; resolve routed reviews and prepare the owner decision packet in the PR #72 discussion.
 - **MESSAGING:** PR #73 contract is merged but PROPOSED; resolve idempotency/consent/outbox reviews in the PR #73 discussion.
