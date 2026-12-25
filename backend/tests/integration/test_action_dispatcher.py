@@ -1219,10 +1219,11 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
     scenario: ActionScenario,
     live_controls: WriteControlSnapshot,
 ) -> None:
-    observed: dict[str, object] = {}
+    observed: dict[str, object] = {"write_count": 0}
 
     class FakeTenantWriter:
         def schedule_reattempt(self, **kwargs) -> TmsWriteAcknowledgement:
+            observed["write_count"] = int(observed["write_count"]) + 1
             observed["awb"] = kwargs["awb"]
             observed["idempotency_key"] = kwargs["idempotency_key"]
             observed["write_request"] = kwargs["request"]
@@ -1279,6 +1280,30 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
     assert observed["awb"] == "AWB-TEST-1"
     assert observed["idempotency_key"] == scenario.idempotency_key
     assert observed["write_request"] == request
+
+    # A repeated confirmation with the same key/payload must replay the
+    # accepted Action projection without dispatching a second TMS write.
+    replay = adapter.dispatch_reattempt(
+        trusted_context=trusted_context,
+        awb="AWB-TEST-1",
+        write_request=request,
+        idempotency_key=scenario.idempotency_key,
+    )
+    assert replay == acknowledgement
+    assert observed["write_count"] == 1
+
+    # Reusing the same logical key with a changed payload is a hard conflict.
+    with pytest.raises(ActionIntentError, match="different logical action"):
+        adapter.dispatch_reattempt(
+            trusted_context=trusted_context,
+            awb="AWB-TEST-1",
+            write_request=ReattemptWriteRequest(
+                date=date(2026, 12, 27),
+                slot="afternoon",
+            ),
+            idempotency_key=scenario.idempotency_key,
+        )
+    assert observed["write_count"] == 1
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
