@@ -24,6 +24,13 @@ const SOURCE_TONE: Record<OperatorTimelineSource, "neutral" | "success" | "warni
   AUDIT: "neutral",
 };
 
+type TimelineViewState = {
+  conversationId: string;
+  timeline: OperatorConversationTimelineResponse | null;
+  loadingMore: boolean;
+  error: string | null;
+};
+
 function SourceIcon({ source }: Readonly<{ source: OperatorTimelineSource }>) {
   if (source === "TMS") return <Package size={14} aria-hidden="true" />;
   if (source === "RELAYX") return <Activity size={14} aria-hidden="true" />;
@@ -62,41 +69,94 @@ function TimelineItem({ event }: Readonly<{ event: OperatorTimelineEvent }>) {
 }
 
 export function CaseTimeline({ conversationId }: Readonly<{ conversationId: string }>) {
-  const [timeline, setTimeline] = useState<OperatorConversationTimelineResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [viewState, setViewState] = useState<TimelineViewState | null>(null);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
+
+    // Key the result by conversationId. Until this request resolves, render a
+    // loading state for the new key rather than briefly showing the old case.
     void getMockCaseTimeline(conversationId, false, null, 3)
-      .then((result) => { if (active) setTimeline(result); })
-      .catch(() => { if (active) setError("The local timeline fixture could not be loaded."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .then((result) => {
+        if (active) {
+          setViewState({
+            conversationId,
+            timeline: result,
+            loadingMore: false,
+            error: null,
+          });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setViewState({
+            conversationId,
+            timeline: null,
+            loadingMore: false,
+            error: "The local timeline fixture could not be loaded.",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, [conversationId]);
 
+  const currentState =
+    viewState?.conversationId === conversationId ? viewState : null;
+  const timeline = currentState?.timeline ?? null;
+  const loading = currentState === null;
+  const loadingMore = currentState?.loadingMore ?? false;
+  const error = currentState?.error ?? null;
+
   async function loadOlder() {
-    if (!timeline?.next_cursor || loadingMore) return;
-    setLoadingMore(true);
-    setError(null);
+    if (!currentState?.timeline?.next_cursor || loadingMore) return;
+
+    const requestedConversationId = conversationId;
+    const cursor = currentState.timeline.next_cursor;
+    setViewState({ ...currentState, loadingMore: true, error: null });
+
     try {
-      const next = await getMockCaseTimeline(conversationId, false, timeline.next_cursor, 3);
-      setTimeline({
-        ...next,
-        items: [...timeline.items, ...next.items],
+      const next = await getMockCaseTimeline(
+        requestedConversationId,
+        false,
+        cursor,
+        3,
+      );
+      setViewState((previous) => {
+        if (
+          previous?.conversationId !== requestedConversationId ||
+          !previous.timeline
+        ) {
+          return previous;
+        }
+        return {
+          ...previous,
+          timeline: {
+            ...next,
+            items: [...previous.timeline.items, ...next.items],
+          },
+          loadingMore: false,
+          error: null,
+        };
       });
     } catch {
-      setError("Older sample activity could not be loaded. Try again.");
-    } finally {
-      setLoadingMore(false);
+      setViewState((previous) =>
+        previous?.conversationId === requestedConversationId
+          ? {
+              ...previous,
+              loadingMore: false,
+              error: "Older sample activity could not be loaded. Try again.",
+            }
+          : previous,
+      );
     }
   }
 
   const progress = timeline?.progress_label ?? "Not yet known";
-  const delivery = timeline?.progress_status === "RESCUED" ? "Rescued" : "Not yet known";
+  const delivery =
+    timeline?.progress_status === "RESCUED" ? "Rescued" : "Not yet known";
 
   return (
     <Panel className="case-panel case-timeline">
@@ -137,7 +197,13 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
           </ol>
           {error ? <p className="case-timeline__inline-error" role="alert">{error}</p> : null}
           {timeline.has_more ? (
-            <Button size="sm" variant="secondary" onClick={loadOlder} disabled={loadingMore} aria-label="Load older activity">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={loadOlder}
+              disabled={loadingMore}
+              aria-label="Load older activity"
+            >
               {loadingMore ? "Loading older activity…" : "Load older activity"}
             </Button>
           ) : null}
