@@ -391,8 +391,6 @@ def get_brand(
     )
 
 
-
-
 _DETAIL_CURSOR_MAX_LENGTH = 256
 _DETAIL_MESSAGE_TEXT_MAX_LENGTH = 4_000
 _DETAIL_MAX_ACTIONS = 25
@@ -649,8 +647,12 @@ def get_operator_conversation_detail(
             ConversationOutcome.action_type,
             ConversationOutcome.validation_status,
             ConversationOutcome.confidence,
-            ConversationOutcome.structured_payload_redacted["date"].as_string().label("outcome_date"),
-            ConversationOutcome.structured_payload_redacted["slot"].as_string().label("outcome_slot"),
+            ConversationOutcome.structured_payload_redacted["date"]
+            .as_string()
+            .label("outcome_date"),
+            ConversationOutcome.structured_payload_redacted["slot"]
+            .as_string()
+            .label("outcome_slot"),
         )
         .where(
             ConversationOutcome.tenant_id == principal.tenant_id,
@@ -746,10 +748,13 @@ def get_operator_conversation_detail(
         except ValueError:
             action_type = None
         if action_type is not None:
-            validation_status = _safe_detail_code(
-                outcome_row.validation_status,
-                max_length=40,
-            ) or "UNAVAILABLE"
+            validation_status = (
+                _safe_detail_code(
+                    outcome_row.validation_status,
+                    max_length=40,
+                )
+                or "UNAVAILABLE"
+            )
             latest_outcome = OperatorConversationDetailOutcomeRead(
                 action_type=action_type,
                 validation_status=validation_status,
@@ -767,9 +772,7 @@ def get_operator_conversation_detail(
 
     tms_status_as_of = shipment_row.last_tms_sync_at
     tms_status = (
-        _safe_detail_code(shipment_row.tms_status)
-        if tms_status_as_of is not None
-        else None
+        _safe_detail_code(shipment_row.tms_status) if tms_status_as_of is not None else None
     )
     payment_mode = (
         shipment_row.payment_mode
