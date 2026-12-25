@@ -6,7 +6,11 @@ import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes.health import router as health_router
@@ -44,6 +48,87 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = runtime_settings
     application.state.engine = build_engine(runtime_settings.database_url)
+
+    @application.exception_handler(HTTPException)
+    async def sanitized_operator_http_error(
+        request: Request,
+        exc: HTTPException,
+    ) -> JSONResponse:
+        """Keep takeover/release permission failures on the documented safe envelope."""
+
+        path = request.url.path
+        is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
+            ("/takeover", "/release")
+        )
+        if is_ownership_mutation and exc.status_code == 403:
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={
+                    "error": {
+                        "code": "FORBIDDEN",
+                        "message": "Operator permission denied.",
+                        "retryable": False,
+                        "request_id": str(getattr(request.state, "request_id", "")),
+                        "field_errors": [],
+                    }
+                },
+                headers=exc.headers,
+            )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": jsonable_encoder(exc.detail)},
+            headers=exc.headers,
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def sanitized_validation_error(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        """Return field-safe validation errors without echoing submitted values."""
+
+        path = request.url.path
+        is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
+            ("/takeover", "/release")
+        )
+        if not is_ownership_mutation:
+            return await request_validation_exception_handler(request, exc)
+
+        locations = [tuple(error.get("loc", ())) for error in exc.errors()]
+        missing_idempotency_key = any(
+            len(location) >= 2
+            and location[0] == "header"
+            and str(location[1]).lower() == "idempotency-key"
+            for location in locations
+        )
+        http_status = 400 if missing_idempotency_key else 422
+        code = "INVALID_REQUEST" if missing_idempotency_key else "POLICY_VALIDATION_FAILED"
+        message = (
+            "Idempotency-Key header is required."
+            if missing_idempotency_key
+            else "The request is invalid. Check the documented fields and allowed values."
+        )
+        request_id = str(getattr(request.state, "request_id", ""))
+        return JSONResponse(
+            status_code=http_status,
+            content={
+                "error": {
+                    "code": code,
+                    "message": message,
+                    "retryable": False,
+                    "request_id": request_id,
+                    "field_errors": [
+                        {
+                            "field": str(location[-1]) if location else "request",
+                            "code": "MISSING_HEADER"
+                            if missing_idempotency_key
+                            else "INVALID_FIELD",
+                        }
+                        for location in locations
+                    ],
+                }
+            },
+        )
 
     application.include_router(health_router)
     application.include_router(operations_router)
