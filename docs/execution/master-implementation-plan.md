@@ -4,19 +4,20 @@
 |---|---|
 | Document ID | RELAYX-MIP-001 |
 | Version | 1.0 |
-| Status | Draft for owner review; becomes the active planning authority when accepted and merged |
+| Status | ACTIVE SOURCE OF TRUTH — accepted and merged via PR #107 |
 | Prepared | 2026-12-25 |
 | Project owner | Praneeth Gupta |
 | Technical coordinator | ORCHER |
 | Repository | https://github.com/Praneeth0910/RelayX |
-| Planning baseline | `ea758c316df56672850789fd9c98054be3205982` — main after PR #105, including Phase 5 PR #106 |
+| Baseline at plan creation | `ea758c316df56672850789fd9c98054be3205982` — main after PR #105, including Phase 5 PR #106 |
+| Plan acceptance commit | `dcaa135028851c10535ea379f667a1e41fdd11dd` — PR #107 merge commit |
 | Target outcome | Reproducible secure end-to-end RelayX build ready for controlled sandbox benchmarking and independent testing |
 
 ---
 
 ## 1. Purpose and authority
 
-This is the master plan for taking RelayX from the merged Phase 5 implementation to a demonstrably working, benchmark-ready delivery-recovery product. It is an execution plan, not a statement that the product is already production-ready and not an authorization to activate production traffic.
+This is the accepted master plan for taking RelayX from the merged Phase 5 implementation to a demonstrably working, benchmark-ready delivery-recovery product. It is the active source of truth for planning and execution. Acceptance of this plan does not mean that RelayX is production-ready or authorize production traffic.
 
 It defines:
 
