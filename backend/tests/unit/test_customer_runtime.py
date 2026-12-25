@@ -119,8 +119,8 @@ def test_mapping_hmac_key_resolver_rejects_non_monotonic_current_version() -> No
 
 
 def test_mapping_csrf_key_resolver_keeps_previous_session_versions_readable() -> None:
-    old_secret = b"customer-csrf-old-key-material-000000000000"
-    current_secret = b"customer-csrf-new-key-material-000000000000"
+    old_secret = b"customer-csrf-old-key-material-00000000000000000000"
+    current_secret = b"customer-csrf-new-key-material-00000000000000000000"
     resolver = MappingCustomerCsrfKeyResolver(
         current_version=2,
         keys={
