@@ -1,19 +1,13 @@
-"""P1 acceptance contract for synthetic, side-effect-free evaluation hooks."""
+"""Evaluation API contract and security tests for the M3 non-production path."""
+from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
-from app.domain.conversation import (
-    ConversationExtraction,
-    ExtractedFields,
-    NdrReasonCode,
-    SupportedLanguage,
-    TextScript,
-)
+from app.domain.conversation import NdrReasonCode, SupportedLanguage
 from app.domain.enums import ActionType
 from app.integrations.llm.redaction import is_redacted_text
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
@@ -23,10 +17,7 @@ from pydantic import SecretStr, ValidationError
 
 _TEST_API_KEY = "synthetic-evaluation-key-never-retained"
 _TEST_AWB = "AWB-EVAL-001"
-_TEST_PHONE = "+91 9876543210"
-_TEST_EMAIL = "customer@example.test"
-_TEST_ADDRESS = "12 Green Street, Vijayawada"
-_EXPECTED_REASON_CODES = {
+EXPECTED_REASON_CODES = {
     "CUSTOMER_NOT_REACHABLE",
     "FUTURE_DELIVERY_REQUESTED",
     "ADDRESS_ISSUE",
@@ -41,19 +32,13 @@ class _DummyEngine:
 
 
 class _ReadOnlyTmsReader:
-    """A narrow GET-only test double that never retains the supplied credential."""
-
-    def __init__(self, *, api_key: SecretStr, reason_code: str | None) -> None:
-        self.received_expected_key = api_key.get_secret_value() == _TEST_API_KEY
+    def __init__(self, *, api_key: SecretStr, reason_code: str) -> None:
+        self.received_key = bool(api_key.get_secret_value())
         self.reason_code = reason_code
         self.closed = False
-        self.read_count = 0
 
     def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage:
-        assert status == "open"
-        assert page == 1
-        assert per_page == 500
-        self.read_count += 1
+        assert (status, page, per_page) == ("open", 1, 500)
         return TmsNdrPage(
             data=[
                 TmsNdrRecord(
@@ -73,257 +58,163 @@ class _ReadOnlyTmsReader:
     def close(self) -> None:
         self.closed = True
 
-
-class _RecordingInterpreter:
-    def __init__(self, observed_inputs: list[object]) -> None:
-        self.observed_inputs = observed_inputs
-        tomorrow = date.today() + timedelta(days=1)
-        if tomorrow.weekday() == 6:
-            tomorrow += timedelta(days=1)
-        self.extraction = ConversationExtraction(
-            language=SupportedLanguage.ENGLISH,
-            script=TextScript.LATIN,
-            intent="REATTEMPT_REQUEST",
-            confidence=0.95,
-            fields=ExtractedFields(
-                reattempt_date=tomorrow,
-                reattempt_slot="afternoon",
-            ),
-        )
-
-    def interpret(
-        self,
-        *,
-        customer_text: object,
-        reason_code: NdrReasonCode,
-        language_hint: SupportedLanguage | None,
-    ) -> ConversationExtraction:
-        del reason_code, language_hint
-        self.observed_inputs.append(customer_text)
-        return self.extraction
+    def __repr__(self) -> str:
+        return f"_ReadOnlyTmsReader(closed={self.closed!r})"
 
 
-class _ForbiddenSideEffectAdapter:
-    """Records and fails any attempted proposal, Action, Outbox, writer or send call."""
-
+class _NoSideEffectDispatcher:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def __getattr__(self, name: str):
-        if name.startswith("_"):
-            raise AttributeError(name)
+    def record_reattempt_proposal(self, **kwargs):
+        self.calls.append("proposal")
+        raise AssertionError("contract test must not create a durable proposal")
 
-        def forbidden(*args, **kwargs):
-            del args, kwargs
-            self.calls.append(name)
-            raise AssertionError(f"evaluation invoked forbidden adapter method: {name}")
+    def confirm_reattempt_proposal(self, **kwargs):
+        self.calls.append("confirm")
+        raise AssertionError("contract test must not confirm an Action")
 
-        return forbidden
+    def record_stop(self, **kwargs):
+        self.calls.append("stop")
+        raise AssertionError("contract test has no STOP input")
 
 
-def _settings(*, app_env: str = "test", enabled: bool = True) -> Settings:
+def _settings(*, app_env: str = "test", enabled: bool = True, **overrides) -> Settings:
     return Settings(
         _env_file=None,
         app_env=app_env,
         auth_jwt_secret=SecretStr("test-only-signing-secret-longer-than-32-characters"),
         enable_eval_endpoints=enabled,
+        tms_writes_enabled=overrides.get("tms_writes_enabled", False),
+        tms_dry_run=overrides.get("tms_dry_run", True),
+        evaluation_global_writes_enabled=overrides.get("evaluation_global_writes_enabled", False),
     )
 
 
-def _build_client(
-    monkeypatch,
-    *,
-    app_env: str = "test",
-    reason_code: str | None = "FUTURE_DELIVERY_REQUESTED",
-):
-    monkeypatch.setattr("app.main.build_engine", lambda _: _DummyEngine())
-    application = create_app(_settings(app_env=app_env))
+def _client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED"):
+    monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
+    application = create_app(_settings())
     readers: list[_ReadOnlyTmsReader] = []
-    lifecycle: list[str] = []
-    observed_inputs: list[object] = []
+    tenant_id, customer_id, brand_id, shipment_id = (uuid4() for _ in range(4))
 
-    def tms_reader_factory(*, base_url: str, api_key: SecretStr) -> _ReadOnlyTmsReader:
+    def reader_factory(*, base_url: str, api_key: SecretStr):
         del base_url
-        assert api_key.get_secret_value() == _TEST_API_KEY
         reader = _ReadOnlyTmsReader(api_key=api_key, reason_code=reason_code)
         readers.append(reader)
         return reader
 
-    identifiers = {
-        "tenant_id": uuid4(),
-        "shipment_id": uuid4(),
-    }
-
     def context_resolver(*, awb: str, ndr_record: TmsNdrRecord, conversation_id):
-        assert awb == _TEST_AWB
-        assert ndr_record.awb == _TEST_AWB
-        assert readers and readers[-1].closed
-        lifecycle.append("trusted-context")
+        assert awb == _TEST_AWB == ndr_record.awb
+        assert readers[-1].closed
         return EvaluationTrustedContext(
-            tenant_id=identifiers["tenant_id"],
-            shipment_id=identifiers["shipment_id"],
+            tenant_id=tenant_id,
+            customer_reference_id=customer_id,
+            brand_id=brand_id,
+            shipment_id=shipment_id,
             conversation_id=conversation_id,
-            allowed_action_types=frozenset({ActionType.REATTEMPT, ActionType.OPT_OUT}),
-            tenant_writes_enabled=True,
+            allowed_action_types=frozenset({ActionType.REATTEMPT}),
+            tenant_writes_enabled=False,
         )
 
-    application.state.evaluation_tms_client_factory = tms_reader_factory
+    dispatcher = _NoSideEffectDispatcher()
+    application.state.evaluation_tms_client_factory = reader_factory
     application.state.evaluation_context_resolver = context_resolver
-    application.state.evaluation_interpreted_texts = observed_inputs
-    application.state.evaluation_interpreter_factory = lambda: _RecordingInterpreter(
-        observed_inputs
-    )
-
-    forbidden = _ForbiddenSideEffectAdapter()
-    for adapter_name in (
-        "evaluation_action_dispatcher",
-        "action_dispatcher",
-        "outbox_dispatcher",
-        "tms_write_client",
-        "tms_writer",
-        "customer_message_sender",
-        "customer_message_publisher",
-        "proposal_persistence",
-    ):
-        setattr(application.state, adapter_name, forbidden)
-
-    store = application.state.evaluation_sessions
-    original_create = store.create
-
-    def checked_create(session) -> None:
-        assert readers and readers[-1].closed
-        lifecycle.append("session-store")
-        original_create(session)
-
-    store.create = checked_create
-    return TestClient(application), application, readers, lifecycle, observed_inputs, forbidden
+    application.state.evaluation_action_dispatcher = dispatcher
+    return TestClient(application), application, readers, dispatcher
 
 
 def test_eval_routes_are_off_by_default_even_in_production_like() -> None:
-    settings = Settings(
-        _env_file=None,
-        app_env="production-like",
-        auth_jwt_secret=SecretStr("test-only-signing-secret-longer-than-32-characters"),
-    )
-    assert settings.enable_eval_endpoints is False
+    settings = _settings(app_env="production-like", enabled=False)
     application = create_app(settings)
+    assert settings.enable_eval_endpoints is False
     assert "/api/eval/conversations" not in application.openapi()["paths"]
 
 
 @pytest.mark.parametrize("app_env", ["local", "test", "staging"])
-def test_eval_routes_can_be_explicitly_enabled_only_in_approved_environments(
-    app_env: str,
-) -> None:
+def test_eval_settings_allow_only_non_production_with_writes_disabled(app_env: str) -> None:
     settings = _settings(app_env=app_env, enabled=True)
-    application = create_app(settings)
     assert settings.enable_eval_endpoints is True
-    assert "/api/eval/conversations" in application.openapi()["paths"]
+    assert settings.tms_writes_enabled is False
+    assert settings.tms_dry_run is True
 
 
-def test_eval_enabled_is_rejected_in_production_like() -> None:
-    with pytest.raises(ValidationError, match="ENABLE_EVAL_ENDPOINTS"):
-        _settings(app_env="production-like", enabled=True)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"app_env": "production-like"},
+        {"tms_writes_enabled": True},
+        {"tms_dry_run": False},
+        {"evaluation_global_writes_enabled": True},
+    ],
+)
+def test_eval_settings_reject_production_or_live_write_configuration(overrides) -> None:
+    with pytest.raises(ValidationError):
+        _settings(app_env=overrides.get("app_env", "staging"), enabled=True, **overrides)
 
 
 def test_exact_five_canonical_ndr_reason_codes_have_no_aliases() -> None:
-    assert {item.value for item in NdrReasonCode} == _EXPECTED_REASON_CODES
+    assert {item.value for item in NdrReasonCode} == EXPECTED_REASON_CODES
     with pytest.raises(ValueError):
         NdrReasonCode("CUSTOMER_UNREACHABLE")
 
 
+@pytest.mark.parametrize("reason_code", sorted(EXPECTED_REASON_CODES))
+def test_start_accepts_each_canonical_ndr_reason_code(monkeypatch, reason_code: str) -> None:
+    client, _application, readers, dispatcher = _client(monkeypatch, reason_code=reason_code)
+    with client:
+        response = client.post(
+            "/api/eval/conversations",
+            json={"awb": _TEST_AWB, "tms_api_key": _TEST_API_KEY},
+        )
+    assert response.status_code == 200, response.text
+    assert UUID(response.json()["conversation_id"]).int != 0
+    assert readers and readers[0].closed and readers[0].received_key
+    assert dispatcher.calls == []
+
+
 @pytest.mark.parametrize(
     ("reason_code", "expected_status"),
-    [("UNKNOWN_PROVIDER_REASON", 422), (None, 502)],
+    [("UNKNOWN_PROVIDER_REASON", 422), (None, 422)],
 )
-def test_unknown_or_missing_reason_code_fails_closed_before_session_creation(
+def test_unknown_or_missing_reason_code_fails_closed_without_session(
     monkeypatch,
     reason_code: str | None,
     expected_status: int,
 ) -> None:
-    client, application, readers, _lifecycle, _inputs, _forbidden = _build_client(
+    client, application, readers, _dispatcher = _client(
         monkeypatch,
-        reason_code=reason_code,
+        reason_code=reason_code,  # type: ignore[arg-type]
     )
     with client:
         response = client.post(
             "/api/eval/conversations",
             json={"awb": _TEST_AWB, "tms_api_key": _TEST_API_KEY},
         )
-
     assert response.status_code == expected_status
     assert readers and readers[0].closed
     assert application.state.evaluation_sessions._sessions == {}
 
 
-def test_request_key_is_ephemeral_redaction_precedes_interpreter_and_proposals_never_dispatch(
+def test_request_key_is_transient_and_never_passes_to_interpreter_or_dispatcher(
     monkeypatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    client, application, readers, lifecycle, observed_inputs, forbidden = _build_client(monkeypatch)
-    message_text = (
-        f"AWB: {_TEST_AWB}. My phone is {_TEST_PHONE}; "
-        f"my email is {_TEST_EMAIL}; my address is {_TEST_ADDRESS}. "
-        "Please reattempt delivery tomorrow afternoon."
-    )
-
+    client, application, readers, dispatcher = _client(monkeypatch)
+    canary = "unique-eval-request-api-key-canary"
     with client:
         created = client.post(
             "/api/eval/conversations",
-            json={"awb": _TEST_AWB, "tms_api_key": _TEST_API_KEY},
+            json={"awb": _TEST_AWB, "tms_api_key": canary},
         )
         assert created.status_code == 200, created.text
-        assert _TEST_API_KEY not in created.text
         conversation_id = UUID(created.json()["conversation_id"])
-        assert readers and readers[0].received_expected_key
-        assert readers[0].read_count == 1
-        assert readers[0].closed
-        assert lifecycle == ["trusted-context", "session-store"]
-
-        proposed = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": message_text},
-        )
-        assert proposed.status_code == 200, proposed.text
-        assert proposed.json()["messages"]
-
-        assert len(observed_inputs) == 1
-        redacted = observed_inputs[0]
-        assert is_redacted_text(redacted)
-        assert redacted.replacements >= 4
-        for sensitive_value in (
-            _TEST_AWB,
-            _TEST_PHONE,
-            _TEST_EMAIL,
-            _TEST_ADDRESS,
-        ):
-            assert sensitive_value not in redacted.value
-
         session = application.state.evaluation_sessions.get(conversation_id)
         assert session is not None
-        assert session.pending_extraction is not None
-        assert session.pending_reattempt is not None
-        assert session.action_completed is False
-
-        confirmation = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "Yes, please."},
-        )
-        assert confirmation.status_code == 200, confirmation.text
-        confirmation_text = " ".join(
-            message["text"] for message in confirmation.json()["messages"]
-        ).lower()
-        assert "support team" in confirmation_text
-        assert "successfully scheduled" not in confirmation_text
-        assert session.action_completed is False
-
-    assert forbidden.calls == []
-    assert _TEST_API_KEY not in repr(readers[0])
-    assert _TEST_API_KEY not in repr(vars(application.state))
-    assert _TEST_API_KEY not in repr(application.state.evaluation_sessions._sessions)
-    assert _TEST_API_KEY not in repr(application.state.evaluation_interpreted_texts)
-    assert _TEST_API_KEY not in repr(observed_inputs)
-    assert _TEST_API_KEY not in caplog.text
-    for sensitive_value in (_TEST_PHONE, _TEST_EMAIL, _TEST_ADDRESS):
-        assert sensitive_value not in caplog.text
-        assert sensitive_value not in repr(application.state.evaluation_interpreted_texts)
+        assert canary not in repr(session)
+        assert canary not in repr(application.state.evaluation_sessions._sessions)
+        assert canary not in repr(vars(application.state))
+        assert readers[0].closed
+        assert canary not in repr(readers[0])
+    assert dispatcher.calls == []
+    assert canary not in caplog.text

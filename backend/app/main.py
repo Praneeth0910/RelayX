@@ -16,8 +16,13 @@ from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
 from app.api.routes.customer_web_chat import CUSTOMER_ORIGIN_REJECTED_DETAIL
 from app.api.routes.customer_web_chat import router as customer_web_chat_router
-from app.api.routes.evaluation import EvaluationSessionStore
-from app.api.routes.evaluation import router as evaluation_router
+from app.api.routes.evaluation import (
+    EvaluationSessionStore,
+    EvaluationTrustedContext,
+    router as evaluation_router,
+)
+from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
+from app.services.actions.executor import AwbResolver, ControlsResolver, PayloadDecryptor, WriterFactory
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
@@ -40,6 +45,12 @@ def create_app(
     settings: Settings | None = None,
     *,
     customer_chat_keys: CustomerChatKeyProviders | None = None,
+    evaluation_context_resolver=None,
+    evaluation_payload_decryptor: PayloadDecryptor | None = None,
+    evaluation_awb_resolver: AwbResolver | None = None,
+    evaluation_writer_factory: WriterFactory | None = None,
+    evaluation_controls_resolver: ControlsResolver | None = None,
+    evaluation_executor_factory=None,
 ) -> FastAPI:
     """Create an isolated FastAPI application instance.
 
@@ -56,42 +67,82 @@ def create_app(
         engine = None
         try:
             engine = build_engine(runtime_settings.database_url)
-            if runtime_settings.customer_chat_acceptance_enabled:
+            resolved_customer_chat_runtime = None
+            resolved_keys = None
+            if runtime_settings.customer_chat_acceptance_enabled or runtime_settings.enable_eval_endpoints:
                 try:
                     if runtime_settings.app_env not in {"local", "test", "staging"}:
-                        raise ValueError(
-                            "customer chat acceptance is not allowed in this environment"
-                        )
+                        raise ValueError("non-production runtime required")
                     if runtime_settings.tms_writes_enabled or not runtime_settings.tms_dry_run:
-                        raise ValueError(
-                            "customer chat acceptance requires TMS writes disabled and dry-run"
-                        )
+                        raise ValueError("evaluation/customer-chat runtime requires TMS writes disabled and dry-run")
                     resolved_keys = (
                         customer_chat_keys
                         if customer_chat_keys is not None
                         else load_customer_chat_key_providers_from_env()
                     )
-                    customer_origin_policy = CustomerOriginPolicy(
-                        runtime_settings.customer_chat_allowed_origins,
-                        app_env=runtime_settings.app_env,
-                    )
-                    customer_chat_runtime = build_customer_chat_runtime(
+                    resolved_customer_chat_runtime = build_customer_chat_runtime(
                         engine,
                         keys=resolved_keys,
                     )
                     worker_session_factory = build_worker_session_factory(engine)
                 except Exception:
                     raise RuntimeError(
-                        "Customer web-chat acceptance runtime could not be initialized safely."
+                        "The requested non-production persistence runtime could not be initialized safely."
                     ) from None
 
-                # Publish state only after the complete provider graph validates.
-                application.state.customer_chat_runtime = customer_chat_runtime
-                application.state.customer_session_provider = customer_chat_runtime.session_provider
-                application.state.customer_chat_persistence = customer_chat_runtime.persistence
-                application.state.customer_chat_service = customer_chat_runtime.chat_service
+            if runtime_settings.customer_chat_acceptance_enabled:
+                try:
+                    customer_origin_policy = CustomerOriginPolicy(
+                        runtime_settings.customer_chat_allowed_origins,
+                        app_env=runtime_settings.app_env,
+                    )
+                except Exception:
+                    raise RuntimeError(
+                        "Customer web-chat origin policy could not be initialized safely."
+                    ) from None
+                application.state.customer_chat_runtime = resolved_customer_chat_runtime
+                application.state.customer_session_provider = resolved_customer_chat_runtime.session_provider
+                application.state.customer_chat_persistence = resolved_customer_chat_runtime.persistence
+                application.state.customer_chat_service = resolved_customer_chat_runtime.chat_service
                 application.state.customer_origin_policy = customer_origin_policy
                 application.state.customer_chat_worker_session_factory = worker_session_factory
+
+            if runtime_settings.enable_eval_endpoints:
+                if resolved_customer_chat_runtime is None:
+                    raise RuntimeError("Evaluation persistence runtime is unavailable.")
+                required_adapters = (
+                    evaluation_context_resolver,
+                    evaluation_payload_decryptor,
+                    evaluation_awb_resolver,
+                    evaluation_writer_factory,
+                    evaluation_controls_resolver,
+                )
+                if any(not callable(adapter) for adapter in required_adapters):
+                    raise RuntimeError("Trusted evaluation provider adapters are incomplete.")
+                if evaluation_executor_factory is not None:
+                    if runtime_settings.app_env != "test" or not callable(evaluation_executor_factory):
+                        raise RuntimeError("A fake evaluation executor is allowed only in test mode.")
+                evaluation_dispatcher = DurableEvaluationActionDispatcher(
+                    persistence=resolved_customer_chat_runtime.evaluation_persistence,
+                    session_factory=worker_session_factory,
+                    payload_decryptor=evaluation_payload_decryptor,
+                    awb_resolver=evaluation_awb_resolver,
+                    writer_factory=evaluation_writer_factory,
+                    controls_resolver=evaluation_controls_resolver,
+                    global_writes_enabled=runtime_settings.tms_writes_enabled,
+                    dry_run=runtime_settings.tms_dry_run,
+                    worker_id=(
+                        "evaluation-api-test"
+                        if evaluation_executor_factory is not None
+                        else "evaluation-api"
+                    ),
+                    executor_factory=evaluation_executor_factory,
+                )
+                application.state.evaluation_context_resolver = evaluation_context_resolver
+                application.state.evaluation_action_dispatcher = evaluation_dispatcher
+                application.state.evaluation_persistence = resolved_customer_chat_runtime.evaluation_persistence
+                application.state.evaluation_interpreter_factory = None
+                application.state.evaluation_sessions = EvaluationSessionStore()
 
             application.state.engine = engine
             yield
@@ -254,7 +305,6 @@ def create_app(
     application.include_router(operations_router)
     application.include_router(tenants_router)
     if runtime_settings.enable_eval_endpoints:
-        application.state.evaluation_sessions = EvaluationSessionStore()
         application.include_router(evaluation_router)
 
     @application.middleware("http")

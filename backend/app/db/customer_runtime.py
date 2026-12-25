@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.engine import Engine
 
 from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
+from app.db.evaluation_persistence import EvaluationPersistence
 from app.db.customer_sessions import (
     CustomerCsrfKeyMaterial,
     CustomerCsrfKeyResolver,
@@ -237,6 +238,7 @@ class CustomerChatRuntime:
     session_provider: PostgresCustomerSessionProvider
     persistence: PostgresCustomerChatPersistence
     chat_service: CustomerChatService
+    evaluation_persistence: EvaluationPersistence
 
 
 def build_customer_chat_runtime(
@@ -280,10 +282,16 @@ def build_customer_chat_runtime(
         persistence=persistence,
         key_digester=message_key_digester,
     )
+    evaluation_persistence = EvaluationPersistence(
+        engine=engine,
+        proposal_action_factory=proposal_factory,
+        opt_out_action_factory=opt_out_factory,
+    )
     return CustomerChatRuntime(
         session_provider=session_provider,
         persistence=persistence,
         chat_service=chat_service,
+        evaluation_persistence=evaluation_persistence,
     )
 
 
