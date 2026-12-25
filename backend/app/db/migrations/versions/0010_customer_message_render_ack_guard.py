@@ -6,8 +6,8 @@ Revises: 0009_customer_render_ack_idempotency
 
 from alembic import op
 
-revision = "0010_customer_message_render_ack_guard"
-down_revision = "0009_customer_render_ack_idempotency"
+revision = "0010_message_render_ack"
+down_revision = "0009_customer_render_ack"
 branch_labels = None
 depends_on = None
 
