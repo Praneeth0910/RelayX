@@ -5,7 +5,9 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
   await expect(page).toHaveTitle(/RelayX/);
   await expect(page.getByRole("heading", { name: "Operations, in context." })).toBeVisible();
   await expect(page.getByText("Preview only.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Only the fixture count is derived. Operational KPIs remain Not yet known.")).toBeVisible();
+  await expect(page.getByText("Synthetic preview", { exact: true })).toBeVisible();
+  await expect(page.getByText("Operational KPIs remain Not yet known until summary endpoints exist.")).toBeVisible();
+  await expect(page.getByText("No live operational feed connected", { exact: true })).toBeVisible();
 });
 
 test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
