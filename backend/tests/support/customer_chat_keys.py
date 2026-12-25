@@ -13,6 +13,7 @@ from app.db.customer_runtime import CustomerChatKeyProviders, MappingCustomerHma
 from app.db.customer_sessions import CustomerCsrfKeyMaterial
 from app.services.actions.customer_opt_out import CustomerOptOutHmacKeyMaterial
 from app.services.actions.customer_proposal import CustomerProposalHmacKeyMaterial
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.customer_chat import CustomerHmacKeyMaterial
 
 
