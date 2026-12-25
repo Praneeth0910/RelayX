@@ -823,7 +823,9 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
         assert conversation is not None and intervention is not None
         assert conversation.updated_at == intervention.resolved_at
         assert (
-            datetime.fromisoformat(takeover_payload["conversation"]["updated_at"].replace("Z", "+00:00"))
+            datetime.fromisoformat(
+                takeover_payload["conversation"]["updated_at"].replace("Z", "+00:00")
+            )
             == intervention.created_at
         )
 
