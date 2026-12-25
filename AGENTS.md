@@ -3,6 +3,7 @@
 This repository is the single source of truth for the RelayX multi-agent engineering team.
 
 Before changing code, read the [Master Implementation Plan](docs/execution/master-implementation-plan.md) first. It is the active source of truth for milestone order, dependencies, ownership and release gates. Then read the role-specific prompt under `.cursor/agents/<role>.md` (IDENTITY, MESSAGING, RECEIPTS, INSIGHTS or PHASE4-COORD when applicable), followed by:
+- [Master Implementation Plan (`RELAYX-MIP-001`)](docs/execution/master-implementation-plan.md) — **active source of truth**
 - [Agent Coordination Agreement](docs/execution/agent-coordination.md)
 - [Master Engineering Prompt](docs/execution/agent-master-prompt.md)
 - [Current Execution Status](docs/execution/current-status.md)
