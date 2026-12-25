@@ -1,6 +1,4 @@
-> **Current accepted-main checkpoint — 2026-12-25:** main is `2146d0711aea6832bef9630c25623799692b8974`. PR #60 (FORGE P5 same-shipment PostgreSQL contention proof), PR #61 (SENTINEL P0 operator-request idempotency store) and PR #62 (SENTINEL P1 stable required PR gate) are owner-merged. PR #62's stable `RelayX / required-pr-gate` passed its full exact-head matrix. Main is still not protected; the project owner must configure a ruleset requiring exactly that stable check and the chosen review/force-push/deletion rules. FORGE's two operator takeover/release routes are submitted in [PR #65](https://github.com/Praneeth0910/RelayX/pull/65) at exact tested head `226d29d0a7e23421436614125496e40a0c90c20c`. Push Phase 1/PostgreSQL #51725577635 and PR-event Phase 1 #51725583549 passed (411 passed, 1 warning); push Phase 2 #51725577630 and PR-event Phase 2 #51725583485 passed (336 passed, 10 PostgreSQL-only skips, 1 warning); PR-event Phase 0 Ubuntu/Windows #51725583505 and stable `RelayX / required-pr-gate` #51725583481 passed. Owner review/merge of PR #65 is pending. Phase 4 remains partially accepted/in progress until these routes are owner-accepted and the remaining separately gated customer grant, messaging, consent, provider receipt, timeline and metrics boundaries are accepted. PR #63 is a documentation-only P7 deployment/observability design proposal; no scheduler or worker implementation is authorized. Phase 5 is NOT STARTED; Phase 6 is NOT COMPLETE (PIXEL M1 is a disconnected foundation); Phases 7–8 remain incomplete. See [current-status.md](current-status.md) for the detailed evidence and safety boundaries.
-
-# RelayX — Phase-wise Execution Plan
+> **Current accepted-main checkpoint — 2026-12-25:** main is `8fda9219353a9b9fe55be324d8eed6a3d935da1d`. PR #65 (FORGE operator takeover/release HTTP handlers) is merged, exact head `226d29d0a7e23421436614125496e40a0c90c20c`; PR Phase 0 #51725583505, Phase 1/PostgreSQL #51725583549 (411 passed), Phase 2 #51725583485 (336 passed; 10 PostgreSQL-only skips) and stable required gate #51725583481 all passed. PR #63 (SENTINEL P7 deployment/observability proposal) and PR #64 (roadmap/status reconciliation) are also merged; #63 is design-only and does not authorize workers or scheduling. The next bounded parallel increments are FORGE #27 operator conversation detail GET (§5.3), PIXEL #28 M2 synthetic-only conversation workspace, and SENTINEL #30 PostgreSQL tenant read-isolation tests. They are assignments, not yet accepted implementation. Main remains unprotected (`main.protected=false`); the project owner must configure the ruleset requiring exactly `RelayX / required-pr-gate`. Phase 4 remains partially accepted; Phase 5 is NOT STARTED; Phase 6 is NOT COMPLETE; Phases 7–8 remain incomplete. See [current-status.md](current-status.md).\n\n# RelayX — Phase-wise Execution Plan
 
 ## 1. Execution model
 
@@ -55,9 +53,9 @@ Do not mark a phase ACCEPTED merely because tests pass or a PR is open.
 | 1 | Backend foundation | Runnable service, config, DB migrations, tenant isolation, health checks | Clean setup + migration + isolation tests |
 | 2 | TMS integration & event ingestion | Resilient TMS client, webhook + polling ingestion, dedupe | Contract tests and replay/recovery tests |
 | 3 | Durable action execution | Durable Action/Outbox dispatcher, idempotency, leases/fencing, reconciliation, audit timeline | **ACCEPTED / MERGED — PR #37; exact-head Phase 0/1/2 CI passed** |
-| 4 | Conversation engine and operator ownership integration | Multilingual NDR conversation, structured outcomes, tenant-safe operator takeover/release | Phase 4 route/report acceptance plus separately gated message, consent, provider receipt, timeline and metrics boundaries |
+| 4 | Conversation engine and operator ownership integration | Multilingual NDR conversation, structured outcomes, tenant-safe operator detail and ownership routes | Takeover/release routes merged; detail GET next. Message, consent, provider receipt, timeline and metrics remain separately gated |
 | 5 | End-to-end orchestration | NDR-to-conversation-to-validated-action lifecycle | Full sandbox E2E with evidence |
-| 6 | Operations console | Live queue, conversation timeline, filters, takeover, metrics | Operator workflow acceptance |
+| 6 | Operations console | Live queue, conversation detail, timeline, filters and metrics | M1 foundation accepted; M2 synthetic-only detail workspace is a disconnected UI increment, not live Phase 6 acceptance |
 | 7 | Evaluation, security & hardening | Curated pilot-pack 300-case evaluation plus adversarial cases, privacy, abuse/opt-out, load and failure testing | Agreed quality and security thresholds |
 | 8 | Deployment & competition readiness | Reproducible deploy, observability, exact eval hooks, demo | Clean deployment and final demo checklist |
 
@@ -740,3 +738,30 @@ PR #25 reduced Ruff findings to two import-group errors. PR #26 places `pydantic
 - No live TMS request, real shipment action, webhook registration or customer message was performed. Runtime writes remain disabled by default and dry-run is enabled.
 
 **Next authorized delivery:** Phase 4 conversation engine and backend API contracts under FORGE. PIXEL M1 and SENTINEL operator-auth platform verification may progress in parallel within their respective ownership and approval boundaries.
+
+
+---
+
+## 2026-12-25 accepted-main continuation plan
+
+### Verified merge checkpoint
+- Main: `8fda9219353a9b9fe55be324d8eed6a3d935da1d`; PR #65 is merged with the takeover/release POST handlers. Exact tested head and CI are recorded in [current-status.md](current-status.md).
+- PR #63 is merged as a **design-only** P7 deployment/observability proposal. Do not add a scheduler, worker loop, Compose service, polling or provider effects from that proposal.
+- PR #64 reconciles roadmap docs. PR #60, #61 and #62 are also merged.
+
+### Next bounded coding increments
+
+| Owner | Deliverable | Scope boundary | Acceptance |
+|---|---|---|---|
+| FORGE (#27) | Operator conversation detail GET, API v1 §5.3 | `backend/app/api/**`, `backend/app/schemas.py`, FORGE unit/contract tests. No customer routes, messaging, consent or provider integration. | Verified permission, tenant/RLS-safe 404, bounded redacted messages, allowlisted projection, exact-head Phase 0/1/2 + stable gate. |
+| PIXEL (#28) | M2 operations conversation detail workspace | `frontend/**` only; explicit DEMO/SYNTHETIC label, no backend client/auth/session/live data or action controls. | Clean `npm ci`, audit, lint, typecheck, unit, production build, Playwright and accessibility checks. |
+| SENTINEL (#30) | PostgreSQL tenant read-isolation matrix | SENTINEL-owned integration/platform tests only; no schema/migration or route change. | PostgreSQL 16 test execution required, tenant-A/tenant-B and absent-context reads, exact-head Phase 0/1/2 + stable gate. |
+
+Agents must branch from the exact current main above, not from another unmerged agent branch. One consolidated PR per workstream. Assignment does not equal implementation or acceptance.
+
+### Phase 4 gates that remain separate
+- Customer-scoped grant issuance, revocation and browser session/BFF architecture require a distinct owner decision.
+- Customer/operator message submission requires strict client idempotency, effective consent/suppression and provider delivery evidence.
+- Provider accepted/delivered receipts, timeline projection and metric definitions require authoritative source semantics.
+- No delivery claim may be inferred from Message creation or Outbox `PUBLISHED`; no action claim may be inferred from UI state.
+- Phase 5 remains blocked on these end-to-end lifecycle contracts. PIXEL's M2 demo increment does not count as live Phase 6 acceptance.
