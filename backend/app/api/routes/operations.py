@@ -1427,4 +1427,3 @@ def get_operator_conversation_timeline(
         has_more=has_more,
         request_id=_request_id(request),
     )
-
