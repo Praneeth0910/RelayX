@@ -295,8 +295,6 @@ def test_environment_aes_gcm_encryptors_bind_ciphertext_to_tenant_aad(
     env_name: str,
     key_ref: str,
 ) -> None:
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
     from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 
     environment = _valid_customer_chat_environment()
