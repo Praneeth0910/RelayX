@@ -32,7 +32,6 @@ from app.services.actions.executor import (
     TmsActionExecutor,
     WriterFactory,
 )
-from app.services.actions.write_controls import WriteControlSnapshot
 from app.services.conversations.state_machine import (
     InvalidConversationTransition,
     transition_conversation,
@@ -101,7 +100,6 @@ class DurableEvaluationActionDispatcher:
         if not trusted_context.tenant_writes_enabled:
             raise ActionIntentError("tenant TMS writes are disabled")
 
-        current_time = datetime.now(UTC)
         with self._session_factory() as session, session.begin():
             set_tenant_context(session, trusted_context.tenant_id)
             conversation = session.scalar(
