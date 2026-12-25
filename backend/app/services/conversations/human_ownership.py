@@ -244,6 +244,9 @@ def takeover_conversation(
     )
     session.add(intervention)
     session.flush()
+    # The persisted intervention creation time is the authoritative takeover
+    # operation timestamp; mirror it on Conversation for the v1 response.
+    conversation.updated_at = intervention.created_at
 
     session.add(
         AuditEvent(
@@ -345,6 +348,7 @@ def release_conversation(
     if released_at is None:
         raise RuntimeError("database release timestamp is unavailable")
     intervention.resolved_at = released_at
+    conversation.updated_at = released_at
 
     session.add(
         AuditEvent(
