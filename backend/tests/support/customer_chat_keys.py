@@ -108,6 +108,7 @@ class DeterministicProposalHmacKeys:
     def key_versions(self) -> tuple[int, ...]:
         return self._resolver.key_versions()
 
+
 def deterministic_payload_encryptor(
     tenant_id: UUID,
     plaintext: bytes,
