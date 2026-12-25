@@ -1104,15 +1104,15 @@ class CustomerRenderAckIdempotency(Base, UUIDPrimaryKey, CreatedAt):
 
     __tablename__ = "customer_render_ack_idempotency"
     __table_args__ = (
-        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
-            [ "tenant_id", "customer_reference_id" ],
-            [ "customer_references.tenant_id", "customer_references.id" ],
+            ["tenant_id", "customer_reference_id"],
+            ["customer_references.tenant_id", "customer_references.id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            [ "tenant_id", "message_id" ],
-            [ "messages.tenant_id", "messages.id" ],
+            ["tenant_id", "message_id"],
+            ["messages.tenant_id", "messages.id"],
             ondelete="CASCADE",
         ),
         UniqueConstraint(
