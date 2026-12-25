@@ -408,7 +408,10 @@ class CustomerChatService:
             raise ValueError("now must be timezone-aware")
 
         raw_key = self._validate_idempotency_key(idempotency_key)
-        operation_namespace = f"{self.RENDER_ACK_NAMESPACE}:{context.session_id}:{message_id}"
+        # Render-ACK replay must survive session re-exchange. Tenant and verified
+        # CustomerReference are already included in the HMAC scope; only the
+        # outbound message identity is needed in the operation namespace.
+        operation_namespace = f"{self.RENDER_ACK_NAMESPACE}:{message_id}"
         key = self._digest_key(
             context=context,
             operation_namespace=operation_namespace,

@@ -294,9 +294,7 @@ def test_render_ack_has_distinct_namespace_keyed_to_session_and_message(
     assert result.message_id == message_id
     assert result.status == "DISPLAYED"
     assert result.displayed_at == now
-    assert persistence.render_acks[0][2] == (
-        f"customer-render-ack:{identity.session_id}:{message_id}"
-    )
+    assert persistence.render_acks[0][2] == f"customer-render-ack:{message_id}"
 
 
 def test_message_request_requires_strong_idempotency_key(
