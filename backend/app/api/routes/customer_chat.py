@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
 import secrets
@@ -109,7 +109,7 @@ class CustomerChatStore:
     ) -> str:
         capped_hours = min(max(ttl_hours, 1), MAX_LINK_TTL_HOURS)
         token = f"otk_{secrets.token_urlsafe(24)}"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._tokens[token] = {
             "conversation_id": conversation_id,
             "expires_at": now + timedelta(hours=capped_hours),
@@ -139,7 +139,7 @@ class CustomerChatStore:
 
     def exchange_token(self, token: str, ttl_hours: int) -> tuple[str, str, datetime]:
         record = self._tokens.get(token)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if record is None or record["used"] or record["expires_at"] <= now:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -164,7 +164,7 @@ class CustomerChatStore:
                 detail="Customer session cookie is required.",
             )
         record = self._sessions.get(session_id)
-        if record is None or record["expires_at"] <= datetime.now(timezone.utc):
+        if record is None or record["expires_at"] <= datetime.now(UTC):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Customer session is invalid or expired.",
@@ -172,7 +172,7 @@ class CustomerChatStore:
         return record["conversation_id"]
 
     def get_conversation(self, conversation_id: str, request_id: str) -> CustomerConversationResponse:
-        conv = self._ensure_conversation(conversation_id, datetime.now(timezone.utc))
+        conv = self._ensure_conversation(conversation_id, datetime.now(UTC))
         return CustomerConversationResponse(
             conversation=CustomerConversationView(
                 id=conv["id"],
@@ -198,7 +198,7 @@ class CustomerChatStore:
         if idem_key in self._idempotency:
             return self._idempotency[idem_key]
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         ts = now.isoformat()
         conv = self._ensure_conversation(conversation_id, now)
         msg_id = f"msg_{uuid4().hex[:12]}"
@@ -255,7 +255,7 @@ def exchange_customer_link(
         token=payload.token,
         ttl_hours=payload.ttl_hours,
     )
-    max_age = int((expires_at - datetime.now(timezone.utc)).total_seconds())
+    max_age = int((expires_at - datetime.now(UTC)).total_seconds())
     response.set_cookie(
         key=CUSTOMER_SESSION_COOKIE,
         value=session_id,

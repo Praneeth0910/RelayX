@@ -14,7 +14,8 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
-from app.api.routes.evaluation import EvaluationSessionStore, router as evaluation_router
+from app.api.routes.evaluation import EvaluationSessionStore
+from app.api.routes.evaluation import router as evaluation_router
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router

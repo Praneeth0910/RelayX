@@ -429,3 +429,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .case-timeline__audit-note{margin:0;color:#87938a;font-size:9px;line-height:1.6}
 @media(max-width:900px){.case-milestones{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.case-milestones{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.case-milestone{padding:9px}.case-timeline__item{gap:8px}.case-timeline__content p{font-size:9px}}
+
+/* PIXEL Phase 5 — backend-shaped timeline summary and event evidence */
+.case-timeline__summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.case-timeline__summary>div{display:grid;gap:6px;padding:12px 13px;border:1px solid #e5ebe4;border-radius:10px;background:#fbfcfa}
+.case-timeline__summary span{color:#758279;font-size:9px;font-weight:700}
+.case-timeline__summary strong{color:#304137;font-size:13px;font-weight:760}
+.case-timeline__event-code{margin:0;color:#849188;font-size:8px;letter-spacing:.35px}
+.case-timeline__details{display:flex;flex-wrap:wrap;gap:6px 13px;margin:0}
+.case-timeline__details>div{display:flex;gap:5px;align-items:baseline}
+.case-timeline__details dt{color:#849188;font-size:8px;text-transform:capitalize}
+.case-timeline__details dd{margin:0;color:#59695f;font-size:8px;font-weight:700}
+.case-timeline__observed{margin:0;color:#98a29a;font-size:8px}
+.case-timeline__inline-error{margin:0;color:#984c42;font-size:9px}
+@media(max-width:640px){.case-timeline__summary{grid-template-columns:repeat(2,minmax(0,1fr))}.case-timeline__summary>div{padding:9px}}

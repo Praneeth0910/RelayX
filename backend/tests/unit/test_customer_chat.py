@@ -1,10 +1,9 @@
 """Unit tests for Phase 5 customer web-chat vertical slice routes."""
 
-from fastapi.testclient import TestClient
-
 from app.api.routes.customer_chat import CUSTOMER_SESSION_COOKIE, CustomerChatStore
 from app.core.config import get_settings
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def _build_client() -> tuple[TestClient, CustomerChatStore]:

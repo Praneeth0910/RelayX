@@ -1,4 +1,5 @@
 import {expect,test} from "@playwright/test";
+
 test("customer may explicitly confirm a reattempt request without a TMS success claim",async({page})=>{
  await page.goto("/chat");
  await expect(page.getByRole("heading",{name:"Let’s get your delivery back on track."})).toBeVisible();
@@ -8,11 +9,13 @@ test("customer may explicitly confirm a reattempt request without a TMS success 
  await expect(page.getByText(/No TMS action was created, attempted or confirmed/)).toBeVisible();
  await expect(page.getByText("Queued · preview")).toBeVisible();
 });
-test("STOP disables the local mock composer without a re-opt-in path",async({page})=>{
- await page.goto("/chat");await page.getByRole("textbox",{name:"Write a message"}).fill("STOP");
+test("STOP disables the composer without an acknowledgement, queued-success notice or re-opt-in path",async({page})=>{
+ await page.goto("/chat");
+ await page.getByRole("textbox",{name:"Write a message"}).fill("STOP");
  await page.getByRole("button",{name:"Send message"}).click();
- await expect(page.getByText(/STOP was recorded in this local mock/)).toBeVisible();
  await expect(page.getByText("Messaging is switched off")).toBeVisible();
  await expect(page.getByRole("textbox",{name:"Write a message"})).toHaveCount(0);
+ await expect(page.getByTestId("customer-chat-notice")).toHaveCount(0);
+ await expect(page.getByText("Queued · preview")).toHaveCount(0);
  await expect(page.getByText(/no re-opt-in/i)).toBeVisible();
 });
