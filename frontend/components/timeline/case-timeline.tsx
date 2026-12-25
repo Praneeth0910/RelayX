@@ -108,7 +108,7 @@ export function CaseTimeline({ conversationId }: Readonly<{ conversationId: stri
         <Badge tone="neutral">Synthetic preview</Badge>
       </div>
       <p className="panel-description">
-        Source-labelled events with evidence-backed progress. An accepted Action is not proof of delivery.
+        An accepted Action is not proof of delivery or final resolution.
       </p>
       <div className="case-timeline__summary">
         <div data-testid="timeline-progress">
