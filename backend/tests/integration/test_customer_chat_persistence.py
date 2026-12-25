@@ -499,16 +499,19 @@ def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     suppression_count = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
-        select(func.count()).select_from(CustomerCommunicationSuppression).where(
-            CustomerCommunicationSuppression.customer_reference_id
-            == scenario.customer_reference_id
+        select(func.count())
+        .select_from(CustomerCommunicationSuppression)
+        .where(
+            CustomerCommunicationSuppression.customer_reference_id == scenario.customer_reference_id
         ),
     )
     assert suppression_count == 1
     reattempt_count = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
-        select(func.count()).select_from(Action).where(
+        select(func.count())
+        .select_from(Action)
+        .where(
             Action.action_type == "REATTEMPT",
             Action.conversation_id == scenario.conversation_id,
         ),
