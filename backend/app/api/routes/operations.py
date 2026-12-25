@@ -579,7 +579,9 @@ def get_operator_conversation_detail(
     cursor_values: tuple[datetime, UUID] | None = None
     if message_cursor is not None:
         try:
-            cursor_values = _decode_detail_message_cursor(message_cursor, principal.tenant_id, conversation_id)
+            cursor_values = _decode_detail_message_cursor(
+                message_cursor, principal.tenant_id, conversation_id
+            )
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
