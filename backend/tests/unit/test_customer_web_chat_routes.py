@@ -295,6 +295,7 @@ def test_invalid_csrf_does_not_extend_idle_session_or_refresh_cookie():
     )
 
     assert response.status_code == 403
+    assert response.json()["error"]["code"] == "CSRF_TOKEN_INVALID"
     assert provider.context.idle_expires_at == idle_deadline
     assert "set-cookie" not in response.headers
 
@@ -456,13 +457,16 @@ def test_all_unsafe_mutations_reject_missing_duplicate_and_disallowed_origin_bef
         pairs = list((base or {}).items())
         if mode == "missing":
             return pairs
+        encoded_pairs = [
+            (key.encode("ascii"), value.encode("ascii")) for key, value in pairs
+        ]
         if mode == "duplicate":
             return [
-                ("origin", "https://testserver"),
-                ("origin", "https://evil.example.test"),
-                *pairs,
+                (b"origin", b"https://testserver"),
+                (b"origin", b"https://evil.example.test"),
+                *encoded_pairs,
             ]
-        return [("origin", "https://evil.example.test"), *pairs]
+        return [(b"origin", b"https://evil.example.test"), *encoded_pairs]
 
     modes = ("missing", "duplicate", "disallowed")
     for mode in modes:
