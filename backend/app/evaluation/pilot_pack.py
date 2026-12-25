@@ -119,7 +119,7 @@ def _source_provenance(archive_path: Path) -> dict[str, Any]:
 
     normalized = " ".join(readme.casefold().split())
     explicitly_synthetic = bool(
-        __import__("re").search(r"\\bsynthetic (?:customer )?conversations\\b", normalized)
+        re.search(r"\bsynthetic (?:customer )?conversations\b", normalized)
     )
     return {
         "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
