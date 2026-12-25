@@ -970,6 +970,10 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
         ),
         CheckConstraint("idle_expires_at > created_at", name="idle_expiry_after_creation"),
         CheckConstraint("absolute_expires_at > created_at", name="absolute_expiry_after_creation"),
+        CheckConstraint(
+            "absolute_expires_at <= created_at + INTERVAL '8 hours'",
+            name="absolute_expiry_within_policy",
+        ),
         CheckConstraint("idle_expires_at <= absolute_expires_at", name="idle_not_after_absolute"),
         CheckConstraint(
             "expires_at = LEAST(idle_expires_at, absolute_expires_at)",
