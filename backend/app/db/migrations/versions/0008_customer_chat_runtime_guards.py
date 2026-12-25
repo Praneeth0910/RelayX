@@ -27,13 +27,84 @@ def _transfer_to_maintenance(functions: tuple[tuple[str, str], ...]) -> None:
 def upgrade() -> None:
     # 0007 has already shipped. Correct names forward so PostgreSQL and the
     # SQLAlchemy naming convention describe the same metadata constraints.
+    # 0007 used an unwrapped explicit name with the metadata naming
+    # convention, so Alembic may have materialized the double-prefixed names.
+    # Accept either historical spelling, but converge on Base.metadata names.
     op.execute(
-        "ALTER TABLE public.messages RENAME CONSTRAINT "
-        "ck_messages_display_state_valid TO ck_messages_message_display_state_valid"
-    )
-    op.execute(
-        "ALTER TABLE public.messages RENAME CONSTRAINT "
-        "ck_messages_display_timestamps_valid TO ck_messages_message_display_timestamps_valid"
+        """
+        DO $relayx$
+        DECLARE
+            source_name text;
+            target_name text;
+        BEGIN
+            FOREACH source_name IN ARRAY ARRAY[
+                'ck_messages_ck_messages_display_state_valid',
+                'ck_messages_display_state_valid'
+            ] LOOP
+                target_name := 'ck_messages_message_display_state_valid';
+                IF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.messages'::regclass
+                      AND conname = target_name
+                ) THEN
+                    EXIT;
+                ELSIF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.messages'::regclass
+                      AND conname = source_name
+                ) THEN
+                    EXECUTE format(
+                        'ALTER TABLE public.messages RENAME CONSTRAINT %I TO %I',
+                        source_name,
+                        target_name
+                    );
+                    EXIT;
+                END IF;
+            END LOOP;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_constraint
+                WHERE conrelid = 'public.messages'::regclass
+                  AND conname = 'ck_messages_message_display_state_valid'
+            ) THEN
+                RAISE EXCEPTION 'message display-state check constraint not found';
+            END IF;
+
+            FOREACH source_name IN ARRAY ARRAY[
+                'ck_messages_ck_messages_display_timestamps_valid',
+                'ck_messages_display_timestamps_valid'
+            ] LOOP
+                target_name := 'ck_messages_message_display_timestamps_valid';
+                IF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.messages'::regclass
+                      AND conname = target_name
+                ) THEN
+                    EXIT;
+                ELSIF EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint
+                    WHERE conrelid = 'public.messages'::regclass
+                      AND conname = source_name
+                ) THEN
+                    EXECUTE format(
+                        'ALTER TABLE public.messages RENAME CONSTRAINT %I TO %I',
+                        source_name,
+                        target_name
+                    );
+                    EXIT;
+                END IF;
+            END LOOP;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_constraint
+                WHERE conrelid = 'public.messages'::regclass
+                  AND conname = 'ck_messages_message_display_timestamps_valid'
+            ) THEN
+                RAISE EXCEPTION 'message display-timestamps check constraint not found';
+            END IF;
+        END
+        $relayx$;
+        """
     )
 
     # The trigger now protects the *first* timestamp assignment, not just
