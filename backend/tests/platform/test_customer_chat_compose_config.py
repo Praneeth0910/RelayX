@@ -1,7 +1,6 @@
 """Compose configuration tests for least-privilege customer runtime env wiring."""
 
 import re
-
 from pathlib import Path
 
 
