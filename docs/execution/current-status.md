@@ -1,14 +1,85 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 16:08 UTC
+**Last refreshed:** 2026-12-25 16:55 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7
+**Current main:** a98c952b76993340a4717ebfb87d02b54be2b25d
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
 **Branch protection:** BLOCKED — live GitHub branch metadata reports protected=false.
 
-> This is the active status ledger. Historical execution checkpoints follow below and are retained only for traceability. Refresh live refs and exact-head workflows before every new assignment or release statement.
+> The live status and acceptance disposition immediately below are authoritative. Sections explicitly labelled historical are retained for traceability and must not be treated as current. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
-## Current accepted baseline
+## Live status — post-PR #121 refresh (2026-12-25 16:55 UTC)
+
+### Accepted main and latest merges
+
+- **Current main:** `a98c952b76993340a4717ebfb87d02b54be2b25d` (PR #121 merge commit).
+- PR #119 ORCHER status refresh merged at `952731dfbc249ced38d12aff4e479dad98125b07`.
+- PR #120 PIXEL test-only Playwright correction merged at `59cf57eafb018c927830ff512c0397dbd7536717`.
+- PR #121 SENTINEL M1.1 local/dev customer-runtime key composition merged at `a98c952b76993340a4717ebfb87d02b54be2b25d`.
+- PR #116 was closed unmerged; its test correction was superseded by PR #120.
+- No open PRs were returned by the live open-PR search at this refresh.
+
+### Exact-head validation
+
+**PR #119 — ORCHER status refresh**, tested head `bf1270035b1a01799104b34b920de7dc330421e6`:
+- P0 offline Ubuntu/Windows: PASS — run 51812293729.
+- P1 PostgreSQL/backend: PASS — run 51812293591.
+- P2 TMS/unit/contract: PASS — run 51812293604.
+- Aggregate `required-pr-gate`: PASS — run 51812293706.
+- Documentation-only change to `current-status.md` and `engineering-log.md`.
+
+**PR #120 — PIXEL preview Playwright correction**, tested head `25a73e87024f2e23ab37f149ee2702673aa2f81d`:
+- Frontend validation, including desktop/tablet/mobile Playwright: PASS — run 51814132252.
+- Aggregate `required-pr-gate`: PASS — run 51814132238.
+- Test-only change scopes the `Synthetic preview` assertion to `.workspace-intro__foot` and checks the disconnected-feed disclosure.
+
+**PR #121 — SENTINEL M1.1 local/dev composition**, tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`:
+- P0 offline Ubuntu/Windows: PASS — run 51816966565.
+- P1 PostgreSQL/backend: PASS — run 51816966550.
+- P2 TMS/unit/contract: PASS — run 51816966548.
+- Platform/workflow/Compose: PASS — run 51816966614.
+- Separate frontend validation: PASS — run 51816966551.
+- Aggregate `required-pr-gate`: PASS — run 51816966614.
+- Post-merge frontend validation on current main: PASS — run 51817531032.
+- These checks establish the tested local/dev implementation and path-selected CI suites; they do not establish production readiness or authorize external effects.
+
+### M1.1 disposition — merged, acceptance held for one post-merge defect
+
+PR #121 adds explicit API-only Compose environment mappings for the customer acceptance flag, exact Origin allow-list, six purpose keys and operator idempotency HMAC; preserves separate API runtime and migration DB credentials; documents blank local-only key placeholders; and adds provider-loader, Compose, lifespan and key-validation tests. The local env profile is version 1 only. Customer acceptance remains default-off and fail-closed. No schema migration or key-rotation implementation was added.
+
+**ORCHER post-merge finding:** the loader consumes HMAC/CSRF environment values as UTF-8 bytes but consumes AES-GCM values after decoding canonical unpadded base64url. If the same 43-character `secrets.token_urlsafe(32)` string is copied into an HMAC variable and an AES-GCM variable, current pairwise comparison checks the 43-byte UTF-8 value against the 32 decoded bytes and may not detect the shared configured secret. Existing duplicate tests cover decoded/plain material but not exact reuse of the same encoded token string.
+
+- SENTINEL was assigned the bounded correction and two directional regression cases on issue #30, comment [8072100527](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072100527), against exact base `a98c952b76993340a4717ebfb87d02b54be2b25d`.
+- Required outcome: both HMAC→AES and AES→HMAC exact encoded-string reuse fail closed, while preserving decoded-key comparisons, no secret disclosure, default-off startup, tenant-bound AAD, version-1-only behavior and Compose credential separation.
+- FORGE's post-merge technical review [#8071640860](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071640860) recommended acceptance of the bounded code/test increment subject to ORCHER design review and MIP bookkeeping. It also requested correcting stale pre-merge statements in `sentinel-m1-readiness.md`.
+- ORCHER reviewed that design after merge and records the sequencing deviation (implementation was staged before the required design review). The design intent aligns with OD-01..OD-05, but **M1.1 is not formally accepted until the key-reuse correction and regression tests are merged and revalidated, and SENTINEL corrects its readiness document**.
+- The correction is SENTINEL-owned; ORCHER will not edit its runtime or security-test paths.
+
+### Current milestone disposition
+
+- **M0:** documentation reconciliation done; OD-12 remains blocked because live GitHub branch metadata reports `main.protected=false`.
+- **M1.1:** PR #121 merged; local/dev composition implemented and exact-head CI green; **formal acceptance held** for the cross-representation key-reuse defect and readiness-document correction.
+- **M1.2 FORGE:** documentation contract complete through PRs #114 and #118. No M3 implementation authorization follows from those docs.
+- **M2:** not accepted and no runner implementation started. SENTINEL has requested a bounded M2 assignment and owner decisions on first lane, scheduling, tenant binding, deployment boundary, DB roles, telemetry and maintenance lane (issue #30, comment 8071639112). FORGE has been asked to refresh its worker invocation contract against this main.
+- **M3:** not started / blocked on M1 and M2 acceptance, ADDR-01 persisted-path evidence, STOP-01..10 coverage and independent QA-REDTEAM review.
+- **M4:** not run; only the previously scoped synthetic sandbox experiment may proceed after prerequisites.
+- **M5:** not run; remains gated on PII/DLP, provider/retention decisions and independent review.
+- **M6:** partial only. PR #120 repairs a preview E2E regression; it does not resolve live operator token verification, canonical takeover/release idempotency keys, explicit ownership confirmation, queue-list/KPI APIs or live-session browser acceptance.
+- **M7–M10:** not started.
+
+### Current agent workstreams
+
+- **ORCHER:** refreshed this ledger and engineering log; reviewing M1.1 acceptance only after the bounded SENTINEL correction.
+- **FORGE:** M1.2 contract and post-PR115 audit documentation merged. Latest handoff requests a refreshed M2 worker invocation contract against `a98c952b76993340a4717ebfb87d02b54be2b25d`; M3 coding remains gated.
+- **SENTINEL:** PR #121 merged. Follow-up key-reuse regression fix and readiness-document correction requested on issue #30. SENTINEL separately requested owner decisions before M2 runner work; no M2 branch/implementation is claimed.
+- **PIXEL:** PR #120 merged with frontend and aggregate checks green. The separate M6 integration/auth/ownership gaps remain.
+- Independent QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW and ML-EVAL roles are not yet evidenced as assigned.
+
+### Safety boundary
+
+No real customer traffic/messages, production credentials, external LLM/provider invocation, live TMS writes, recurring worker schedule, production deployment or customer-chat activation was performed or authorized by PRs #119–#121 or this refresh. Keep acceptance default-off and TMS writes disabled/dry-run.
+
+## Historical accepted baseline at the 2026-12-25 16:08 UTC refresh (superseded by live status above)
 
 - Phase 5 PR #106 merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; tested head e411ec124c8c7cbb5c20541e66373f9e59b63498.
 - PR #105 monitor hardening merged at ea758c316df56672850789fd9c98054be3205982.
@@ -24,7 +95,7 @@
 - PR #118 FORGE post-PR115 M1.2 audit addendum merged at 733ee9dc38085e102c6d4cebaaa3c4e540b68bd7; it changed only docs/execution/forge-m1-runtime-contract.md.
 - The only open PR at this refresh is PIXEL PR #116, a one-file E2E test correction.
 
-## Exact-head validation and current CI state
+## Historical exact-head validation at the 2026-12-25 16:08 UTC refresh (superseded by live status above)
 
 ### PR #112 — owner decision/MIP reconciliation (documentation-only)
 
@@ -79,7 +150,7 @@ Tested head 35a4fe80c71e8533bd9c605a8d77a64963b5aa9d:
 
 Current main frontend validation run [51812033010](https://github.com/Praneeth0910/RelayX/actions/runs/51812033010) was PENDING at this status refresh. It is not a green current-main frontend gate.
 
-## M1 runtime status — PARTIAL, not accepted
+## Historical M1 runtime status before PR #121 (superseded by live status above)
 
 ### What PR #115 added
 
@@ -109,7 +180,7 @@ The current OperatorSessionProvider marks isConnected true immediately when any 
 
 The dashboard live path reads a tenant brand list/count only; authoritative KPI summary endpoints are not present. The queue page supports conversation lookup by ID, not a queue-list endpoint. No queue/KPI routes may be inferred or fabricated.
 
-## M1/M2/M3/M6 milestone disposition
+## Historical M1/M2/M3/M6 milestone disposition before PR #121
 
 - **M0:** documentation reconciliation completed through PR #110; OD-12 branch protection is still BLOCKED.
 - **M1:** PARTIAL. Owner choices OD-01..OD-05 are accepted; PR #115 added a first local env-backed provider loader, but Compose mapping, six-key distinctness, dedicated tests and stable accepted runtime composition remain incomplete.
@@ -121,7 +192,7 @@ The dashboard live path reads a tenant brand list/count only; authoritative KPI 
 - **M6:** PARTIAL wiring merged in PR #115, but frontend Playwright and aggregate checks are red. Customer UI remains mock by default; operator live access is manual external-token handoff and is not a full identity-provider flow.
 - **M7–M10:** NOT STARTED.
 
-## Agent handoff / current state
+## Historical agent handoff at the 2026-12-25 16:08 UTC refresh
 
 - **ORCHER:** refreshed this ledger and reissued bounded M1.1 / M6 corrective assignments against current main.
 - **FORGE:** M1.2 contract merged in PR #114; M3 coding remains on hold until M1/M2 technical exit criteria and a fresh assignment.
