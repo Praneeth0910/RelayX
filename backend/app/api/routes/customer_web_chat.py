@@ -172,7 +172,7 @@ def _session_response(
         absolute_expires_at=context.absolute_expires_at,
         csrf_token=provider.current_csrf_token(context),
         csrf_expires_at=context.csrf_expires_at,
-        request_id=_request_id(request),
+        request_id=result.request_id,
     )
 
 
