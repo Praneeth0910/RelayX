@@ -291,6 +291,39 @@ def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reas
         assert _dispatcher.calls == []
 
 
+@pytest.mark.parametrize(
+    "reason_code",
+    [
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    ],
+)
+def test_five_reason_codes_take_their_deterministic_clarification_path(monkeypatch, reason_code):
+    client, _app, dispatcher, _readers, interpreter_calls = _build_client(
+        monkeypatch,
+        reason_code=reason_code,
+    )
+    with client:
+        created = client.post(
+            "/api/eval/conversations",
+            json={"awb": "AWB-EVAL-001", "tms_api_key": "reason-path-test-key"},
+        )
+        assert created.status_code == 200, created.text
+        initial_prompt = created.json()["messages"][0]["text"]
+
+        response = client.post(
+            f"/api/eval/conversations/{created.json()['conversation_id']}/messages",
+            json={"text": "I am not sure what happened."},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["messages"][0]["text"] == initial_prompt
+        assert dispatcher.calls == []
+        assert interpreter_calls == []
+
+
 def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
     client, _app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, reason_code="ADDRESS_ISSUE")
     with client:
