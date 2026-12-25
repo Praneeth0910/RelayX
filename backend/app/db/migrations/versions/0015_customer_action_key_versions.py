@@ -41,12 +41,12 @@ def upgrade() -> None:
     )
 
     op.create_check_constraint(
-        "ck_actions_idempotency_key_version_positive",
+        "idempotency_key_version_positive",
         "actions",
         "idempotency_key_version IS NULL OR idempotency_key_version > 0",
     )
     op.create_check_constraint(
-        "ck_actions_payload_key_version_positive",
+        "payload_key_version_positive",
         "actions",
         "payload_key_version IS NULL OR payload_key_version > 0",
     )
