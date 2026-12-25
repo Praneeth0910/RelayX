@@ -184,6 +184,7 @@ class OperatorConversationDetailShipmentRead(BaseModel):
     masked_awb: str | None
     awb_display_state: Literal["UNAVAILABLE"]
     tms_status: str | None
+    tms_status_state: Literal["LAST_RECORDED_SNAPSHOT", "UNAVAILABLE"]
     tms_status_as_of: datetime | None
     payment_mode: Literal["COD", "PREPAID"] | None
 
