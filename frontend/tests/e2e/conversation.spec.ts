@@ -8,7 +8,7 @@ test("conversation detail is persistently marked as disconnected synthetic data"
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Conversation workspace" })).toBeVisible();
   await expect(page.getByText("CASE-•••-1042")).toBeVisible();
-  await expect(page.getByText("•••• ••4821")).toBeVisible();
+  await expect(page.getByText("•••• ••4821", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("OPS-••07")).toBeVisible();
 });
 
