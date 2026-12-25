@@ -329,7 +329,8 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - No current entrypoint describes Phase 5 as unmerged or Phase 3B as the current phase.
 - All historical snapshots are clearly labelled historical.
-- PR #105 is recorded as merged; main branch-protection state is separately verified by the owner.
+- PRs #105–#108 and current main are accurately recorded.
+- Main branch protection is configured by the owner and verified to require PR review, the aggregate required gate and restricted direct/force pushes.
 - Every active agent can identify the same baseline, next milestone and source-of-truth document.
 
 ---
@@ -1032,7 +1033,7 @@ All metrics must be recorded with exact SHA, environment, dataset/model/config v
 | Frontend uses mock data | High | PIXEL + FORGE | API contracts then real service integration; no silent fallback. |
 | Workers are one-shot functions only | High | SENTINEL + FORGE | Bounded deployable worker lanes, scheduler/heartbeat/recovery and least-privilege identities. |
 | Operator login/issuer integration incomplete | High | Owner + SENTINEL + PIXEL | Reconcile owner pilot decision, configure trusted issuer/token handoff and enforce permissions; do not invent OIDC/BFF if not authorized. |
-| Branch protection unverified | High | Owner | Verify and configure PR review, aggregate required status, direct-push restrictions. |
+| Branch protection disabled (`main.protected=false`) | Critical | Owner | Configure required PR review, aggregate required-pr-gate, stale-approval handling and direct/force-push restrictions; verify on GitHub Settings. |
 | Stale plan/status/docs | High | ORCHER | M0 reconciliation and source-of-truth pointers. |
 | Unreviewed deployment/restore behavior | High | SENTINEL + SRE-REVIEW | Staging deploy, restore drill, rollback and incident runbooks. |
 | Misleading Contacted/Resolved/Rescued metrics | High | FORGE + PIXEL + ORCHER | Server-backed definitions and evidence; unknown is Not yet known. |
