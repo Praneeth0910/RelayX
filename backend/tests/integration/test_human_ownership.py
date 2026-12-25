@@ -1773,3 +1773,100 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
                 )
             )
             session.flush()
+
+
+
+@pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME"])
+def test_terminal_message_cannot_receive_first_available_at(
+    postgres_engine: Engine,
+    terminal_state: str,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    now = datetime.now(UTC)
+
+    with pytest.raises(IntegrityError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                message = Message(
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    direction="OUTBOUND",
+                    channel="RELAYX_WEB_CHAT",
+                    body_redacted="A redacted synthetic prompt.",
+                    pii_scrubbed=True,
+                    display_state=terminal_state,
+                )
+                session.add(message)
+                session.flush()
+                message.available_at = now
+                session.flush()
+
+
+def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    available_at = datetime.now(UTC)
+    displayed_at = available_at + timedelta(seconds=3)
+    message_id = uuid4()
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            message = Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A redacted synthetic prompt.",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+            session.add(message)
+            session.flush()
+
+            message.display_state = "AVAILABLE"
+            message.available_at = available_at
+            session.flush()
+
+            # A timestamp without the corresponding state transition is not
+            # an ACK, even when the current state is AVAILABLE.
+            with pytest.raises(IntegrityError):
+                message.displayed_at = displayed_at
+                session.flush()
+            session.rollback()
+
+    # Re-create the message so the expected transition is exercised in a
+    # clean transaction after the deliberately rejected mutation.
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            message = Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A redacted synthetic prompt.",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+            session.add(message)
+            session.flush()
+            message.display_state = "AVAILABLE"
+            message.available_at = available_at
+            session.flush()
+            message.display_state = "DISPLAYED"
+            message.displayed_at = displayed_at
+            session.flush()
+
+    with pytest.raises(IntegrityError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                message = session.get(Message, message_id)
+                assert message is not None
+                message.displayed_at = displayed_at + timedelta(seconds=1)
+                session.flush()
