@@ -2,7 +2,18 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `71182de75ac46b101c527de78a16d22afa691514` (PR #87 merge commit; refreshes canonical coordination/status after PR #86).
+**Current main:** `41f3446652e0cd2fc34679aee08a36392bedbd12` (PR #91 merge commit; PR #92 Phase 4 integration-readiness report is also merged).
+
+
+
+## Latest checkpoint — 2026-12-25, PR #91 and PR #92 merged
+
+- **Accepted main:** 41f3446652e0cd2fc34679aee08a36392bedbd12. PR #92 merged first at dc2d348cc082b8095fe2984569dee1eaf566e022; PR #91 then merged at 41f3446652e0cd2fc34679aee08a36392bedbd12. No open PRs were visible at this checkpoint.
+- **PIXEL M2 is delivered and browser-validated:** PR #89 merged the synthetic-only operator conversation workspace; PR #90 corrected the duplicated AWB locator; PR #91 corrected the remaining strict selectors and narrow-screen topbar layout. Exact tested head: 200333a64fff962078de9e17d6e340e6cedc86a0. Frontend Validation #51741649354 passed dependency audit, lint, typecheck, unit/component tests, production build and desktop/tablet/mobile Playwright. Stable aggregate RelayX gate #51741649327 also passed. M2 remains disconnected and synthetic; this does not authorize live API/session integration or Phase 6 completion.
+- **Phase 4 readiness report:** documentation-only PR #92 merged at dc2d348cc082b8095fe2984569dee1eaf566e022. It records the cross-contract dependency matrix and owner decision register. It does not accept any of the four contracts.
+- **Specialist revision branches compared with current main:** IDENTITY 2 ahead / 46 behind (six paths, including five already-merged role prompts); MESSAGING 1 ahead / 45 behind (one contract path); RECEIPTS 3 ahead / 16 behind (seven added synthetic edge fixtures, README and contract); INSIGHTS 1 ahead / 45 behind (one contract path). These remain unmerged proposal revisions.
+- **Review responses:** no agent-authored dispositions were visible in canonical PR discussions #72–#75 or in FORGE #27 / SENTINEL #30 / PHASE4-COORD #80 at this checkpoint. Branch commits are not substitutes for source-backed review acknowledgement.
+- **Remaining boundary:** all four contract proposals remain PROPOSED. No customer grant/BFF/session, message-delivery worker, provider callback/ledger, schema migration, timeline/metrics runtime or external side effect is authorized by these documentation and frontend merges.
 
 ## At a glance — accepted-main checkpoint
 
@@ -24,13 +35,14 @@
 | SENTINEL — conversation graph RLS read-isolation matrix | ACCEPTED / MERGED | PR #69 merged at current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`, tested head `7185127b03dff674ae599f4e854186bc80000254`. Exact PR Phase 1/PostgreSQL #51730891932 passed (414 passed, 1 warning; all 3 new RLS tests passed), Phase 2 #51730891893 passed (336 passed, 10 PostgreSQL-only skips, 1 warning), and stable required gate #51730891911 passed. Test-only; no migration or RLS policy change. |
 | SENTINEL — P7 deployment/observability boundaries | DOCUMENTATION ACCEPTED / MERGED; IMPLEMENTATION NOT STARTED | PR #63 merged at `ca23580a8255a4241c248e6b6fe4cafe5cffd9aa`. Design only; no scheduler, worker, Compose service or provider activation. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge npm ci, audit, lint, typecheck, 9 unit tests, production build and 18 Playwright tests passed. Disconnected foundation only. |
+| PIXEL M2 — synthetic operator conversation workspace | ACCEPTED / MERGED; BROWSER QA GREEN | PR #89 implementation, PR #90 and #91 Playwright corrections; exact-head Frontend Validation #51741649354 and stable aggregate gate #51741649327 passed. Synthetic/disconnected only; no live API/session integration. |
 | IDENTITY — customer access/session contract | MERGED — PROPOSED | PR #72; customer-grant and operator BFF/session design only. Owner decisions and cross-review pending; no grant/session implementation. |
 | MESSAGING — message delivery/idempotency/consent contract | MERGED — PROPOSED | PR #73; message idempotency, outbox, consent and delivery lifecycle proposal only. Persistence/API/worker behavior not implemented. |
 | RECEIPTS — provider receipt contract | MERGED — PROPOSED | PR #74; provider receipt proposal plus eight synthetic offline fixtures. No callback endpoint, delivery ledger or live webhook. |
 | INSIGHTS — timeline/metrics contract | MERGED — PROPOSED | PR #75; timeline source and metric denominator proposal only. Timeline and metric endpoints are not implemented. |
-| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core/operator APIs and PRs #68–#69 accepted. Contract proposals #72–#75 merged but remain PROPOSED pending review/owner decisions. No customer grants/session, message delivery, provider receipt, timeline or metrics implementation is accepted. |
+| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core/operator APIs and PRs #68–#69 accepted. Integration-readiness report PR #92 is merged (documentation only). Contract proposals #72–#75 remain PROPOSED pending specialist review and owner decisions; no customer grants/session, message delivery, provider receipt, timeline or metrics runtime is accepted. |
 | Phase 5 — end-to-end orchestration | NOT STARTED | Requires accepted conversation reads, consent/message/provider boundaries and end-to-end evidence. |
-| Phase 6 — operations console | NOT COMPLETE | PIXEL M1 is a disconnected foundation. M2 synthetic-only operator conversation workspace is newly authorized; it is not live integration or Phase 6 acceptance. |
+| Phase 6 — operations console | INCOMPLETE | PIXEL M1 and synthetic-only M2 workspace are merged; M2's exact-head frontend validation and desktop/tablet/mobile Playwright passed. Live API/session integration, broader console scope and Phase 6 acceptance remain outstanding. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
 | Phase 8 — deployment and competition readiness | INCOMPLETE | PR #63 is design-only. No deployed worker/scheduler/observability stack or polling activation exists. |
 | Live TMS experiments A/B/C | DEFERRED / UNVERIFIED | No live TMS operation was authorized or performed. |
@@ -42,15 +54,15 @@
 - Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique tests.
 - Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by the contract merges.
 - No scheduler/worker/Compose service has been deployed or activated.
-- PRs #72–#75 are merged as **PROPOSED** contracts. [PR #86](https://github.com/Praneeth0910/RelayX/pull/86) and canonical refresh [PR #87](https://github.com/Praneeth0910/RelayX/pull/87) are both merged. PR #86 exact-head P0/P1/P2/stable aggregate passed; PR #87 exact-head P0/P2 passed at the last recorded check, with its P1/aggregate status recorded in the merged PR timeline. No open PRs were listed at this checkpoint. PIXEL M2 has no implementation commit yet.
+- PRs #72–#75 are merged as **PROPOSED** contracts. Canonical docs PRs #86–#88, PIXEL M2 PRs #89–#91 and Phase 4 readiness report PR #92 are merged. PR #91 exact-head Frontend Validation #51741649354 and stable aggregate RelayX #51741649327 both passed, including desktop/tablet/mobile Playwright. PR #92's exact-head Phase 0/1/2 and aggregate suites all passed. No open PRs were visible at this checkpoint.
 
 ## Active coordination and dependency gates
 
-**Accepted main:** `71182de75ac46b101c527de78a16d22afa691514`. PR #72 (IDENTITY), #73 (MESSAGING), #74 (RECEIPTS) and #75 (INSIGHTS) are merged as **PROPOSED contracts**, not implementation approvals. PR #86 reconciled the roster; PR #87 refreshed the canonical checkpoint.
+**Accepted main:** `41f3446652e0cd2fc34679aee08a36392bedbd12`. PR #72 (IDENTITY), #73 (MESSAGING), #74 (RECEIPTS) and #75 (INSIGHTS) remain merged **PROPOSED contracts**, not implementation approvals. PR #86–#88 refreshed canonical coordination records; PR #92 added the integrated Phase 4 readiness matrix; PR #89–#91 delivered and validated the synthetic PIXEL M2 workspace.
 
 - **FORGE #27:** PR #68 operator conversation detail GET is completed and accepted. FORGE is available for source-backed, read-only API/service review of the new contract set; no additional route, messaging or worker implementation has been authorized in this update.
 - **SENTINEL #30:** PR #69 eight-table PostgreSQL RLS isolation matrix is completed and accepted. SENTINEL is available for schema, migration, RLS, auth/session and platform-feasibility reviews; no new migration or platform implementation is inferred.
-- **PIXEL #28:** M1 is accepted through PR #53. M2 remains authorized but **implementation has not started**. The branch `agent/pixel-28-operator-conversation-workspace` was synchronized to current main `71182de75ac46b101c527de78a16d22afa691514` by a guarded non-force fast-forward because it had zero unique commits (previous head `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 38 commits behind). Its current compare is 0 ahead / 0 behind. This removes the stale-base blocker; the first M2 implementation SHA and PIXEL-authored acknowledgement remain pending. The lockfile v3 is already present; use Node 22.16.0 + npm 11.21.3. Begin M2 directly in `frontend/**`.
+- **PIXEL #28:** M1 and synthetic-only M2 are merged. M2 implementation PR #89 and test/layout corrections PRs #90/#91 are merged; exact-head Frontend Validation #51741649354 and aggregate gate #51741649327 passed, including Chromium desktop/tablet/mobile Playwright. The M2 workspace remains disconnected from live RelayX data and APIs; no auth/session or takeover/release controls are enabled.
 - **IDENTITY:** PR #72 customer access/session proposal remains PROPOSED. Follow-up review and owner decision packet: [PR #72](https://github.com/Praneeth0910/RelayX/pull/72) (comments on the merged proposal).
 - **MESSAGING:** PR #73 message idempotency/consent proposal remains PROPOSED. Contract cross-review: [PR #73](https://github.com/Praneeth0910/RelayX/pull/73) (comments on the merged proposal).
 - **RECEIPTS:** PR #74 provider receipt proposal and eight offline synthetic fixtures remain PROPOSED. Evidence/fixture review: [PR #74](https://github.com/Praneeth0910/RelayX/pull/74) (comments on the merged proposal).
@@ -64,7 +76,7 @@ No live TMS writes, shipment changes, customer messages, webhook registrations, 
 
 ## Phase 4 current implementation and review sequence
 
-1. **PIXEL M2 proceeds independently now:** its existing branch has been synchronized to current `main` `71182de75ac46b101c527de78a16d22afa691514`; begin implementation of the disconnected synthetic-only conversation detail workspace. Keep the persistent disclosure `DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX`; separate Conversation and Action status; mask identifiers; provide accessible loading/empty/error/pending/pagination and responsive keyboard states. No API calls, auth/session, real data or takeover/release controls.
+1. **PIXEL M2 synthetic workspace is complete and browser-validated:** PR #89–#91 are merged; exact-head frontend and stable aggregate validation passed. Preserve the persistent disclosure `DEMO / SYNTHETIC DATA — NOT CONNECTED TO LIVE RELAYX`. Do not add live API calls, auth/session, real data or takeover/release controls until the separate contracts and implementation scope are accepted.
 2. **IDENTITY review:** validate the customer-grant and operator-session proposal; prepare the owner decision packet. Do not select an IdP/BFF topology or grant TTL on the owner's behalf.
 3. **MESSAGING + RECEIPTS review:** reconcile idempotency, atomic Message+Outbox, consent withdrawal/suppression, provider event authentication/deduplication and delivery-state ordering against actual schema and provider evidence. SENTINEL reviews persistence; FORGE reviews API/service semantics.
 4. **INSIGHTS review:** validate timeline source fields and metric cohorts/denominators against actual models and current evidence. Treat unavailable capabilities as unavailable, never as zero or fabricated values.

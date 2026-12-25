@@ -74,10 +74,10 @@ When in doubt, stop, report the precise blocker in the workstream issue, and wai
 
 ## Current authorized parallel workstreams (2026-12-25)
 
-Current accepted main: `71182de75ac46b101c527de78a16d22afa691514` (PR #87 merge after PR #86).
+Current accepted main: `41f3446652e0cd2fc34679aee08a36392bedbd12` (PR #91 merge; PR #92 is also merged).
 
 - **FORGE:** PR #68 is complete. Conduct read-only API/service reviews in merged PR threads #72–#75; do not infer new route, messaging or worker implementation.
-- **PIXEL:** M1 PR #53 is accepted. M2 synthetic-only operator detail workspace is authorized in `frontend/**`. The branch `agent/pixel-28-operator-conversation-workspace` is now synchronized to current main `71182de75ac46b101c527de78a16d22afa691514` (guarded non-force fast-forward; 0 ahead / 0 behind). Begin implementation; `frontend/package-lock.json` already exists on main. Use Node 22.16.0 + npm 11.21.3.
+- **PIXEL:** M1 PR #53 and synthetic-only M2 PR #89 are accepted. PR #91 supplies the final browser-selector/mobile-layout correction; its exact-head Frontend Validation and stable required gate passed, including desktop/tablet/mobile Playwright. The accepted M2 implementation is on main. Do not merge the divergent reduced-mock follow-up from `agent/pixel-28-operator-conversation-workspace` (2 ahead / 15 behind) over the richer PR #89 workspace. No live API/auth/session/customer data or operational controls are part of M2.
 - **SENTINEL:** PR #69 RLS matrix and PR #40 operator verifier are accepted. Conduct read-only schema/platform/security reviews in merged PR threads #72–#75; no new migrations or platform code until separately authorized.
 - **IDENTITY:** PR #72 contract is merged but PROPOSED; resolve routed reviews and prepare the owner decision packet in the PR #72 discussion.
 - **MESSAGING:** PR #73 contract is merged but PROPOSED; resolve idempotency/consent/outbox reviews in the PR #73 discussion.

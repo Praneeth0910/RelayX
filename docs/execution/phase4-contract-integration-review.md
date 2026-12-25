@@ -185,3 +185,27 @@ This is an implementation recommendation for planning only, **not new runtime au
 
 ---
 This report records verified repository state and unresolved dependencies as of the review date. It does not replace the source contracts, specialist review obligations or owner decision process.
+
+
+## 10. Post-merge checkpoint — 2026-12-25
+
+This addendum supersedes the delivery/branch/QA status snapshots in sections 2 and 8 above; the implementation and contract findings remain tied to the stated repository baseline (70b91ce5c5c321a0a5d613d24a89bda2098eaef6).
+
+### Confirmed merges and frontend validation
+- Phase 4 readiness report PR #92 merged at dc2d348cc082b8095fe2984569dee1eaf566e022. Exact-head Phase 0 #51741465493, Phase 1 #51741465810, Phase 2 #51741465625 and stable aggregate #51741465544 all succeeded.
+- PIXEL M2 browser correction PR #91 merged at 41f3446652e0cd2fc34679aee08a36392bedbd12. Exact tested head 200333a64fff962078de9e17d6e340e6cedc86a0 passed Frontend Validation #51741649354 and stable aggregate RelayX gate #51741649327. The frontend run passed dependency audit, lint, typecheck, unit/component tests, production build, and Chromium desktop/tablet/mobile browser journeys.
+- The earlier 32-passed/1-failed run #51740823286 (390px horizontal overflow) is superseded by the successful exact-head PR #91 run. PR #89–#91 deliver a synthetic, disconnected M2 workspace only; live API/session and Phase 6 acceptance remain separate.
+
+### Specialist branch drift at current main
+Compared to main 41f3446652e0cd2fc34679aee08a36392bedbd12:
+- IDENTITY: 2 ahead / 46 behind; contract plus five already-merged .cursor/agents prompt files remain in the branch diff.
+- MESSAGING: 1 ahead / 45 behind; intended single contract file.
+- RECEIPTS: 3 ahead / 16 behind; seven synthetic edge fixtures plus README and contract.
+- INSIGHTS: 1 ahead / 45 behind; intended single contract file.
+
+These are unmerged specialist revisions. The RECEIPTS additions are useful fixture work but have not yet been independently reviewed or accepted. Branch changes do not constitute a posted agent-authored disposition.
+
+### Outstanding review and authorization state
+- No agent-authored acknowledgement or source-backed disposition was visible in canonical PR #72–#75 or reviewer issues #27/#30 and coordination issue #80 at this checkpoint.
+- The four specialist contracts remain **PROPOSED**. Owner decisions and independent review remain prerequisites before runtime implementation.
+- No customer grant/BFF/session, auth changes, schema migration, message-delivery worker, provider callback/ledger, timeline/metrics runtime or external provider effect is authorized by PR #91 or #92.
