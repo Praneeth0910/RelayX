@@ -1,10 +1,11 @@
 """Gated evaluation API for the approved RelayX pilot-pack contract.
 
-The routes are disabled unless ENABLE_EVAL_ENDPOINTS is true. TMS credentials
-are accepted only as ephemeral SecretStr values, retained in a bounded,
-process-local evaluation session, and never placed in logs, prompts, database
-rows, or response objects. Tenant/brand lookup and durable action dispatch are
-trusted application adapters; missing adapters fail closed.
+The routes are disabled unless ENABLE_EVAL_ENDPOINTS is true. The supplied TMS
+credential is used only by the request-scoped NDR reader during start, then that
+client is closed; the credential is never retained in an evaluation session or
+passed to the interpreter, Action adapter, logs, database, or response. Tenant/
+brand lookup and durable action dispatch are trusted application adapters;
+missing adapters fail closed.
 """
 
 from __future__ import annotations
@@ -220,8 +221,7 @@ class _EvaluationSession:
             "_EvaluationSession("
             f"conversation_id={self.trusted_context.conversation_id!r}, "
             f"created_at={self.created_at!r}, opted_out={self.opted_out!r}, "
-            f"action_completed={self.action_completed!r}, "
-            "tms_api_key=<redacted>)"
+            f"action_completed={self.action_completed!r})"
         )
 
 
