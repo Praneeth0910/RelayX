@@ -62,8 +62,15 @@ class MappingCustomerCsrfKeyResolver:
 
     def __init__(self, *, current_version: int, keys: Mapping[int, bytes]) -> None:
         copied = dict(keys)
-        if current_version not in copied:
-            raise ValueError("current CSRF key version is missing")
+        if (
+            not copied
+            or len(copied) > 8
+            or isinstance(current_version, bool)
+            or not isinstance(current_version, int)
+            or current_version < 1
+            or current_version != max(copied)
+        ):
+            raise ValueError("CSRF key ring must contain up to eight versions with the highest active")
         self._keys = {
             version: CustomerCsrfKeyMaterial(version, secret) for version, secret in copied.items()
         }
@@ -77,6 +84,9 @@ class MappingCustomerCsrfKeyResolver:
         if material is None:
             raise ValueError("CSRF key version is unavailable")
         return material
+
+    def key_versions(self) -> tuple[int, ...]:
+        return tuple(sorted(self._keys))
 
 
 def _utc(value: datetime) -> datetime:
