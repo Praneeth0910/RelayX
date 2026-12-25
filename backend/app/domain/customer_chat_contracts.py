@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from app.services.customer_chat import CustomerSessionContext
 
 
+CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
+
+
 @dataclass(frozen=True, slots=True)
 class CustomerGrantExchangeResult:
     """Transient grant-exchange result; the cookie bearer is never repr'd."""
