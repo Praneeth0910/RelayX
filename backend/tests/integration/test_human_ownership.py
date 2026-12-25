@@ -2916,8 +2916,6 @@ def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
         for event in timeline
     )
 
-
-
 def test_customer_grant_expired_and_revoked_tokens_cannot_resolve(
     postgres_engine: Engine,
 ) -> None:
