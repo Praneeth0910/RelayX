@@ -2011,6 +2011,8 @@ class PostgresCustomerChatPersistence:
                         proposal.confirmation_request_hash = request_hash
                         proposal.confirmation_key_expires_at = now + timedelta(hours=24)
                         proposal.confirmation_request_id = request_id
+                        if not proposal.confirmation_request_id:
+                            raise CustomerChatPersistenceError()
                         proposal.action_id = intent.action_id
                         try:
                             conversation.status = transition_conversation(
@@ -2047,7 +2049,7 @@ class PostgresCustomerChatPersistence:
                             outbox_id=intent.outbox_id,
                             status="CONFIRMED",
                             confirmed_at=now,
-                            request_id=proposal.confirmation_request_id or request_id,
+                            request_id=proposal.confirmation_request_id,
                             replayed=False,
                         )
                         db.flush()
