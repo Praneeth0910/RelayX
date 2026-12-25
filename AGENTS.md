@@ -2,7 +2,7 @@
 
 This repository is the single source of truth for the RelayX multi-agent engineering team.
 
-Before changing code, read:
+Before changing code, read the role-specific prompt under `.cursor/agents/<role>.md` (IDENTITY, MESSAGING, RECEIPTS, INSIGHTS or PHASE4-COORD when applicable), then read:
 - [Agent Coordination Agreement](docs/execution/agent-coordination.md)
 - [Master Engineering Prompt](docs/execution/agent-master-prompt.md)
 - [Current Execution Status](docs/execution/current-status.md)
@@ -16,6 +16,11 @@ Before changing code, read:
 | **FORGE** | Backend application behaviour and AI | `backend/app/api/**`, `backend/app/domain/**`, `backend/app/services/**`, `backend/app/workers/**`, `backend/app/integrations/**`, `backend/app/main.py`, `backend/app/schemas.py`; unit/contract/safety tests |
 | **PIXEL** | Customer and operations frontend | `frontend/**` |
 | **SENTINEL** | Database and platform reliability | `backend/app/db/**`, `backend/app/core/**`, `backend/app/evaluation/**`, `backend/tests/platform/**`, DB/evaluation tests, backend packaging, Docker/Compose, `infra/**`, `.github/workflows/**`, platform scripts |
+| **IDENTITY** | Customer grants and operator browser-session architecture | Versioned contract/threat model and review report only; no code/migrations until owner acceptance |
+| **MESSAGING** | Message idempotency, consent and delivery-state contract | Versioned contract, state diagrams and adversarial matrix only; no code/migrations/workers until owner acceptance |
+| **RECEIPTS** | Provider receipt and delivery-state design | Contract, source evidence and synthetic offline fixtures only; no live provider integration |
+| **INSIGHTS** | Timeline and operational metrics analysis | Read-only source mapping, metric definitions and denominator matrix only |
+| **PHASE4-COORD** | Phase 4 specialist coordination | Dependency map, review/decision register and canonical documentation coordination only; no production code or merge authority |
 
 Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. SENTINEL exclusively owns `backend/tests/platform/**` for platform authentication/security tests; FORGE retains `backend/tests/unit/**`, contract and safety tests. Shared files and ownership details are defined in the coordination agreement.
 
@@ -67,8 +72,17 @@ Preserve ADR-002: no blind retries of ambiguous writes, no exactly-once claims, 
 
 When in doubt, stop, report the precise blocker in the workstream issue, and wait for an owner decision.
 
-## Current authorized parallel workstreams (2026-12-24)
+## Current authorized parallel workstreams (2026-12-25)
 
-- **FORGE:** Phase 4 conversation-engine and backend-contract work is authorized from current `main` `e4af83d8b3343eac1023dfe004fdf24b9340a129`. Use the accepted Phase 3B dispatcher. Operator-auth route integration waits for SENTINEL's tested and accepted principal contract; customer access grants/BFF remain unapproved.
-- **PIXEL:** M1 frontend foundation remains active under `frontend/**`; no lockfile or exact-head frontend verification has been reported yet. No real API/auth or operational controls in M1.
-- **SENTINEL:** bounded provider-neutral OIDC/JWKS operator-token verifier is owner-authorized on #30. It is not login, an IdP selection, browser session/BFF or customer-grant implementation. Tests belong in `backend/tests/platform/**`.
+Current accepted main: `457f07234ebe63e95e77b6d7078786e2cb2acca9` (PR #86 merge).
+
+- **FORGE:** PR #68 is complete. Conduct read-only API/service reviews in merged PR threads #72–#75; do not infer new route, messaging or worker implementation.
+- **PIXEL:** M1 PR #53 is accepted. M2 synthetic-only operator detail workspace is authorized in `frontend/**`; merge current main into the stale branch normally (32 commits behind, zero ahead), then implement. `frontend/package-lock.json` already exists on main; use Node 22.16.0 + npm 11.21.3.
+- **SENTINEL:** PR #69 RLS matrix and PR #40 operator verifier are accepted. Conduct read-only schema/platform/security reviews in merged PR threads #72–#75; no new migrations or platform code until separately authorized.
+- **IDENTITY:** PR #72 contract is merged but PROPOSED; resolve routed reviews and prepare the owner decision packet in the PR #72 discussion.
+- **MESSAGING:** PR #73 contract is merged but PROPOSED; resolve idempotency/consent/outbox reviews in the PR #73 discussion.
+- **RECEIPTS:** PR #74 contract and eight synthetic fixtures are merged but PROPOSED; resolve evidence/fixture review in the PR #74 discussion.
+- **INSIGHTS:** PR #75 contract is merged but PROPOSED; resolve source/denominator review in the PR #75 discussion.
+- **PHASE4-COORD:** maintain the dependency graph, collect blocker/complaint reports and prepare the review/decision register in #80. No production implementation, acceptance or merge authority.
+
+No document merge alone changes an agent's implementation ownership or authorizes external side effects.

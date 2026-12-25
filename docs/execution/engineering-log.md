@@ -771,3 +771,45 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **Roadmap:** Phase 4 remains partially accepted; customer grant/session, strict message idempotency/delivery, effective consent/suppression, provider receipts, timeline and metrics remain separately gated. Phase 5 is not started; Phase 6 is incomplete; Phases 7–8 remain incomplete.
 - **PIXEL M2:** no implementation branch or acknowledgement observed by this checkpoint. A new start request must use main `9323e712cbe960bd631155e2c3c9d1bec51741d4`, keep the UI synthetic-only/disconnected, and report exact frontend CI evidence.
 - **Safety and governance:** no live TMS/provider/customer side effect occurred. Main branch protection is still absent (`main.protected=false`); configuring the ruleset requiring `RelayX / required-pr-gate` remains owner-only.
+
+
+## 2026-12-25 — Specialist contracts merged and multi-agent review cycle opened
+
+**Accepted main at checkpoint:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8` (PR #73 merge; PR #74 and #75 merges included in current main).
+
+### Merged specialist proposals — all remain PROPOSED
+- **IDENTITY / PR #72:** `docs/contracts/customer-access-v1.md` proposes customer-scoped grants and an operator browser BFF/session architecture. Unresolved owner decisions include link exchange vs bearer grant, grant TTL ceiling, production OIDC provider, session-store choice and timeout policy. No identity provider or session topology was selected.
+- **MESSAGING / PR #73:** `docs/contracts/message-delivery-consent-v1.md` proposes strict outbound message idempotency, atomic Message+Outbox handling, effective consent/suppression and delivery lifecycle. No migrations, routes or workers were added.
+- **RECEIPTS / PR #74:** `docs/contracts/provider-receipts-v1.md` plus eight synthetic offline fixtures were merged. Provider callback trust, tenant secret custody, callback correlation and delivery-state persistence remain unimplemented.
+- **INSIGHTS / PR #75:** `docs/contracts/timeline-metrics-v1.md` proposes timeline ordering/source precedence and metric denominators. Source-field availability, rescue/SLA/cost definitions and API projections remain unimplemented or owner-gated.
+
+### Follow-up ownership
+- IDENTITY review and owner-decision packet: comments on [merged PR #72](https://github.com/Praneeth0910/RelayX/pull/72).
+- MESSAGING idempotency/consent and outbox cross-review: comments on [merged PR #73](https://github.com/Praneeth0910/RelayX/pull/73).
+- RECEIPTS provider evidence and fixture coverage: comments on [merged PR #74](https://github.com/Praneeth0910/RelayX/pull/74).
+- INSIGHTS timeline/metric source and denominator review: comments on [merged PR #75](https://github.com/Praneeth0910/RelayX/pull/75).
+- PHASE4-COORD dependency graph, decision register and coordination: [issue #80](https://github.com/Praneeth0910/RelayX/issues/80).
+- FORGE #27 and SENTINEL #30 have completed their previous implementation increments and are requested to provide focused read-only API and schema/platform reviews. PIXEL #28 remains the only active implementation increment.
+
+### PIXEL M2 bottleneck and unblock
+Current `main` already contains `frontend/package-lock.json` (lockfile v3), and `frontend/package.json` declares Node 22 and npm 11.21.3; `frontend/README.md` specifies Node 22.16.0 + npm 11.21.3. Therefore, a missing lockfile is not the current blocker. The existing branch `agent/pixel-28-operator-conversation-workspace` remains at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 18 commits behind current main and zero commits ahead. PIXEL was instructed to merge current main normally and start the already-authorized synthetic-only UI increment. First implementation SHA and exact frontend CI evidence are pending; no blocker has yet been evidenced by an agent report.
+
+### Safety and status
+- Contract merges do not authorize production code. Customer grants/BFF, message routes/workers, provider callbacks, timeline/metrics endpoints and all external effects remain gated.
+- Phase 4 remains partially accepted; Phase 5 is not started; Phase 6 is incomplete; Phases 7–8 remain incomplete.
+- No live TMS request/write, webhook registration, customer message, payment, polling activation, worker or scheduler was performed by this coordination update.
+- Owner acceptance/merge authority is unchanged. Agent acknowledgements, review findings, complaints/blockers and test results must be posted in the linked GitHub issues as they are actually observed.
+
+
+### Coordination routing correction — 2026-12-25
+
+The owner confirmed that the five additional roles were already provisioned with canonical assignments: IDENTITY #76, MESSAGING #77, RECEIPTS #78, INSIGHTS #79 and PHASE4-COORD #80. Since the four specialist contract PRs #72–#75 had already merged, #76–#79 are closed and follow-up review belongs in the corresponding merged PR discussions; PHASE4-COORD remains active on #80. Temporary duplicate issues #81–#85 created during this orchestration pass were closed with duplicate reason and are not authoritative. Canonical routing is PR #72–#75 and issue #80. No agent acknowledgement or new specialist review result is claimed until it appears in those canonical threads.
+
+## 2026-12-25 — PR #86 merged; accepted-main checkpoint refreshed
+
+- **Current main:** `457f07234ebe63e95e77b6d7078786e2cb2acca9`, merge commit for owner-merged [PR #86](https://github.com/Praneeth0910/RelayX/pull/86).
+- PR #86 reconciles `AGENTS.md`, `docs/execution/agent-coordination.md`, `docs/execution/current-status.md` and `docs/execution/phase-wise-execution-plan.md` with the five new specialist/sub-orchestrator roles, the four merged PROPOSED contract PRs #72–#75, and the current M2 bottleneck.
+- Exact tested PR head: `0bffe9c1526e48c038452b0c3e0e72815253f50d`. Phase 0 #51738184652, Phase 1 #51738184665, Phase 2 #51738184614 and stable aggregate #51738184761 all succeeded. This was docs-only; frontend and platform/Compose suites were path-skipped, not counted as passes.
+- The four specialist contract branches have posted evidence-backed revisions: IDENTITY corrected `relayx.tenant_id` and Conversation terminal vocabulary; RECEIPTS labelled generic signature/timestamp profile assumptions as PROPOSED and clarified terminal preservation; INSIGHTS documented missing Conversation/Action/ShipmentTimelineEvent emission coverage; MESSAGING clarified the current implementation gaps and cross-contract status mapping. Remaining semantic findings are listed on each canonical PR #72–#75 discussion and in PHASE4-COORD #80.
+- PIXEL M2 remains not started. Branch `agent/pixel-28-operator-conversation-workspace` is still at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 32 commits behind current main and zero ahead. Main already contains the lockfile and supported Node/npm toolchain. PIXEL has been instructed to merge main normally and begin the synthetic-only M2 workspace in `frontend/**`.
+- No new runtime implementation, customer/session/auth changes, message sends, provider calls/webhooks, migrations, worker activation, timeline endpoint or metric dashboard were authorized or performed by this checkpoint.

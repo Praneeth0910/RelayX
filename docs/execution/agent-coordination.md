@@ -6,7 +6,7 @@
 - **Coordination hub:** [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
 - **Authority:** Project owner retains final product, architecture acceptance and merge authority.
 
-This document is the shared operating contract for FORGE, PIXEL, SENTINEL and the technical orchestrator. It is intentionally repository-visible so agents can independently inspect the same boundaries, decisions and evidence.
+This document is the shared operating contract for FORGE, PIXEL, SENTINEL, the Phase 4 contract specialists and the technical orchestrator. It is intentionally repository-visible so agents can independently inspect the same boundaries, decisions and evidence.
 
 ## 1. Operating model
 
@@ -19,6 +19,11 @@ The team is:
 | FORGE | Backend & AI Engineering | Backend APIs, domain/application logic, conversation intelligence, integrations and workflow workers |
 | PIXEL | Frontend & Product Experience | Customer chat, operations console, design system, client-side API integration and frontend QA |
 | SENTINEL | Database & Platform Engineering | PostgreSQL, RLS, migrations, backend platform primitives, infrastructure, CI/CD, evaluation infrastructure and observability |
+| IDENTITY | Customer Access & Session Architect | Contract/threat-model design for customer grants and operator browser sessions; no implementation until owner acceptance |
+| MESSAGING | Message Idempotency & Consent Engineer | Contract design for message idempotency, Message+Outbox atomicity, consent/suppression and delivery lifecycle |
+| RECEIPTS | Provider Receipt & Delivery-State Engineer | Provider receipt contract, callback threat model and synthetic offline fixtures; no live provider calls |
+| INSIGHTS | Timeline & Operations Metrics Analyst | Read-only timeline source, metric cohort and denominator definitions |
+| PHASE4-COORD | Phase 4 Contract Orchestrator | Coordinate specialist dependencies/reviews, decision register and canonical docs; no production code or merge authority |
 | Technical orchestrator | Architecture, integration and review | Maintain the roadmap, coordinate contracts, inspect diffs/CI, resolve cross-agent ambiguity, maintain canonical project records |
 | Project owner | Product and final technical authority | Authorize scope, accept ADRs and PRs, approve risky changes and merge |
 
@@ -33,6 +38,11 @@ Each agent has exactly one primary workstream issue. Substantial cross-agent req
 - [PIXEL → SENTINEL — Authentication, session & runtime contract (#29)](https://github.com/Praneeth0910/RelayX/issues/29)
 - [SENTINEL — Database & Platform Engineering (#30)](https://github.com/Praneeth0910/RelayX/issues/30)
 - [Project control tower and decision index (#32)](https://github.com/Praneeth0910/RelayX/issues/32)
+- [IDENTITY — merged contract and follow-up review (PR #72)](https://github.com/Praneeth0910/RelayX/pull/72)
+- [MESSAGING — merged contract and follow-up review (PR #73)](https://github.com/Praneeth0910/RelayX/pull/73)
+- [RECEIPTS — merged contract and follow-up review (PR #74)](https://github.com/Praneeth0910/RelayX/pull/74)
+- [INSIGHTS — merged contract and follow-up review (PR #75)](https://github.com/Praneeth0910/RelayX/pull/75)
+- [PHASE4-COORD — cross-contract integration review (#80)](https://github.com/Praneeth0910/RelayX/issues/80)
 
 Do not create duplicate primary workstream issues. Link requests to the relevant issue and update it with decisions and evidence.
 
@@ -79,6 +89,10 @@ PIXEL owns the frontend package manifest, lockfile, routes, components, client-s
 - platform-specific scripts and SENTINEL-owned docs/reports
 
 SENTINEL owns database/platform implementation, not application routes, services, workers, LLM/TMS integration or frontend.
+
+### Contract specialists — documentation/review scope only
+
+IDENTITY, MESSAGING, RECEIPTS and INSIGHTS own their respective versioned contract proposals and review reports, not runtime implementation paths. PHASE4-COORD owns coordination artifacts and review tracking only. Their merged PRs #72–#75 remain **PROPOSED** until the project owner accepts the decisions. Schema/migration implementation remains SENTINEL-owned; application routes/services/workers remain FORGE-owned; frontend remains PIXEL-owned. No specialist may change another agent's exclusive paths or infer implementation authorization from a merged proposal.
 
 ### Shared and protected paths
 
@@ -252,3 +266,17 @@ Only the project owner can mark work ACCEPTED and merge it.
 Stop and report BLOCKED if authorization is missing, a contract is unclear, work overlaps another agent's files, a critical security/data-integrity issue appears, an unsafe provider assumption is required, a destructive migration is proposed, or verification cannot prove the acceptance criteria.
 
 When blocked, write the exact question and the smallest required decision in the appropriate GitHub issue. Do not solve blockers by creating duplicate systems, changing ownership, removing safety controls or silently expanding scope.
+
+
+## Current authorized parallel workstreams (2026-12-25)
+
+**Current accepted main:** `457f07234ebe63e95e77b6d7078786e2cb2acca9` (PR #86 merged).
+
+- **FORGE:** PR #68 detail-read API increment is complete/accepted. Provide the requested read-only API/service review in merged PR threads #72–#75. Do not begin further messaging, consent, provider, timeline or worker implementation until the relevant contracts and a bounded owner authorization exist.
+- **PIXEL:** M1 PR #53 is accepted. M2 operator conversation detail workspace remains owner-authorized and is the active implementation lane on `frontend/**`. The existing branch is stale (32 commits behind current main, zero ahead); merge current main normally and begin code. The lockfile is already present on main. Keep the workspace synthetic-only/disconnected with the persistent demo disclosure; no auth/API/live data/operational controls.
+- **SENTINEL:** PR #69 tenant-read-isolation increment and PR #40 platform verifier are accepted. Review schema/RLS/auth/secret-custody implications in merged PR threads #72–#75; no new migration, runtime or deployment task is inferred.
+- **IDENTITY:** PR #72 proposal is merged but remains PROPOSED; resolve routed security/API/browser review findings and prepare the owner decision packet in the PR #72 discussion.
+- **MESSAGING:** PR #73 proposal is merged but remains PROPOSED; resolve routed persistence/API/consent review findings and cross-align with PR #74 in the PR #73 discussion.
+- **RECEIPTS:** PR #74 proposal and eight offline fixtures are merged but remain PROPOSED; validate provider evidence and fixture coverage in the PR #74 discussion.
+- **INSIGHTS:** PR #75 proposal is merged but remains PROPOSED; validate source fields and metric definitions in the PR #75 discussion.
+- **PHASE4-COORD:** coordinate review dependencies, collect blockers/complaints and maintain the Phase 4 decision map in #80; no production code, owner decisions or merge authority.
