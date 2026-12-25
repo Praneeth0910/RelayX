@@ -11,7 +11,6 @@ import hashlib
 import hmac
 import json
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -44,6 +43,11 @@ from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import set_tenant_context
 from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
 from app.domain.enums import ActionType, ConversationStatus
+from app.domain.customer_chat_contracts import (
+    CustomerProposalConfirmation,
+    CustomerTurnCompletion,
+    CustomerTurnWorkClaim,
+)
 from app.integrations.llm.redaction import redact_customer_text
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
@@ -91,61 +95,6 @@ class CustomerOutboundMessageClaim:
     lease_owner: str
     fencing_token: int
     lease_expires_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class CustomerTurnWorkClaim:
-    """Committed, redacted claim passed to the pure interpreter outside a DB tx."""
-
-    tenant_id: UUID
-    customer_reference_id: UUID
-    conversation_id: UUID
-    shipment_id: UUID
-    ndr_event_id: UUID
-    message_id: UUID
-    outbox_id: UUID
-    worker_id: str
-    fencing_token: int
-    lease_expires_at: datetime
-    customer_text_redacted: str = dataclass_field(repr=False)
-    language_hint: str | None = None
-    reason_code: str = "CUSTOMER_UNAVAILABLE"
-    conversation_status: str = "ACTIVE"
-    reminder_count: int = 0
-    human_owned: bool = False
-    customer_suppressed: bool = False
-    shipment_opted_out: bool = False
-    brand_allowed_actions: tuple[str, ...] = ()
-    minimum_confidence: float | None = None
-    address_fields_ready: bool = False
-    pincode_valid: bool | None = None
-    pincode_serviceable: bool | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class CustomerTurnCompletion:
-    """Immutable exactly-once completion projection for a processed inbound turn."""
-
-    source_message_id: UUID
-    outcome_id: UUID
-    proposal_id: UUID | None
-    reply_message_id: UUID | None
-    decision_kind: str
-    conversation_status: str
-    completed_at: datetime
-    replayed: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class CustomerProposalConfirmation:
-    """Committed explicit customer confirmation; dispatcher remains sole TMS writer."""
-
-    proposal_id: UUID
-    action_id: UUID
-    outbox_id: UUID | None
-    status: str
-    confirmed_at: datetime
-    replayed: bool = False
 
 
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
