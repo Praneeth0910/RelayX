@@ -256,6 +256,19 @@ OD-12 branch protection remains a governance blocker. The owner-approved decisio
 
 
 
+### 9.1 Owner-approved M1 defaults (binding)
+
+The following decisions were approved by the project owner and merged in PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`; they remain binding in current main `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`. The binding decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md).
+
+- **OD-01:** Local Docker Compose for M1–M3 development/test. Cloud provider, region and workload identity are selected before M8 staging.
+- **OD-02:** Purpose-separated local/dev resolver interface for M1. The cloud KMS adapter is deferred until OD-01 cloud selection.
+- **OD-03:** Envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation is required before any re-keying.
+- **OD-04:** Existing provider-neutral OIDC/JWKS verifier; no new OIDC/BFF layer for the first slice.
+- **OD-05:** HttpOnly and SameSite=Lax cookies (Secure on HTTPS), CSRF held in memory, explicit development Origin allow-list.
+- **OD-12:** Branch protection remains an owner-side GitHub Settings task; current live branch metadata is still unprotected.
+
+These are accepted product choices. SENTINEL owns implementation in its paths; FORGE consumes the stable runtime/provider interfaces. M1/M2 remain subject to their technical exit criteria and CI evidence; no production or external-effect permission is implied.
+
 ### 9.2 PR #115 live-wiring merge — current implementation delta and exact-head evidence
 
 PR #115, `feat(m1,m6): wire env-backed customer runtime, live chat mode, and operator token handoff`, merged at `916b648ee4cb91fb78aaf17c0c91d1e1e6a84258`. Its exact tested head was `be1fedb053701873b4af2f4177d37b6e6d639d68`; current main also includes FORGE's M1.2 report merge #114 at `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`.
@@ -291,19 +304,6 @@ The only PR review event was Copilot's `COMMENTED` notice that it could not revi
 #### M6 disposition
 
 PR #115 is merged code, but **M6 is not accepted**. The MIP makes M6 dependent on stable M1/M3 contracts and requires tested backend API integration. Customer runtime remains default-off and is not configured through default Compose; M3 has not supplied the end-to-end deterministic customer journey; and current live operator ownership mutation cannot pass its backend idempotency contract. ORCHER/owner must reconcile the early UI wiring with the milestone sequence and issue a bounded remediation assignment. FORGE does not modify PIXEL or SENTINEL paths under this documentation assignment.
-
-### 9.1 Owner-approved M1 defaults (binding)
-
-The following decisions were approved by the project owner and merged in PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`; they remain binding in current main `2241ec5ff8dcfd8b591cc6e1c82f8fe46855a93c`. The binding decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md).
-
-- **OD-01:** Local Docker Compose for M1–M3 development/test. Cloud provider, region and workload identity are selected before M8 staging.
-- **OD-02:** Purpose-separated local/dev resolver interface for M1. The cloud KMS adapter is deferred until OD-01 cloud selection.
-- **OD-03:** Envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation is required before any re-keying.
-- **OD-04:** Existing provider-neutral OIDC/JWKS verifier; no new OIDC/BFF layer for the first slice.
-- **OD-05:** HttpOnly and SameSite=Lax cookies (Secure on HTTPS), CSRF held in memory, explicit development Origin allow-list.
-- **OD-12:** Branch protection remains an owner-side GitHub Settings task; current live branch metadata is still unprotected.
-
-These are accepted product choices. SENTINEL owns implementation in its paths; FORGE consumes the stable runtime/provider interfaces. M1/M2 remain subject to their technical exit criteria and CI evidence; no production or external-effect permission is implied.
 
 ## 10. FORGE disposition and next handoff
 
