@@ -1,7 +1,6 @@
 """Tests for fail-closed customer-chat provider composition."""
 
 import pytest
-
 from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
 from app.db.customer_sessions import PostgresCustomerSessionProvider
 from app.services.customer_chat import CustomerChatService
