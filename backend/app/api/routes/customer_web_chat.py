@@ -213,8 +213,6 @@ def _map_service_error(
 
 
 @router.post("/session/exchange", response_model=CustomerSessionExchangeResponse)
-
-
 def exchange_customer_session(
     payload: CustomerSessionExchangeRequest,
     request: Request,
@@ -276,8 +274,6 @@ def exchange_customer_session(
 
 
 @router.get("/session", response_model=CustomerSessionResponse)
-
-
 def get_customer_session(
     request: Request,
     response: Response,
@@ -313,8 +309,6 @@ def get_customer_session(
 
 
 @router.post("/session/csrf/rotate", response_model=CustomerSessionResponse)
-
-
 def rotate_customer_csrf(
     request: Request,
     response: Response,
@@ -375,8 +369,6 @@ def rotate_customer_csrf(
 
 
 @router.get("/conversation", response_model=CustomerConversationResponse)
-
-
 def get_customer_conversation(
     request: Request,
     response: Response,
@@ -452,8 +444,6 @@ def _refresh_after_valid_csrf(
     response_model=CustomerMessageQueuedResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
-
-
 def submit_customer_message(
     payload: CustomerMessageSubmitRequest,
     request: Request,
@@ -517,8 +507,6 @@ def submit_customer_message(
     "/conversation/messages/{message_id}/render-ack",
     response_model=CustomerRenderAckResponse,
 )
-
-
 def acknowledge_customer_message_render(
     message_id: UUID,
     request: Request,
@@ -579,8 +567,6 @@ def acknowledge_customer_message_render(
     "/conversation/proposals/{proposal_id}/confirm",
     response_model=CustomerProposalConfirmationResponse,
 )
-
-
 def confirm_customer_proposal(
     proposal_id: UUID,
     request: Request,
