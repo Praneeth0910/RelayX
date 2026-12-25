@@ -18,7 +18,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    Action,
     Conversation,
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
