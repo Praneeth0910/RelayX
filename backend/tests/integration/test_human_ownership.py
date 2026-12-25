@@ -1533,12 +1533,12 @@ def test_operator_conversation_detail_handles_empty_related_data_and_is_read_onl
     ) -> None:
         statements.append(statement)
 
-    event.listen(app.state.engine, "before_cursor_execute", capture_sql)
+    event.listen(postgres_engine, "before_cursor_execute", capture_sql)
     try:
         with TestClient(app) as client:
             response = client.get(f"/api/v1/ops/conversations/{scenario.conversation_id}")
     finally:
-        event.remove(app.state.engine, "before_cursor_execute", capture_sql)
+        event.remove(postgres_engine, "before_cursor_execute", capture_sql)
 
     assert response.status_code == 200, response.text
     payload = response.json()
