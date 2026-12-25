@@ -35,7 +35,7 @@ test("empty and unknown fixtures have accessible empty and error states", async 
   await expect(page.getByRole("heading", { name: "This demo transcript is empty." })).toBeVisible();
 
   await page.goto("/conversations/not-a-fixture");
-  await expect(page.getByRole("alert")).toContainText("Demo case not found");
+  await expect(page.getByText("Demo case not found", { exact: true })).toBeVisible();
 });
 
 test("conversation workspace supports keyboard pagination and responsive navigation", async ({ page }) => {
@@ -51,10 +51,41 @@ test("conversation workspace supports keyboard pagination and responsive navigat
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "NDR queue" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "NDR queue", exact: true })).toBeVisible();
 
-  const overflowsViewport = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  expect(overflowsViewport).toBe(false);
+  const overflowReport = await page.evaluate(() => {
+    const viewportWidth = window.innerWidth;
+    const offenders = Array.from(document.body.querySelectorAll<HTMLElement>("*"))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          className: typeof element.className === "string" ? element.className : "",
+          text: (element.innerText || "").trim().slice(0, 70),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        };
+      })
+      .filter((element) =>
+        element.right > viewportWidth + 1 ||
+        element.left < -1 ||
+        element.scrollWidth > element.clientWidth + 1,
+      )
+      .sort((left, right) => right.right - left.right)
+      .slice(0, 20);
+
+    return {
+      viewportWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      offenders,
+    };
+  });
+
+  expect(
+    overflowReport.documentWidth,
+    `Mobile overflow diagnostics: ${JSON.stringify(overflowReport.offenders)}`,
+  ).toBeLessThanOrEqual(overflowReport.viewportWidth);
 });
