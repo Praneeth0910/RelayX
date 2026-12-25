@@ -97,9 +97,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS relayx_message_display_lifecycle_guard ON public.messages"
-    )
+    op.execute("DROP TRIGGER IF EXISTS relayx_message_display_lifecycle_guard ON public.messages")
     op.execute(
         """
         CREATE TRIGGER relayx_message_display_lifecycle_guard
