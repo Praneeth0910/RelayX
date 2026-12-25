@@ -11,7 +11,6 @@ import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
-
 _ALLOWED_ENVIRONMENTS = frozenset({"local", "test", "staging"})
 _DOMAIN_LABEL = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 
