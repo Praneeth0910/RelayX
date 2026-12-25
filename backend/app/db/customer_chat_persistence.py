@@ -10,7 +10,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -32,7 +33,6 @@ from app.db.models import (
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
-    CustomerTurnCompletion as CustomerTurnCompletionRecord,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -40,6 +40,7 @@ from app.db.models import (
     Shipment,
     ShipmentTimelineEvent,
 )
+from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import set_tenant_context
 from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
 from app.domain.enums import ActionType, ConversationStatus
