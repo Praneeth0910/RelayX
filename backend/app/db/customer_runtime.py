@@ -151,10 +151,10 @@ class CustomerChatKeyProviders:
         if any(provider is None for provider in required):
             raise ValueError("customer chat key providers are incomplete")
 
-        # Validate every retained HMAC/CSRF version, then compare the local AES-GCM
-        # material against the same purpose set. The env-backed AES wrapper keeps its
-        # key bytes private and redacts them from repr; it exposes bytes only to this
-        # construction-time validator.
+        # Validate every retained HMAC/CSRF version, then compare both the decoded
+        # AES-GCM material and its canonical encoded environment representation against
+        # the same purpose set. The env-backed AES wrapper keeps key bytes private and
+        # redacts them from repr; representations are created only during validation.
         resolvers = (
             (self.csrf_key_resolver, CustomerCsrfKeyMaterial, "CSRF"),
             (self.message_hmac_key_resolver, CustomerHmacKeyMaterial, "message HMAC"),
@@ -210,11 +210,17 @@ class CustomerChatKeyProviders:
             ):
                 if isinstance(encryptor, _AesGcmCustomerPayloadEncryptor):
                     material = encryptor._key_material_for_validation()
-                    if len(material) != 32 or any(
-                        hmac.compare_digest(material, previous) for previous in retained_secrets
+                    if not isinstance(material, bytes) or len(material) != 32:
+                        raise ValueError(f"{label} key material is reused or invalid")
+                    encoded_material = base64.urlsafe_b64encode(material).rstrip(b"=")
+                    representations = (material, encoded_material)
+                    if any(
+                        hmac.compare_digest(candidate, previous)
+                        for candidate in representations
+                        for previous in retained_secrets
                     ):
                         raise ValueError(f"{label} key material is reused or invalid")
-                    retained_secrets.append(material)
+                    retained_secrets.extend(representations)
         except Exception:
             raise ValueError("customer chat key material is unavailable or invalid") from None
 
@@ -382,13 +388,17 @@ def load_customer_chat_key_providers_from_env(
     opt_out_encryption_key = _decode_aesgcm_key(source, "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY")
     proposal_encryption_key = _decode_aesgcm_key(source, "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY")
 
+    opt_out_encoded_material = base64.urlsafe_b64encode(opt_out_encryption_key).rstrip(b"=")
+    proposal_encoded_material = base64.urlsafe_b64encode(proposal_encryption_key).rstrip(b"=")
     purpose_materials = (
         csrf_secret,
         message_hmac_secret,
         opt_out_hmac_secret,
         opt_out_encryption_key,
+        opt_out_encoded_material,
         proposal_hmac_secret,
         proposal_encryption_key,
+        proposal_encoded_material,
     )
     for index, material in enumerate(purpose_materials):
         if any(hmac.compare_digest(material, earlier) for earlier in purpose_materials[:index]):
