@@ -96,6 +96,11 @@ class DurableEvaluationActionDispatcher:
     ) -> None:
         """Persist the validated proposal state before asking for confirmation."""
 
+        if ActionType.REATTEMPT not in trusted_context.allowed_action_types:
+            raise ActionIntentError("reattempt is not in the trusted brand allowlist")
+        if not trusted_context.tenant_writes_enabled:
+            raise ActionIntentError("tenant TMS writes are disabled")
+
         current_time = datetime.now(UTC)
         with self._session_factory() as session, session.begin():
             set_tenant_context(session, trusted_context.tenant_id)
