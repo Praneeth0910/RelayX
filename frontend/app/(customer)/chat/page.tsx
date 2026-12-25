@@ -6,8 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
-import { LiveCustomerChatPage } from "@/components/customer-chat/live-customer-chat";
-import { isCustomerChatLiveMode } from "@/lib/customer-chat/live-mode";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
 import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
 import {
@@ -30,7 +28,7 @@ function formatTime(value:string):string {
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
 function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
-  if (message.id === queuedMessageId) return "Queued · preview";
+  if (message.id === queuedMessageId) return "Accepted · local preview";
   return message.display_state
     ? customerMessageDisplayStateLabel(message.display_state)
     : message.direction === "OUTBOUND"
@@ -169,5 +167,5 @@ function MockCustomerChatPage(){
  * falls back to a mock when the connected service returns an error.
  */
 export default function CustomerChatPage() {
-  return isCustomerChatLiveMode() ? <LiveCustomerChatPage /> : <MockCustomerChatPage />;
+  return <MockCustomerChatPage />;
 }

@@ -4,7 +4,7 @@ const CUSTOMER_MESSAGE_DISPLAY_LABELS: Record<CustomerMessageDisplayState, strin
   NOT_APPLICABLE: "Not applicable",
   QUEUED: "Queued",
   AVAILABLE: "Available in chat · pending render",
-  DISPLAYED: "Displayed in chat",
+  DISPLAYED: "Delivered to chat",
   SUPPRESSED: "Suppressed",
   UNKNOWN_OUTCOME: "Status not yet known",
   FAILED: "Not sent",
