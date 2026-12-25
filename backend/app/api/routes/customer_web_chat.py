@@ -3,6 +3,11 @@
 The router is intentionally not mounted by create_app until SENTINEL's
 PostgreSQL grant/session/CSRF adapter is configured and customer-chat
 persistence is validated. There is no in-memory production fallback.
+
+CSRF canonical serialization is provider-owned: a domain-separated HMAC uses
+NUL-delimited inputs, the canonical UTC absolute-expiry representation and the
+versioned key. This route only calls the provider's current/validate/rotate
+methods; it never constructs token bytes itself.
 """
 
 from __future__ import annotations
