@@ -6,29 +6,15 @@ RelayX helps delivery operations recover eligible non-delivery reports (NDRs) th
 
 > **Core philosophy:** AI understands the customer. Deterministic policy decides what is allowed. Durable workflows execute actions. The TMS remains authoritative for shipment state.
 
-## Current phase
+## Current implementation phase
 
-**Phase 3B — durable action dispatcher is ACCEPTED / MERGED** through [PR #37](https://github.com/Praneeth0910/RelayX/pull/37), merge commit `e4af83d8b3343eac1023dfe004fdf24b9340a129`. The exact tested PR head passed all required workflows: Phase 0 Ubuntu/Windows [run 51631809020](https://github.com/Praneeth0910/RelayX/actions/runs/51631809020), Phase 1/PostgreSQL with **220 tests passed** [run 51631808916](https://github.com/Praneeth0910/RelayX/actions/runs/51631808916), and Phase 2/TMS with **182 tests passed** [run 51631809017](https://github.com/Praneeth0910/RelayX/actions/runs/51631809017). Runtime writes remain disabled by default and dry-run is enabled. No live TMS writes or customer messaging were performed.
+**Phase 5 final acceptance is merged into main.** PR #106 merged on 2026-12-25 at commit 2404a060e3dce25479074a6879e5f8a9983d0c3c. Its exact tested head passed PostgreSQL/backend, TMS/unit/contract, offline Ubuntu/Windows, frontend/browser and aggregate required-gate validation.
 
-**Current implementation work:** FORGE is authorized for Phase 4 conversation-engine and backend API contract work. PIXEL is building the disconnected M1 frontend foundation; its lockfile and exact-head frontend CI remain outstanding. SENTINEL is implementing the separately owner-authorized, provider-neutral operator OIDC/JWKS token verifier; it does not include login, IdP selection, browser sessions/BFF or customer grants. See [AGENTS.md](AGENTS.md) and [the coordination agreement](docs/execution/agent-coordination.md) for boundaries and status.
+**Next execution:** reconcile governance and runtime decisions, then complete the bounded customer-chat → explicit confirmation → durable Action/Outbox → TMS-confirmed reattempt path, privacy-approved model benchmarking, real frontend integration, deployed workers, security/load testing and staging operations.
 
-Phase 0 and Phase 1 are accepted and merged. Phase 1 established the FastAPI backend, PostgreSQL tenant isolation/RLS, durable action schema, migrations and health/readiness endpoints.
+**Planning authority:** [Master Implementation Plan](docs/execution/master-implementation-plan.md). The merged code and CI success do not imply production readiness. Customer activation, external LLM use, ambiguous TMS replay and production writes remain separately gated by owner approval.
 
-**Phase 2A — read-only TMS transport is accepted and merged** in [PR #6](https://github.com/Praneeth0910/RelayX/pull/6), merge commit `4910d726f3f2b7335f4f082a02c73d4001462c48`. Merge-triggered Phase 2, Phase 1 and Phase 0 workflows passed; the Phase 2 contract suite reports 59 passing tests, one non-blocking warning, and no failures in [run 51574000688](https://github.com/Praneeth0910/RelayX/actions/runs/51574000688).
-
-**Phase 2B internal durable-ingestion core** is merged into `main` through PRs [#8](https://github.com/Praneeth0910/RelayX/pull/8), [#9](https://github.com/Praneeth0910/RelayX/pull/9), and [#10](https://github.com/Praneeth0910/RelayX/pull/10); PR #10's tested head passed 78 PostgreSQL/backend tests, 69 Phase 2 tests and Phase 0 Ubuntu/Windows CI. The next slice, NDR outbox leasing and recovery, merged in [PR #11](https://github.com/Praneeth0910/RelayX/pull/11) and formatter corrections merged in [PR #12](https://github.com/Praneeth0910/RelayX/pull/12), but their backend runs stopped at Ruff format before new tests ran. [PR #13](https://github.com/Praneeth0910/RelayX/pull/13) now passes exact-head CI on `89aacbaf7d5cd7b71219a1ff2c1d10a487091ff7`: 82 PostgreSQL/backend tests, 69 Phase 2 tests, and Phase 0 Ubuntu/Windows all passed. PR #13 and docs-only PR #14 are merged and CI-validated. The public Delhivery contract review is documented in [the provider-contract evidence report](docs/execution/phase-2b-provider-contract-evidence.md). Provider-facing webhook and polling adapters remain blocked until the account-specific webhook, event identity/replay, NDR read-feed and secret-resolution contracts are confirmed. No worker loop or external side effect is enabled.
-
-- [Phase 1 backend foundation report](docs/execution/phase-1-report.md)
-- [Phase 2A read-only TMS report](docs/execution/phase-2-report.md)
-- [ADR-006 — read-only TMS boundary](docs/execution/adr-006-read-only-tms-client.md)
-- [Phase 2B preflight report](docs/execution/phase-2b-preflight-report.md)
-- [Phase 2B durable ingestion core report](docs/execution/phase-2b-core-report.md)
-- [Phase 2B outbox lease lifecycle report](docs/execution/phase-2b-outbox-lease-report.md)
-- [Phase 2B provider-contract evidence report](docs/execution/phase-2b-provider-contract-evidence.md)
-- [ADR-007 — accepted core contract and gated provider adapters](docs/execution/adr-007-ndr-ingestion-contract.md)
-- [Backend setup and security boundaries](backend/README.md)
-
-Phase 1's restricted PostgreSQL runtime role and separate migration role remain the persistence boundary. TMS provider experiments A/B/C remain deferred and unverified under ADR-002. Phase 2B core implementation does not imply live TMS access, webhook registration, polling activation, customer messaging, or TMS writes.
+See [Current Status](docs/execution/current-status.md), [Agent Coordination](docs/execution/agent-coordination.md) and the accepted ADRs for verified implementation details.
 
 ## Evidence baseline
 

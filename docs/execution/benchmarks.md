@@ -1,5 +1,7 @@
 # RelayX — Benchmarks and Measurement Register
 
+> **Current interpretation — 2026-12-25:** This register is evidence of measurements, not a delivery roadmap. Phase 5 PR #106 is merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; its correctness-test results must not be represented as application performance or model quality. The [Master Implementation Plan](master-implementation-plan.md) defines the benchmark protocol, privacy gates, frozen dataset rules and owner-approved thresholds.
+
 > This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
 
 ## Current measured evidence
@@ -19,7 +21,7 @@ The 43-test result in the original baseline is pre-remediation. The 44-test resu
 
 ## Performance benchmarks
 
-No valid application performance benchmarks exist yet because the backend, frontend, persistence layer and evaluation runner are still empty scaffolds. The following are **not measured**:
+No valid application performance benchmarks have been accepted yet. The backend, persistence, frontend and evaluation components now exist and Phase 5 CI is green, but those facts do not constitute measured application throughput, latency, provider behavior or production outcomes. The following are **not measured**:
 
 - HTTP throughput or concurrency under load.
 - API p50/p95/p99 latency.

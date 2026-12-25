@@ -1,45 +1,55 @@
-# LIVE PHASE 5 CHECKPOINT — 2026-12-25 (updated)
+# RelayX — Current Project Status
 
-> Authoritative Phase 5 execution record. This opening checkpoint supersedes all older snapshots retained below. Refresh the live branch and exact-head CI before making any new acceptance claim.
+**Last refreshed:** 2026-12-25 UTC  
+**Repository:** https://github.com/Praneeth0910/RelayX  
+**Current main:** ea758c316df56672850789fd9c98054be3205982  
+**Accepted milestone:** Phase 5 final acceptance, PR #106 — MERGED  
+**Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
-## Exact repository baseline
+> This opening section is the current status snapshot. Older checkpoint text is retained below as historical evidence only and must not be used as an active branch, test or implementation assignment. Always refresh GitHub before making a new status claim.
 
-- Repository: [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-- Shared branch: `phase/5-e2e-vertical-slice`
-- Verified branch tip: `32f6a924c772d11e836204cc42c8484a711c59b0`
-- Current `main`: `8ab74649b34c27448a071781882f9f34257149c3`
-- Compare: **284 commits ahead / 4 behind**; merge base `053504d590b8c13a1ae88c7d87a166ba0bd345e2`.
-- No consolidated Phase 5 PR exists. The branch remains **IN PROGRESS / NOT ACCEPTED**; no merge or production activation is authorized.
-- The four main-only commits touch `backend/app/api/routes/evaluation.py`, `backend/app/integrations/llm/provider.py`, and `backend/tests/contract/test_eval_contract.py`. The evaluation-route changes have a separate credential/direct-write risk; do not merge these commits wholesale. Reconcile only reviewed, safe changes.
+## Current accepted baseline
 
-## Exact-head CI evidence
+- PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
+- PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- PR #105 monitor-hardening merge commit/current main: ea758c316df56672850789fd9c98054be3205982.
+- PostgreSQL 16 / P1 full backend suite: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed. Run [51804252295](https://github.com/Praneeth0910/RelayX/actions/runs/51804252295).
+- P2 TMS/unit/contract/platform suite passed; its ten PostgreSQL-only skips were covered by P1. Dedicated evaluation API/pilot-pack regressions: 16 passed. Run [51804252257](https://github.com/Praneeth0910/RelayX/actions/runs/51804252257).
+- P0 offline Ubuntu/Windows: PASS. Run [51804252304](https://github.com/Praneeth0910/RelayX/actions/runs/51804252304).
+- Frontend validation and browser journeys: PASS. Run [51804252251](https://github.com/Praneeth0910/RelayX/actions/runs/51804252251).
+- Aggregate required PR gate: PASS. Run [51804252286](https://github.com/Praneeth0910/RelayX/actions/runs/51804252286).
+- Merge-triggered frontend validation on main commit: PASS. Run [51805412195](https://github.com/Praneeth0910/RelayX/actions/runs/51805412195).
 
-- **P1 PostgreSQL — PASS:** [run 51774771133](https://github.com/Praneeth0910/RelayX/actions/runs/51774771133), exact SHA `32f6a924c772d11e836204cc42c8484a711c59b0`. Compile, Ruff lint/format, fresh PostgreSQL 16 migration, repeat migration, Alembic head and full backend/PostgreSQL suite passed. Pytest: **538 passed, 0 skipped, 1 warning**.
-- **P2 TMS — PASS:** [run 51774771094](https://github.com/Praneeth0910/RelayX/actions/runs/51774771094), same exact SHA. Compile, lint, format and TMS/unit/contract workflow succeeded.
-- **P0 offline/docs — NOT YET RUN on this SHA.** Earlier green evidence is [run 51762396042](https://github.com/Praneeth0910/RelayX/actions/runs/51762396042) on an older commit.
-- **Frontend — NOT YET RUN on this SHA.** Earlier responsive evidence is [run 51762470679](https://github.com/Praneeth0910/RelayX/actions/runs/51762470679) on an older commit. The customer UI remains LOCAL MOCK; it has not been live-wired.
-- **Aggregate required PR gate — NOT RUN.** It runs on `pull_request` to `main`; no consolidated PR is open. It must validate the exact final PR head.
-- Therefore green P1/P2 is a backend milestone, **not Phase 5 acceptance**.
+## Governance status
 
-## Verified implementation state
+- PR #105 ORCHER monitor hardening is **MERGED** at ea758c316df56672850789fd9c98054be3205982. Its observed aggregate PR workflow [51805954240](https://github.com/Praneeth0910/RelayX/actions/runs/51805954240) succeeded.
+- Main branch protection is UNVERIFIED through the connected integration. The legacy branch protection endpoint returned 403 and the rulesets query returned an empty result. The owner must manually verify required review, required aggregate check and direct-push restrictions in GitHub Settings.
 
-- PostgreSQL-backed customer grant/session and chat persistence are implemented, with tenant RLS, digest-only grant/session handling, CSRF lifecycle, 30-minute idle / immutable 8-hour absolute session expiry, atomic inbound Message + idempotency + Outbox acceptance, persistent customer-wide STOP, queued-message cancellation, render ACK and append-only timeline handling. Migrations extend through `0014_customer_msg_claim`.
-- STOP and send/claim use CustomerReference-first serialization. The STOP-01..STOP-10 and PostgreSQL lifecycle suite executes in P1 with zero skips.
-- Inbound turn work is durably claimed from the accepted-message OutboxEvent with lease expiry and monotonically increasing fencing token. Interpretation runs outside the DB transaction; completion revalidates the claim and persists outcome, optional reply/proposal and outbound event atomically.
-- The turn processor persists the exact extraction prompt version only when the interpreter runs; short-circuit decisions record no prompt version.
-- A pending REATTEMPT proposal is distinct from an Action. Explicit authenticated customer confirmation is required before Action/Outbox creation. Confirmation preparation is performed outside the lock transaction; identity, STOP, human ownership and policy are revalidated before commit.
-- Exact-head PostgreSQL tests cover two-worker claim serialization, lease reclaim and stale-fence rejection, exactly-once completion replay, explicit-confirmation replay/conflict, and STOP cancellation with no REATTEMPT Action.
-- The customer web-chat router remains intentionally unmounted in `backend/app/main.py`; no production key custody/KMS configuration is present. Do not add a production fallback or wire the frontend to an unmounted route.
+## Product readiness — do not conflate with CI
 
-## Remaining release gates
+Phase 5 is merged and code/CI accepted. RelayX is **not yet benchmark-ready or production-ready**. The following remain work packages in the Master Implementation Plan:
 
-1. Run P0, P1/PostgreSQL, P2, and frontend on one final exact SHA after the current documentation refresh; require zero PostgreSQL skips in P1.
-2. Prove the complete Action/Outbox → Phase 3B dispatcher → authoritative TMS GET → append-only timeline path. No customer-facing production messages or live TMS writes have been performed by this implementation.
-3. Complete owner-accepted Experiment A (sandbox post-commit response loss, same-key replay and authoritative GET). No ambiguous TMS retry before acceptance.
-4. Complete the 300-conversation evaluation and the independent PII/address-redaction assessment.
-5. Select and test production secret-manager/KMS/workload identity for customer HMAC/encryption keys. Until then the route remains unmounted and production customer sessions are disabled.
-6. Owner configures and verifies required PR review, required aggregate status check and no direct pushes to `main`; the branch API has previously reported protection disabled.
-7. Open one consolidated PR only after code/security/migration review and same-head checks pass. The owner retains final review and merge authority.
+1. Purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
+2. Bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
+3. Real PostgreSQL-backed customer reattempt vertical slice through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
+4. Owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
+5. Independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
+6. Real customer and operator frontend API integration; mock adapters cannot be considered live product.
+7. Security, STOP, concurrency, failure, load and performance validation.
+8. Staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
+
+Production customer traffic, real customer messages, external LLM provider activation, live TMS writes and production deployment remain disabled pending explicit owner decisions.
+
+## Execution rules
+
+- Follow [Master Implementation Plan](master-implementation-plan.md) for sequence, agent ownership, dependencies and acceptance gates.
+- Use current main as the base for new work; record exact base and tested SHAs.
+- Keep the accepted Phase 3B Action/Outbox dispatcher as the only TMS write path.
+- Preserve STOP-01..STOP-10, no-reopt-in, no false success and no address/phone/AWB sent to LLM.
+- One consolidated PR per authorized milestone; no agent self-merges; owner reviews and merges.
+- Distinguish PASS, FAIL, SKIPPED, NOT RUN, BLOCKED and NOT APPLICABLE. Do not infer untested provider or production behavior.
+
+## Historical checkpoints
 
 ## Historical checkpoint — earlier Phase 5 baseline (superseded) — 2026-12-25
 

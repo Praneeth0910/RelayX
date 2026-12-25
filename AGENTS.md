@@ -2,7 +2,7 @@
 
 This repository is the single source of truth for the RelayX multi-agent engineering team.
 
-Before changing code, read the role-specific prompt under `.cursor/agents/<role>.md` (IDENTITY, MESSAGING, RECEIPTS, INSIGHTS or PHASE4-COORD when applicable), then read:
+Before changing code, read the [Master Implementation Plan](docs/execution/master-implementation-plan.md) first. It is the active source of truth for milestone order, dependencies, ownership and release gates. Then read the role-specific prompt under `.cursor/agents/<role>.md` (IDENTITY, MESSAGING, RECEIPTS, INSIGHTS or PHASE4-COORD when applicable), followed by:
 - [Agent Coordination Agreement](docs/execution/agent-coordination.md)
 - [Master Engineering Prompt](docs/execution/agent-master-prompt.md)
 - [Current Execution Status](docs/execution/current-status.md)
@@ -72,7 +72,9 @@ Preserve ADR-002: no blind retries of ambiguous writes, no exactly-once claims, 
 
 When in doubt, stop, report the precise blocker in the workstream issue, and wait for an owner decision.
 
-## Current authorized parallel workstreams (2026-12-25)
+> **Active execution authority:** the [Master Implementation Plan](docs/execution/master-implementation-plan.md) and the live workstream issues supersede any older baseline, phase assignment or branch status recorded below. Refresh current main, exact branch heads, issues and CI before acting. Do not infer that historical assignments remain active.
+
+## Historical workstream snapshot — 2026-12-25 (superseded by Master Implementation Plan)
 
 Current accepted main: `41f3446652e0cd2fc34679aee08a36392bedbd12` (PR #91 merge; PR #92 is also merged).
 
