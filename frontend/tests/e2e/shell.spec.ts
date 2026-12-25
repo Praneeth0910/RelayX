@@ -5,15 +5,16 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
   await expect(page).toHaveTitle(/RelayX/);
   await expect(page.getByRole("heading", { name: "Operations, in context." })).toBeVisible();
   await expect(page.getByText("Preview only.", { exact: false })).toBeVisible();
-  await expect(page.getByText("No customer or shipment records are loaded.")).toBeVisible();
+  await expect(page.getByText("Only the fixture count is derived. Operational KPIs remain Not yet known.")).toBeVisible();
 });
 
-test("operations navigation reaches the queue placeholder without inventing cases", async ({ page }) => {
+test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "NDR queue" }).click();
   await expect(page).toHaveURL(/\/queue$/);
   await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
-  await expect(page.getByText("No example cases are being shown.")).toBeVisible();
+  await expect(page.getByText("DEMO / SYNTHETIC DATA", { exact: false })).toBeVisible();
+  await expect(page.getByText(/local fixtures/)).toBeVisible();
 });
 
 test("customer surface identifies the current synthetic web-chat preview", async ({ page }) => {
@@ -71,4 +72,20 @@ test("customer and operations navigation stay isolated without viewport overflow
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(operationsOverflowsViewport).toBe(false);
+});
+
+
+test("dashboard shows fixture-derived synthetic case count and keeps operational outcomes unknown", async ({ page }) => {
+  await page.goto("/dashboard");
+  const fixtureMetric = page.getByTestId("metric-card").filter({ hasText: "Synthetic cases in preview" });
+  await expect(fixtureMetric).toContainText("4");
+  await expect(fixtureMetric).toContainText("Synthetic preview");
+  await expect(fixtureMetric).toContainText("not a live queue total");
+
+  for (const label of ["Contacted", "Recovery secured", "Resolved", "Rescued", "Cost per rescued shipment"]) {
+    const labelNode = page.getByTestId("metric-card-label").getByText(label, { exact: true });
+    const card = page.getByTestId("metric-card").filter({ has: labelNode });
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("Not yet known");
+  }
 });

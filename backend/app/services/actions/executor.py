@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol
@@ -32,7 +33,46 @@ from app.services.actions.write_controls import WriteControlSnapshot
 
 
 class PayloadDecryptor(Protocol):
-    def __call__(self, tenant_id: UUID, key_ref: str, ciphertext: bytes) -> bytes: ...
+    def __call__(
+        self,
+        tenant_id: UUID,
+        key_ref: str,
+        key_version: int | None,
+        ciphertext: bytes,
+    ) -> bytes: ...
+
+
+_CUSTOMER_ACTION_PREFIXES = ("customer-proposal:", "customer-opt-out:")
+_CUSTOMER_ACTION_VERSION = re.compile(r"^customer-(?:proposal|opt-out):v([1-9][0-9]*):")
+
+
+def _validate_payload_key_metadata(lease: ActionDispatchLease) -> None:
+    """Reject missing/invalid versions for customer Actions; keep legacy generic Actions readable."""
+    if lease.idempotency_key_version is not None and (
+        isinstance(lease.idempotency_key_version, bool)
+        or not isinstance(lease.idempotency_key_version, int)
+        or lease.idempotency_key_version < 1
+    ):
+        raise ActionPreparationError("action idempotency key version is invalid")
+
+    if lease.payload_key_version is not None and (
+        isinstance(lease.payload_key_version, bool)
+        or not isinstance(lease.payload_key_version, int)
+        or lease.payload_key_version < 1
+    ):
+        raise ActionPreparationError("action payload key version is invalid")
+
+    is_customer_action = lease.idempotency_key.startswith(_CUSTOMER_ACTION_PREFIXES)
+    if not is_customer_action:
+        return
+
+    match = _CUSTOMER_ACTION_VERSION.match(lease.idempotency_key)
+    if (
+        match is None
+        or lease.idempotency_key_version != int(match.group(1))
+        or lease.payload_key_version is None
+    ):
+        raise ActionPreparationError("customer Action payload key version is unavailable")
 
 
 class AwbResolver(Protocol):
@@ -75,10 +115,12 @@ class TmsActionExecutor:
         self._payment_link_sink = payment_link_sink
 
     def __call__(self, lease: ActionDispatchLease) -> ActionExecutionResult:
+        _validate_payload_key_metadata(lease)
         try:
             raw_payload = self._decrypt_payload(
                 lease.tenant_id,
                 lease.payload_key_ref,
+                lease.payload_key_version,
                 lease.payload_ciphertext,
             )
         except Exception:

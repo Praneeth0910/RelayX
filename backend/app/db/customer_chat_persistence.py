@@ -16,7 +16,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -99,6 +99,52 @@ class CustomerOutboundMessageClaim:
 
 
 CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
+
+
+def _validated_idempotency_key_candidates(
+    *,
+    key_version: int,
+    key_digest: bytes,
+    key_candidates: tuple[tuple[int, bytes], ...],
+) -> tuple[tuple[int, bytes], ...]:
+    candidates = key_candidates or ((key_version, key_digest),)
+    if (
+        (key_version, key_digest) not in candidates
+        or not 1 <= len(candidates) <= 8
+        or len(candidates) != len(set(version for version, _ in candidates))
+        or any(
+            isinstance(version, bool)
+            or not isinstance(version, int)
+            or version < 1
+            or not isinstance(digest, bytes)
+            or len(digest) != 32
+            for version, digest in candidates
+        )
+    ):
+        raise ValueError("customer idempotency key candidates are invalid")
+    return candidates
+
+
+def _idempotency_key_candidate_predicate(
+    version_column,
+    digest_column,
+    *,
+    key_version: int,
+    key_digest: bytes,
+    key_candidates: tuple[tuple[int, bytes], ...],
+):
+    """Match an existing idempotency record under any retained HMAC key version."""
+    candidates = _validated_idempotency_key_candidates(
+        key_version=key_version,
+        key_digest=key_digest,
+        key_candidates=key_candidates,
+    )
+    return or_(
+        *(
+            and_(version_column == version, digest_column == digest)
+            for version, digest in candidates
+        )
+    )
 
 
 def _turn_completion_from_record(
@@ -337,7 +383,13 @@ def _replay_message_idempotency(
             CustomerMessageIdempotency.tenant_id == context.tenant_id,
             CustomerMessageIdempotency.customer_reference_id == context.customer_reference_id,
             CustomerMessageIdempotency.operation_namespace == command.operation_namespace,
-            CustomerMessageIdempotency.key_digest == command.key_digest,
+            _idempotency_key_candidate_predicate(
+                CustomerMessageIdempotency.key_version,
+                CustomerMessageIdempotency.key_digest,
+                key_version=command.key_version,
+                key_digest=command.key_digest,
+                key_candidates=command.key_candidates,
+            ),
         )
         .with_for_update()
     )
@@ -685,6 +737,7 @@ class PostgresCustomerChatPersistence:
         key_digest: bytes,
         request_id: str,
         now: datetime,
+        key_candidates: tuple[tuple[int, bytes], ...] = (),
     ) -> CustomerRenderAckResponse:
         current_time = _utc(now)
         if (
@@ -709,7 +762,13 @@ class PostgresCustomerChatPersistence:
                         CustomerRenderAckIdempotency.customer_reference_id
                         == context.customer_reference_id,
                         CustomerRenderAckIdempotency.operation_namespace == operation_namespace,
-                        CustomerRenderAckIdempotency.key_digest == key_digest,
+                        _idempotency_key_candidate_predicate(
+                            CustomerRenderAckIdempotency.key_version,
+                            CustomerRenderAckIdempotency.key_digest,
+                            key_version=key_version,
+                            key_digest=key_digest,
+                            key_candidates=key_candidates,
+                        ),
                     )
                 )
                 if existing is not None:
@@ -813,6 +872,7 @@ class PostgresCustomerChatPersistence:
                             source="RELAYX",
                             event_type="CUSTOMER_MESSAGE_DISPLAYED",
                             detail_redacted={
+                                "message_id": str(message.id),
                                 "display_state": "DISPLAYED",
                                 "evidence": "AUTHENTICATED_RENDER_ACK",
                             },
@@ -1606,6 +1666,7 @@ class PostgresCustomerChatPersistence:
         request_hash: bytes,
         request_id: str,
         now: datetime,
+        key_candidates: tuple[tuple[int, bytes], ...] = (),
     ) -> CustomerProposalConfirmation:
         """Convert one explicit, idempotent button confirmation into Action + Outbox."""
         if operation_namespace != CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE:
@@ -1621,6 +1682,11 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer proposal confirmation idempotency data is invalid")
         if not request_id or len(request_id) > 160:
             raise ValueError("customer proposal confirmation request id is invalid")
+        candidates = _validated_idempotency_key_candidates(
+            key_version=key_version,
+            key_digest=key_digest,
+            key_candidates=key_candidates,
+        )
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer proposal confirmation timestamp must be timezone-aware")
         if self._proposal_action_factory is None:
@@ -1745,9 +1811,9 @@ class PostgresCustomerChatPersistence:
 
                 if proposal.status == "CONFIRMED":
                     same_key = (
-                        proposal.confirmation_key_version == key_version
-                        and proposal.confirmation_key_digest == key_digest
-                    )
+                        proposal.confirmation_key_version,
+                        proposal.confirmation_key_digest,
+                    ) in candidates
                     same_request = (
                         proposal.confirmation_request_hash == request_hash
                         and proposal.confirmation_key_expires_at is not None

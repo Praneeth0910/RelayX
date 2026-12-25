@@ -498,6 +498,14 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
             name="status_valid",
         ),
         CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint(
+            "idempotency_key_version IS NULL OR idempotency_key_version > 0",
+            name="idempotency_key_version_positive",
+        ),
+        CheckConstraint(
+            "payload_key_version IS NULL OR payload_key_version > 0",
+            name="payload_key_version_positive",
+        ),
         Index("ix_actions_tenant_status_created", "tenant_id", "status", "created_at"),
         Index("ix_actions_tenant_shipment_created", "tenant_id", "shipment_id", "created_at"),
     )
@@ -507,9 +515,11 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     conversation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     action_type: Mapped[str] = mapped_column(String(40), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    idempotency_key_version: Mapped[int | None] = mapped_column(Integer)
     payload_hash: Mapped[bytes] = mapped_column(LargeBinary(64), nullable=False)
     payload_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     payload_key_ref: Mapped[str] = mapped_column(String(512), nullable=False)
+    payload_key_version: Mapped[int | None] = mapped_column(Integer)
     authorization_evidence_redacted: Mapped[dict] = mapped_column(JSONB, nullable=False)
     authorized_by: Mapped[str] = mapped_column(String(160), nullable=False)
     authorized_at: Mapped[datetime] = mapped_column(

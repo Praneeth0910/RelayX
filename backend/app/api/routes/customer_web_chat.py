@@ -15,9 +15,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Header, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 
+from app.core.customer_origin import CustomerOriginError
 from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
     CustomerChatErrorResponse,
@@ -39,10 +40,27 @@ from app.services.customer_chat import (
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
+CUSTOMER_ORIGIN_REJECTED_DETAIL = "Customer request Origin is not allowed."
 
 
 def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", ""))
+
+
+def require_customer_origin(request: Request) -> None:
+    """Require one allowlisted raw Origin before any unsafe customer mutation."""
+
+    policy = getattr(request.app.state, "customer_origin_policy", None)
+    origin_values = request.headers.getlist("origin")
+    try:
+        if policy is None:
+            raise CustomerOriginError("customer Origin policy is unavailable")
+        policy.require_allowed(origin_values[0] if len(origin_values) == 1 else None)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=CUSTOMER_ORIGIN_REJECTED_DETAIL,
+        ) from None
 
 
 def _error(
@@ -212,7 +230,11 @@ def _map_service_error(
     )
 
 
-@router.post("/session/exchange", response_model=CustomerSessionExchangeResponse)
+@router.post(
+    "/session/exchange",
+    response_model=CustomerSessionExchangeResponse,
+    dependencies=[Depends(require_customer_origin)],
+)
 def exchange_customer_session(
     payload: CustomerSessionExchangeRequest,
     request: Request,
@@ -308,7 +330,11 @@ def get_customer_session(
         )
 
 
-@router.post("/session/csrf/rotate", response_model=CustomerSessionResponse)
+@router.post(
+    "/session/csrf/rotate",
+    response_model=CustomerSessionResponse,
+    dependencies=[Depends(require_customer_origin)],
+)
 def rotate_customer_csrf(
     request: Request,
     response: Response,
@@ -443,6 +469,7 @@ def _refresh_after_valid_csrf(
     "/conversation/messages",
     response_model=CustomerMessageQueuedResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_customer_origin)],
 )
 def submit_customer_message(
     payload: CustomerMessageSubmitRequest,
@@ -506,6 +533,7 @@ def submit_customer_message(
 @router.post(
     "/conversation/messages/{message_id}/render-ack",
     response_model=CustomerRenderAckResponse,
+    dependencies=[Depends(require_customer_origin)],
 )
 def acknowledge_customer_message_render(
     message_id: UUID,
@@ -566,6 +594,7 @@ def acknowledge_customer_message_render(
 @router.post(
     "/conversation/proposals/{proposal_id}/confirm",
     response_model=CustomerProposalConfirmationResponse,
+    dependencies=[Depends(require_customer_origin)],
 )
 def confirm_customer_proposal(
     proposal_id: UUID,

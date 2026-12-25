@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getConversationFixture,
+  getQueueFixtures,
   getTranscriptPage,
 } from "@/lib/fixtures/operator-conversation";
 
@@ -23,6 +24,14 @@ describe("operator conversation demo fixtures", () => {
     expect(conversation?.shipment.maskedAwb).toContain("•");
     expect(conversation?.owner.reference).toMatch(/^OPS-••/);
     expect(conversation?.shipment.maskedAwb).not.toContain("123456789012");
+  });
+
+  it("filters the synthetic queue without exposing unmasked identifiers", () => {
+    const all = getQueueFixtures();
+    expect(all).toHaveLength(4);
+    expect(getQueueFixtures({ status: "HUMAN_QUEUE" })).toHaveLength(1);
+    expect(getQueueFixtures({ query: "1044" })[0]?.displayId).toBe("CASE-•••-1044");
+    expect(all.every((item) => item.shipment.maskedAwb.includes("•"))).toBe(true);
   });
 
   it("returns a stable first transcript page and cursor for pagination", () => {

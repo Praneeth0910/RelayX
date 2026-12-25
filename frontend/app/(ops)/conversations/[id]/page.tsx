@@ -150,6 +150,14 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
   const [transcriptError, setTranscriptError] = useState<string | null>(
     firstPage.kind === "error" ? firstPage.message : null,
   );
+  const [ownerState, setOwnerState] = useState<"ACTIVE" | "UNASSIGNED" | "RELEASED">(
+    conversation?.owner.state ?? "UNASSIGNED",
+  );
+  const [ownerReference, setOwnerReference] = useState(conversation?.owner.reference ?? "UNASSIGNED");
+  const [ownershipAction, setOwnershipAction] = useState<"TAKEOVER" | "RELEASE" | null>(null);
+  const [ownershipNotice, setOwnershipNotice] = useState<string | null>(null);
+  const [proposalState, setProposalState] = useState(conversation?.proposal?.state ?? null);
+  const [proposalNotice, setProposalNotice] = useState<string | null>(null);
 
   async function loadMoreMessages() {
     if (!nextCursor || isLoadingMore) return;
@@ -169,6 +177,25 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
     }
 
     setIsLoadingMore(false);
+  }
+
+  function confirmProposalPreview() {
+    if (!conversation?.proposal || proposalState !== "PENDING_CONFIRMATION") return;
+    setProposalState("CONFIRMED_PREVIEW");
+    setProposalNotice("Preview only: the synthetic proposal was confirmed in this browser. No Action was created or dispatched and no TMS request was sent.");
+  }
+
+  function confirmOwnershipPreview() {
+    if (ownershipAction === "TAKEOVER") {
+      setOwnerState("ACTIVE");
+      setOwnerReference("OPS-••99");
+      setOwnershipNotice("Preview only: this case is now shown as assigned to a synthetic operator. No server ownership change occurred.");
+    } else if (ownershipAction === "RELEASE") {
+      setOwnerState("RELEASED");
+      setOwnerReference("UNASSIGNED");
+      setOwnershipNotice("Preview only: this case is now shown as released. No server ownership change occurred.");
+    }
+    setOwnershipAction(null);
   }
 
   if (!conversation) {
@@ -353,6 +380,34 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
               <p className="muted-note">No structured outcome is present in this fixture.</p>
             )}
           </Panel>
+
+          {conversation.proposal ? (
+            <Panel className="case-panel proposal-panel" data-testid="proposal-preview">
+              <div className="case-panel__heading">
+                <div className="case-panel__title">
+                  <span className="case-panel__icon"><CalendarClock size={17} aria-hidden="true" /></span>
+                  <div><span className="eyebrow">CUSTOMER PROPOSAL</span><h2>Confirm delivery option</h2></div>
+                </div>
+                <Badge tone={proposalState === "CONFIRMED_PREVIEW" ? "success" : "warning"}>
+                  {proposalState === "CONFIRMED_PREVIEW" ? "Confirmed · preview" : "Awaiting confirmation"}
+                </Badge>
+              </div>
+              <p className="panel-description">{conversation.proposal.summary}</p>
+              <dl className="proposal-fields">
+                <div><dt>Proposal reference</dt><dd>{conversation.proposal.id}</dd></div>
+                <div><dt>Action</dt><dd>{actionTypeLabel({ id: conversation.proposal.id, type: conversation.proposal.actionType, status: "PENDING", requestedAt: conversation.startedAt, description: "" })}</dd></div>
+                <div><dt>Proposed date</dt><dd>{conversation.proposal.proposedDate}</dd></div>
+                <div><dt>Preferred slot</dt><dd>{conversation.proposal.proposedSlot}</dd></div>
+              </dl>
+              {proposalNotice ? <p className="proposal-preview-notice" role="status">{proposalNotice}</p> : null}
+              {proposalState === "PENDING_CONFIRMATION" ? (
+                <Button size="sm" onClick={confirmProposalPreview}>Confirm reattempt in preview</Button>
+              ) : (
+                <p className="muted-note">This synthetic proposal is already confirmed in the local preview. No shipment action was scheduled.</p>
+              )}
+              <p className="muted-note">A proposal confirmation is not TMS acceptance. “Scheduled” is not shown without authoritative TMS evidence.</p>
+            </Panel>
+          ) : null}
         </div>
 
         <aside className="conversation-side-column" aria-label="Case context and action lifecycle">
@@ -413,20 +468,45 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
                   <h2>Ownership</h2>
                 </div>
               </div>
-              <Badge tone={conversation.owner.state === "ACTIVE" ? "info" : "neutral"}>
-                {conversation.owner.state === "ACTIVE" ? "Active" : conversation.owner.state === "RELEASED" ? "Released" : "Unassigned"}
+              <Badge tone={ownerState === "ACTIVE" ? "info" : "neutral"}>
+                {ownerState === "ACTIVE" ? "Active" : ownerState === "RELEASED" ? "Released" : "Unassigned"}
               </Badge>
             </div>
             <div className="owner-reference">
               <span className="owner-reference__avatar" aria-hidden="true"><UserRound size={17} /></span>
-              <div><strong>{conversation.owner.reference}</strong><span>Opaque operator reference</span></div>
+              <div><strong>{ownerReference}</strong><span>Opaque synthetic operator reference</span></div>
             </div>
             <p className="panel-description">{conversation.owner.reason}</p>
             <span className="action-item__time">
               <Clock3 size={13} aria-hidden="true" />
-              Assigned {conversation.owner.assignedAt}
+              {ownerState === "ACTIVE" ? "Assigned " : ownerState === "RELEASED" ? "Released in fixture · " : "No active assignment · "}
+              {conversation.owner.assignedAt}
             </span>
-            <p className="muted-note">Read-only preview. Ownership controls are not available in this demo.</p>
+            <div className="ownership-preview-controls" data-testid="ownership-preview-controls">
+              {ownershipNotice ? <p className="ownership-preview-notice" role="status">{ownershipNotice}</p> : null}
+              {ownershipAction ? (
+                <div className="ownership-preview-confirm" role="group" aria-label="Confirm preview ownership action">
+                  <p>{ownershipAction === "TAKEOVER" ? "Preview this case as assigned to a synthetic operator?" : "Preview this case as released from operator ownership?"}</p>
+                  <div>
+                    <Button size="sm" onClick={confirmOwnershipPreview}>Confirm preview</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setOwnershipAction(null)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="ownership-preview-buttons">
+                  {ownerState === "ACTIVE" ? (
+                    <Button size="sm" variant="secondary" onClick={() => { setOwnershipNotice(null); setOwnershipAction("RELEASE"); }}>
+                      Release in preview
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => { setOwnershipNotice(null); setOwnershipAction("TAKEOVER"); }}>
+                      Take over in preview
+                    </Button>
+                  )}
+                </div>
+              )}
+              <p className="muted-note">Local preview controls only. They do not call the API or change server-side ownership.</p>
+            </div>
           </Panel>
         </aside>
       </div>

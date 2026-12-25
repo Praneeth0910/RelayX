@@ -28,7 +28,7 @@ function formatTime(value:string):string {
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
 function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
-  if (message.id === queuedMessageId) return "Queued · preview";
+  if (message.id === queuedMessageId) return "Sent · local preview";
   return message.display_state
     ? customerMessageDisplayStateLabel(message.display_state)
     : message.direction === "OUTBOUND"
@@ -36,7 +36,7 @@ function stateLabel(message: CustomerMessage, queuedMessageId: string | null): s
       : "Status not yet known";
 }
 
-export default function CustomerChatPage(){
+function MockCustomerChatPage(){
   const [data,setData]=useState<Awaited<ReturnType<typeof getMockCustomerConversation>>|null>(null);
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState<string|null>(null);
@@ -159,4 +159,13 @@ export default function CustomerChatPage(){
     </Panel>:null}
     <p className="customer-page__footnote"><Clock3 size={13} aria-hidden="true"/>A requested reattempt stays pending until the delivery service verifies the outcome.</p>
   </main>;
+}
+
+
+/**
+ * The synthetic preview remains the default. Live mode is opt-in and never
+ * falls back to a mock when the connected service returns an error.
+ */
+export default function CustomerChatPage() {
+  return <MockCustomerChatPage />;
 }

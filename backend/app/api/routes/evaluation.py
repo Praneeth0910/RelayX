@@ -4,8 +4,8 @@ The routes are disabled unless ENABLE_EVAL_ENDPOINTS is true. The supplied TMS
 credential is used only by the request-scoped NDR reader during start, then that
 client is closed; the credential is never retained in an evaluation session or
 passed to the interpreter, Action adapter, logs, database, or response. Tenant/
-brand lookup and durable action dispatch are trusted application adapters;
-missing adapters fail closed.
+brand lookup is a read-only trusted application adapter; evaluation chat never
+writes durable business records or dispatches Actions/Outbox work.
 """
 
 from __future__ import annotations
@@ -147,8 +147,9 @@ class EvaluationTrustedContext:
     """Identity and policy data resolved by trusted server-side adapters.
 
     None of these fields may be accepted from the evaluation request body.
-    The resolver must bind the TMS credential/AWB to one tenant and brand and
-    create or retrieve the canonical conversation under the existing RLS scope.
+    The resolver binds the TMS credential/AWB to one tenant, brand, shipment and
+    already-existing conversation using read-only lookups. It must not create or
+    mutate any durable row in the evaluation flow.
     """
 
     tenant_id: UUID
@@ -173,16 +174,6 @@ class EvaluationInterpreter(Protocol):
         reason_code: NdrReasonCode,
         language_hint: SupportedLanguage | None,
     ) -> ConversationExtraction | None: ...
-
-
-class EvaluationActionDispatcher(Protocol):
-    """Read-only proposal adapter; action execution belongs to the durable worker."""
-
-    def record_reattempt_proposal(
-        self,
-        *,
-        trusted_context: EvaluationTrustedContext,
-    ) -> None: ...
 
 
 @dataclass(slots=True)
@@ -389,16 +380,6 @@ def _safe_text_response(value: str) -> EvaluationTurnResponse:
     )
 
 
-def _build_action_dispatcher(request: Request) -> EvaluationActionDispatcher:
-    dispatcher = getattr(request.app.state, "evaluation_action_dispatcher", None)
-    if dispatcher is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Durable evaluation Action/Outbox dispatch is not configured.",
-        )
-    return dispatcher
-
-
 @router.post("/conversations", response_model=EvaluationStartResponse)
 def start_evaluation_conversation(
     payload: EvaluationStartRequest,
@@ -483,7 +464,7 @@ def evaluate_customer_message(
     payload: EvaluationMessageRequest,
     request: Request,
 ) -> EvaluationTurnResponse:
-    """Run the decision engine and delegate confirmed writes to the Action/Outbox adapter."""
+    """Run the decision engine with ephemeral proposals and no operational side effects."""
 
     store = _session_store(request)
     input_hash = hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
@@ -565,16 +546,6 @@ def evaluate_customer_message(
                     and turn.extraction.fields.reattempt_date is not None
                     and turn.extraction.fields.reattempt_slot is not None
                 ):
-                    dispatcher = _build_action_dispatcher(request)
-                    try:
-                        dispatcher.record_reattempt_proposal(
-                            trusted_context=saved.trusted_context,
-                        )
-                    except Exception:
-                        raise HTTPException(
-                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="The customer proposal could not be persisted safely.",
-                        ) from None
                     saved.pending_extraction = turn.extraction
                     saved.pending_reattempt = ReattemptWriteRequest(
                         date=turn.extraction.fields.reattempt_date,

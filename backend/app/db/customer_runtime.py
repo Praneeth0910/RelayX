@@ -1,0 +1,258 @@
+"""Fail-closed composition of PostgreSQL-backed customer-chat providers.
+
+The FastAPI application owns the Engine lifetime. This module composes app-scoped
+providers only; it never creates a secret, opens a long-lived Session, or starts a
+worker/network task. Key material must be supplied explicitly by the caller.
+"""
+
+from __future__ import annotations
+
+import hmac
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Generic, TypeVar
+
+from sqlalchemy.engine import Engine
+
+from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
+from app.db.customer_sessions import (
+    CustomerCsrfKeyMaterial,
+    CustomerCsrfKeyResolver,
+    PostgresCustomerSessionProvider,
+)
+from app.services.actions.customer_opt_out import (
+    CustomerOptOutActionFactory,
+    CustomerOptOutHmacKeyMaterial,
+    CustomerOptOutHmacKeyResolver,
+    CustomerOptOutPayloadEncryptor,
+)
+from app.services.actions.customer_proposal import (
+    CustomerProposalActionFactory,
+    CustomerProposalHmacKeyMaterial,
+    CustomerProposalHmacKeyResolver,
+    CustomerProposalPayloadEncryptor,
+)
+from app.services.customer_chat import (
+    CustomerChatService,
+    CustomerHmacKeyMaterial,
+    CustomerMessageHmacKeyResolver,
+    VersionedCustomerMessageKeyDigester,
+)
+
+HmacKeyMaterial = TypeVar(
+    "HmacKeyMaterial",
+    CustomerHmacKeyMaterial,
+    CustomerOptOutHmacKeyMaterial,
+    CustomerProposalHmacKeyMaterial,
+)
+
+
+class MappingCustomerHmacKeyResolver(Generic[HmacKeyMaterial]):
+    """In-memory retained-version key ring populated from the host secret store.
+
+    This class performs no secret retrieval. Callers load the mapping from the
+    hosting platform's encrypted secret store at startup; key bytes remain only
+    in process memory and are never included in repr.
+    """
+
+    def __init__(
+        self,
+        keys: Mapping[int, HmacKeyMaterial],
+        *,
+        current_version: int,
+    ) -> None:
+        if not isinstance(keys, Mapping) or not keys or len(keys) > 8:
+            raise ValueError("customer HMAC key ring must contain between one and eight versions")
+        copied = dict(keys)
+        if (
+            isinstance(current_version, bool)
+            or not isinstance(current_version, int)
+            or current_version < 1
+            or any(
+                isinstance(version, bool) or not isinstance(version, int) or version < 1
+                for version in copied
+            )
+            or current_version != max(copied)
+        ):
+            raise ValueError("customer HMAC current version must be the highest retained version")
+        for version, material in copied.items():
+            if (
+                isinstance(version, bool)
+                or version < 1
+                or not isinstance(
+                    material,
+                    (
+                        CustomerHmacKeyMaterial,
+                        CustomerOptOutHmacKeyMaterial,
+                        CustomerProposalHmacKeyMaterial,
+                    ),
+                )
+                or material.key_version != version
+                or not isinstance(material.secret, bytes)
+                or len(material.secret) < 32
+            ):
+                raise ValueError("customer HMAC key ring contains invalid material")
+        self._keys = MappingProxyType(copied)
+        self._current_version = current_version
+
+    def current_key(self) -> HmacKeyMaterial:
+        return self._keys[self._current_version]
+
+    def key_for(self, key_version: int) -> HmacKeyMaterial:
+        try:
+            return self._keys[key_version]
+        except KeyError:
+            raise ValueError("unknown customer HMAC key version") from None
+
+    def key_versions(self) -> tuple[int, ...]:
+        return tuple(sorted(self._keys))
+
+    def __repr__(self) -> str:
+        return (
+            "MappingCustomerHmacKeyResolver("
+            f"current_version={self._current_version}, "
+            f"versions={self.key_versions()!r})"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerChatKeyProviders:
+    """Explicit purpose-separated key/encryption dependencies.
+
+    Fields are excluded from repr so resolver implementations cannot accidentally
+    expose internal key state through this aggregate.
+    """
+
+    csrf_key_resolver: CustomerCsrfKeyResolver = field(repr=False)
+    message_hmac_key_resolver: CustomerMessageHmacKeyResolver = field(repr=False)
+    opt_out_hmac_key_resolver: CustomerOptOutHmacKeyResolver = field(repr=False)
+    opt_out_payload_encryptor: CustomerOptOutPayloadEncryptor = field(repr=False)
+    proposal_hmac_key_resolver: CustomerProposalHmacKeyResolver = field(repr=False)
+    proposal_payload_encryptor: CustomerProposalPayloadEncryptor = field(repr=False)
+
+    def validate(self) -> None:
+        """Fail startup unless every purpose-specific provider and retained key works."""
+        required = (
+            self.csrf_key_resolver,
+            self.message_hmac_key_resolver,
+            self.opt_out_hmac_key_resolver,
+            self.opt_out_payload_encryptor,
+            self.proposal_hmac_key_resolver,
+            self.proposal_payload_encryptor,
+        )
+        if any(provider is None for provider in required):
+            raise ValueError("customer chat key providers are incomplete")
+
+        resolvers = (
+            (self.csrf_key_resolver, CustomerCsrfKeyMaterial, "CSRF"),
+            (self.message_hmac_key_resolver, CustomerHmacKeyMaterial, "message HMAC"),
+            (self.opt_out_hmac_key_resolver, CustomerOptOutHmacKeyMaterial, "STOP HMAC"),
+            (self.proposal_hmac_key_resolver, CustomerProposalHmacKeyMaterial, "proposal HMAC"),
+        )
+        retained_secrets: list[bytes] = []
+        try:
+            for resolver, material_type, label in resolvers:
+                if not all(
+                    callable(getattr(resolver, method, None))
+                    for method in ("current_key", "key_for", "key_versions")
+                ):
+                    raise ValueError(f"{label} key resolver is incomplete")
+                current = resolver.current_key()
+                versions = resolver.key_versions()
+                if (
+                    not isinstance(current, material_type)
+                    or not isinstance(versions, tuple)
+                    or not versions
+                    or len(versions) > 8
+                    or len(versions) != len(set(versions))
+                    or any(
+                        isinstance(version, bool) or not isinstance(version, int) or version < 1
+                        for version in versions
+                    )
+                    or current.key_version != max(versions)
+                    or current.key_version not in versions
+                ):
+                    raise ValueError(f"{label} key ring is invalid")
+                for version in versions:
+                    material = resolver.key_for(version)
+                    if (
+                        not isinstance(material, material_type)
+                        or material.key_version != version
+                        or not isinstance(material.secret, bytes)
+                        or len(material.secret) < 32
+                    ):
+                        raise ValueError(f"{label} key material is invalid")
+                    if any(
+                        hmac.compare_digest(material.secret, previous)
+                        for previous in retained_secrets
+                    ):
+                        raise ValueError("customer chat key purposes/versions must be unique")
+                    retained_secrets.append(material.secret)
+                current_material = resolver.key_for(current.key_version)
+                if not hmac.compare_digest(current.secret, current_material.secret):
+                    raise ValueError(f"{label} current key does not match retained key ring")
+        except Exception:
+            raise ValueError("customer chat key material is unavailable or invalid") from None
+
+        if not callable(self.opt_out_payload_encryptor) or not callable(
+            self.proposal_payload_encryptor
+        ):
+            raise ValueError("customer payload encryptor is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerChatRuntime:
+    """App-scoped providers consumed by the persistent customer web-chat router."""
+
+    session_provider: PostgresCustomerSessionProvider
+    persistence: PostgresCustomerChatPersistence
+    chat_service: CustomerChatService
+
+
+def build_customer_chat_runtime(
+    engine: Engine,
+    *,
+    keys: CustomerChatKeyProviders,
+) -> CustomerChatRuntime:
+    """Compose DB-backed route dependencies without secret fallbacks.
+
+    The caller owns and disposes the engine. Providers own short-lived database
+    Sessions per operation. No DB Session is held while a key provider, processor,
+    encryptor, or network client performs work.
+    """
+    if not isinstance(engine, Engine) or engine.dialect.name != "postgresql":
+        raise ValueError("customer chat requires an application-owned PostgreSQL Engine")
+    if not isinstance(keys, CustomerChatKeyProviders):
+        raise ValueError("customer chat key providers must be explicitly injected")
+    keys.validate()
+
+    session_provider = PostgresCustomerSessionProvider(
+        engine,
+        csrf_key_resolver=keys.csrf_key_resolver,
+    )
+    message_key_digester = VersionedCustomerMessageKeyDigester(
+        keys.message_hmac_key_resolver,
+    )
+    opt_out_factory = CustomerOptOutActionFactory(
+        key_resolver=keys.opt_out_hmac_key_resolver,
+        payload_encryptor=keys.opt_out_payload_encryptor,
+    )
+    proposal_factory = CustomerProposalActionFactory(
+        key_resolver=keys.proposal_hmac_key_resolver,
+        payload_encryptor=keys.proposal_payload_encryptor,
+    )
+    persistence = PostgresCustomerChatPersistence(
+        engine,
+        opt_out_action_factory=opt_out_factory,
+        proposal_action_factory=proposal_factory,
+    )
+    chat_service = CustomerChatService(
+        persistence=persistence,
+        key_digester=message_key_digester,
+    )
+    return CustomerChatRuntime(
+        session_provider=session_provider,
+        persistence=persistence,
+        chat_service=chat_service,
+    )

@@ -41,7 +41,7 @@ class CustomerCsrfKeyMaterial:
     secret: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
-        if self.key_version < 1:
+        if isinstance(self.key_version, bool) or self.key_version < 1:
             raise ValueError("CSRF key version must be positive")
         if not isinstance(self.secret, bytes) or len(self.secret) < 32:
             raise ValueError("CSRF key material must contain at least 32 bytes")
@@ -54,14 +54,29 @@ class CustomerCsrfKeyResolver(Protocol):
 
     def key_for(self, key_version: int) -> CustomerCsrfKeyMaterial: ...
 
+    def key_versions(self) -> tuple[int, ...]: ...
+
 
 class MappingCustomerCsrfKeyResolver:
     """Small immutable key ring suitable for injection from a secret manager."""
 
     def __init__(self, *, current_version: int, keys: Mapping[int, bytes]) -> None:
         copied = dict(keys)
-        if current_version not in copied:
-            raise ValueError("current CSRF key version is missing")
+        if (
+            not copied
+            or len(copied) > 8
+            or isinstance(current_version, bool)
+            or not isinstance(current_version, int)
+            or current_version < 1
+            or any(
+                isinstance(version, bool) or not isinstance(version, int) or version < 1
+                for version in copied
+            )
+            or current_version != max(copied)
+        ):
+            raise ValueError(
+                "CSRF key ring must contain up to eight versions with the highest active"
+            )
         self._keys = {
             version: CustomerCsrfKeyMaterial(version, secret) for version, secret in copied.items()
         }
@@ -75,6 +90,9 @@ class MappingCustomerCsrfKeyResolver:
         if material is None:
             raise ValueError("CSRF key version is unavailable")
         return material
+
+    def key_versions(self) -> tuple[int, ...]:
+        return tuple(sorted(self._keys))
 
 
 def _utc(value: datetime) -> datetime:

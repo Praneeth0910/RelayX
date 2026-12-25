@@ -6,6 +6,7 @@ on:
       - phase/2-tms-read-client
       - phase/3b-durable-action-dispatcher
       - phase/5-e2e-vertical-slice
+      - phase/5-acceptance-closure
       - agent/**
     paths:
       - "backend/**"

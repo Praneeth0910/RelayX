@@ -19,7 +19,14 @@ from app.services.actions.write_controls import WriteControlSnapshot
 from pydantic import SecretStr
 
 
-def make_lease(action_type: ActionType, raw_payload: bytes) -> ActionDispatchLease:
+def make_lease(
+    action_type: ActionType,
+    raw_payload: bytes,
+    *,
+    idempotency_key: str = "stable-action-key-1",
+    idempotency_key_version: int | None = None,
+    payload_key_version: int | None = None,
+) -> ActionDispatchLease:
     now = datetime.now(UTC)
     return ActionDispatchLease(
         tenant_id=uuid4(),
@@ -27,10 +34,12 @@ def make_lease(action_type: ActionType, raw_payload: bytes) -> ActionDispatchLea
         action_id=uuid4(),
         shipment_id=uuid4(),
         action_type=action_type,
-        idempotency_key="stable-action-key-1",
+        idempotency_key=idempotency_key,
+        idempotency_key_version=idempotency_key_version,
         payload_hash=hashlib.sha256(raw_payload).hexdigest().encode("ascii"),
         payload_ciphertext=b"encrypted-payload",
-        payload_key_ref="kms://tenant-key-v1",
+        payload_key_ref="kms://tenant-key",
+        payload_key_version=payload_key_version,
         awb_ciphertext=b"encrypted-awb",
         awb_lookup_hmac=b"h" * 64,
         authorization_evidence_redacted={"policy_version": "test"},
@@ -52,9 +61,13 @@ def make_executor(
     writer,
     raw_payload: bytes = PAYLOAD,
     payload_sink=None,
+    payload_decryptor=None,
 ) -> TmsActionExecutor:
+    decrypt_payload = payload_decryptor or (
+        lambda tenant_id, key_ref, key_version, ciphertext: raw_payload
+    )
     return TmsActionExecutor(
-        payload_decryptor=lambda tenant_id, key_ref, ciphertext: raw_payload,
+        payload_decryptor=decrypt_payload,
         awb_resolver=lambda tenant_id, shipment_id, ciphertext, lookup_hmac: "AWB-TEST-1",
         writer_factory=lambda tenant_id: nullcontext(writer),
         controls_resolver=lambda tenant_id, action_type: WriteControlSnapshot(
@@ -92,6 +105,78 @@ def test_reattempt_executor_verifies_hash_and_sends_typed_request() -> None:
     assert captured["idempotency_key"] == "stable-action-key-1"
     assert captured["request"].date == date(2026, 12, 26)
     assert captured["request"].slot == "afternoon"
+
+
+def test_retained_payload_version_is_used_after_active_key_rotates_to_v2() -> None:
+    selected_versions: list[int | None] = []
+    current_key_version = 2
+    retained_keys = {1: "retained-v1", 2: "active-v2"}
+
+    def decrypt_payload(tenant_id, key_ref, key_version, ciphertext):
+        del tenant_id, key_ref, ciphertext
+        selected_versions.append(key_version)
+        if key_version not in retained_keys:
+            raise KeyError("payload encryption key version is not retained")
+        return PAYLOAD
+
+    def schedule_reattempt(**kwargs):
+        return SimpleNamespace(
+            status="REATTEMPT_SCHEDULED",
+            next_attempt=SimpleNamespace(date=date(2026, 12, 26), slot="afternoon"),
+            response_sha256="d" * 64,
+        )
+
+    executor = make_executor(
+        SimpleNamespace(schedule_reattempt=schedule_reattempt),
+        payload_decryptor=decrypt_payload,
+    )
+    retained_v1_action = make_lease(
+        ActionType.REATTEMPT,
+        PAYLOAD,
+        idempotency_key="customer-proposal:v1:legacy-digest",
+        idempotency_key_version=1,
+        payload_key_version=1,
+    )
+    active_v2_action = make_lease(
+        ActionType.REATTEMPT,
+        PAYLOAD,
+        idempotency_key="customer-proposal:v2:new-digest",
+        idempotency_key_version=current_key_version,
+        payload_key_version=current_key_version,
+    )
+
+    assert current_key_version == 2
+    assert retained_v1_action.payload_key_version == 1
+    assert active_v2_action.payload_key_version == current_key_version
+    assert executor(retained_v1_action).status is ActionStatus.ACCEPTED
+    assert executor(active_v2_action).status is ActionStatus.ACCEPTED
+    assert selected_versions == [1, current_key_version]
+
+
+def test_new_customer_action_without_payload_key_version_fails_closed() -> None:
+    decrypt_calls = 0
+
+    def decrypt_payload(tenant_id, key_ref, key_version, ciphertext):
+        nonlocal decrypt_calls
+        del tenant_id, key_ref, key_version, ciphertext
+        decrypt_calls += 1
+        return PAYLOAD
+
+    lease = make_lease(
+        ActionType.REATTEMPT,
+        PAYLOAD,
+        idempotency_key="customer-proposal:v2:new-digest",
+        idempotency_key_version=2,
+        payload_key_version=None,
+    )
+    executor = make_executor(
+        SimpleNamespace(schedule_reattempt=lambda **kwargs: None),
+        payload_decryptor=decrypt_payload,
+    )
+
+    with pytest.raises(ActionPreparationError, match="payload key version"):
+        executor(lease)
+    assert decrypt_calls == 0
 
 
 def test_payload_hash_mismatch_fails_before_writer_method() -> None:

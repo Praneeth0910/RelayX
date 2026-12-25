@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Action, Shipment
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.write_client import ReattemptWriteRequest
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.customer_chat import CustomerSessionContext
 
 
@@ -42,15 +43,19 @@ class CustomerProposalHmacKeyMaterial:
 
 
 class CustomerProposalHmacKeyResolver(Protocol):
-    """Return the active customer-proposal key, distinct from STOP/JWT/operator keys."""
+    """Resolve active and retained proposal HMAC keys, separate from other purposes."""
 
     def current_key(self) -> CustomerProposalHmacKeyMaterial: ...
+
+    def key_for(self, key_version: int) -> CustomerProposalHmacKeyMaterial: ...
+
+    def key_versions(self) -> tuple[int, ...]: ...
 
 
 class CustomerProposalPayloadEncryptor(Protocol):
     """Tenant-bound KMS adapter for the canonical TMS action payload."""
 
-    def __call__(self, tenant_id: UUID, plaintext: bytes) -> tuple[bytes, str]: ...
+    def __call__(self, tenant_id: UUID, plaintext: bytes) -> EncryptedCustomerPayload: ...
 
 
 class CustomerProposalActionError(RuntimeError):
@@ -70,6 +75,7 @@ class PreparedCustomerAction:
     payload_hash: bytes
     payload_ciphertext: bytes = field(repr=False)
     payload_key_ref: str
+    payload_key_version: int
     policy_version: str
     authorization_evidence_redacted: Mapping[str, object]
 
@@ -102,6 +108,8 @@ class PreparedCustomerAction:
             or len(self.payload_key_ref) > 512
         ):
             raise ValueError("prepared customer proposal key reference is invalid")
+        if isinstance(self.payload_key_version, bool) or self.payload_key_version < 1:
+            raise ValueError("prepared customer proposal encryption key version is invalid")
         if self.policy_version != "customer-chat-reattempt-v1":
             raise ValueError("prepared customer proposal policy version is invalid")
 
@@ -225,10 +233,12 @@ class CustomerProposalActionFactory:
         idempotency_key = f"customer-proposal:v{material.key_version}:{idempotency_digest}"
 
         try:
-            payload_ciphertext, payload_key_ref = self._payload_encryptor(
+            encrypted_payload = self._payload_encryptor(
                 tenant_id,
                 canonical_payload,
             )
+            if not isinstance(encrypted_payload, EncryptedCustomerPayload):
+                raise ValueError("encrypted customer payload envelope is invalid")
         except Exception:
             raise CustomerProposalActionError(
                 "customer proposal payload protection is unavailable"
@@ -242,8 +252,9 @@ class CustomerProposalActionFactory:
                 key_version=material.key_version,
                 idempotency_key=idempotency_key,
                 payload_hash=hashlib.sha256(canonical_payload).hexdigest().encode("ascii"),
-                payload_ciphertext=payload_ciphertext,
-                payload_key_ref=payload_key_ref,
+                payload_ciphertext=encrypted_payload.ciphertext,
+                payload_key_ref=encrypted_payload.key_ref,
+                payload_key_version=encrypted_payload.key_version,
                 policy_version=self._POLICY_VERSION,
                 authorization_evidence_redacted={
                     "confirmation_source": self._CONFIRMATION_SOURCE,
@@ -343,9 +354,11 @@ class CustomerProposalActionFactory:
             conversation_id=proposal.conversation_id,
             action_type=ActionType.REATTEMPT.value,
             idempotency_key=prepared_action.idempotency_key,
+            idempotency_key_version=prepared_action.key_version,
             payload_hash=prepared_action.payload_hash,
             payload_ciphertext=prepared_action.payload_ciphertext,
             payload_key_ref=prepared_action.payload_key_ref,
+            payload_key_version=prepared_action.payload_key_version,
             authorization_evidence_redacted=dict(prepared_action.authorization_evidence_redacted),
             authorized_by=self._CONFIRMATION_ACTOR,
             authorized_at=now,

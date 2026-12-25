@@ -6,9 +6,12 @@ on:
       - phase/0-security-hardening
       - phase/3b-durable-action-dispatcher
       - phase/5-e2e-vertical-slice
+      - phase/5-acceptance-closure
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
+      - "backend/**"
+      - "backend/**"
       - "scripts/**"
       - "README.md"
       - ".github/workflows/phase0-offline.yml"
@@ -18,6 +21,7 @@ on:
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
+      - "backend/**"
       - "scripts/**"
       - "README.md"
       - ".github/workflows/phase0-offline.yml"

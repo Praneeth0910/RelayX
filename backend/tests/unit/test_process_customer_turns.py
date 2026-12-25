@@ -172,7 +172,10 @@ def test_worker_rejects_expired_cross_tenant_or_unfenced_claim() -> None:
         _claim(tenant_id=tenant_id, fencing_token=0),
     ):
         persistence = _Persistence(claim)
-        worker = CustomerTurnWorker(persistence=persistence)
+        worker = CustomerTurnWorker(
+            persistence=persistence,
+            interpreter=ConversationInterpreter(_Provider()),
+        )
         with pytest.raises(CustomerTurnWorkerError):
             worker.run_once(tenant_id=tenant_id, worker_id="turn-worker", now=NOW)
         assert persistence.complete_calls == []
@@ -220,3 +223,11 @@ def test_worker_defensively_short_circuits_literal_stop() -> None:
     assert result.decision.kind.value == "SUPPRESS_OUTBOUND"
     assert result.decision.action_ready is False
     assert provider.calls == 0
+
+
+def test_worker_rejects_missing_interpreter_injection() -> None:
+    with pytest.raises(ValueError, match="explicitly injected interpreter"):
+        CustomerTurnWorker(
+            persistence=_Persistence(None),
+            interpreter=None,  # type: ignore[arg-type]
+        )

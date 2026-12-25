@@ -32,12 +32,30 @@ export type DemoMessage = {
   text: string;
 };
 
+export const DEMO_NDR_REASON_CODES = [
+  "CUSTOMER_NOT_REACHABLE",
+  "FUTURE_DELIVERY_REQUESTED",
+  "ADDRESS_ISSUE",
+  "CUSTOMER_REFUSED",
+  "COD_NOT_READY",
+] as const;
+export type DemoNdrReasonCode = (typeof DEMO_NDR_REASON_CODES)[number];
+
 export type DemoAction = {
   id: string;
   type: "REATTEMPT" | "ADDRESS_CORRECTION" | "PREPAID";
   status: ActionStatus;
   requestedAt: string;
   description: string;
+};
+
+export type DemoProposal = {
+  id: string;
+  actionType: DemoAction["type"];
+  state: "PENDING_CONFIRMATION" | "CONFIRMED_PREVIEW";
+  proposedDate: string;
+  proposedSlot: "morning" | "afternoon" | "evening";
+  summary: string;
 };
 
 export type DemoConversation = {
@@ -54,7 +72,7 @@ export type DemoConversation = {
     tmsSnapshotAt: string;
   };
   ndr: {
-    reasonCode: string;
+    reasonCode: DemoNdrReasonCode;
     reasonLabel: string;
     attemptedAt: string;
     courierRemark: string;
@@ -70,6 +88,7 @@ export type DemoConversation = {
     summary: string;
     fields: Array<{ label: string; value: string }>;
   };
+  proposal: DemoProposal | null;
   actions: DemoAction[];
   messages: DemoMessage[];
 };
@@ -88,7 +107,7 @@ const primaryConversation: DemoConversation = {
     tmsSnapshotAt: "24 Dec 2026 · 9:10 AM",
   },
   ndr: {
-    reasonCode: "CUSTOMER_UNAVAILABLE",
+    reasonCode: "CUSTOMER_NOT_REACHABLE",
     reasonLabel: "Customer unavailable",
     attemptedAt: "24 Dec 2026 · 9:08 AM",
     courierRemark: "Recipient not reached · redacted",
@@ -107,6 +126,14 @@ const primaryConversation: DemoConversation = {
       { label: "Customer intent", value: "REQUEST_REATTEMPT" },
       { label: "Validation", value: "DEMO · NOT VERIFIED" },
     ],
+  },
+  proposal: {
+    id: "demo-proposal-1042",
+    actionType: "REATTEMPT",
+    state: "PENDING_CONFIRMATION",
+    proposedDate: "25 Dec 2026",
+    proposedSlot: "morning",
+    summary: "Synthetic reattempt proposal for the customer's review. Confirmation changes this local preview only.",
   },
   actions: [
     {
@@ -181,6 +208,7 @@ const emptyConversation: DemoConversation = {
   id: "demo-empty",
   displayId: "CASE-•••-0000",
   messages: [],
+  proposal: null,
   actions: [],
   latestOutcome: {
     title: "No structured outcome",
@@ -189,10 +217,119 @@ const emptyConversation: DemoConversation = {
   },
 };
 
+const queueCase103 = {
+  ...primaryConversation,
+  id: "demo-conversation-1043",
+  displayId: "CASE-•••-1043",
+  status: "HUMAN_QUEUE" as const,
+  statusUpdatedAt: "24 Dec 2026 · 10:52 AM",
+  startedAt: "24 Dec 2026 · 10:50 AM",
+  lastActivityAt: "24 Dec 2026 · 10:52 AM",
+  shipment: { ...primaryConversation.shipment, maskedAwb: "•••• ••7342" },
+  owner: {
+    reference: "UNASSIGNED",
+    state: "UNASSIGNED" as const,
+    reason: "This synthetic case is waiting for an operator.",
+    assignedAt: "Not assigned",
+  },
+  proposal: null,
+  actions: [],
+  messages: [],
+  latestOutcome: {
+    title: "No structured outcome",
+    summary: "No accepted action is present in this synthetic case.",
+    fields: [],
+  },
+};
+
+const queueCase104 = {
+  ...primaryConversation,
+  id: "demo-conversation-1044",
+  displayId: "CASE-•••-1044",
+  status: "AWAITING_CONFIRMATION" as const,
+  statusUpdatedAt: "24 Dec 2026 · 11:03 AM",
+  startedAt: "24 Dec 2026 · 10:58 AM",
+  lastActivityAt: "24 Dec 2026 · 11:03 AM",
+  shipment: { ...primaryConversation.shipment, maskedAwb: "•••• ••9156", paymentMode: "PREPAID" as const },
+  owner: { ...primaryConversation.owner, reference: "OPS-••12", state: "ACTIVE" as const },
+  proposal: {
+    id: "demo-proposal-1044",
+    actionType: "REATTEMPT" as const,
+    state: "PENDING_CONFIRMATION" as const,
+    proposedDate: "26 Dec 2026",
+    proposedSlot: "afternoon" as const,
+    summary: "Synthetic customer-confirmable reattempt request. No delivery action is sent from this view.",
+  },
+  actions: [],
+  messages: [],
+  latestOutcome: {
+    title: "Awaiting customer confirmation",
+    summary: "This synthetic case has no confirmed shipment action.",
+    fields: [{ label: "Validation", value: "DEMO · NOT VERIFIED" }],
+  },
+};
+
+const queueCase105 = {
+  ...primaryConversation,
+  id: "demo-conversation-1045",
+  displayId: "CASE-•••-1045",
+  status: "OPTED_OUT" as const,
+  statusUpdatedAt: "24 Dec 2026 · 11:18 AM",
+  startedAt: "24 Dec 2026 · 11:11 AM",
+  lastActivityAt: "24 Dec 2026 · 11:18 AM",
+  shipment: { ...primaryConversation.shipment, maskedAwb: "•••• ••2084" },
+  owner: {
+    ...primaryConversation.owner,
+    reference: "UNASSIGNED",
+    state: "RELEASED" as const,
+    reason: "STOP is recorded in this local synthetic fixture.",
+  },
+  proposal: null,
+  actions: [],
+  messages: [],
+  latestOutcome: {
+    title: "Customer opted out",
+    summary: "This is a local STOP example only. It is not a real suppression record.",
+    fields: [{ label: "Validation", value: "SYNTHETIC FIXTURE" }],
+  },
+};
+
 const conversations: Record<string, DemoConversation> = {
   [primaryConversation.id]: primaryConversation,
   [emptyConversation.id]: emptyConversation,
+  [queueCase103.id]: queueCase103,
+  [queueCase104.id]: queueCase104,
+  [queueCase105.id]: queueCase105,
 };
+
+export type DemoQueueFilters = {
+  query?: string;
+  status?: ConversationStatus | "ALL";
+  owner?: "ALL" | "ASSIGNED" | "UNASSIGNED";
+};
+
+export function getQueueFixtures(filters: DemoQueueFilters = {}): DemoConversation[] {
+  const query = filters.query?.trim().toLowerCase() ?? "";
+  return Object.values(conversations)
+    .filter((item) => item.id !== "demo-empty")
+    .filter((item) => filters.status === undefined || filters.status === "ALL" || item.status === filters.status)
+    .filter((item) =>
+      filters.owner === undefined || filters.owner === "ALL" ||
+      (filters.owner === "ASSIGNED" ? item.owner.state === "ACTIVE" : item.owner.state !== "ACTIVE"))
+    .filter((item) => !query || [
+      item.displayId,
+      item.shipment.maskedAwb,
+      item.ndr.reasonCode,
+      item.ndr.reasonLabel,
+      item.owner.reference,
+    ].some((value) => value.toLowerCase().includes(query)))
+    .sort((a, b) => {
+      const aTime = Date.parse(a.lastActivityAt.replace(" · ", " "));
+      const bTime = Date.parse(b.lastActivityAt.replace(" · ", " "));
+      return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+    })
+    .map((item) => structuredClone(item));
+}
 
 export type TranscriptPageResult =
   | {

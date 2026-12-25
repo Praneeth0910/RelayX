@@ -130,9 +130,11 @@ class ActionDispatchLease:
     shipment_id: UUID
     action_type: ActionType
     idempotency_key: str
+    idempotency_key_version: int | None
     payload_hash: bytes
     payload_ciphertext: bytes
     payload_key_ref: str
+    payload_key_version: int | None
     awb_ciphertext: bytes
     awb_lookup_hmac: bytes
     authorization_evidence_redacted: dict[str, Any]
@@ -873,9 +875,11 @@ def claim_next_action(
             shipment_id=shipment.id,
             action_type=action_type,
             idempotency_key=action.idempotency_key,
+            idempotency_key_version=action.idempotency_key_version,
             payload_hash=action.payload_hash,
             payload_ciphertext=action.payload_ciphertext,
             payload_key_ref=action.payload_key_ref,
+            payload_key_version=action.payload_key_version,
             awb_ciphertext=shipment.awb_ciphertext,
             awb_lookup_hmac=shipment.awb_lookup_hmac,
             authorization_evidence_redacted=action.authorization_evidence_redacted,
@@ -989,6 +993,11 @@ def validate_action_dispatch_lease(
         and action.status == ActionStatus.DISPATCHING.value
         and action.version == lease.action_version
         and action.updated_at == lease.action_updated_at
+        and action.idempotency_key == lease.idempotency_key
+        and action.idempotency_key_version == lease.idempotency_key_version
+        and action.payload_key_ref == lease.payload_key_ref
+        and action.payload_key_version == lease.payload_key_version
+        and action.payload_ciphertext == lease.payload_ciphertext
     )
     if not permit_is_current:
         session.add(

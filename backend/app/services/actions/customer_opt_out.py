@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Action, Conversation, Shipment
 from app.domain.enums import ActionStatus, ActionType
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
 from app.services.customer_chat import CustomerSessionContext
 
 
@@ -31,22 +32,26 @@ class CustomerOptOutHmacKeyMaterial:
     secret: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
-        if self.key_version < 1:
+        if isinstance(self.key_version, bool) or self.key_version < 1:
             raise ValueError("customer opt-out key version must be positive")
         if not isinstance(self.secret, bytes) or len(self.secret) < 32:
             raise ValueError("customer opt-out HMAC secret must contain at least 32 bytes")
 
 
 class CustomerOptOutHmacKeyResolver(Protocol):
-    """Return a dedicated key, separate from JWT/operator/message/TMS secrets."""
+    """Resolve active and retained opt-out HMAC keys, separate from other purposes."""
 
     def current_key(self) -> CustomerOptOutHmacKeyMaterial: ...
+
+    def key_for(self, key_version: int) -> CustomerOptOutHmacKeyMaterial: ...
+
+    def key_versions(self) -> tuple[int, ...]: ...
 
 
 class CustomerOptOutPayloadEncryptor(Protocol):
     """Tenant-bound KMS adapter used by the existing Action executor."""
 
-    def __call__(self, tenant_id: UUID, plaintext: bytes) -> tuple[bytes, str]: ...
+    def __call__(self, tenant_id: UUID, plaintext: bytes) -> EncryptedCustomerPayload: ...
 
 
 class CustomerOptOutActionError(RuntimeError):
@@ -60,15 +65,24 @@ class PreparedCustomerOptOutAction:
     tenant_id: UUID
     customer_reference_id: UUID
     idempotency_key: str
+    idempotency_key_version: int
     payload_hash: bytes
     payload_ciphertext: bytes = field(repr=False)
     payload_key_ref: str
+    payload_key_version: int
 
     def __post_init__(self) -> None:
         if not isinstance(self.tenant_id, UUID) or not isinstance(self.customer_reference_id, UUID):
             raise ValueError("prepared customer STOP scope is invalid")
         if not isinstance(self.idempotency_key, str) or not self.idempotency_key:
             raise ValueError("prepared customer STOP idempotency material is invalid")
+        if (
+            isinstance(self.idempotency_key_version, bool)
+            or self.idempotency_key_version < 1
+            or isinstance(self.payload_key_version, bool)
+            or self.payload_key_version < 1
+        ):
+            raise ValueError("prepared customer STOP key version is invalid")
         if not isinstance(self.payload_hash, bytes) or len(self.payload_hash) != 64:
             raise ValueError("prepared customer STOP payload hash is invalid")
         if not isinstance(self.payload_ciphertext, bytes) or not self.payload_ciphertext:
@@ -97,7 +111,7 @@ class CustomerOptOutActionFactory:
         self._key_resolver = key_resolver
         self._payload_encryptor = payload_encryptor
 
-    def _idempotency_key(self, *, tenant_id: UUID, customer_reference_id: UUID) -> str:
+    def _idempotency_key(self, *, tenant_id: UUID, customer_reference_id: UUID) -> tuple[str, int]:
         try:
             material = self._key_resolver.current_key()
         except Exception:
@@ -116,7 +130,7 @@ class CustomerOptOutActionFactory:
             separators=(",", ":"),
         ).encode("utf-8")
         digest = hmac.new(material.secret, scope, hashlib.sha256).hexdigest()
-        return f"customer-opt-out:v{material.key_version}:{digest}"
+        return f"customer-opt-out:v{material.key_version}:{digest}", material.key_version
 
     def prepare_opt_out_action(
         self,
@@ -125,15 +139,17 @@ class CustomerOptOutActionFactory:
         customer_reference_id: UUID,
     ) -> PreparedCustomerOptOutAction:
         """Resolve HMAC/KMS material before opening a database transaction."""
-        idempotency_key = self._idempotency_key(
+        idempotency_key, idempotency_key_version = self._idempotency_key(
             tenant_id=tenant_id,
             customer_reference_id=customer_reference_id,
         )
         try:
-            payload_ciphertext, payload_key_ref = self._payload_encryptor(
+            encrypted_payload = self._payload_encryptor(
                 tenant_id,
                 self._CANONICAL_PAYLOAD,
             )
+            if not isinstance(encrypted_payload, EncryptedCustomerPayload):
+                raise ValueError("encrypted customer payload envelope is invalid")
         except Exception:
             raise CustomerOptOutActionError(
                 "customer STOP payload protection is unavailable"
@@ -143,9 +159,11 @@ class CustomerOptOutActionFactory:
                 tenant_id=tenant_id,
                 customer_reference_id=customer_reference_id,
                 idempotency_key=idempotency_key,
+                idempotency_key_version=idempotency_key_version,
                 payload_hash=hashlib.sha256(self._CANONICAL_PAYLOAD).hexdigest().encode("ascii"),
-                payload_ciphertext=payload_ciphertext,
-                payload_key_ref=payload_key_ref,
+                payload_ciphertext=encrypted_payload.ciphertext,
+                payload_key_ref=encrypted_payload.key_ref,
+                payload_key_version=encrypted_payload.key_version,
             )
         except ValueError:
             raise CustomerOptOutActionError(
@@ -214,9 +232,11 @@ class CustomerOptOutActionFactory:
             conversation_id=conversation.id,
             action_type=ActionType.OPT_OUT.value,
             idempotency_key=prepared.idempotency_key,
+            idempotency_key_version=prepared.idempotency_key_version,
             payload_hash=prepared.payload_hash,
             payload_ciphertext=prepared.payload_ciphertext,
             payload_key_ref=prepared.payload_key_ref,
+            payload_key_version=prepared.payload_key_version,
             authorization_evidence_redacted={
                 "confirmation_source": "CUSTOMER_WEB_CHAT_STOP",
                 "explicit_stop": True,

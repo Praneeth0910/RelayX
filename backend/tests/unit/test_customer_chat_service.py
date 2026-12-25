@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from app.db.customer_runtime import MappingCustomerHmacKeyResolver
 from app.domain.conversation import SupportedLanguage
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
@@ -31,6 +32,14 @@ class StaticCustomerKeyResolver:
 
     def current_key(self) -> CustomerHmacKeyMaterial:
         return self.material
+
+    def key_for(self, key_version: int) -> CustomerHmacKeyMaterial:
+        if key_version != self.material.key_version:
+            raise ValueError("unknown test message HMAC version")
+        return self.material
+
+    def key_versions(self) -> tuple[int, ...]:
+        return (self.material.key_version,)
 
 
 def test_versioned_customer_hmac_digest_is_stable_and_scoped_without_session_id():
@@ -115,7 +124,16 @@ class FakePersistence:
         self.accepted: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.stops: list[tuple[CustomerSessionContext, CustomerMessageCommand]] = []
         self.render_acks: list[
-            tuple[CustomerSessionContext, object, str, int, bytes, str, datetime]
+            tuple[
+                CustomerSessionContext,
+                object,
+                str,
+                int,
+                bytes,
+                str,
+                datetime,
+                tuple[tuple[int, bytes], ...],
+            ]
         ] = []
 
     def accept_customer_message(
@@ -154,9 +172,19 @@ class FakePersistence:
         key_digest: bytes,
         request_id: str,
         now: datetime,
+        key_candidates: tuple[tuple[int, bytes], ...] = (),
     ) -> CustomerRenderAckResponse:
         self.render_acks.append(
-            (context, message_id, operation_namespace, key_version, key_digest, request_id, now)
+            (
+                context,
+                message_id,
+                operation_namespace,
+                key_version,
+                key_digest,
+                request_id,
+                now,
+                key_candidates,
+            )
         )
         return CustomerRenderAckResponse(
             message_id=message_id,
@@ -450,3 +478,54 @@ def test_customer_displayed_state_requires_timestamp_and_only_displayed_has_time
             display_state="AVAILABLE",
             displayed_at=displayed_at,
         )
+
+
+def test_versioned_customer_hmac_digest_includes_all_retained_versions() -> None:
+    resolver = MappingCustomerHmacKeyResolver(
+        {
+            1: CustomerHmacKeyMaterial(1, b"customer-message-old-key-material-0000000"),
+            2: CustomerHmacKeyMaterial(2, b"customer-message-new-key-material-0000000"),
+        },
+        current_version=2,
+    )
+    digester = VersionedCustomerMessageKeyDigester(resolver)
+    key = digester.digest(
+        tenant_id=uuid4(),
+        customer_reference_id=uuid4(),
+        operation_namespace="customer-message",
+        raw_key="retained-version-replay-key-000000000000",
+    )
+
+    assert key.key_version == 2
+    assert tuple(version for version, _ in key.candidate_digests) == (2, 1)
+    assert key.key_digest == key.candidate_digests[0][1]
+    assert all(len(digest) == 32 for _, digest in key.candidate_digests)
+
+
+def test_render_ack_passes_all_retained_key_versions_to_persistence(
+    identity: CustomerSessionContext,
+) -> None:
+    resolver = MappingCustomerHmacKeyResolver(
+        {
+            1: CustomerHmacKeyMaterial(1, b"customer-message-old-key-material-0000000"),
+            2: CustomerHmacKeyMaterial(2, b"customer-message-new-key-material-0000000"),
+        },
+        current_version=2,
+    )
+    persistence = FakePersistence()
+    service = CustomerChatService(
+        persistence,
+        VersionedCustomerMessageKeyDigester(resolver),
+    )
+    message_id = uuid4()
+
+    service.acknowledge_rendered_message(
+        context=identity,
+        message_id=message_id,
+        idempotency_key="render-rotation-key-000000000000000000",
+        request_id="render-rotation-request",
+    )
+
+    candidates = persistence.render_acks[0][-1]
+    assert tuple(version for version, _ in candidates) == (2, 1)
+    assert all(len(digest) == 32 for _, digest in candidates)

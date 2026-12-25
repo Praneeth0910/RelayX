@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Clock3, Package, ShieldCheck } from "lucide-react";
+import { Activity, Clock3, MessageCircle, Package, ShieldCheck, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
@@ -15,13 +15,17 @@ import { getMockCaseTimeline } from "@/lib/timeline/mock-api";
 
 const SOURCE_LABEL: Record<OperatorTimelineSource, string> = {
   TMS: "TMS",
-  RELAYX: "RelayX",
-  AUDIT: "Audit",
+  CUSTOMER_COMMUNICATION: "Customer communication",
+  ACTION: "Action",
+  HUMAN_INTERVENTION: "Human intervention",
+  RELAYX_AUDIT: "Audit",
 };
 const SOURCE_TONE: Record<OperatorTimelineSource, "neutral" | "success" | "warning" | "danger" | "info"> = {
   TMS: "info",
-  RELAYX: "success",
-  AUDIT: "neutral",
+  CUSTOMER_COMMUNICATION: "success",
+  ACTION: "warning",
+  HUMAN_INTERVENTION: "info",
+  RELAYX_AUDIT: "neutral",
 };
 
 type TimelineViewState = {
@@ -33,7 +37,9 @@ type TimelineViewState = {
 
 function SourceIcon({ source }: Readonly<{ source: OperatorTimelineSource }>) {
   if (source === "TMS") return <Package size={14} aria-hidden="true" />;
-  if (source === "RELAYX") return <Activity size={14} aria-hidden="true" />;
+  if (source === "CUSTOMER_COMMUNICATION") return <MessageCircle size={14} aria-hidden="true" />;
+  if (source === "ACTION") return <Activity size={14} aria-hidden="true" />;
+  if (source === "HUMAN_INTERVENTION") return <UserRound size={14} aria-hidden="true" />;
   return <ShieldCheck size={14} aria-hidden="true" />;
 }
 
@@ -127,7 +133,7 @@ export function CaseTimeline(props: Readonly<CaseTimelineProps>) {
     return () => {
       active = false;
     };
-  }, [conversationId, loadTimeline]);
+  }, [conversationId, loadTimeline, preview]);
 
   const currentState =
     viewState?.conversationId === conversationId ? viewState : null;

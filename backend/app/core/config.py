@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.customer_origin import CustomerOriginError, CustomerOriginPolicy
+
 
 class Settings(BaseSettings):
     """Runtime settings. Secret values are never rendered in logs or repr output."""
@@ -34,6 +36,8 @@ class Settings(BaseSettings):
     operator_jwt_algorithms: str = "RS256"
     operator_idempotency_hmac_secret: SecretStr | None = None
     enable_eval_endpoints: bool = False
+    customer_chat_acceptance_enabled: bool = False
+    customer_chat_allowed_origins: list[str] = Field(default_factory=list)
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
     tms_writes_enabled: bool = False
@@ -117,6 +121,43 @@ class Settings(BaseSettings):
             raise ValueError("OPERATOR_JWT_ISSUER cannot be empty")
         if self.operator_jwt_audience is not None and not self.operator_jwt_audience.strip():
             raise ValueError("OPERATOR_JWT_AUDIENCE cannot be empty")
+        return self
+
+    @model_validator(mode="after")
+    def validate_eval_endpoint_environment(self) -> "Settings":
+        """Keep synthetic evaluation hooks disabled outside non-production environments."""
+        if self.enable_eval_endpoints and self.app_env not in {"local", "test", "staging"}:
+            raise ValueError(
+                "ENABLE_EVAL_ENDPOINTS is allowed only in local, test, or staging environments"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_customer_chat_acceptance(self) -> "Settings":
+        """Keep the persistent customer route explicitly opt-in and non-production."""
+        if not self.customer_chat_acceptance_enabled:
+            return self
+        if self.app_env not in {"local", "test", "staging"}:
+            raise ValueError(
+                "CUSTOMER_CHAT_ACCEPTANCE_ENABLED is allowed only in non-production environments"
+            )
+        if self.tms_writes_enabled or not self.tms_dry_run:
+            raise ValueError(
+                "customer chat acceptance requires TMS_WRITES_ENABLED=false and TMS_DRY_RUN=true"
+            )
+        if "relayx_app:relayx_app@" in self.database_url:
+            raise ValueError(
+                "customer chat acceptance requires an explicitly configured application database URL"
+            )
+        try:
+            CustomerOriginPolicy(
+                self.customer_chat_allowed_origins,
+                app_env=self.app_env,
+            )
+        except CustomerOriginError:
+            raise ValueError(
+                "CUSTOMER_CHAT_ALLOWED_ORIGINS must be a non-empty, unique exact-origin allowlist"
+            ) from None
         return self
 
     @property
