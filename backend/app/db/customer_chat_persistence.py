@@ -659,7 +659,6 @@ class PostgresCustomerChatPersistence:
                         CustomerRenderAckIdempotency.operation_namespace == operation_namespace,
                         CustomerRenderAckIdempotency.key_digest == key_digest,
                     )
-                    .with_for_update()
                 )
                 if existing is not None:
                     if existing.expires_at <= current_time:
