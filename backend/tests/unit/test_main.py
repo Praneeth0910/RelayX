@@ -38,7 +38,9 @@ def _postgres_engine(monkeypatch):
 
 
 def _route_paths(application) -> list[str]:
-    return [route.path for route in application.routes if isinstance(route, APIRoute)]
+    # FastAPI may retain included routers as lazy route containers. OpenAPI
+    # materializes the effective route table consistently for composition tests.
+    return list(application.openapi()["paths"])
 
 
 def test_persistent_customer_router_is_not_mounted_by_default(monkeypatch) -> None:
