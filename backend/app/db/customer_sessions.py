@@ -69,14 +69,14 @@ class MappingCustomerCsrfKeyResolver:
             or not isinstance(current_version, int)
             or current_version < 1
             or any(
-                isinstance(version, bool)
-                or not isinstance(version, int)
-                or version < 1
+                isinstance(version, bool) or not isinstance(version, int) or version < 1
                 for version in copied
             )
             or current_version != max(copied)
         ):
-            raise ValueError("CSRF key ring must contain up to eight versions with the highest active")
+            raise ValueError(
+                "CSRF key ring must contain up to eight versions with the highest active"
+            )
         self._keys = {
             version: CustomerCsrfKeyMaterial(version, secret) for version, secret in copied.items()
         }
