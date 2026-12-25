@@ -1,0 +1,161 @@
+name: ORCHER five-minute phase PR monitor
+
+on:
+  schedule:
+    # GitHub schedules are best-effort; busy periods can delay starts.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: orcher-relayx-phase-pr-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Inspect active phase PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect exact PR heads and escalate new blockers
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", base: "main", per_page: 100
+            });
+            const targets = prs.filter(pr =>
+              pr.head.ref.startsWith("phase/") &&
+              pr.head.repo?.full_name === `${owner}/${repo}`
+            );
+
+            core.summary.addHeading("ORCHER five-minute phase monitor");
+            core.summary.addText(`Open phase PRs inspected: ${targets.length}`);
+            if (targets.length === 0) {
+              core.summary.addText("No open phase/* pull requests target main.");
+              await core.summary.write();
+              return;
+            }
+
+            for (const pr of targets) {
+              const headSha = pr.head.sha;
+              const branch = pr.head.ref;
+              const runsResponse = await github.rest.actions.listWorkflowRunsForRepo({
+                owner, repo, head_sha: headSha, per_page: 100
+              });
+              const exactRuns = runsResponse.data.workflow_runs
+                .filter(run => run.head_sha === headSha);
+              const checksResponse = await github.rest.checks.listForRef({
+                owner, repo, ref: headSha, per_page: 100
+              });
+              const exactChecks = checksResponse.data.check_runs;
+
+              // GitHub retains previous attempts for the same SHA. Consider only
+              // the newest check/workflow attempt per name so an old failure does
+              // not keep alerting after a successful rerun.
+              const latestPerName = items => {
+                const timestamp = item => Date.parse(
+                  item.completed_at || item.started_at || item.created_at || "1970-01-01T00:00:00Z"
+                );
+                const latest = new Map();
+                for (const item of [...items].sort((a, b) => timestamp(b) - timestamp(a))) {
+                  if (!latest.has(item.name)) latest.set(item.name, item);
+                }
+                return [...latest.values()];
+              };
+              const failedChecks = latestPerName(exactChecks)
+                .filter(check => check.status === "completed" &&
+                  ["failure", "timed_out", "action_required"].includes(check.conclusion))
+                .map(check => ({
+                  id: check.id, name: check.name,
+                  conclusion: check.conclusion, url: check.html_url
+                }));
+              const failedRuns = latestPerName(exactRuns)
+                .filter(run => run.status === "completed" &&
+                  ["failure", "timed_out", "action_required"].includes(run.conclusion))
+                .map(run => ({
+                  id: run.id, name: run.name,
+                  conclusion: run.conclusion, url: run.html_url
+                }));
+
+              let comparison = null;
+              try {
+                const compare = await github.rest.repos.compareCommitsWithBasehead({
+                  owner, repo, basehead: `${pr.base.ref}...${branch}`
+                });
+                comparison = {
+                  ahead: compare.data.ahead_by,
+                  behind: compare.data.behind_by,
+                  status: compare.data.status
+                };
+              } catch (error) {
+                core.warning(`PR #${pr.number}: base comparison unavailable: ${error.message}`);
+              }
+
+              const blockers = [];
+              const failedItems = failedChecks.length ? failedChecks : failedRuns;
+              blockers.push(...failedItems.map(item =>
+                `- **${item.name}**: ${item.conclusion} — ${item.url}`
+              ));
+              if (comparison && comparison.behind > 0) {
+                blockers.push(`- Branch is ${comparison.behind} commit(s) behind ${pr.base.ref}; reconcile before review.`);
+              }
+              if (pr.mergeable === false) {
+                blockers.push("- GitHub reports a merge conflict; resolve it before review.");
+              }
+
+              core.summary.addHeading(`PR #${pr.number}: ${pr.title}`, 2);
+              core.summary.addText(`Head: ${headSha}; draft: ${pr.draft}; mergeable: ${pr.mergeable}`);
+              core.summary.addText(`Exact-head workflow runs: ${exactRuns.length}; checks: ${exactChecks.length}`);
+              if (comparison) {
+                core.summary.addText(`Divergence: ${comparison.ahead} ahead / ${comparison.behind} behind (${comparison.status})`);
+              }
+              if (!blockers.length) {
+                core.summary.addText("No failed exact-head checks or detected divergence.");
+                continue;
+              }
+
+              core.summary.addList(blockers);
+              const fingerprintInput = [
+                ...failedChecks.map(item => `check:${item.id}:${item.conclusion}`),
+                ...failedRuns.map(item => `run:${item.id}:${item.conclusion}`),
+                comparison && comparison.behind > 0 ? `behind:${comparison.behind}` : "",
+                pr.mergeable === false ? "mergeable:false" : ""
+              ].filter(Boolean).sort().join("|");
+              const marker = `<!-- ORCHER-5M:${headSha}:${fingerprintInput} -->`;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: pr.number, per_page: 100
+              });
+              if (comments.some(comment => (comment.body || "").includes(marker))) {
+                core.info(`PR #${pr.number}: blocker fingerprint already escalated.`);
+                continue;
+              }
+
+              const body = [
+                "## [ORCHER] Automated five-minute monitor detected a new phase blocker",
+                "",
+                `- PR: #${pr.number}`,
+                `- Exact head: \`${headSha}\``,
+                `- Branch: \`${branch}\``,
+                comparison ? `- Base divergence: ${comparison.ahead} ahead / ${comparison.behind} behind` : "- Base divergence: unavailable",
+                "",
+                ...blockers,
+                "",
+                "This monitor is read-only except for this deduplicated alert comment. It does not dispatch coding agents, modify source, mark PRs ready, merge, deploy, enable customer traffic, or perform live TMS writes. Owner approval remains required for every merge.",
+                "",
+                marker
+              ].join("\n");
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pr.number, body
+              });
+              core.info(`PR #${pr.number}: new blocker escalated.`);
+            }
+            await core.summary.write();
