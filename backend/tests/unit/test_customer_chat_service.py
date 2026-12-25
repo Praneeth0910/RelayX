@@ -491,3 +491,32 @@ def test_versioned_customer_hmac_digest_includes_all_retained_versions() -> None
     assert tuple(version for version, _ in key.candidate_digests) == (2, 1)
     assert key.key_digest == key.candidate_digests[0][1]
     assert all(len(digest) == 32 for _, digest in key.candidate_digests)
+
+
+def test_render_ack_passes_all_retained_key_versions_to_persistence(
+    identity: CustomerSessionContext,
+) -> None:
+    resolver = MappingCustomerHmacKeyResolver(
+        {
+            1: CustomerHmacKeyMaterial(1, b"customer-message-old-key-material-0000000"),
+            2: CustomerHmacKeyMaterial(2, b"customer-message-new-key-material-0000000"),
+        },
+        current_version=2,
+    )
+    persistence = FakePersistence()
+    service = CustomerChatService(
+        persistence,
+        VersionedCustomerMessageKeyDigester(resolver),
+    )
+    message_id = uuid4()
+
+    service.acknowledge_rendered_message(
+        context=identity,
+        message_id=message_id,
+        idempotency_key="render-rotation-key-000000000000000000",
+        request_id="render-rotation-request",
+    )
+
+    candidates = persistence.render_acks[0][-1]
+    assert tuple(version for version, _ in candidates) == (2, 1)
+    assert all(len(digest) == 32 for _, digest in candidates)
