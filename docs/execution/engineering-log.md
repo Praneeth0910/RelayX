@@ -867,3 +867,11 @@ The owner confirmed that the five additional roles were already provisioned with
 - This merge is a workflow/monitoring improvement; it does not change RelayX product runtime readiness or any external-effect authorization.
 - New current main baseline for planning and future branches: ea758c316df56672850789fd9c98054be3205982.
 - Main branch-protection settings remain UNVERIFIED through the connected GitHub integration and require owner verification in repository Settings.
+
+## 2026-12-25 — Master Implementation Plan accepted
+
+- PR #107, `docs(execution): establish RelayX master implementation plan`, merged at dcaa135028851c10535ea379f667a1e41fdd11dd.
+- `docs/execution/master-implementation-plan.md` is the accepted source of truth for milestone order, agent responsibilities, dependencies, acceptance criteria, benchmark methods and release decisions.
+- The plan defines M0–M10 from current governance reconciliation through benchmark-ready release signoff, controlled pilot and separate live-production approval.
+- PR #107 P2/TMS run 51807698857 was green on tested head f263492e000393dabe93ac19169e8cdea13722a0. P1/PostgreSQL run 51807698841 was still in progress and P0/aggregate runs 51807698837/51807698930 were pending at the last status refresh. A later formatting-only correction removed trailing whitespace from the plan; refresh exact-head CI before making a validation claim.
+- Plan acceptance is a planning/governance milestone only. It does not authorize customer activation, external LLM provider use, live TMS writes, deployment or broad ambiguous-outcome retries.
