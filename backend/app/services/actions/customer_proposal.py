@@ -143,7 +143,9 @@ def _canonical_reattempt_payload(payload: Mapping[str, object]) -> bytes:
         request = ReattemptWriteRequest.model_validate(dict(payload))
         canonical = request.model_dump(mode="json", exclude_none=True)
     except Exception:
-        raise CustomerProposalActionError("customer proposal REATTEMPT payload is invalid") from None
+        raise CustomerProposalActionError(
+            "customer proposal REATTEMPT payload is invalid"
+        ) from None
     if set(canonical) != {"date", "slot"}:
         raise CustomerProposalActionError("customer proposal payload contains unsupported fields")
     return json.dumps(
@@ -182,8 +184,7 @@ class CustomerProposalActionFactory:
     ) -> PreparedCustomerAction:
         """Resolve the dedicated HMAC key and encrypt payload before DB locks."""
         if not all(
-            isinstance(value, UUID)
-            for value in (tenant_id, customer_reference_id, proposal_id)
+            isinstance(value, UUID) for value in (tenant_id, customer_reference_id, proposal_id)
         ):
             raise CustomerProposalActionError("customer proposal identity is invalid")
         try:
@@ -199,9 +200,7 @@ class CustomerProposalActionFactory:
         try:
             material = self._key_resolver.current_key()
         except Exception:
-            raise CustomerProposalActionError(
-                "customer proposal HMAC key is unavailable"
-            ) from None
+            raise CustomerProposalActionError("customer proposal HMAC key is unavailable") from None
         if not isinstance(material, CustomerProposalHmacKeyMaterial):
             raise CustomerProposalActionError("customer proposal HMAC key material is invalid")
 
@@ -306,9 +305,7 @@ class CustomerProposalActionFactory:
         current_payload = _canonical_reattempt_payload(proposal.payload_redacted)
         current_payload_hash = hashlib.sha256(current_payload).hexdigest().encode("ascii")
         if current_payload_hash != prepared_action.payload_hash:
-            raise CustomerProposalActionError(
-                "customer proposal changed after payload preparation"
-            )
+            raise CustomerProposalActionError("customer proposal changed after payload preparation")
 
         try:
             tenant_in_transaction = session.execute(
@@ -349,9 +346,7 @@ class CustomerProposalActionFactory:
             payload_hash=prepared_action.payload_hash,
             payload_ciphertext=prepared_action.payload_ciphertext,
             payload_key_ref=prepared_action.payload_key_ref,
-            authorization_evidence_redacted=dict(
-                prepared_action.authorization_evidence_redacted
-            ),
+            authorization_evidence_redacted=dict(prepared_action.authorization_evidence_redacted),
             authorized_by=self._CONFIRMATION_ACTOR,
             authorized_at=now,
             policy_version=prepared_action.policy_version,
