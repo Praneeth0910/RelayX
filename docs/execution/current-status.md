@@ -32,7 +32,7 @@ The aggregate PR #108 gate completed successfully. This is documentation validat
 
 ## M0 governance blocker
 
-<badge>BLOCKED — OWNER ACTION REQUIRED</badge>
+**BLOCKED — OWNER ACTION REQUIRED**
 
 The live GitHub branch object for `main` at this refresh reports `protected=false`. No branch protection is currently enabled. This is not just an integration visibility limitation.
 
