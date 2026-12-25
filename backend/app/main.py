@@ -56,9 +56,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Keep takeover/release permission failures on the documented safe envelope."""
 
         path = request.url.path
-        is_ownership_mutation = (
-            path.startswith("/api/v1/ops/conversations/")
-            and path.endswith(("/takeover", "/release"))
+        is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
+            ("/takeover", "/release")
         )
         if is_ownership_mutation and exc.status_code == 403:
             return JSONResponse(
