@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+import json
+from dataclasses import dataclass, field as dataclass_field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -18,19 +21,28 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    Action,
+    Brand,
+    ConsentRecord,
     Conversation,
+    ConversationOutcome,
     CustomerCommunicationSuppression,
     CustomerMessageIdempotency,
+    CustomerProposal,
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
+    CustomerTurnCompletion as CustomerTurnCompletionRecord,
+    HumanIntervention,
     Message,
+    NdrEvent,
     OutboxEvent,
     Shipment,
     ShipmentTimelineEvent,
 )
 from app.db.session import set_tenant_context
-from app.domain.enums import ConversationStatus
+from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
+from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
@@ -44,7 +56,20 @@ from app.services.actions.customer_opt_out import (
     CustomerOptOutActionFactory,
     PreparedCustomerOptOutAction,
 )
+from app.services.actions.customer_proposal import (
+    CustomerProposalActionError,
+    CustomerProposalActionFactory,
+    PreparedCustomerAction,
+)
 from app.services.actions.dispatcher import enqueue_action_intent
+from app.services.conversations.engine import DecisionKind, ReplyTemplate
+from app.services.conversations.policy import detect_opt_out, validate_reattempt
+from app.services.conversations.state_machine import (
+    InvalidConversationTransition,
+    transition_conversation,
+)
+from app.services.conversations.templates import render_reply
+from app.services.conversations.turn_processor import ConversationTurnResult
 from app.services.customer_chat import (
     CustomerChatPersistenceError,
     CustomerChatRequestError,
@@ -65,6 +90,66 @@ class CustomerOutboundMessageClaim:
     lease_owner: str
     fencing_token: int
     lease_expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerTurnWorkClaim:
+    """Committed, redacted claim passed to the pure interpreter outside a DB tx."""
+
+    tenant_id: UUID
+    customer_reference_id: UUID
+    conversation_id: UUID
+    shipment_id: UUID
+    ndr_event_id: UUID
+    message_id: UUID
+    outbox_id: UUID
+    worker_id: str
+    fencing_token: int
+    lease_expires_at: datetime
+    customer_text_redacted: str = dataclass_field(repr=False)
+    language_hint: str | None = None
+    reason_code: str = "CUSTOMER_UNAVAILABLE"
+    conversation_status: str = "ACTIVE"
+    reminder_count: int = 0
+    human_owned: bool = False
+    customer_suppressed: bool = False
+    shipment_opted_out: bool = False
+    brand_allowed_actions: tuple[str, ...] = ()
+    minimum_confidence: float | None = None
+    address_fields_ready: bool = False
+    pincode_valid: bool | None = None
+    pincode_serviceable: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerTurnCompletion:
+    """Immutable exactly-once completion projection for a processed inbound turn."""
+
+    source_message_id: UUID
+    outcome_id: UUID
+    proposal_id: UUID | None
+    reply_message_id: UUID | None
+    decision_kind: str
+    conversation_status: str
+    completed_at: datetime
+    replayed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerProposalConfirmation:
+    """Committed explicit customer confirmation; dispatcher remains sole TMS writer."""
+
+    proposal_id: UUID
+    action_id: UUID
+    outbox_id: UUID | None
+    status: str
+    confirmed_at: datetime
+    replayed: bool = False
+
+
+CUSTOMER_TURN_PROMPT_VERSION = "relayx-customer-turn-v1"
+CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
+CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,12 +402,14 @@ class PostgresCustomerChatPersistence:
         engine: Engine,
         *,
         opt_out_action_factory: CustomerOptOutActionFactory,
+        proposal_action_factory: CustomerProposalActionFactory | None = None,
     ) -> None:
         prepare = getattr(opt_out_action_factory, "prepare_opt_out_action", None)
         build = getattr(opt_out_action_factory, "build_opt_out_action", None)
         if not callable(prepare) or not callable(build):
             raise ValueError("a prepared OPT_OUT Action factory is required")
         self._opt_out_action_factory = opt_out_action_factory
+        self._proposal_action_factory = proposal_action_factory
         self._engine = engine
 
     def accept_customer_message(
