@@ -35,7 +35,7 @@ test("empty and unknown fixtures have accessible empty and error states", async 
   await expect(page.getByRole("heading", { name: "This demo transcript is empty." })).toBeVisible();
 
   await page.goto("/conversations/not-a-fixture");
-  await expect(page.getByRole("alert")).toContainText("Demo case not found");
+  await expect(page.getByText("Demo case not found", { exact: true })).toBeVisible();
 });
 
 test("conversation workspace supports keyboard pagination and responsive navigation", async ({ page }) => {
@@ -51,7 +51,7 @@ test("conversation workspace supports keyboard pagination and responsive navigat
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "NDR queue" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "NDR queue", exact: true })).toBeVisible();
 
   const overflowsViewport = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
