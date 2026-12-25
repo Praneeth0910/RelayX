@@ -446,6 +446,7 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         proposal = db.get(CustomerProposal, proposal_id)
         assert proposal is not None
         assert proposal.confirmation_key_version == 1
+        assert proposal.confirmation_request_id == confirmation_request_id
         original_action = db.get(Action, proposal.action_id)
         assert original_action is not None
         assert original_action.idempotency_key_version == 1
@@ -463,18 +464,22 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
             message_current_version=2,
         ),
     )
+    replay_request_id = f"confirm-replay-{uuid4()}"
     replay = rotated_runtime.chat_service.confirm_proposal(
         context=scenario.context,
         proposal_id=proposal_id,
         idempotency_key=idempotency_key,
-        request_id=f"confirm-replay-{uuid4()}",
+        request_id=replay_request_id,
         now=scenario.now + timedelta(seconds=1),
     )
     assert confirmed.status == "CONFIRMED"
     assert confirmed.replayed is False
+    assert confirmed.request_id == confirmation_request_id
     assert replay.replayed is True
     assert replay.status == "CONFIRMED"
     assert replay.action_id == confirmed.action_id
+    assert replay.request_id == confirmation_request_id
+    assert replay.request_id != replay_request_id
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
