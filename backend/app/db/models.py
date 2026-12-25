@@ -929,6 +929,7 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
                 "customer_access_grants.conversation_id",
                 "customer_access_grants.id",
             ],
+            name="fk_customer_sessions_grant_scope",
             ondelete="RESTRICT",
         ),
         UniqueConstraint("session_digest", name="uq_customer_sessions_session_digest"),

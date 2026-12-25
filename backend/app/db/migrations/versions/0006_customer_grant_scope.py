@@ -34,7 +34,7 @@ def upgrade() -> None:
         type_="foreignkey",
     )
     op.create_foreign_key(
-        "fk_customer_sessions_tenant_conversation_grant_customer_access_grants",
+        "fk_customer_sessions_grant_scope",
         "customer_sessions",
         "customer_access_grants",
         ["tenant_id", "conversation_id", "grant_id"],
@@ -45,7 +45,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(
-        "fk_customer_sessions_tenant_conversation_grant_customer_access_grants",
+        "fk_customer_sessions_grant_scope",
         "customer_sessions",
         type_="foreignkey",
     )
