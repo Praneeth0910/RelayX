@@ -2916,6 +2916,7 @@ def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
         for event in timeline
     )
 
+
 def test_customer_grant_expired_and_revoked_tokens_cannot_resolve(
     postgres_engine: Engine,
 ) -> None:
@@ -3016,23 +3017,39 @@ def test_customer_message_acceptance_rolls_back_message_idempotency_and_outbox_t
 
     with Session(postgres_engine) as session:
         set_tenant_context(session, scenario.tenant_id)
-        assert session.scalar(
-            select(func.count()).select_from(Message).where(
-                Message.tenant_id == scenario.tenant_id,
-                Message.conversation_id == scenario.conversation_id,
-                Message.direction == "INBOUND",
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(
+                    Message.tenant_id == scenario.tenant_id,
+                    Message.conversation_id == scenario.conversation_id,
+                    Message.direction == "INBOUND",
+                )
             )
-        ) == 0
-        assert session.scalar(
-            select(func.count()).select_from(CustomerMessageIdempotency).where(
-                CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
-                CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id,
-                CustomerMessageIdempotency.key_digest == command.key_digest,
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(CustomerMessageIdempotency)
+                .where(
+                    CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
+                    CustomerMessageIdempotency.customer_reference_id
+                    == scenario.customer_reference_id,
+                    CustomerMessageIdempotency.key_digest == command.key_digest,
+                )
             )
-        ) == 0
-        assert session.scalar(
-            select(func.count()).select_from(OutboxEvent).where(
-                OutboxEvent.tenant_id == scenario.tenant_id,
-                OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+                )
             )
-        ) == 0
+            == 0
+        )
