@@ -948,3 +948,16 @@ The owner confirmed that the five additional roles were already provisioned with
 - **FORGE/SENTINEL M2:** FORGE was asked to refresh its five-lane worker invocation contract. SENTINEL requested owner decisions before M2 implementation (issue #30 comment 8071639112). No M2 runner/recurring scheduler implementation is started or accepted.
 - **Governance:** live branch metadata still reports `main.protected=false`; OD-12 remains an owner-side repository settings action.
 - **External operations:** no customer traffic/messages, production secrets, external model/provider request, live TMS write, worker schedule or deployment was performed or authorized by these merges or this coordination update.
+
+## 2026-12-25 — PR #123 docs-only merge; PR #124 key-alias correction validated
+
+- **Current main at this update:** `f4046af84a6fb1a025daa3721c3fae077bf35607`, merge commit for PR #123.
+- **PR #123:** merged at `f4046af84a6fb1a025daa3721c3fae077bf35607`. Its exact merged diff changed only `docs/execution/sentinel-m1-readiness.md`; it corrected the pre-merge/draft wording and recorded PR #121 final run evidence. It did not change `backend/app/db/customer_runtime.py` or the runtime tests and must not be treated as the key-alias security fix.
+- **PR #124:** open/ready-for-review, not merged. Base `f4046af84a6fb1a025daa3721c3fae077bf35607`; exact tested head `93826762a309d439ae8cd11df5ab321f305ecfd9`; compare 6 ahead / 0 behind. Changed paths: `backend/app/db/customer_runtime.py`, `backend/tests/unit/test_customer_runtime.py`, and `docs/execution/sentinel-m1-readiness.md`.
+- **Code correction:** validator now compares both the decoded AES-256 key bytes and the canonical unpadded Base64url representation against retained HMAC/CSRF/AES material using `hmac.compare_digest`. The environment loader applies the same canonical-representation comparison. No AES decoder semantics or HMAC UTF-8 semantics were changed.
+- **Regression coverage:** AES→HMAC configured-token reuse, HMAC→AES configured-token reuse and direct provider-graph validation all pass; existing decoded-material, AES-to-AES, HMAC-to-HMAC, six-distinct-purpose positive control and sanitized-error assertions remain.
+- **Exact-head CI:** P0 Ubuntu/Windows run 51821907025 PASS (20 tests each); P1 PostgreSQL/backend run 51821907039 PASS (682 passed, 2 warnings); P2 TMS/unit/contract run 51821906999 PASS (514 passed, 10 PostgreSQL-only platform skips in that lane, 1 warning); aggregate `required-pr-gate` run 51821907033 PASS. Platform/Compose and aggregate frontend were skipped by path selection. A separate frontend run 51821906970 was in progress at this update and is not required for the backend/security/docs-only diff.
+- **Disposition:** ORCHER static review found the intended representation comparisons and sanitized errors in place. PR #124 is ready for owner review; it has not been merged. M1.1 remains NOT ACCEPTED / BLOCKED in main until the owner merges the correction and ORCHER records formal acceptance.
+- **Governance:** main branch metadata remains `protected=false`; OD-12 remains an owner-side settings action.
+- **External operations:** no customer traffic/messages, production secrets, provider calls, worker scheduling, TMS writes or deployment were performed or authorized by PR #124.
+
