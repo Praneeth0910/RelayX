@@ -16,10 +16,15 @@ test("operations navigation reaches the queue placeholder without inventing case
   await expect(page.getByText("No example cases are being shown.")).toBeVisible();
 });
 
-test("customer surface makes the unconnected state explicit", async ({ page }) => {
+test("customer surface identifies the current synthetic web-chat preview", async ({ page }) => {
   await page.goto("/chat");
-  await expect(page.getByRole("heading", { name: "A clearer way forward." })).toBeVisible();
-  await expect(page.getByText("No message has been sent and no shipment has been looked up.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Let’s get your delivery back on track." }),
+  ).toBeVisible();
+  await expect(page.getByText(/Synthetic customer and message fixture/)).toBeVisible();
+  await expect(
+    page.getByText(/does not send a real message, access a shipment, or call the TMS/),
+  ).toBeVisible();
 });
 
 test("operations shell supports keyboard skip navigation without viewport overflow", async ({ page }) => {
