@@ -53,8 +53,39 @@ test("conversation workspace supports keyboard pagination and responsive navigat
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
   await expect(page.getByRole("link", { name: "NDR queue", exact: true })).toBeVisible();
 
-  const overflowsViewport = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  expect(overflowsViewport).toBe(false);
+  const overflowReport = await page.evaluate(() => {
+    const viewportWidth = window.innerWidth;
+    const offenders = Array.from(document.body.querySelectorAll<HTMLElement>("*"))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          className: typeof element.className === "string" ? element.className : "",
+          text: (element.innerText || "").trim().slice(0, 70),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        };
+      })
+      .filter((element) =>
+        element.right > viewportWidth + 1 ||
+        element.left < -1 ||
+        element.scrollWidth > element.clientWidth + 1,
+      )
+      .sort((left, right) => right.right - left.right)
+      .slice(0, 20);
+
+    return {
+      viewportWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      offenders,
+    };
+  });
+
+  expect(
+    overflowReport.documentWidth,
+    `Mobile overflow diagnostics: ${JSON.stringify(overflowReport.offenders)}`,
+  ).toBeLessThanOrEqual(overflowReport.viewportWidth);
 });
