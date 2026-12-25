@@ -28,6 +28,7 @@ from app.db.models import (
     Conversation,
     OutboxEvent,
     Shipment,
+    ShipmentTimelineEvent,
     Tenant,
 )
 from app.domain.enums import ActionStatus, ActionType
@@ -436,6 +437,23 @@ def enqueue_action_intent(
         fencing_token=0,
     )
     session.add(outbox)
+    session.flush()
+    session.add(
+        ShipmentTimelineEvent(
+            tenant_id=action.tenant_id,
+            shipment_id=action.shipment_id,
+            ndr_event_id=conversation.ndr_event_id,
+            conversation_id=action.conversation_id,
+            action_id=action.id,
+            source="RELAYX",
+            event_type="ACTION_ENQUEUED",
+            detail_redacted={
+                "action_type": action_type.value,
+                "action_status": ActionStatus.PENDING.value,
+            },
+            occurred_at=current_time,
+        )
+    )
     session.flush()
     return ActionIntentResult(
         action_id=action.id,
@@ -1124,6 +1142,66 @@ def record_action_outcome(
                 "fencing_token": lease.fencing_token,
                 "error_class": action.last_error_class,
             },
+        )
+    )
+    conversation_ndr_event_id = session.scalar(
+        select(Conversation.ndr_event_id).where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.id == action.conversation_id,
+            Conversation.shipment_id == lease.shipment_id,
+        )
+    )
+    is_reattempt = action.action_type == ActionType.REATTEMPT.value
+    if is_reattempt and next_status is ActionStatus.ACCEPTED:
+        timeline_event_type = "REATTEMPT_ACCEPTED"
+        timeline_source = "TMS"
+    elif is_reattempt and next_status is ActionStatus.REJECTED:
+        timeline_event_type = "REATTEMPT_REJECTED"
+        timeline_source = "TMS"
+    elif is_reattempt and next_status is ActionStatus.UNKNOWN_OUTCOME:
+        timeline_event_type = "REATTEMPT_OUTCOME_UNKNOWN"
+        timeline_source = "RELAYX"
+    elif is_reattempt and next_status is ActionStatus.HUMAN_REVIEW:
+        timeline_event_type = "REATTEMPT_HUMAN_REVIEW"
+        timeline_source = "RELAYX"
+    else:
+        timeline_event_type = f"ACTION_{next_status.value}"
+        timeline_source = "TMS" if result.provider_acknowledged else "RELAYX"
+
+    timeline_detail: dict[str, str | int] = {
+        "action_type": action.action_type,
+        "action_status": next_status.value,
+        "attempt_no": lease.attempt_no,
+    }
+    provider_status = evidence.get("provider_status")
+    if (
+        isinstance(provider_status, str)
+        and re.fullmatch(r"[A-Z0-9_]{1,80}", provider_status) is not None
+    ):
+        timeline_detail["provider_status"] = provider_status
+    next_attempt_date = evidence.get("next_attempt_date")
+    if (
+        isinstance(next_attempt_date, str)
+        and re.fullmatch(r"^\d{4}-\d{2}-\d{2}$", next_attempt_date) is not None
+    ):
+        timeline_detail["next_attempt_date"] = next_attempt_date
+    next_attempt_slot = evidence.get("next_attempt_slot")
+    if (
+        isinstance(next_attempt_slot, str)
+        and next_attempt_slot in {"morning", "afternoon", "evening"}
+    ):
+        timeline_detail["next_attempt_slot"] = next_attempt_slot
+    session.add(
+        ShipmentTimelineEvent(
+            tenant_id=tenant_id,
+            shipment_id=lease.shipment_id,
+            ndr_event_id=conversation_ndr_event_id,
+            conversation_id=action.conversation_id,
+            action_id=action.id,
+            source=timeline_source,
+            event_type=timeline_event_type,
+            detail_redacted=timeline_detail,
+            occurred_at=current_time,
         )
     )
     session.flush()
