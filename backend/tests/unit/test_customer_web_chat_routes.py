@@ -1,26 +1,30 @@
 """Route contract tests using injected session/persistence fakes (no DB or provider calls)."""
 
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
-
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from app.api.routes.customer_web_chat import (
     CUSTOMER_SESSION_COOKIE,
     CustomerGrantExchangeResult,
     router,
 )
-from app.schemas.customer_chat import CustomerConversationResponse, CustomerMessageQueuedResponse, CustomerRenderAckResponse
+from app.schemas.customer_chat import (
+    CustomerConversationResponse,
+    CustomerMessageQueuedResponse,
+    CustomerRenderAckResponse,
+)
 from app.services.customer_chat import (
     CustomerChatService,
     CustomerIdempotencyKey,
     CustomerMessageCommand,
     CustomerSessionContext,
 )
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class FakeSessionProvider:
