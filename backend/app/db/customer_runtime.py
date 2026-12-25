@@ -69,7 +69,14 @@ class MappingCustomerHmacKeyResolver(Generic[HmacKeyMaterial]):
         copied = dict(keys)
         if (
             isinstance(current_version, bool)
+            or not isinstance(current_version, int)
             or current_version < 1
+            or any(
+                isinstance(version, bool)
+                or not isinstance(version, int)
+                or version < 1
+                for version in copied
+            )
             or current_version != max(copied)
         ):
             raise ValueError("customer HMAC current version must be the highest retained version")
@@ -163,7 +170,12 @@ class CustomerChatKeyProviders:
                     or not versions
                     or len(versions) > 8
                     or len(versions) != len(set(versions))
-                    or any(isinstance(version, bool) or version < 1 for version in versions)
+                    or any(
+                        isinstance(version, bool)
+                        or not isinstance(version, int)
+                        or version < 1
+                        for version in versions
+                    )
                     or current.key_version != max(versions)
                     or current.key_version not in versions
                 ):
