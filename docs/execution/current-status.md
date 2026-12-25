@@ -2,43 +2,44 @@
 
 **Last refreshed:** 2026-12-25 UTC  
 **Repository:** https://github.com/Praneeth0910/RelayX  
-**Current main:** ea758c316df56672850789fd9c98054be3205982  
-**Accepted milestone:** Phase 5 final acceptance, PR #106 — MERGED  
+**Current main:** dcaa135028851c10535ea379f667a1e41fdd11dd  
+**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105)  
 **Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
 > This opening section is the current status snapshot. Older checkpoint text is retained below as historical evidence only and must not be used as an active branch, test or implementation assignment. Always refresh GitHub before making a new status claim.
 
 ## Current accepted baseline
 
-- PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
-- PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
-- PR #105 monitor-hardening merge commit/current main: ea758c316df56672850789fd9c98054be3205982.
-- PostgreSQL 16 / P1 full backend suite: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed. Run [51804252295](https://github.com/Praneeth0910/RelayX/actions/runs/51804252295).
-- P2 TMS/unit/contract/platform suite passed; its ten PostgreSQL-only skips were covered by P1. Dedicated evaluation API/pilot-pack regressions: 16 passed. Run [51804252257](https://github.com/Praneeth0910/RelayX/actions/runs/51804252257).
-- P0 offline Ubuntu/Windows: PASS. Run [51804252304](https://github.com/Praneeth0910/RelayX/actions/runs/51804252304).
-- Frontend validation and browser journeys: PASS. Run [51804252251](https://github.com/Praneeth0910/RelayX/actions/runs/51804252251).
-- Aggregate required PR gate: PASS. Run [51804252286](https://github.com/Praneeth0910/RelayX/actions/runs/51804252286).
-- Merge-triggered frontend validation on main commit: PASS. Run [51805412195](https://github.com/Praneeth0910/RelayX/actions/runs/51805412195).
-
-## Governance status
-
-- PR #105 ORCHER monitor hardening is **MERGED** at ea758c316df56672850789fd9c98054be3205982. Its observed aggregate PR workflow [51805954240](https://github.com/Praneeth0910/RelayX/actions/runs/51805954240) succeeded.
-- Main branch protection is UNVERIFIED through the connected integration. The legacy branch protection endpoint returned 403 and the rulesets query returned an empty result. The owner must manually verify required review, required aggregate check and direct-push restrictions in GitHub Settings.
+- PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498; merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- PR #105 monitor-hardening merge commit: ea758c316df56672850789fd9c98054be3205982.
+- PR #107 Master Implementation Plan merge commit/current main: dcaa135028851c10535ea379f667a1e41fdd11dd. The MIP is the active source of truth for milestones M0–M10, ownership, dependencies and release gates.
+- Phase 5 exact-head CI before merge: P1 PostgreSQL/full backend 653 passed, zero failures; P2 TMS/unit/contract/platform passed (10 PostgreSQL-only skips covered by P1); dedicated evaluation API/pilot-pack suite 16 passed; P0 Ubuntu/Windows passed; frontend/browser passed; aggregate required gate passed.
+- PR #107 documentation-branch checks on its pre-merge head f263492e000393dabe93ac19169e8cdea13722a0: P2 TMS read-client **PASS** (run [51807698857](https://github.com/Praneeth0910/RelayX/actions/runs/51807698857)); P1 PostgreSQL **IN PROGRESS** at the last check (run [51807698841](https://github.com/Praneeth0910/RelayX/actions/runs/51807698841)); P0 Ubuntu/Windows and aggregate were **PENDING** at the last check (runs [51807698837](https://github.com/Praneeth0910/RelayX/actions/runs/51807698837) and [51807698930](https://github.com/Praneeth0910/RelayX/actions/runs/51807698930)). Refresh exact-head workflows before claiming the documentation PR's complete validation matrix is green.
+- A follow-up formatting correction removed trailing whitespace from the master plan. The source-of-truth document is merged, but the exact correction commit's checks must also be verified before treating that final textual revision as CI-validated.
 
 ## Product readiness — do not conflate with CI
 
-Phase 5 is merged and code/CI accepted. RelayX is **not yet benchmark-ready or production-ready**. The following remain work packages in the Master Implementation Plan:
+Phase 5 is merged and code/CI accepted. The Master Implementation Plan is accepted as the execution source of truth. RelayX is **not yet benchmark-ready or production-ready**. Remaining work is organized as M0–M10 in the Master Implementation Plan:
 
-1. Purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
-2. Bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
-3. Real PostgreSQL-backed customer reattempt vertical slice through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
-4. Owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
-5. Independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
-6. Real customer and operator frontend API integration; mock adapters cannot be considered live product.
-7. Security, STOP, concurrency, failure, load and performance validation.
-8. Staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
+1. Source-of-truth/governance reconciliation and branch protection verification.
+2. Purpose-separated secret custody/KMS, trusted workload identity and customer/operator runtime composition.
+3. Bounded deployed worker lanes, scheduling, heartbeats, recovery and least-privilege credentials.
+4. Real PostgreSQL-backed customer reattempt vertical slice through explicit confirmation, Action/Outbox, dispatcher, authoritative TMS GET and timeline.
+5. Owner-authorized narrow sandbox Experiment A; no general ambiguous-write replay until accepted.
+6. Independent upstream PII/DLP assessment, approved model/provider decision and reproducible 300-case benchmark.
+7. Real customer and operator frontend API integration; mock adapters cannot be considered live product.
+8. Security, STOP, concurrency, failure, load and performance validation.
+9. Staging deployment, monitoring, alerting, backup/restore, rollback and runbooks.
+10. Benchmark-ready owner signoff, followed by a separately approved controlled pilot and live-production decision.
 
 Production customer traffic, real customer messages, external LLM provider activation, live TMS writes and production deployment remain disabled pending explicit owner decisions.
+
+## Governance status
+
+- PR #105 ORCHER monitor hardening: MERGED at ea758c316df56672850789fd9c98054be3205982.
+- PR #106 Phase 5 final acceptance: MERGED at 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- PR #107 Master Implementation Plan: MERGED at dcaa135028851c10535ea379f667a1e41fdd11dd.
+- Main branch protection is UNVERIFIED through the connected integration. The legacy branch protection endpoint returned 403 and the rulesets query returned an empty result. The owner must manually verify required review, required aggregate check and direct-push restrictions in GitHub Settings.
 
 ## Execution rules
 
