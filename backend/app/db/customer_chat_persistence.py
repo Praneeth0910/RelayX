@@ -152,6 +152,23 @@ CUSTOMER_PROPOSAL_TTL = timedelta(minutes=15)
 CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
 
 
+def _turn_completion_from_record(
+    record: CustomerTurnCompletionRecord,
+    *,
+    replayed: bool,
+) -> CustomerTurnCompletion:
+    return CustomerTurnCompletion(
+        source_message_id=record.source_message_id,
+        outcome_id=record.outcome_id,
+        proposal_id=record.proposal_id,
+        reply_message_id=record.reply_message_id,
+        decision_kind=record.decision_kind,
+        conversation_status=record.conversation_status,
+        completed_at=record.completed_at,
+        replayed=replayed,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _CustomerScope:
     customer_reference: CustomerReference
@@ -1008,6 +1025,7 @@ class PostgresCustomerChatPersistence:
                 ConsentRecord.scope == "SHIPMENT",
                 ConsentRecord.shipment_id == shipment_id,
                 ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                ConsentRecord.effective_at <= now,
             )
             .order_by(ConsentRecord.effective_at.desc(), ConsentRecord.created_at.desc())
             .limit(1)
