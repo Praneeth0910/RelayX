@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8` (PR #73 merge commit; includes merged contract proposals #72–#75).
+**Current main:** `457f07234ebe63e95e77b6d7078786e2cb2acca9` (PR #86 merge commit; includes the roster/coordination reconciliation and merged contract proposals #72–#75).
 
 ## At a glance — accepted-main checkpoint
 
@@ -42,15 +42,15 @@
 - Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique tests.
 - Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by the contract merges.
 - No scheduler/worker/Compose service has been deployed or activated.
-- PRs #72–#75 are merged. At the pre-reconciliation checkpoint there were no open PRs; the orchestrator's documentation-only reconciliation is now open as [PR #86](https://github.com/Praneeth0910/RelayX/pull/86), based on this exact accepted main SHA. No new implementation PR is open.
+- PRs #72–#75 are merged as **PROPOSED** contracts. [PR #86](https://github.com/Praneeth0910/RelayX/pull/86) was merged at `457f07234ebe63e95e77b6d7078786e2cb2acca9`; its exact-head Phase 0, Phase 1, Phase 2 and stable aggregate workflows all passed. No open PRs were present at this checkpoint; PIXEL M2 has not yet produced an implementation PR.
 
 ## Active coordination and dependency gates
 
-**Accepted main:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8`. PR #72 (IDENTITY), #73 (MESSAGING), #74 (RECEIPTS) and #75 (INSIGHTS) are merged as **PROPOSED contracts**, not implementation approvals.
+**Accepted main:** `457f07234ebe63e95e77b6d7078786e2cb2acca9`. PR #72 (IDENTITY), #73 (MESSAGING), #74 (RECEIPTS) and #75 (INSIGHTS) are merged as **PROPOSED contracts**, not implementation approvals. PR #86 is merged and reconciles the agent roster and coordination rules.
 
 - **FORGE #27:** PR #68 operator conversation detail GET is completed and accepted. FORGE is available for source-backed, read-only API/service review of the new contract set; no additional route, messaging or worker implementation has been authorized in this update.
 - **SENTINEL #30:** PR #69 eight-table PostgreSQL RLS isolation matrix is completed and accepted. SENTINEL is available for schema, migration, RLS, auth/session and platform-feasibility reviews; no new migration or platform implementation is inferred.
-- **PIXEL #28:** M1 is accepted through PR #53. M2 remains authorized but **not started**. Branch `agent/pixel-28-operator-conversation-workspace` is still at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 18 commits behind current main and zero commits ahead. This is the active implementation bottleneck. The current main already contains `frontend/package-lock.json` (lockfile v3); `frontend/package.json` pins npm 11.21.3 and Node 22, while `frontend/README.md` specifies Node 22.16.0 + npm 11.21.3. Do not wait for or regenerate another lockfile. PIXEL must merge current main normally and begin M2 in `frontend/**`.
+- **PIXEL #28:** M1 is accepted through PR #53. M2 remains authorized but **not started**. Branch `agent/pixel-28-operator-conversation-workspace` is still at `9323e712cbe960bd631155e2c3c9d1bec51741d4`, 32 commits behind current main and zero commits ahead. This is the active implementation bottleneck. The current main already contains `frontend/package-lock.json` (lockfile v3); `frontend/package.json` pins npm 11.21.3 and Node 22, while `frontend/README.md` specifies Node 22.16.0 + npm 11.21.3. Do not wait for or regenerate another lockfile. PIXEL must merge current main normally and begin M2 in `frontend/**`.
 - **IDENTITY:** PR #72 customer access/session proposal remains PROPOSED. Follow-up review and owner decision packet: [PR #72](https://github.com/Praneeth0910/RelayX/pull/72) (comments on the merged proposal).
 - **MESSAGING:** PR #73 message idempotency/consent proposal remains PROPOSED. Contract cross-review: [PR #73](https://github.com/Praneeth0910/RelayX/pull/73) (comments on the merged proposal).
 - **RECEIPTS:** PR #74 provider receipt proposal and eight offline synthetic fixtures remain PROPOSED. Evidence/fixture review: [PR #74](https://github.com/Praneeth0910/RelayX/pull/74) (comments on the merged proposal).
