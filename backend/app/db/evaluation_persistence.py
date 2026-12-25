@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -50,6 +51,8 @@ from app.services.conversations.state_machine import (
     InvalidConversationTransition,
     transition_conversation,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class EvaluationPersistenceError(RuntimeError):
@@ -542,7 +545,10 @@ class EvaluationPersistence:
                         now=current,
                         prepared_action=prepared,
                     )
-                except CustomerProposalActionError:
+                except CustomerProposalActionError as exc:
+                    # Factory errors are fixed, sanitized reason strings; logging them
+                    # preserves diagnosis while the persistence/API boundary stays generic.
+                    logger.warning("Confirmed evaluation proposal Action rejected: %s", exc)
                     raise EvaluationPersistenceError(
                         "confirmed proposal Action is invalid"
                     ) from None
