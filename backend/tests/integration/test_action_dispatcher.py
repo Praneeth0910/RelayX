@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from threading import Barrier, local
 from uuid import UUID, uuid4
 
 import pytest
@@ -37,7 +39,7 @@ from app.services.actions.dispatcher import (
     validate_action_dispatch_lease,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -944,3 +946,230 @@ def test_action_intent_is_rejected_when_brand_disallows_action_type(
 
         assert _count(session, Action, scenario.tenant_id) == 1
         assert _count(session, OutboxEvent, scenario.tenant_id) == 1
+
+
+def test_concurrent_workers_same_shipment_only_one_claims_permit(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+) -> None:
+    """Two independent workers may claim at most one action for one shipment."""
+    now = datetime.now(UTC)
+    second_action_id = uuid4()
+    second_payload_hash = hashlib.sha256(b'{"consent":"stop"}').hexdigest().encode("ascii")
+
+    # OPT_OUT is intentionally independent of REATTEMPT in ADR-002. The
+    # dispatch invariant is stronger: only one provider write may be in flight
+    # for a shipment, even when the business action types do not conflict.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        second_action = Action(
+            id=second_action_id,
+            tenant_id=scenario.tenant_id,
+            shipment_id=scenario.shipment_id,
+            conversation_id=scenario.conversation_id,
+            action_type=ActionType.OPT_OUT.value,
+            idempotency_key=f"concurrent-opt-out-{uuid4()}",
+            payload_hash=second_payload_hash,
+            payload_ciphertext=b"encrypted-opt-out-fixture",
+            payload_key_ref="kms://test-key-ref",
+            authorization_evidence_redacted={"explicit_stop": True},
+            authorized_by="synthetic-operator",
+            policy_version="test-policy-v1",
+            status=ActionStatus.PENDING.value,
+        )
+        second_intent = enqueue_action_intent(session, second_action, now=now)
+        assert second_intent.deduplicated is False
+        assert second_intent.action_id == second_action_id
+        assert second_intent.outbox_id is not None
+
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT, ActionType.OPT_OUT}),
+    )
+    # Both transactions must reach the Shipment SELECT FOR UPDATE before
+    # either is allowed to proceed. At that point each has already selected
+    # and locked a different pending outbox row with SKIP LOCKED, so the
+    # barrier forces overlap at the actual same-shipment serialization point.
+    shipment_lock_barrier = Barrier(2)
+    worker_state = local()
+
+    def pause_at_shipment_lock(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ) -> None:
+        del connection, cursor, parameters, context, executemany
+        if (
+            getattr(worker_state, "pause_at_shipment_lock", False)
+            and "from shipments" in statement.casefold()
+            and "for update" in statement.casefold()
+        ):
+            worker_state.pause_at_shipment_lock = False
+            shipment_lock_barrier.wait(timeout=15)
+
+    event.listen(postgres_engine, "before_cursor_execute", pause_at_shipment_lock)
+
+    def _claim(worker_id: str):
+        # Each worker owns a distinct SQLAlchemy Session and PostgreSQL backend.
+        with Session(postgres_engine, expire_on_commit=False) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            backend_pid = session.scalar(text("SELECT pg_backend_pid()"))
+            worker_state.pause_at_shipment_lock = True
+            claim = claim_next_action(
+                session,
+                scenario.tenant_id,
+                worker_id=worker_id,
+                controls=controls,
+                global_writes_enabled=True,
+                dry_run=False,
+                now=now,
+            )
+            return backend_pid, claim
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(_claim, ("contention-worker-a", "contention-worker-b")))
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", pause_at_shipment_lock)
+
+    backend_pids = [backend_pid for backend_pid, _ in results]
+    assert len(set(backend_pids)) == 2, "workers must use independent PostgreSQL connections"
+    claims = [claim for _, claim in results]
+
+    assert sum(claim.status is DispatchClaimStatus.CLAIMED for claim in claims) == 1
+    assert sum(claim.status is DispatchClaimStatus.BLOCKED_BY_CONFLICT for claim in claims) == 1
+    winning_claim = next(claim for claim in claims if claim.status is DispatchClaimStatus.CLAIMED)
+    losing_claim = next(
+        claim for claim in claims if claim.status is DispatchClaimStatus.BLOCKED_BY_CONFLICT
+    )
+    assert winning_claim.lease is not None
+    assert losing_claim.lease is None
+
+    # Re-read committed state from a third independent Session. Exactly one
+    # action has an active dispatch, one one-shot permit and one STARTED
+    # attempt. The losing intent remains pending and has not been claimed.
+    action_ids = (scenario.action_id, second_action_id)
+    with Session(postgres_engine) as observer, observer.begin():
+        set_tenant_context(observer, scenario.tenant_id)
+        actions = list(
+            observer.scalars(
+                select(Action)
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.id.in_(action_ids),
+                )
+                .order_by(Action.id)
+            ).all()
+        )
+        assert len(actions) == 2
+        assert sum(action.status == ActionStatus.DISPATCHING.value for action in actions) == 1
+        assert sum(action.status == ActionStatus.PENDING.value for action in actions) == 1
+
+        permits = list(
+            observer.scalars(
+                select(ActionDispatchPermit).where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id.in_(action_ids),
+                )
+            ).all()
+        )
+        attempts = list(
+            observer.scalars(
+                select(ActionAttempt).where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id.in_(action_ids),
+                )
+            ).all()
+        )
+        assert len(permits) == 1
+        assert len(attempts) == 1
+        assert permits[0].action_id == winning_claim.lease.action_id
+        assert permits[0].attempt_id == attempts[0].id
+        assert attempts[0].action_id == winning_claim.lease.action_id
+        assert attempts[0].worker_id == winning_claim.lease.worker_id
+        assert attempts[0].started_at is not None
+        pending_action = next(
+            action for action in actions if action.status == ActionStatus.PENDING.value
+        )
+        assert pending_action.id != winning_claim.lease.action_id
+        pending_outbox = observer.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == pending_action.id,
+            )
+        )
+        assert pending_outbox is not None
+        assert pending_outbox.status == "PENDING"
+        assert pending_outbox.lease_owner is None
+        assert pending_outbox.lease_expires_at is None
+        assert pending_outbox.available_at >= now + timedelta(seconds=15)
+
+    # Complete the winning attempt with a synthetic positive acknowledgement.
+    # This models the existing completion boundary without invoking TMS.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        recorded = record_action_outcome(
+            session,
+            scenario.tenant_id,
+            winning_claim.lease,
+            ActionExecutionResult(
+                status=ActionStatus.ACCEPTED,
+                provider_acknowledged=True,
+                response_hash=b"r" * 64,
+                evidence_redacted={"provider_status": "SYNTHETIC_ACK"},
+            ),
+            now=now + timedelta(seconds=1),
+        )
+        assert recorded is DispatchRecordStatus.RECORDED
+
+    # The second intent is the independent OPT_OUT/REATTEMPT partner, so it
+    # must now be claimable once the first one is terminal. It receives its
+    # own permit and STARTED attempt; it never overlaps the first dispatch.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        follow_up = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="contention-follow-up",
+            controls=controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            now=now + timedelta(seconds=16),
+        )
+        assert follow_up.status is DispatchClaimStatus.CLAIMED
+        assert follow_up.lease is not None
+        assert follow_up.lease.action_id != winning_claim.lease.action_id
+
+    with Session(postgres_engine) as observer, observer.begin():
+        set_tenant_context(observer, scenario.tenant_id)
+        actions = list(
+            observer.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.id.in_(action_ids),
+                )
+            ).all()
+        )
+        assert sum(action.status == ActionStatus.ACCEPTED.value for action in actions) == 1
+        assert sum(action.status == ActionStatus.DISPATCHING.value for action in actions) == 1
+        assert (
+            _count(
+                observer,
+                ActionDispatchPermit,
+                scenario.tenant_id,
+            )
+            == 2
+        )
+        assert (
+            _count(
+                observer,
+                ActionAttempt,
+                scenario.tenant_id,
+            )
+            == 2
+        )
