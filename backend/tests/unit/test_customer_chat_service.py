@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -276,7 +277,7 @@ def test_non_stop_message_uses_customer_scoped_idempotency_digest_and_request_ha
     )
 
 
-def test_render_ack_has_distinct_namespace_keyed_to_session_and_message(
+def test_render_ack_namespace_is_stable_across_session_reexchange(
     identity: CustomerSessionContext,
     service_and_store: tuple[CustomerChatService, FakePersistence],
 ) -> None:
@@ -296,6 +297,35 @@ def test_render_ack_has_distinct_namespace_keyed_to_session_and_message(
     assert result.status == "DISPLAYED"
     assert result.displayed_at == now
     assert persistence.render_acks[0][2] == f"customer-render-ack:{message_id}"
+
+def test_render_ack_same_key_replays_same_digest_after_session_reexchange(
+    identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
+) -> None:
+    service, persistence = service_and_store
+    message_id = uuid4()
+    now = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+    refreshed_session = replace(
+        identity,
+        session_id=uuid4(),
+        session_token_digest=hashlib.sha256(b"re-exchanged-session").digest(),
+    )
+
+    for context in (identity, refreshed_session):
+        service.acknowledge_rendered_message(
+            context=context,
+            message_id=message_id,
+            idempotency_key="r" * 40,
+            request_id="request-render-replay",
+            now=now,
+        )
+
+    first, replay = persistence.render_acks
+    assert first[1] == replay[1] == message_id
+    assert first[2] == replay[2] == f"customer-render-ack:{message_id}"
+    assert first[3] == replay[3]
+    assert first[4] == replay[4]
+
 
 
 def test_message_request_requires_strong_idempotency_key(

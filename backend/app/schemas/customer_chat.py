@@ -101,7 +101,7 @@ class CustomerMessageView(BaseModel):
     displayed_at: datetime | None = None
 
     @model_validator(mode="after")
-    def validate_display_timestamp(self) -> "CustomerMessageView":
+    def validate_display_timestamp(self) -> CustomerMessageView:
         is_displayed = self.display_state == "DISPLAYED"
         if is_displayed != (self.displayed_at is not None):
             raise ValueError(
