@@ -273,6 +273,16 @@ def _sanitize_evidence(value: dict[str, Any] | None) -> dict[str, Any]:
     return safe
 
 
+def _bypasses_human_ownership_and_brand_enqueue_gates(action_type: ActionType) -> bool:
+    """Allow durable customer STOP intents despite ordinary interaction gates.
+
+    The dispatcher worker's global, tenant, dry-run and live brand controls
+    still govern any external TMS write; this exception only permits recording
+    the irreversible opt-out intent and claiming it past human ownership.
+    """
+    return action_type is ActionType.OPT_OUT
+
+
 def enqueue_action_intent(
     session: Session,
     action: Action,
@@ -381,14 +391,15 @@ def enqueue_action_intent(
     )
     if conversation is None:
         raise ActionIntentError("conversation does not exist for this tenant")
-    if (
-        conversation.status in HUMAN_CONTROLLED_CONVERSATION_STATUSES
-        or conversation.human_owner_id is not None
-    ):
-        raise ActionIntentError("conversation is queued for or owned by a human")
+    if not _bypasses_human_ownership_and_brand_enqueue_gates(action_type):
+        if (
+            conversation.status in HUMAN_CONTROLLED_CONVERSATION_STATUSES
+            or conversation.human_owner_id is not None
+        ):
+            raise ActionIntentError("conversation is queued for or owned by a human")
 
-    if action_type not in _brand_allowed_actions(session, action.tenant_id, shipment.brand_id):
-        raise ActionIntentError("action type is not allowlisted for this shipment brand")
+        if action_type not in _brand_allowed_actions(session, action.tenant_id, shipment.brand_id):
+            raise ActionIntentError("action type is not allowlisted for this shipment brand")
 
     if action_type is ActionType.OPT_OUT:
         existing = session.scalar(
@@ -551,7 +562,7 @@ def claim_next_action(
         return ActionDispatchClaim(DispatchClaimStatus.EMPTY)
 
     action_ref = session.execute(
-        select(Action.id, Action.shipment_id, Action.conversation_id).where(
+        select(Action.id, Action.shipment_id, Action.conversation_id, Action.action_type).where(
             Action.tenant_id == tenant_id,
             Action.id == outbox.action_id,
         )
@@ -596,7 +607,9 @@ def claim_next_action(
             DispatchClaimStatus.ACTION_NOT_READY,
             reason="conversation row is missing",
         )
-    if (
+    if not _bypasses_human_ownership_and_brand_enqueue_gates(
+        ActionType(action_ref.action_type)
+    ) and (
         conversation.status in HUMAN_CONTROLLED_CONVERSATION_STATUSES
         or conversation.human_owner_id is not None
     ):
