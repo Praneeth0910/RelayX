@@ -784,11 +784,11 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - **INSIGHTS / PR #75:** `docs/contracts/timeline-metrics-v1.md` proposes timeline ordering/source precedence and metric denominators. Source-field availability, rescue/SLA/cost definitions and API projections remain unimplemented or owner-gated.
 
 ### Follow-up ownership
-- IDENTITY review and owner-decision packet: [issue #81](https://github.com/Praneeth0910/RelayX/issues/81).
-- MESSAGING idempotency/consent and outbox cross-review: [issue #82](https://github.com/Praneeth0910/RelayX/issues/82).
-- RECEIPTS provider evidence and fixture coverage: [issue #83](https://github.com/Praneeth0910/RelayX/issues/83).
-- INSIGHTS timeline/metric source and denominator review: [issue #84](https://github.com/Praneeth0910/RelayX/issues/84).
-- PHASE4-COORD dependency graph, decision register and docs reconciliation: [issue #85](https://github.com/Praneeth0910/RelayX/issues/85).
+- IDENTITY review and owner-decision packet: comments on [merged PR #72](https://github.com/Praneeth0910/RelayX/pull/72).
+- MESSAGING idempotency/consent and outbox cross-review: comments on [merged PR #73](https://github.com/Praneeth0910/RelayX/pull/73).
+- RECEIPTS provider evidence and fixture coverage: comments on [merged PR #74](https://github.com/Praneeth0910/RelayX/pull/74).
+- INSIGHTS timeline/metric source and denominator review: comments on [merged PR #75](https://github.com/Praneeth0910/RelayX/pull/75).
+- PHASE4-COORD dependency graph, decision register and coordination: [issue #80](https://github.com/Praneeth0910/RelayX/issues/80).
 - FORGE #27 and SENTINEL #30 have completed their previous implementation increments and are requested to provide focused read-only API and schema/platform reviews. PIXEL #28 remains the only active implementation increment.
 
 ### PIXEL M2 bottleneck and unblock
