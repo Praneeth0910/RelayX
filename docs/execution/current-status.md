@@ -45,13 +45,13 @@ The exact logs show both AES→HMAC and HMAC→AES canonical configured-value re
 ### PR #126 — ORCHER status/log refresh
 
 - PR [#126](https://github.com/Praneeth0910/RelayX/pull/126) is a documentation-only update to `current-status.md` and `engineering-log.md`.
-- Current base: `f4046af84a6fb1a025daa3721c3fae077bf35607`; branch `docs/status-after-pr124-ready-2026-12-25`; current head `3eee8279f27c976d639275a6710455c4f04e4948`.
-- Previous docs head `724f95c4829f25da520868c0dd1459f78135ac3c` passed exact-head P0 Ubuntu/Windows run 51822583991, P1 run 51822584015, P2 run 51822584003 and aggregate `required-pr-gate` run 51822584008. The current head clarifies #125/#124 status and therefore needs its own CI before ready-for-review.
+- Current base: `f4046af84a6fb1a025daa3721c3fae077bf35607`; branch `docs/status-after-pr124-ready-2026-12-25`. This is a documentation-only PR; its final exact head and applicable CI runs are recorded in the PR description so the status ledger does not self-reference a SHA that changes when this file is updated.
+- The earlier docs-only heads passed P0/P1/P2 and aggregate `required-pr-gate`; the final current head also requires the same exact-head checks before the PR is ready.
 
 ### Current milestone disposition
 
 - **M0:** documentation reconciliation complete; OD-12 remains blocked because live GitHub branch metadata reports `main.protected=false`.
-- **M1.1:** PR #121 local/dev composition merged; canonical AES alias remediation is implemented in PR #125 and passed exact code/test-head P0/P1/P2/aggregate plus supplemental frontend. Latest PR head has documentation-only delta and fresh final-head CI is pending. M1.1 remains NOT ACCEPTED in main until exact current-head checks, owner merge and ORCHER formal acceptance.
+- **M1.1:** PR #121 local/dev composition merged; canonical AES alias remediation is implemented in PR #125. Final PR head `b161edcb3b53fb1a18227b9b5f7686ec46158926` passed P0/P1/P2/aggregate and supplemental frontend validation. PR #125 is ready for owner review but not merged; M1.1 remains NOT ACCEPTED in main until owner merge and ORCHER formal acceptance.
 - **M1.2 FORGE:** documentation contract complete through PRs #114 and #118; no M3 implementation authorization follows.
 - **M2:** not accepted; no runner or recurring scheduler implementation started. SENTINEL requested owner decisions on first lane, schedule policy, trusted tenant binding, deployment boundary, DB roles, telemetry and maintenance lane (issue #30 comment 8071639112). FORGE was asked to refresh its five-lane invocation contract.
 - **M3:** not started / blocked on M1/M2 acceptance, ADDR-01 persisted-path evidence, STOP-01..10 and independent QA-REDTEAM review.
