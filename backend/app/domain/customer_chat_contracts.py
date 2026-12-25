@@ -112,7 +112,11 @@ class CustomerTurnCompletion:
 
 @dataclass(frozen=True, slots=True)
 class CustomerProposalConfirmation:
-    """Committed explicit customer confirmation; dispatcher owns external writes."""
+    """Committed explicit confirmation with its original idempotent request ID.
+
+    Persistence must retain request_id on the proposal and return that original
+    value on replay; callers must never substitute a retry's correlation ID.
+    """
 
     proposal_id: UUID
     action_id: UUID
@@ -120,6 +124,7 @@ class CustomerProposalConfirmation:
     status: str
     confirmed_at: datetime
     replayed: bool = False
+    request_id: str | None = None
 
 
 class CustomerTurnPersistence(Protocol):
