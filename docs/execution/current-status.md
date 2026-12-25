@@ -1,6 +1,6 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 17:36 UTC
+**Last refreshed:** 2026-12-25 17:38 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
 **Current main:** f4046af84a6fb1a025daa3721c3fae077bf35607
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
@@ -8,7 +8,7 @@
 
 > The live status and acceptance disposition immediately below are authoritative. Sections explicitly labelled historical are retained for traceability and must not be treated as current. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
-## Live status — post-PR #125 corrective review (2026-12-25 17:36 UTC)
+## Live status — PR #125 final exact-head gate passed (2026-12-25 17:38 UTC)
 
 ### Current main and recent merges
 
@@ -25,30 +25,28 @@
 
 - **PR:** [#125](https://github.com/Praneeth0910/RelayX/pull/125), branch `agent/sentinel-m1-key-alias-correction`.
 - **Base:** `f4046af84a6fb1a025daa3721c3fae077bf35607`.
-- **Previously tested code/test head:** `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`.
-- **Current head:** `b161edcb3b53fb1a18227b9b5f7686ec46158926`, 5 commits ahead / 0 behind. The latest commit changes only the readiness-document validation/evidence section; runtime and test files are unchanged from the previously tested code/test head.
+- **Final exact tested head:** `b161edcb3b53fb1a18227b9b5f7686ec46158926`, 5 commits ahead / 0 behind. The final commit adds the exact PR #125 validation evidence to the readiness document; runtime and test logic are unchanged from the previously validated code/test head `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`.
 - **Changed paths:** `backend/app/db/customer_runtime.py`, `backend/tests/unit/test_customer_runtime.py`, `docs/execution/sentinel-m1-readiness.md`.
 
-**Code/test validation on exact code/test head `d8389a4...`:**
-- P0 offline Ubuntu/Windows: PASS — run 51822345012; 20 tests passed on each OS.
-- P1 PostgreSQL/backend: PASS — run 51822345013; 682 passed, 2 warnings. Aggregate P1 rerun also passed within run 51822345006.
-- P2 TMS/unit/contract: PASS — run 51822345185; 514 passed, 10 PostgreSQL-only platform skips in this lane; supplemental evaluation regressions 16 passed. Aggregate P2 rerun also passed within run 51822345006.
-- Aggregate `required-pr-gate`: PASS — run 51822345006.
-- Standalone frontend validation: PASS — run 51822345039; supplemental because frontend is not a changed path.
+**Final exact-head validation on `b161edc...`:**
+- P0 offline Ubuntu/Windows: PASS — run 51822840130; 20 tests passed on each OS.
+- P1 PostgreSQL/backend: PASS — aggregate PR run 51822840117; 682 passed, 2 warnings.
+- P2 TMS/unit/contract: PASS — aggregate PR run 51822840117; 514 passed, 10 PostgreSQL-only platform skips in this lane, 1 warning. The service-backed PostgreSQL P1 lane passed.
+- Aggregate `required-pr-gate`: PASS — run 51822840117.
+- Standalone frontend validation: PASS — run 51822840113; supplemental because frontend is not a changed path.
 - Platform/Compose and aggregate frontend were correctly skipped by path selection.
 
 The exact logs show both AES→HMAC and HMAC→AES canonical configured-value reuse regressions passing, as well as the direct `CustomerChatKeyProviders.validate()` alias test. The validator compares decoded AES key bytes and the canonical unpadded Base64url representation with `hmac.compare_digest`; errors remain sanitized.
 
-**Latest documentation-only head `b161edc...`:** fresh P0/P1/P2/aggregate and standalone frontend workflows have been triggered. Their final-head results are still being checked; the earlier `d8389a4...` runs are recorded as validation of the unchanged code/test tree, not as proof that the latest documentation head has passed.
+**Regression evidence:** P1/P2 logs on the final head explicitly show AES→HMAC and HMAC→AES canonical alias cases and direct provider-graph alias validation passing. The six-distinct-purpose positive control and sanitized error assertions also pass.
 
-**Disposition:** PR #125 is ready for owner review; it is not merged. **M1.1 remains NOT ACCEPTED / BLOCKED in main** until the latest PR head passes its applicable required checks, you merge PR #125, and ORCHER records formal milestone acceptance.
+**Disposition:** PR #125 is ready for owner review and not merged. **M1.1 remains NOT ACCEPTED / BLOCKED in main** until you merge PR #125 and ORCHER records formal milestone acceptance.
 
 ### PR #126 — ORCHER status/log refresh
 
 - PR [#126](https://github.com/Praneeth0910/RelayX/pull/126) is a documentation-only update to `current-status.md` and `engineering-log.md`.
-- Current base: `f4046af84a6fb1a025daa3721c3fae077bf35607`; branch `docs/status-after-pr124-ready-2026-12-25`; head `724f95c4829f25da520868c0dd1459f78135ac3c`.
-- The exact-head P0 Ubuntu/Windows run 51822583991, P1 run 51822584015, P2 run 51822584003, and aggregate `required-pr-gate` run 51822584008 all passed. Frontend/platform were skipped by path selection.
-- The branch is being revised to make the current status accurately identify PR #125 as the corrective PR; PR #126 remains draft pending final-head CI on that update.
+- Current base: `f4046af84a6fb1a025daa3721c3fae077bf35607`; branch `docs/status-after-pr124-ready-2026-12-25`; current head `3eee8279f27c976d639275a6710455c4f04e4948`.
+- Previous docs head `724f95c4829f25da520868c0dd1459f78135ac3c` passed exact-head P0 Ubuntu/Windows run 51822583991, P1 run 51822584015, P2 run 51822584003 and aggregate `required-pr-gate` run 51822584008. The current head clarifies #125/#124 status and therefore needs its own CI before ready-for-review.
 
 ### Current milestone disposition
 
