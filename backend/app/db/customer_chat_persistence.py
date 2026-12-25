@@ -16,7 +16,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -915,6 +915,1042 @@ class PostgresCustomerChatPersistence:
                     messages=messages,
                     request_id=request_id,
                 )
+
+
+
+    def _lock_turn_customer_scope(
+        self,
+        db: Session,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        conversation_id: UUID,
+    ) -> tuple[CustomerReference, list[Shipment], list[Conversation], Shipment, Conversation]:
+        customer = db.scalar(
+            select(CustomerReference)
+            .where(
+                CustomerReference.tenant_id == tenant_id,
+                CustomerReference.id == customer_reference_id,
+            )
+            .with_for_update()
+        )
+        if customer is None:
+            raise CustomerChatRequestError(
+                "CUSTOMER_TURN_SCOPE_INVALID",
+                "The customer turn is no longer available.",
+                404,
+            )
+        shipments = list(
+            db.scalars(
+                select(Shipment)
+                .where(
+                    Shipment.tenant_id == tenant_id,
+                    Shipment.customer_reference_id == customer_reference_id,
+                )
+                .order_by(Shipment.id)
+                .with_for_update()
+            ).all()
+        )
+        shipment_ids = [shipment.id for shipment in shipments]
+        conversations = (
+            list(
+                db.scalars(
+                    select(Conversation)
+                    .where(
+                        Conversation.tenant_id == tenant_id,
+                        Conversation.shipment_id.in_(shipment_ids),
+                    )
+                    .order_by(Conversation.id)
+                    .with_for_update()
+                ).all()
+            )
+            if shipment_ids
+            else []
+        )
+        target = next(
+            (row for row in conversations if row.id == conversation_id),
+            None,
+        )
+        if target is None:
+            raise CustomerChatRequestError(
+                "CUSTOMER_TURN_SCOPE_INVALID",
+                "The customer turn is no longer available.",
+                404,
+            )
+        shipment = next(row for row in shipments if row.id == target.shipment_id)
+        return customer, shipments, conversations, shipment, target
+
+    @staticmethod
+    def _turn_policy_blocked(
+        db: Session,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        shipment_id: UUID,
+        conversation: Conversation,
+        now: datetime,
+    ) -> tuple[bool, bool, bool]:
+        customer_suppressed = (
+            db.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.tenant_id == tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == customer_reference_id,
+                )
+            )
+            is not None
+        )
+        latest_shipment_consent = db.scalar(
+            select(ConsentRecord)
+            .where(
+                ConsentRecord.tenant_id == tenant_id,
+                ConsentRecord.customer_reference_id == customer_reference_id,
+                ConsentRecord.scope == "SHIPMENT",
+                ConsentRecord.shipment_id == shipment_id,
+                ConsentRecord.channel == "RELAYX_WEB_CHAT",
+            )
+            .order_by(ConsentRecord.effective_at.desc(), ConsentRecord.created_at.desc())
+            .limit(1)
+        )
+        shipment_opted_out = (
+            latest_shipment_consent is not None
+            and latest_shipment_consent.state == "OPTED_OUT"
+        )
+        active_intervention = (
+            db.scalar(
+                select(HumanIntervention.id).where(
+                    HumanIntervention.tenant_id == tenant_id,
+                    HumanIntervention.conversation_id == conversation.id,
+                    HumanIntervention.status == "ACTIVE",
+                )
+            )
+            is not None
+        )
+        human_owned = conversation.human_owner_id is not None or active_intervention
+        return customer_suppressed, shipment_opted_out, human_owned
+
+    def claim_next_customer_turn(
+        self,
+        *,
+        tenant_id: UUID,
+        worker_id: str,
+        now: datetime,
+        lease_seconds: int = 60,
+    ) -> CustomerTurnWorkClaim | None:
+        """Claim one accepted inbound event; the interpreter must run after this commit."""
+        if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 160:
+            raise ValueError("customer turn worker id is invalid")
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("customer turn claim timestamp must be timezone-aware")
+        if isinstance(lease_seconds, bool) or not 1 <= lease_seconds <= 300:
+            raise ValueError("customer turn lease must be between 1 and 300 seconds")
+
+        # Candidate selection is deliberately read-only and does not lock an
+        # OutboxEvent before the shared CustomerReference lock is acquired.
+        with Session(self._engine) as scan:
+            with scan.begin():
+                set_tenant_context(scan, tenant_id)
+                candidate = scan.execute(
+                    select(
+                        OutboxEvent.id,
+                        OutboxEvent.message_id,
+                        Conversation.id,
+                        Shipment.id,
+                        Shipment.customer_reference_id,
+                    )
+                    .join(
+                        Message,
+                        (Message.tenant_id == OutboxEvent.tenant_id)
+                        & (Message.id == OutboxEvent.message_id),
+                    )
+                    .join(
+                        Conversation,
+                        (Conversation.tenant_id == Message.tenant_id)
+                        & (Conversation.id == Message.conversation_id),
+                    )
+                    .join(
+                        Shipment,
+                        (Shipment.tenant_id == Conversation.tenant_id)
+                        & (Shipment.id == Conversation.shipment_id),
+                    )
+                    .where(
+                        OutboxEvent.tenant_id == tenant_id,
+                        OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+                        OutboxEvent.message_id.is_not(None),
+                        OutboxEvent.available_at <= now,
+                        or_(
+                            OutboxEvent.status == "PENDING",
+                            (
+                                (OutboxEvent.status == "LEASED")
+                                & (OutboxEvent.lease_expires_at <= now)
+                            ),
+                        ),
+                        Message.direction == "INBOUND",
+                        Message.channel == "RELAYX_WEB_CHAT",
+                    )
+                    .order_by(OutboxEvent.available_at, OutboxEvent.created_at, OutboxEvent.id)
+                    .limit(1)
+                ).first()
+        if candidate is None:
+            return None
+
+        outbox_id, message_id, conversation_id, shipment_id, customer_reference_id = candidate
+        with Session(self._engine, expire_on_commit=False) as db:
+            with db.begin():
+                set_tenant_context(db, tenant_id)
+                _customer, _shipments, _conversations, shipment, conversation = (
+                    self._lock_turn_customer_scope(
+                        db,
+                        tenant_id=tenant_id,
+                        customer_reference_id=customer_reference_id,
+                        conversation_id=conversation_id,
+                    )
+                )
+                # The lock order is identical to STOP and send-claim: CustomerReference
+                # -> Shipments (UUID order) -> Conversations (UUID order) -> OutboxEvent
+                # -> Message. A stale candidate is harmless and simply yields no claim.
+                outbox = db.scalar(
+                    select(OutboxEvent)
+                    .where(
+                        OutboxEvent.tenant_id == tenant_id,
+                        OutboxEvent.id == outbox_id,
+                        OutboxEvent.message_id == message_id,
+                    )
+                    .with_for_update()
+                )
+                if outbox is None:
+                    return None
+                message = db.scalar(
+                    select(Message)
+                    .where(
+                        Message.tenant_id == tenant_id,
+                        Message.id == message_id,
+                        Message.conversation_id == conversation.id,
+                    )
+                    .with_for_update()
+                )
+                if message is None:
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
+                eligible_event = (
+                    outbox.status == "PENDING"
+                    or (
+                        outbox.status == "LEASED"
+                        and outbox.lease_expires_at is not None
+                        and outbox.lease_expires_at <= now
+                    )
+                )
+                if (
+                    not eligible_event
+                    or outbox.event_type != "CUSTOMER_CHAT_MESSAGE_ACCEPTED"
+                    or message.direction != "INBOUND"
+                    or message.channel != "RELAYX_WEB_CHAT"
+                ):
+                    return None
+
+                customer_suppressed, shipment_opted_out, human_owned = (
+                    self._turn_policy_blocked(
+                        db,
+                        tenant_id=tenant_id,
+                        customer_reference_id=customer_reference_id,
+                        shipment_id=shipment.id,
+                        conversation=conversation,
+                        now=now,
+                    )
+                )
+                terminal = conversation.status in {
+                    ConversationStatus.RESOLVED.value,
+                    ConversationStatus.CLOSED_REFUSED.value,
+                    ConversationStatus.OPTED_OUT.value,
+                }
+                # Literal opt-out is handled synchronously by record_customer_stop.
+                # An unsanitized row must never cross the worker boundary.
+                literal_stop = detect_opt_out(message.body_redacted)
+                if (
+                    customer_suppressed
+                    or shipment_opted_out
+                    or human_owned
+                    or terminal
+                    or literal_stop
+                    or not message.pii_scrubbed
+                    or not message.body_redacted.strip()
+                ):
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
+
+                ndr_event = db.scalar(
+                    select(NdrEvent).where(
+                        NdrEvent.tenant_id == tenant_id,
+                        NdrEvent.id == conversation.ndr_event_id,
+                        NdrEvent.shipment_id == shipment.id,
+                    )
+                )
+                brand = db.scalar(
+                    select(Brand).where(
+                        Brand.tenant_id == tenant_id,
+                        Brand.id == shipment.brand_id,
+                    )
+                )
+                if ndr_event is None or brand is None:
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
+
+                outbox.status = "LEASED"
+                outbox.lease_owner = worker_id
+                outbox.lease_expires_at = now + timedelta(seconds=lease_seconds)
+                outbox.fencing_token += 1
+                outbox.attempts += 1
+                config = brand.config if isinstance(brand.config, dict) else {}
+                threshold_value = config.get("minimum_confidence")
+                minimum_confidence = None
+                if isinstance(threshold_value, (int, float)) and not isinstance(
+                    threshold_value, bool
+                ):
+                    if 0 <= float(threshold_value) <= 1:
+                        minimum_confidence = float(threshold_value)
+                allowed_actions = tuple(
+                    sorted(
+                        {
+                            str(value)
+                            for value in (brand.allowed_actions or [])
+                            if value in {item.value for item in ActionType}
+                        }
+                    )
+                )
+                db.flush()
+                return CustomerTurnWorkClaim(
+                    tenant_id=tenant_id,
+                    customer_reference_id=customer_reference_id,
+                    conversation_id=conversation.id,
+                    shipment_id=shipment.id,
+                    ndr_event_id=conversation.ndr_event_id,
+                    message_id=message.id,
+                    outbox_id=outbox.id,
+                    worker_id=worker_id,
+                    fencing_token=outbox.fencing_token,
+                    lease_expires_at=outbox.lease_expires_at,
+                    customer_text_redacted=message.body_redacted,
+                    language_hint=message.language,
+                    reason_code=ndr_event.reason_code,
+                    conversation_status=conversation.status,
+                    reminder_count=conversation.reminder_count,
+                    human_owned=False,
+                    customer_suppressed=False,
+                    shipment_opted_out=False,
+                    brand_allowed_actions=allowed_actions,
+                    minimum_confidence=minimum_confidence,
+                    address_fields_ready=False,
+                    pincode_valid=None,
+                    pincode_serviceable=None,
+                )
+
+    def complete_customer_turn(
+        self,
+        *,
+        claim: CustomerTurnWorkClaim,
+        result: ConversationTurnResult,
+        now: datetime,
+    ) -> CustomerTurnCompletion:
+        """Persist safe outcome, optional proposal and reply as one fenced transaction."""
+        if not isinstance(claim, CustomerTurnWorkClaim):
+            raise ValueError("customer turn claim is invalid")
+        if not isinstance(result, ConversationTurnResult):
+            raise ValueError("customer turn result is invalid")
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("customer turn completion timestamp must be timezone-aware")
+        if (
+            not isinstance(result.redaction_replacements, int)
+            or result.redaction_replacements < 0
+        ):
+            raise ValueError("customer turn redaction count is invalid")
+
+        with Session(self._engine, expire_on_commit=False) as db:
+            with db.begin():
+                set_tenant_context(db, claim.tenant_id)
+                _customer, _shipments, _conversations, shipment, conversation = (
+                    self._lock_turn_customer_scope(
+                        db,
+                        tenant_id=claim.tenant_id,
+                        customer_reference_id=claim.customer_reference_id,
+                        conversation_id=claim.conversation_id,
+                    )
+                )
+                existing = db.scalar(
+                    select(CustomerTurnCompletionRecord).where(
+                        CustomerTurnCompletionRecord.tenant_id == claim.tenant_id,
+                        CustomerTurnCompletionRecord.source_message_id == claim.message_id,
+                    )
+                )
+                if existing is not None:
+                    return _turn_completion_from_record(existing, replayed=True)
+
+                outbox = db.scalar(
+                    select(OutboxEvent)
+                    .where(
+                        OutboxEvent.tenant_id == claim.tenant_id,
+                        OutboxEvent.id == claim.outbox_id,
+                        OutboxEvent.message_id == claim.message_id,
+                    )
+                    .with_for_update()
+                )
+                if outbox is None:
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_TURN_CLAIM_STALE",
+                        "The customer turn claim is no longer valid.",
+                        409,
+                    )
+                message = db.scalar(
+                    select(Message)
+                    .where(
+                        Message.tenant_id == claim.tenant_id,
+                        Message.id == claim.message_id,
+                        Message.conversation_id == claim.conversation_id,
+                    )
+                    .with_for_update()
+                )
+                if (
+                    message is None
+                    or outbox.event_type != "CUSTOMER_CHAT_MESSAGE_ACCEPTED"
+                    or outbox.status != "LEASED"
+                    or outbox.lease_owner != claim.worker_id
+                    or outbox.fencing_token != claim.fencing_token
+                    or outbox.lease_expires_at is None
+                    or outbox.lease_expires_at <= now
+                    or message.direction != "INBOUND"
+                    or not message.pii_scrubbed
+                    or message.body_redacted != claim.customer_text_redacted
+                ):
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_TURN_CLAIM_STALE",
+                        "The customer turn claim is no longer valid.",
+                        409,
+                    )
+
+                customer_suppressed, shipment_opted_out, human_owned = (
+                    self._turn_policy_blocked(
+                        db,
+                        tenant_id=claim.tenant_id,
+                        customer_reference_id=claim.customer_reference_id,
+                        shipment_id=shipment.id,
+                        conversation=conversation,
+                        now=now,
+                    )
+                )
+                terminal = conversation.status in {
+                    ConversationStatus.RESOLVED.value,
+                    ConversationStatus.CLOSED_REFUSED.value,
+                    ConversationStatus.OPTED_OUT.value,
+                }
+                extraction = result.extraction
+                model_opt_out = (
+                    extraction is not None
+                    and extraction.intent is CustomerIntent.OPT_OUT
+                )
+                literal_stop = detect_opt_out(claim.customer_text_redacted)
+                policy_suppressed = (
+                    customer_suppressed
+                    or shipment_opted_out
+                    or human_owned
+                    or terminal
+                    or model_opt_out
+                    or literal_stop
+                )
+
+                decision = result.decision
+                decision_kind = (
+                    DecisionKind.SUPPRESS_OUTBOUND.value
+                    if policy_suppressed
+                    else str(decision.kind.value)
+                )
+                if result.state_transition_from is not None and result.state_transition_to is not None:
+                    if conversation.status == result.state_transition_from.value:
+                        try:
+                            conversation.status = transition_conversation(
+                                conversation.status,
+                                result.state_transition_to,
+                                reminder_count=conversation.reminder_count,
+                            ).value
+                        except InvalidConversationTransition:
+                            policy_suppressed = True
+                            decision_kind = DecisionKind.PAUSE_FOR_HUMAN.value
+                if decision.next_status is not None and not policy_suppressed:
+                    try:
+                        conversation.status = transition_conversation(
+                            conversation.status,
+                            decision.next_status,
+                            reminder_count=conversation.reminder_count,
+                        ).value
+                    except InvalidConversationTransition:
+                        policy_suppressed = True
+                        decision_kind = DecisionKind.PAUSE_FOR_HUMAN.value
+
+                safe_fields: dict[str, str] = {}
+                confidence: Decimal | None = None
+                language_value = conversation.language or SupportedLanguage.ENGLISH.value
+                if extraction is not None:
+                    language_value = extraction.language.value
+                    confidence = Decimal(str(extraction.confidence))
+                    if extraction.fields.reattempt_date is not None:
+                        safe_fields["reattempt_date"] = extraction.fields.reattempt_date.isoformat()
+                    if extraction.fields.reattempt_slot is not None:
+                        safe_fields["reattempt_slot"] = extraction.fields.reattempt_slot.value
+                    if extraction.fields.preferred_language is not None:
+                        safe_fields["preferred_language"] = extraction.fields.preferred_language.value
+                    conversation.language = extraction.language.value
+                    conversation.script = extraction.script.value
+                    conversation.current_intent = extraction.intent.value
+                    conversation.confidence = confidence
+
+                outcome_payload = {
+                    "intent": extraction.intent.value if extraction is not None else "UNAVAILABLE",
+                    "language": language_value,
+                    "fields": safe_fields,
+                    "needs_human": bool(extraction.needs_human) if extraction is not None else True,
+                    "abuse_detected": bool(extraction.abuse_detected) if extraction is not None else False,
+                    "prompt_injection_detected": (
+                        bool(extraction.prompt_injection_detected)
+                        if extraction is not None
+                        else False
+                    ),
+                }
+                validation_status = (
+                    decision.validation_code.value
+                    if decision.validation_code is not None
+                    else "NOT_REQUIRED"
+                )
+                outcome = ConversationOutcome(
+                    id=uuid4(),
+                    tenant_id=claim.tenant_id,
+                    conversation_id=conversation.id,
+                    source_message_id=message.id,
+                    action_type=(
+                        decision.proposed_action.value
+                        if decision.proposed_action is not None
+                        else "NONE"
+                    ),
+                    structured_payload_redacted=outcome_payload,
+                    confidence=confidence,
+                    validation_status=validation_status,
+                    redaction_replacements=result.redaction_replacements,
+                    interpreter_used=result.interpreter_used,
+                    prompt_version=CUSTOMER_TURN_PROMPT_VERSION,
+                    created_at=now,
+                )
+                db.add(outcome)
+                db.flush()
+
+                proposal: CustomerProposal | None = None
+                if (
+                    not policy_suppressed
+                    and decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+                    and decision.proposed_action is ActionType.REATTEMPT
+                    and extraction is not None
+                    and ActionType.REATTEMPT.value in claim.brand_allowed_actions
+                    and (
+                        claim.minimum_confidence is None
+                        or extraction.confidence >= claim.minimum_confidence
+                    )
+                    and extraction.fields.reattempt_date is not None
+                    and extraction.fields.reattempt_slot is not None
+                ):
+                    policy = validate_reattempt(
+                        extraction.fields.reattempt_date,
+                        extraction.fields.reattempt_slot,
+                        now=now,
+                    )
+                    if policy.valid:
+                        pending = db.scalar(
+                            select(CustomerProposal)
+                            .where(
+                                CustomerProposal.tenant_id == claim.tenant_id,
+                                CustomerProposal.conversation_id == conversation.id,
+                                CustomerProposal.status == "PENDING",
+                            )
+                            .order_by(CustomerProposal.created_at.desc())
+                            .with_for_update()
+                        )
+                        if pending is not None and pending.expires_at <= now:
+                            pending.status = "EXPIRED"
+                            db.flush()
+                            pending = None
+                        if pending is None:
+                            proposal = CustomerProposal(
+                                id=uuid4(),
+                                tenant_id=claim.tenant_id,
+                                customer_reference_id=claim.customer_reference_id,
+                                conversation_id=conversation.id,
+                                shipment_id=shipment.id,
+                                source_message_id=message.id,
+                                action_type=ActionType.REATTEMPT.value,
+                                payload_redacted={
+                                    "date": extraction.fields.reattempt_date.isoformat(),
+                                    "slot": extraction.fields.reattempt_slot.value,
+                                },
+                                status="PENDING",
+                                expires_at=now + CUSTOMER_PROPOSAL_TTL,
+                                created_at=now,
+                            )
+                            db.add(proposal)
+                            db.flush()
+
+                suppress_reply = (
+                    policy_suppressed
+                    or decision.suppress_outbound
+                    or decision.kind
+                    in {
+                        DecisionKind.SUPPRESS_OUTBOUND,
+                        DecisionKind.PAUSE_FOR_HUMAN,
+                        DecisionKind.ESCALATE_TO_HUMAN,
+                        DecisionKind.NO_OP_TERMINAL,
+                    }
+                )
+                reply_message: Message | None = None
+                if not suppress_reply and decision.reply_template is not ReplyTemplate.NONE:
+                    try:
+                        language = SupportedLanguage(language_value)
+                        reply_body = render_reply(decision.reply_template, language)
+                    except (TypeError, ValueError, KeyError):
+                        reply_body = ""
+                    if reply_body:
+                        reply_message = Message(
+                            id=uuid4(),
+                            tenant_id=claim.tenant_id,
+                            conversation_id=conversation.id,
+                            direction="OUTBOUND",
+                            channel="RELAYX_WEB_CHAT",
+                            body_redacted=reply_body,
+                            body_ciphertext=None,
+                            language=language_value,
+                            intent="CUSTOMER_CHAT_REPLY",
+                            pii_scrubbed=True,
+                            display_state="QUEUED",
+                        )
+                        db.add(reply_message)
+                        db.flush()
+                        db.add(
+                            OutboxEvent(
+                                id=uuid4(),
+                                tenant_id=claim.tenant_id,
+                                action_id=None,
+                                message_id=reply_message.id,
+                                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                                dedupe_key=f"customer-turn-reply:{message.id}",
+                                payload_reference={
+                                    "message_id": str(reply_message.id),
+                                    "kind": "CUSTOMER_CHAT",
+                                },
+                                status="PENDING",
+                                attempts=0,
+                                available_at=now,
+                                fencing_token=0,
+                            )
+                        )
+
+                conversation.last_message_at = now
+                outbox.status = "PUBLISHED"
+                outbox.published_at = now
+                outbox.lease_owner = None
+                outbox.lease_expires_at = None
+                db.add(
+                    ShipmentTimelineEvent(
+                        tenant_id=claim.tenant_id,
+                        shipment_id=shipment.id,
+                        ndr_event_id=conversation.ndr_event_id,
+                        conversation_id=conversation.id,
+                        source="RELAYX",
+                        event_type="CUSTOMER_TURN_COMPLETED",
+                        detail_redacted={
+                            "source_message_id": str(message.id),
+                            "outcome_id": str(outcome.id),
+                            "proposal_id": str(proposal.id) if proposal is not None else None,
+                            "reply_message_id": (
+                                str(reply_message.id) if reply_message is not None else None
+                            ),
+                            "decision_kind": decision_kind,
+                        },
+                        occurred_at=now,
+                    )
+                )
+                projection = {
+                    "source_message_id": str(message.id),
+                    "outcome_id": str(outcome.id),
+                    "proposal_id": str(proposal.id) if proposal is not None else None,
+                    "reply_message_id": str(reply_message.id) if reply_message is not None else None,
+                    "decision_kind": decision_kind,
+                    "conversation_status": conversation.status,
+                    "completed_at": now.astimezone(UTC).isoformat(),
+                }
+                result_hash = hashlib.sha256(
+                    json.dumps(projection, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).digest()
+                record = CustomerTurnCompletionRecord(
+                    id=uuid4(),
+                    tenant_id=claim.tenant_id,
+                    source_message_id=message.id,
+                    conversation_id=conversation.id,
+                    outbox_id=outbox.id,
+                    outcome_id=outcome.id,
+                    proposal_id=proposal.id if proposal is not None else None,
+                    reply_message_id=reply_message.id if reply_message is not None else None,
+                    decision_kind=decision_kind,
+                    conversation_status=conversation.status,
+                    completed_at=now,
+                    result_hash=result_hash,
+                    completion_projection=projection,
+                    created_at=now,
+                )
+                db.add(record)
+                db.flush()
+                return CustomerTurnCompletion(
+                    source_message_id=message.id,
+                    outcome_id=outcome.id,
+                    proposal_id=proposal.id if proposal is not None else None,
+                    reply_message_id=reply_message.id if reply_message is not None else None,
+                    decision_kind=decision_kind,
+                    conversation_status=conversation.status,
+                    completed_at=now,
+                    replayed=False,
+                )
+
+    def confirm_customer_proposal(
+        self,
+        *,
+        context: CustomerSessionContext,
+        proposal_id: UUID,
+        operation_namespace: str,
+        key_version: int,
+        key_digest: bytes,
+        request_hash: bytes,
+        request_id: str,
+        now: datetime,
+    ) -> CustomerProposalConfirmation:
+        """Convert one explicit, idempotent button confirmation into Action + Outbox."""
+        if operation_namespace != CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE:
+            raise ValueError("customer proposal confirmation namespace is invalid")
+        if (
+            isinstance(key_version, bool)
+            or key_version < 1
+            or not isinstance(key_digest, bytes)
+            or len(key_digest) != 32
+            or not isinstance(request_hash, bytes)
+            or len(request_hash) != 32
+        ):
+            raise ValueError("customer proposal confirmation idempotency data is invalid")
+        if not request_id or len(request_id) > 160:
+            raise ValueError("customer proposal confirmation request id is invalid")
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("customer proposal confirmation timestamp must be timezone-aware")
+        if self._proposal_action_factory is None:
+            raise CustomerChatPersistenceError()
+
+        # Read the immutable proposal payload, close the read transaction, then
+        # resolve HMAC/KMS material before creating the transaction that locks
+        # CustomerReference, Shipment, Conversation and Proposal.
+        with Session(self._engine) as read_db:
+            with read_db.begin():
+                set_tenant_context(read_db, context.tenant_id)
+                preflight = read_db.scalar(
+                    select(CustomerProposal).where(
+                        CustomerProposal.tenant_id == context.tenant_id,
+                        CustomerProposal.id == proposal_id,
+                        CustomerProposal.customer_reference_id == context.customer_reference_id,
+                        CustomerProposal.conversation_id == context.conversation_id,
+                    )
+                )
+                if preflight is None:
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_PROPOSAL_NOT_FOUND",
+                        "The customer confirmation is no longer available.",
+                        404,
+                    )
+                payload = dict(preflight.payload_redacted)
+                preflight_status = preflight.status
+        prepared: PreparedCustomerAction | None = None
+        if preflight_status == "PENDING":
+            try:
+                prepared = self._proposal_action_factory.prepare_confirmed_proposal(
+                    tenant_id=context.tenant_id,
+                    customer_reference_id=context.customer_reference_id,
+                    proposal_id=proposal_id,
+                    action_type=ActionType.REATTEMPT,
+                    proposal_payload=payload,
+                )
+            except CustomerProposalActionError:
+                raise CustomerChatPersistenceError() from None
+            except Exception:
+                raise CustomerChatPersistenceError() from None
+            if (
+                not isinstance(prepared, PreparedCustomerAction)
+                or prepared.tenant_id != context.tenant_id
+                or prepared.customer_reference_id != context.customer_reference_id
+                or prepared.proposal_id != proposal_id
+            ):
+                raise CustomerChatPersistenceError()
+
+        replay_response: CustomerProposalConfirmation | None = None
+        error_after_commit: CustomerChatRequestError | None = None
+        with Session(self._engine, expire_on_commit=False) as db:
+            with db.begin():
+                set_tenant_context(db, context.tenant_id)
+                customer = db.scalar(
+                    select(CustomerReference)
+                    .where(
+                        CustomerReference.tenant_id == context.tenant_id,
+                        CustomerReference.id == context.customer_reference_id,
+                    )
+                    .with_for_update()
+                )
+                if customer is None:
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_SESSION_EXPIRED",
+                        "The customer session is no longer valid.",
+                        401,
+                    )
+                shipments = list(
+                    db.scalars(
+                        select(Shipment)
+                        .where(
+                            Shipment.tenant_id == context.tenant_id,
+                            Shipment.customer_reference_id == context.customer_reference_id,
+                        )
+                        .order_by(Shipment.id)
+                        .with_for_update()
+                    ).all()
+                )
+                conversations = (
+                    list(
+                        db.scalars(
+                            select(Conversation)
+                            .where(
+                                Conversation.tenant_id == context.tenant_id,
+                                Conversation.shipment_id.in_([row.id for row in shipments]),
+                            )
+                            .order_by(Conversation.id)
+                            .with_for_update()
+                        ).all()
+                    )
+                    if shipments
+                    else []
+                )
+                conversation = next(
+                    (row for row in conversations if row.id == context.conversation_id),
+                    None,
+                )
+                if conversation is None:
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_PROPOSAL_NOT_FOUND",
+                        "The customer confirmation is no longer available.",
+                        404,
+                    )
+                shipment = next(row for row in shipments if row.id == conversation.shipment_id)
+                proposal = db.scalar(
+                    select(CustomerProposal)
+                    .where(
+                        CustomerProposal.tenant_id == context.tenant_id,
+                        CustomerProposal.id == proposal_id,
+                        CustomerProposal.customer_reference_id == context.customer_reference_id,
+                        CustomerProposal.conversation_id == context.conversation_id,
+                    )
+                    .with_for_update()
+                )
+                if proposal is None:
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_PROPOSAL_NOT_FOUND",
+                        "The customer confirmation is no longer available.",
+                        404,
+                    )
+
+                if proposal.status == "CONFIRMED":
+                    same_key = (
+                        proposal.confirmation_key_version == key_version
+                        and proposal.confirmation_key_digest == key_digest
+                    )
+                    same_request = (
+                        proposal.confirmation_request_hash == request_hash
+                        and proposal.confirmation_key_expires_at is not None
+                        and proposal.confirmation_key_expires_at > now
+                    )
+                    if same_key and same_request:
+                        action = db.scalar(
+                            select(Action).where(
+                                Action.tenant_id == context.tenant_id,
+                                Action.id == proposal.action_id,
+                            )
+                        )
+                        outbox_id = None
+                        if action is not None:
+                            outbox_id = db.scalar(
+                                select(OutboxEvent.id)
+                                .where(
+                                    OutboxEvent.tenant_id == context.tenant_id,
+                                    OutboxEvent.action_id == action.id,
+                                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                                )
+                                .order_by(OutboxEvent.created_at.desc())
+                                .limit(1)
+                            )
+                        if action is None:
+                            raise CustomerChatPersistenceError()
+                        replay_response = CustomerProposalConfirmation(
+                            proposal_id=proposal.id,
+                            action_id=action.id,
+                            outbox_id=outbox_id,
+                            status="CONFIRMED",
+                            confirmed_at=proposal.confirmed_at,
+                            replayed=True,
+                        )
+                    else:
+                        raise CustomerChatRequestError(
+                            "IDEMPOTENCY_CONFLICT",
+                            "This proposal was already confirmed with a different request.",
+                            409,
+                        )
+                elif proposal.status != "PENDING":
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_PROPOSAL_NOT_PENDING",
+                        "The customer confirmation is no longer pending.",
+                        409,
+                    )
+                elif proposal.expires_at <= now:
+                    proposal.status = "EXPIRED"
+                    error_after_commit = CustomerChatRequestError(
+                        "CUSTOMER_PROPOSAL_EXPIRED",
+                        "This confirmation has expired. Request an updated proposal.",
+                        409,
+                    )
+                else:
+                    customer_suppressed, shipment_opted_out, human_owned = (
+                        self._turn_policy_blocked(
+                            db,
+                            tenant_id=context.tenant_id,
+                            customer_reference_id=context.customer_reference_id,
+                            shipment_id=shipment.id,
+                            conversation=conversation,
+                            now=now,
+                        )
+                    )
+                    brand = db.scalar(
+                        select(Brand).where(
+                            Brand.tenant_id == context.tenant_id,
+                            Brand.id == shipment.brand_id,
+                        )
+                    )
+                    allowed_actions = set(brand.allowed_actions or []) if brand is not None else set()
+                    try:
+                        target_date = date.fromisoformat(str(proposal.payload_redacted["date"]))
+                        target_slot = ReattemptSlot(str(proposal.payload_redacted["slot"]))
+                    except (KeyError, TypeError, ValueError):
+                        target_date = None
+                        target_slot = None
+                    policy = validate_reattempt(target_date, target_slot, now=now)
+                    if customer_suppressed or shipment_opted_out or human_owned:
+                        proposal.status = "CANCELLED"
+                        error_after_commit = CustomerChatRequestError(
+                            "CUSTOMER_COMMUNICATION_SUPPRESSED",
+                            "This customer confirmation can no longer be used.",
+                            409,
+                        )
+                    elif (
+                        brand is None
+                        or ActionType.REATTEMPT.value not in allowed_actions
+                        or conversation.status != ConversationStatus.AWAITING_CONFIRMATION.value
+                        or conversation.human_owner_id is not None
+                        or not policy.valid
+                    ):
+                        proposal.status = "CANCELLED"
+                        error_after_commit = CustomerChatRequestError(
+                            "CUSTOMER_PROPOSAL_POLICY_CHANGED",
+                            "The proposed action is no longer valid.",
+                            409,
+                        )
+                    elif prepared is None:
+                        raise CustomerChatPersistenceError()
+                    else:
+                        action_view = SimpleNamespace(
+                            id=proposal.id,
+                            tenant_id=proposal.tenant_id,
+                            customer_reference_id=proposal.customer_reference_id,
+                            conversation_id=proposal.conversation_id,
+                            shipment_id=proposal.shipment_id,
+                            action_type=proposal.action_type,
+                            status="CONFIRMED",
+                            confirmed_by="CUSTOMER_EXPLICIT_CONFIRMATION",
+                            confirmation_source="CUSTOMER_WEB_CHAT_CONFIRM_BUTTON",
+                            confirmed_at=now,
+                            payload_redacted=proposal.payload_redacted,
+                        )
+                        try:
+                            action = self._proposal_action_factory.build_confirmed_proposal_action(
+                                session=db,
+                                context=context,
+                                proposal=action_view,
+                                now=now,
+                                prepared_action=prepared,
+                            )
+                            intent = enqueue_action_intent(db, action, now=now)
+                        except CustomerProposalActionError:
+                            raise CustomerChatPersistenceError() from None
+                        except Exception:
+                            raise CustomerChatPersistenceError() from None
+                        proposal.status = "CONFIRMED"
+                        proposal.confirmed_by = "CUSTOMER_EXPLICIT_CONFIRMATION"
+                        proposal.confirmation_source = "CUSTOMER_WEB_CHAT_CONFIRM_BUTTON"
+                        proposal.confirmed_at = now
+                        proposal.confirmation_key_version = key_version
+                        proposal.confirmation_key_digest = key_digest
+                        proposal.confirmation_request_hash = request_hash
+                        proposal.confirmation_key_expires_at = now + timedelta(hours=24)
+                        proposal.action_id = intent.action_id
+                        try:
+                            conversation.status = transition_conversation(
+                                conversation.status,
+                                ConversationStatus.ACTION_PENDING,
+                                reminder_count=conversation.reminder_count,
+                            ).value
+                        except InvalidConversationTransition:
+                            raise CustomerChatRequestError(
+                                "CUSTOMER_PROPOSAL_POLICY_CHANGED",
+                                "The conversation is no longer eligible for confirmation.",
+                                409,
+                            ) from None
+                        db.add(
+                            ShipmentTimelineEvent(
+                                tenant_id=context.tenant_id,
+                                shipment_id=shipment.id,
+                                ndr_event_id=conversation.ndr_event_id,
+                                conversation_id=conversation.id,
+                                action_id=intent.action_id,
+                                source="RELAYX",
+                                event_type="CUSTOMER_PROPOSAL_CONFIRMED",
+                                detail_redacted={
+                                    "proposal_id": str(proposal.id),
+                                    "action_id": str(intent.action_id),
+                                    "confirmation_source": "CUSTOMER_WEB_CHAT_CONFIRM_BUTTON",
+                                },
+                                occurred_at=now,
+                            )
+                        )
+                        replay_response = CustomerProposalConfirmation(
+                            proposal_id=proposal.id,
+                            action_id=intent.action_id,
+                            outbox_id=intent.outbox_id,
+                            status="CONFIRMED",
+                            confirmed_at=now,
+                            replayed=False,
+                        )
+                        db.flush()
+        if error_after_commit is not None:
+            raise error_after_commit
+        if replay_response is None:
+            raise CustomerChatPersistenceError()
+        return replay_response
+
 
 
 def claim_customer_outbound_message(
