@@ -13,45 +13,53 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Normalize historical double-prefixed CHECK names created by 0005/0007
-    # under the metadata naming convention. These migrations are already
-    # deployed in shared environments, so only rename forward.
+    # Normalize the already-deployed 0005/0007 checks by their column sets,
+    # not their historical names. PostgreSQL truncates identifiers to 63 bytes,
+    # and the old naming convention double-prefixed some explicit names.
     op.execute(
         """
         DO $relayx$
         DECLARE
             item record;
+            source_name text;
         BEGIN
             FOR item IN
                 SELECT * FROM (VALUES
-                    ('ck_customer_sessions_ck_customer_sessions_digest_sha256', 'ck_customer_sessions_digest_sha256'),
-                    ('ck_customer_sessions_ck_customer_sessions_status_valid', 'ck_customer_sessions_status_valid'),
-                    ('ck_customer_sessions_ck_customer_sessions_expiry_after_creation', 'ck_customer_sessions_expiry_after_creation'),
-                    ('ck_customer_sessions_ck_customer_sessions_idle_expiry_after_creation', 'ck_customer_sessions_idle_expiry_after_creation'),
-                    ('ck_customer_sessions_ck_customer_sessions_absolute_expiry_after_creation', 'ck_customer_sessions_absolute_expiry_after_creation'),
-                    ('ck_customer_sessions_ck_customer_sessions_idle_not_after_absolute', 'ck_customer_sessions_idle_not_after_absolute'),
-                    ('ck_customer_sessions_ck_customer_sessions_csrf_versions_positive', 'ck_customer_sessions_csrf_versions_positive'),
-                    ('ck_customer_sessions_ck_customer_sessions_effective_expiry_matches_deadlines', 'ck_customer_sessions_effective_expiry_matches_deadlines')
-                ) AS names(source_name, target_name)
+                    ('ck_customer_sessions_digest_sha256', ARRAY['session_digest']::text[]),
+                    ('ck_customer_sessions_status_valid', ARRAY['status']::text[]),
+                    ('ck_customer_sessions_expiry_after_creation', ARRAY['created_at','expires_at']::text[]),
+                    ('ck_customer_sessions_idle_expiry_after_creation', ARRAY['created_at','idle_expires_at']::text[]),
+                    ('ck_customer_sessions_absolute_expiry_after_creation', ARRAY['absolute_expires_at','created_at']::text[]),
+                    ('ck_customer_sessions_idle_not_after_absolute', ARRAY['absolute_expires_at','idle_expires_at']::text[]),
+                    ('ck_customer_sessions_csrf_versions_positive', ARRAY['csrf_key_version','csrf_version']::text[]),
+                    ('ck_customer_sessions_effective_expiry_matches_deadlines', ARRAY['absolute_expires_at','expires_at','idle_expires_at']::text[])
+                ) AS expected(target_name, expected_columns)
             LOOP
-                IF EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_constraint
-                    WHERE conrelid = 'public.customer_sessions'::regclass
-                      AND conname = item.target_name
-                ) THEN
-                    CONTINUE;
-                ELSIF EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_constraint
-                    WHERE conrelid = 'public.customer_sessions'::regclass
-                      AND conname = item.source_name
-                ) THEN
+                source_name := NULL;
+                SELECT constraint_row.conname
+                INTO source_name
+                FROM pg_catalog.pg_constraint AS constraint_row
+                WHERE constraint_row.conrelid = 'public.customer_sessions'::regclass
+                  AND constraint_row.contype = 'c'
+                  AND ARRAY(
+                      SELECT attribute.attname::text
+                      FROM unnest(constraint_row.conkey) AS key_column(attnum)
+                      JOIN pg_catalog.pg_attribute AS attribute
+                        ON attribute.attrelid = constraint_row.conrelid
+                       AND attribute.attnum = key_column.attnum
+                      ORDER BY attribute.attname
+                  ) = item.expected_columns
+                LIMIT 1;
+
+                IF source_name IS NULL THEN
+                    RAISE EXCEPTION 'customer session check constraint not found for columns %',
+                        item.expected_columns;
+                ELSIF source_name <> item.target_name THEN
                     EXECUTE format(
                         'ALTER TABLE public.customer_sessions RENAME CONSTRAINT %I TO %I',
-                        item.source_name,
+                        source_name,
                         item.target_name
                     );
-                ELSE
-                    RAISE EXCEPTION 'customer session check constraint not found: %', item.target_name;
                 END IF;
             END LOOP;
         END
