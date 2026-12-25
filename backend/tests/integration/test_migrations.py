@@ -472,7 +472,6 @@ def test_customer_render_ack_idempotency_matches_metadata_and_is_append_only(
     assert trigger_exists is True
 
 
-
 def test_customer_maintenance_role_is_least_privileged_and_not_assumable(
     engine: Engine,
 ) -> None:
