@@ -2730,19 +2730,29 @@ def test_stop_06_duplicate_stop_with_new_key_does_not_enqueue_second_opt_out_act
         persistence.record_customer_stop(context=context, command=command)
     with Session(postgres_engine) as session:
         set_tenant_context(session, scenario.tenant_id)
-        assert session.scalar(
-            select(func.count()).select_from(CustomerCommunicationSuppression).where(
-                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
-                CustomerCommunicationSuppression.customer_reference_id
-                == scenario.customer_reference_id,
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(CustomerCommunicationSuppression)
+                .where(
+                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == scenario.customer_reference_id,
+                )
             )
-        ) == 1
-        assert session.scalar(
-            select(func.count()).select_from(Action).where(
-                Action.tenant_id == scenario.tenant_id,
-                Action.action_type == ActionType.OPT_OUT.value,
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Action)
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.OPT_OUT.value,
+                )
             )
-        ) == 1
+            == 1
+        )
 
 
 def test_stop_07_new_inbound_message_is_rejected_after_permanent_suppression(
@@ -2944,11 +2954,14 @@ def test_customer_grant_expired_and_revoked_tokens_cannot_resolve(
             assert row is not None
             row.status = "REVOKED"
             row.revoked_at = now
-    assert provider.resolve_session(
-        exchanged.cookie_value,
-        now=now,
-        touch_idle=False,
-    ) is None
+    assert (
+        provider.resolve_session(
+            exchanged.cookie_value,
+            now=now,
+            touch_idle=False,
+        )
+        is None
+    )
 
 
 def test_customer_persistence_rejects_forged_cross_tenant_context(
