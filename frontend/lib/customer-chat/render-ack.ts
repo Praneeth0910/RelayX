@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
 
 export type AcknowledgeRenderedMessage = (
@@ -79,38 +79,46 @@ export class CustomerMessageRenderAckQueue {
  * message list. Its effect runs after React commits the message DOM. Only
  * OUTBOUND messages are eligible; QUEUED inbound requests are never receipts.
  *
- * FORGE's route is session-bound. The active conversation ID is used only as
- * a local stale-data guard; it is not sent as a tenant/conversation selector.
+ * Both IDs are required so stale messages from a previous conversation cannot
+ * trigger an acknowledgement after the active session/conversation changes.
+ * The actual HTTP request is injected; this hook does not invent a route.
  */
 export function useOutboundMessageRenderAcknowledgements(
-  conversationId: string,
+  activeConversationId: string | null,
+  messagesConversationId: string | null,
   messages: readonly CustomerMessage[],
   acknowledge: AcknowledgeRenderedMessage,
   onError?: (messageId: string, error: unknown) => void,
 ): void {
-  const queue = useRef<CustomerMessageRenderAckQueue | null>(null);
-  const activeConversation = useRef(conversationId);
+  const queue = useMemo(
+    () => new CustomerMessageRenderAckQueue(),
+    [activeConversationId],
+  );
+  const activeConversationRef = useRef(activeConversationId);
   const acknowledgeRef = useRef(acknowledge);
   const onErrorRef = useRef(onError);
 
-  if (queue.current === null) {
-    queue.current = new CustomerMessageRenderAckQueue();
-  }
-  activeConversation.current = conversationId;
-  acknowledgeRef.current = acknowledge;
-  onErrorRef.current = onError;
+  useEffect(() => {
+    activeConversationRef.current = activeConversationId;
+    acknowledgeRef.current = acknowledge;
+    onErrorRef.current = onError;
+  }, [activeConversationId, acknowledge, onError]);
 
   useEffect(() => {
-    const currentQueue = queue.current;
-    const renderedConversationId = conversationId;
-    if (!currentQueue) return;
+    if (
+      !activeConversationId ||
+      messagesConversationId !== activeConversationId
+    ) {
+      return;
+    }
 
+    const renderedConversationId = activeConversationId;
     for (const message of messages) {
       if (message.direction !== "OUTBOUND") continue;
 
-      void currentQueue
+      void queue
         .acknowledgeRendered(message.id, (messageId, idempotencyKey) => {
-          if (activeConversation.current !== renderedConversationId) {
+          if (activeConversationRef.current !== renderedConversationId) {
             throw new StaleRenderAcknowledgementError();
           }
           return acknowledgeRef.current(
@@ -124,5 +132,5 @@ export function useOutboundMessageRenderAcknowledgements(
           onErrorRef.current?.(message.id, error);
         });
     }
-  }, [conversationId, messages]);
+  }, [activeConversationId, messagesConversationId, messages, queue]);
 }

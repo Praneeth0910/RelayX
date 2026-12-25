@@ -202,6 +202,7 @@ describe("customer chat frontend lifecycle boundaries", () => {
     function ChatFixture() {
       useOutboundMessageRenderAcknowledgements(
         "conversation-active",
+        "conversation-active",
         messages,
         async (_conversationId, messageId, _idempotencyKey) => {
           outboundWasInDom = Boolean(screen.getByText("outbound-1 text"));
@@ -219,5 +220,24 @@ describe("customer chat frontend lifecycle boundaries", () => {
 
     await waitFor(() => expect(acknowledged).toEqual(["outbound-1"]));
     expect(outboundWasInDom).toBe(true);
+  });
+
+  it("does not acknowledge stale messages when active and message conversations differ", async () => {
+    const messages = [message("stale-outbound", "OUTBOUND")];
+    const acknowledge = vi.fn().mockResolvedValue(undefined);
+
+    function ChatFixture() {
+      useOutboundMessageRenderAcknowledgements(
+        "conversation-new",
+        "conversation-old",
+        messages,
+        acknowledge,
+      );
+      return <p>new conversation</p>;
+    }
+
+    render(<ChatFixture />);
+    await act(async () => { await Promise.resolve(); });
+    expect(acknowledge).not.toHaveBeenCalled();
   });
 });
