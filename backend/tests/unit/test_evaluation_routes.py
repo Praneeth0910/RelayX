@@ -227,6 +227,7 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert proposal.status_code == 200, proposal.text
         assert set(proposal.json()) == {"messages"}
         assert proposal.json()["messages"]
+        assert dispatcher.proposal_persisted == 1
 
         confirmation = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
