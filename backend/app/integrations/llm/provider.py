@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import httpx
-from pydantic import SecretStr
-
 from app.integrations.llm.client import LLMNotConfigured
+from pydantic import SecretStr
 
 
 class HttpStructuredCompletionProvider:
