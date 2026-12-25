@@ -8,12 +8,13 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
   await expect(page.getByText("No customer or shipment records are loaded.")).toBeVisible();
 });
 
-test("operations navigation reaches the queue placeholder without inventing cases", async ({ page }) => {
+test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "NDR queue" }).click();
   await expect(page).toHaveURL(/\/queue$/);
   await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
-  await expect(page.getByText("No example cases are being shown.")).toBeVisible();
+  await expect(page.getByText("DEMO / SYNTHETIC DATA", { exact: false })).toBeVisible();
+  await expect(page.getByText(/local fixtures/)).toBeVisible();
 });
 
 test("customer surface identifies the current synthetic web-chat preview", async ({ page }) => {
