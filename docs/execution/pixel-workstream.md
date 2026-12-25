@@ -296,4 +296,3 @@ The candidate artifact is already generated and verified. It expires **2026-12-2
 | package-lock.json | VERIFIED CANDIDATE READY; NOT YET COMMITTED |
 | npm ci and frontend checks | NOT RUN — awaiting lockfile commit and normal validation dispatch |
 | Consolidated PIXEL M1 PR | NOT OPENED |
-
