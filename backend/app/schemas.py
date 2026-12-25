@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import ConversationStatus
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.services.conversations.human_ownership import HumanReleaseReason, HumanTakeoverReason
 
 
@@ -126,3 +126,114 @@ class OperatorReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
     reason: HumanReleaseReason
+
+class OperatorConversationDetailMessageRead(BaseModel):
+    """One redacted transcript item; no provider IDs or ciphertext are exposed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    direction: Literal["INBOUND", "OUTBOUND", "SYSTEM"]
+    channel: str
+    text: str | None
+    redaction_state: Literal[
+        "PII_SCRUBBED",
+        "SCRUB_NOT_CONFIRMED",
+        "BODY_UNAVAILABLE",
+    ]
+    text_truncated: bool
+    language: str | None
+    processing_state: Literal["UNAVAILABLE"]
+    created_at: datetime
+
+
+class OperatorConversationDetailMessagePage(BaseModel):
+    """Bounded keyset page of the newest transcript messages."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[OperatorConversationDetailMessageRead]
+    limit: int
+    next_cursor: str | None
+    has_more: bool
+
+
+class OperatorConversationDetailConversationRead(BaseModel):
+    """Allowlisted conversation state; updated_at is informational only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    status: ConversationStatus
+    language: str | None
+    script: str | None
+    started_at: datetime
+    last_message_at: datetime | None
+    closed_at: datetime | None
+    reminder_count: int
+    updated_at: datetime
+    human_owner: OperatorHumanOwnerRef | None
+    intervention_status: Literal["ACTIVE", "RELEASED"] | None
+
+
+class OperatorConversationDetailShipmentRead(BaseModel):
+    """Safe shipment snapshot; no AWB decryption/display resolver is available."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    masked_awb: str | None
+    awb_display_state: Literal["UNAVAILABLE"]
+    tms_status: str | None
+    tms_status_as_of: datetime | None
+    payment_mode: Literal["COD", "PREPAID"] | None
+
+
+class OperatorConversationDetailNdrRead(BaseModel):
+    """Allowlisted normalized NDR event fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason_code: str
+    attempt_no: int | None
+    attempted_at: datetime | None
+    occurred_at: datetime
+    courier_remark_redacted: str | None
+
+
+class OperatorConversationDetailOutcomeRead(BaseModel):
+    """A minimal allowlisted outcome; arbitrary JSON/model output is excluded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_type: ActionType
+    validation_status: str
+    confidence: float | None
+    fields: dict[str, str]
+
+
+class OperatorConversationDetailActionRead(BaseModel):
+    """Safe Action lifecycle summary, distinct from Conversation status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    type: ActionType
+    status: ActionStatus
+    accepted_at: datetime | None
+    reason_code: str | None
+
+
+class OperatorConversationDetailResponse(BaseModel):
+    """Tenant-scoped operator detail projection with a separately paginated transcript."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation: OperatorConversationDetailConversationRead
+    shipment: OperatorConversationDetailShipmentRead
+    ndr: OperatorConversationDetailNdrRead
+    messages: OperatorConversationDetailMessagePage
+    latest_outcome: OperatorConversationDetailOutcomeRead | None
+    actions: list[OperatorConversationDetailActionRead]
+    actions_truncated: bool
+    request_id: str
+
