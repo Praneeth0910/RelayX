@@ -6,7 +6,7 @@ import hashlib
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -24,6 +24,8 @@ from app.db.models import (
     Brand,
     Conversation,
     ConversationOutcome,
+    CustomerAccessGrant,
+    CustomerSession,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -55,6 +57,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -1670,3 +1673,90 @@ def test_operator_timeline_cursor_rejects_scope_mismatch() -> None:
             tenant_id,
             uuid4(),
         )
+
+def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
+    postgres_engine: Engine,
+) -> None:
+    tenant_a = _seed_scenario(postgres_engine)
+    tenant_b = _seed_scenario(postgres_engine)
+    now = datetime.now(UTC)
+    grant_a_id = uuid4()
+    grant_b_id = uuid4()
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a.tenant_id)
+        grant_a = CustomerAccessGrant(
+            id=grant_a_id,
+            tenant_id=tenant_a.tenant_id,
+            conversation_id=tenant_a.conversation_id,
+            token_digest=hashlib.sha256(b"tenant-a-customer-grant").digest(),
+            status="ACTIVE",
+            ttl_seconds=86_400,
+            expires_at=now + timedelta(hours=24),
+        )
+        session.add(grant_a)
+        session.flush()
+        session.add(
+            CustomerSession(
+                tenant_id=tenant_a.tenant_id,
+                conversation_id=tenant_a.conversation_id,
+                grant_id=grant_a.id,
+                session_digest=hashlib.sha256(b"tenant-a-customer-session").digest(),
+                status="ACTIVE",
+                expires_at=now + timedelta(hours=8),
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_b.tenant_id)
+        grant_b = CustomerAccessGrant(
+            id=grant_b_id,
+            tenant_id=tenant_b.tenant_id,
+            conversation_id=tenant_b.conversation_id,
+            token_digest=hashlib.sha256(b"tenant-b-customer-grant").digest(),
+            status="ACTIVE",
+            ttl_seconds=86_400,
+            expires_at=now + timedelta(hours=24),
+        )
+        session.add(grant_b)
+        session.flush()
+        session.add(
+            CustomerSession(
+                tenant_id=tenant_b.tenant_id,
+                conversation_id=tenant_b.conversation_id,
+                grant_id=grant_b.id,
+                session_digest=hashlib.sha256(b"tenant-b-customer-session").digest(),
+                status="ACTIVE",
+                expires_at=now + timedelta(hours=8),
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a.tenant_id)
+        assert session.scalar(select(func.count()).select_from(CustomerAccessGrant)) == 1
+        assert session.scalar(select(func.count()).select_from(CustomerSession)) == 1
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_b.tenant_id)
+        assert session.scalar(select(func.count()).select_from(CustomerAccessGrant)) == 1
+        assert session.scalar(select(func.count()).select_from(CustomerSession)) == 1
+
+    with Session(postgres_engine) as session, session.begin():
+        assert session.scalar(select(func.count()).select_from(CustomerAccessGrant)) == 0
+        assert session.scalar(select(func.count()).select_from(CustomerSession)) == 0
+
+    with pytest.raises(IntegrityError):
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, tenant_b.tenant_id)
+            session.add(
+                CustomerSession(
+                    tenant_id=tenant_b.tenant_id,
+                    conversation_id=tenant_b.conversation_id,
+                    grant_id=grant_a_id,
+                    session_digest=hashlib.sha256(b"cross-tenant-grant-session").digest(),
+                    status="ACTIVE",
+                    expires_at=now + timedelta(hours=8),
+                )
+            )
+            session.flush()
+
