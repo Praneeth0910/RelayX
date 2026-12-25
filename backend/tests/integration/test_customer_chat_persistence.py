@@ -419,7 +419,17 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         request_id=confirmation_request_id,
         now=scenario.now,
     )
-    replay = scenario.runtime.chat_service.confirm_proposal(
+    rotated_runtime = build_customer_chat_runtime(
+        postgres_engine,
+        keys=deterministic_customer_chat_key_providers(
+            message_keys={
+                1: b"test-message-hmac-key-000000000000",
+                2: b"test-message-hmac-key-v2-000000000000",
+            },
+            message_current_version=2,
+        ),
+    )
+    replay = rotated_runtime.chat_service.confirm_proposal(
         context=scenario.context,
         proposal_id=proposal_id,
         idempotency_key=idempotency_key,
