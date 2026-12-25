@@ -44,7 +44,7 @@ flowchart LR
         OIDC["Accepted OIDC/JWKS Verifier (operator_auth.py)"]
         G_STORE["Customer Grant Store (PostgreSQL + RLS)"]
         S_STORE["Operator Session Store (PostgreSQL / Redis)"]
-        RLS["PostgreSQL RLS (app.current_tenant_id)"]
+        RLS["PostgreSQL RLS (relayx.tenant_id)"]
     end
 
     C_UI -->|"Authorization: Bearer <grant> (or BFF-exchanged cookie)"| API
@@ -70,7 +70,7 @@ flowchart LR
 - Every grant record is **immutably bound** at issuance to:
   - `tenant_id: UUID`
   - `conversation_id: UUID`
-- Upon verification, the API dependency sets the PostgreSQL transaction-local RLS context (`app.current_tenant_id = grant.tenant_id`) before querying `Conversation` or `Message` rows.
+- Upon verification, the API dependency sets the PostgreSQL transaction-local RLS context (`relayx.tenant_id = grant.tenant_id`) before querying `Conversation` or `Message` rows.
 - The caller **never** passes `tenant_id` or `conversation_id` as an authority selector on `/api/v1/customer/*` routes.
 
 ### 3.3 Scope & Permission Restrictions
@@ -85,7 +85,7 @@ flowchart LR
 
 ### 3.5 Revocation & Invalidation
 - Grants must support immediate server-side revocation (`revoked_at` timestamp + `revocation_reason`) in the following cases:
-  1. Conversation reaches a terminal state (`RESOLVED`, `CLOSED`, `CANCELLED`, `OPTED_OUT`).
+  1. Conversation reaches a terminal state (`RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`).
   2. Operator manually revokes or supersedes the grant.
   3. Security incident / suspected token compromise.
 - **One-Time Link Exchange (**PROPOSED**):** If a delivery link is sent via SMS/WhatsApp, the URL token should be exchanged on first load (`POST /api/v1/customer/session/exchange`) for a short-lived `HttpOnly` customer session cookie (or short-lived memory-only bearer token), immediately marking the delivery link token as `EXCHANGED` so it cannot be replayed from browser history or link previews.
@@ -152,7 +152,7 @@ stateDiagram-v2
 |---|---|---|
 | **Token Theft (Customer Grant)** | Interception of SMS/WhatsApp link or browser history | Short TTL, one-time link exchange (`POST /exchange`), `Referrer-Policy: no-referrer`, never log raw tokens. |
 | **Replay Attacks** | Reusing a captured link or mutating request | One-time link exchange invalidates URL token; mutating endpoints require `Idempotency-Key` scoped to `(tenant_id, conversation_id)`. |
-| **Cross-Tenant Access** | Caller supplies another tenant's `conversation_id` or `tenant_id` | Server-side derivation only; PostgreSQL RLS (`app.current_tenant_id`) enforced on every query; tenant-safe `404`. |
+| **Cross-Tenant Access** | Caller supplies another tenant's `conversation_id` or `tenant_id` | Server-side derivation only; PostgreSQL RLS (`relayx.tenant_id`) enforced on every query; tenant-safe `404`. |
 | **Session Hijacking (Operator)** | Stealing operator session cookie | `__Host-` prefix, `HttpOnly`, `Secure`, `SameSite=Lax`, short idle timeout, server-side revocation. |
 | **CSRF** | Malicious third-party site triggers `POST /takeover` | `SameSite=Lax` + mandatory `X-CSRF-Token` synchronizer check on all non-GET/HEAD/OPTIONS routes. |
 | **XSS Implications** | Injected script attempts to exfiltrate tokens | No tokens in `localStorage`/`sessionStorage`; `HttpOnly` cookies; strict CSP; customer text treated as untrusted plain text. |
@@ -185,7 +185,7 @@ stateDiagram-v2
 
 - [ ] Raw customer grant tokens and operator session IDs are generated with >= 256 bits of CSPRNG entropy.
 - [ ] Database stores only `SHA-256` / HMAC hashes of grant tokens, never plaintext.
-- [ ] PostgreSQL RLS (`app.current_tenant_id`) is active and tested for both customer grants and operator sessions.
+- [ ] PostgreSQL RLS (`relayx.tenant_id`) is active and tested for both customer grants and operator sessions.
 - [ ] `__Host-relayx_op_session` cookie sets `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`.
 - [ ] All mutating operator endpoints reject missing/invalid `X-CSRF-Token` with `403`.
 - [ ] Customer grants fail closed (`401`/`403`) on any `/api/v1/ops/*` route.
