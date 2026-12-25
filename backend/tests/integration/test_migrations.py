@@ -151,7 +151,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0011_customer_session_absolute_deadline"
+    assert revision == "0011_session_abs_deadline"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
