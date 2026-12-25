@@ -16,7 +16,8 @@ from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
 from app.api.routes.customer_web_chat import CUSTOMER_ORIGIN_REJECTED_DETAIL
 from app.api.routes.customer_web_chat import router as customer_web_chat_router
-from app.api.routes.evaluation import EvaluationSessionStore, router as evaluation_router
+from app.api.routes.evaluation import EvaluationSessionStore
+from app.api.routes.evaluation import router as evaluation_router
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
@@ -30,7 +31,12 @@ from app.db.customer_runtime import (
 )
 from app.db.session import build_engine
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
-from app.services.actions.executor import AwbResolver, ControlsResolver, PayloadDecryptor, WriterFactory
+from app.services.actions.executor import (
+    AwbResolver,
+    ControlsResolver,
+    PayloadDecryptor,
+    WriterFactory,
+)
 from app.workers.entrypoints import build_worker_session_factory
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")

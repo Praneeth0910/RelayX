@@ -21,13 +21,13 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.engine import Engine
 
 from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
-from app.db.evaluation_persistence import EvaluationPersistence
 from app.db.customer_sessions import (
     CustomerCsrfKeyMaterial,
     CustomerCsrfKeyResolver,
     MappingCustomerCsrfKeyResolver,
     PostgresCustomerSessionProvider,
 )
+from app.db.evaluation_persistence import EvaluationPersistence
 from app.services.actions.customer_opt_out import (
     CustomerOptOutActionFactory,
     CustomerOptOutHmacKeyMaterial,
