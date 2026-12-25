@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -370,7 +370,9 @@ def test_reattempt_lost_response_reconciles_via_get_with_one_logical_write(
     assert state.get_shipment_calls >= 1
     assert state.status == "REATTEMPT_SCHEDULED"
     assert state.next_attempt is not None
-    expected_date = date.today() + timedelta(days=1)
+    from zoneinfo import ZoneInfo
+
+    expected_date = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)
     if expected_date.weekday() == 6:
         expected_date += timedelta(days=1)
     assert state.next_attempt.date == expected_date

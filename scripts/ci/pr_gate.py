@@ -103,6 +103,11 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
             flags["p0"] = True
             continue
 
+        if path.startswith("eval/"):
+            flags["p0"] = True
+            flags["p1"] = True
+            continue
+
         if path.startswith("infra/"):
             flags["p1"] = True
             flags["platform"] = True

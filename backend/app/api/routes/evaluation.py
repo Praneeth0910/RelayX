@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from typing import Protocol
@@ -555,7 +555,6 @@ class _EvaluationSession:
     awb: str
     language_hint: SupportedLanguage
     created_at: datetime
-    tms_api_key: SecretStr = field(repr=False)
     pending_reattempt: ReattemptWriteRequest | None = None
     pending_address: AddressCorrectionWriteRequest | None = None
     pending_action: ActionType | None = None
@@ -585,6 +584,7 @@ class EvaluationSessionStore:
 
     def __init__(self) -> None:
         self._sessions: dict[UUID, _EvaluationSession] = {}
+        self._credentials: dict[UUID, SecretStr] = {}
         self._lock = RLock()
 
     def _purge_expired(self, now: datetime) -> None:
@@ -593,6 +593,7 @@ class EvaluationSessionStore:
         ]
         for key in expired:
             self._sessions.pop(key, None)
+            self._credentials.pop(key, None)
 
     def create(self, session: _EvaluationSession) -> None:
         now = datetime.now(UTC)
@@ -604,6 +605,17 @@ class EvaluationSessionStore:
             if session_key in self._sessions:
                 raise ValueError("evaluation conversation already exists")
             self._sessions[session_key] = session
+
+    def set_tms_api_key(self, conversation_id: UUID, tms_api_key: SecretStr) -> None:
+        with self._lock:
+            self._purge_expired(datetime.now(UTC))
+            if conversation_id in self._sessions:
+                self._credentials[conversation_id] = tms_api_key
+
+    def get_tms_api_key(self, conversation_id: UUID) -> SecretStr | None:
+        with self._lock:
+            self._purge_expired(datetime.now(UTC))
+            return self._credentials.get(conversation_id)
 
     @contextmanager
     def locked(self, conversation_id: UUID) -> Iterator[_EvaluationSession]:
@@ -990,7 +1002,10 @@ def _execute_idempotent_write(
     if action_type not in saved.trusted_context.allowed_action_types:
         return False
 
-    writer = _tms_writer(request, saved.tms_api_key)
+    tms_api_key = _session_store(request).get_tms_api_key(saved.trusted_context.conversation_id)
+    if tms_api_key is None:
+        return False
+    writer = _tms_writer(request, tms_api_key)
     if writer is None:
         return False
 
@@ -1083,7 +1098,10 @@ def _reconcile_via_shipment_get(
 ) -> bool:
     reader = None
     try:
-        reader = _tms_reader(request, saved.tms_api_key)
+        tms_api_key = _session_store(request).get_tms_api_key(saved.trusted_context.conversation_id)
+        if tms_api_key is None:
+            return False
+        reader = _tms_reader(request, tms_api_key)
         get_shipment = getattr(reader, "get_shipment", None)
         if not callable(get_shipment):
             return False
@@ -1106,7 +1124,10 @@ def _check_pincode_serviceable(
 ) -> bool:
     reader = None
     try:
-        reader = _tms_reader(request, saved.tms_api_key)
+        tms_api_key = _session_store(request).get_tms_api_key(saved.trusted_context.conversation_id)
+        if tms_api_key is None:
+            return False
+        reader = _tms_reader(request, tms_api_key)
         get_pincode = getattr(reader, "get_pincode", None)
         if not callable(get_pincode):
             return False
@@ -1275,12 +1296,13 @@ def start_evaluation_conversation(
         awb=payload.awb,
         language_hint=trusted.language_hint,
         created_at=datetime.now(UTC),
-        tms_api_key=payload.tms_api_key,
         opted_out=opted_out,
         opt_out_confirmed=opted_out,
     )
     try:
-        _session_store(request).create(item)
+        store = _session_store(request)
+        store.create(item)
+        store.set_tms_api_key(trusted.conversation_id, payload.tms_api_key)
     except EvaluationStoreFullError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
