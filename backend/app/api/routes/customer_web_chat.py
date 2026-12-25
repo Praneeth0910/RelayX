@@ -655,5 +655,5 @@ def confirm_customer_proposal(
         status="CONFIRMED",
         confirmed_at=result.confirmed_at,
         replayed=result.replayed,
-        request_id=_request_id(request),
+        request_id=result.request_id,
     )
