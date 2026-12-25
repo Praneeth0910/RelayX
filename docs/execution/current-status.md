@@ -1,6 +1,6 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 17:30 UTC
+**Last refreshed:** 2026-12-25 17:33 UTC
 **Repository:** https://github.com/Praneeth0910/RelayX
 **Current main:** f4046af84a6fb1a025daa3721c3fae077bf35607
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
@@ -34,7 +34,7 @@
 - **P1 PostgreSQL/backend:** PASS — run 51821907039; 682 passed, 2 warnings.
 - **P2 TMS/unit/contract:** PASS — run 51821906999; 514 passed, 10 PostgreSQL-only platform tests skipped in this lane, 1 warning. P1 is the service-backed PostgreSQL lane.
 - **Aggregate `required-pr-gate`: PASS** — run 51821907033.
-- Platform/Compose and aggregate frontend jobs were skipped by path selection because the PR changes no platform/Compose or frontend paths. A separate frontend workflow run 51821906970 was in progress at this status snapshot; it is not required for this backend/security/docs-only diff.
+- Platform/Compose and aggregate frontend jobs were skipped by path selection because the PR changes no platform/Compose or frontend paths. A separate frontend workflow run 51821906970 also passed on the same exact head; it was supplemental because frontend is not a changed path.
 - P1 and P2 logs explicitly show the AES→HMAC and HMAC→AES canonical alias regression cases and the direct `CustomerChatKeyProviders.validate()` alias test passing.
 - ORCHER static review confirms that the code checks each AES key's decoded 32-byte material and canonical unpadded Base64url representation with `hmac.compare_digest` against retained purpose material; sanitized errors remain. The six-distinct-value positive control and existing duplicate cases remain in the test suite.
 - PR #124 is **ready for owner review, not merged**. Owner retains final merge authority.
