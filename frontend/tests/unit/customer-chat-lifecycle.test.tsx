@@ -339,4 +339,35 @@ describe("customer chat frontend lifecycle boundaries", () => {
     expect(coordinator.pendingIdempotencyKey).toBe("preserve-this-key");
   });
 
+
+  it("updates the in-memory token only after the explicit CSRF rotation endpoint succeeds", async () => {
+    const memory = new CustomerSessionMemory();
+    memory.setFromSessionResponse({
+      conversation_id: "conversation-session-1",
+      expires_at: "2026-12-25T16:00:00Z",
+      idle_expires_at: "2026-12-25T09:00:00Z",
+      absolute_expires_at: "2026-12-25T16:00:00Z",
+      csrf_token: "csrf-before-rotation",
+      csrf_expires_at: "2026-12-25T16:00:00Z",
+      request_id: "session-before-rotation",
+    });
+    const rotated = {
+      conversation_id: "conversation-session-1",
+      expires_at: "2026-12-25T16:00:00Z",
+      idle_expires_at: "2026-12-25T09:30:00Z",
+      absolute_expires_at: "2026-12-25T16:00:00Z",
+      csrf_token: "csrf-after-rotation",
+      csrf_expires_at: "2026-12-25T16:00:00Z",
+      request_id: "session-after-rotation",
+    };
+    const rotateCsrfToken = vi.fn().mockResolvedValue(rotated);
+
+    await expect(memory.rotate({ rotateCsrfToken })).resolves.toEqual(rotated);
+    expect(rotateCsrfToken).toHaveBeenCalledWith("csrf-before-rotation");
+    expect(memory.requireCsrfToken()).toBe("csrf-after-rotation");
+    expect(memory.getIdleExpiresAt()).toBe(rotated.idle_expires_at);
+    expect(memory.getAbsoluteExpiresAt()).toBe(rotated.absolute_expires_at);
+    expect(memory.getCsrfExpiresAt()).toBe(rotated.csrf_expires_at);
+  });
+
 });

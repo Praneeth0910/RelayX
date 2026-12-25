@@ -131,7 +131,7 @@ export default function CustomerChatPage(){
               <p>{message.text ?? "Message content unavailable."}</p>
               <div className="customer-chat-message__meta">
                 <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                <span>{message.direction==="INBOUND"?stateLabel(message,queuedMessageId):"Preview"}</span>
+                <span>{stateLabel(message, queuedMessageId)}</span>
               </div>
             </article>
           </li>)}

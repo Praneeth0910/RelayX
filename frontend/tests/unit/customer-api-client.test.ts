@@ -14,6 +14,8 @@ describe("CustomerApiClient", () => {
       jsonResponse({
         conversation_id: "conv_123",
         expires_at: "2026-12-26T00:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-26T00:00:00Z",
         request_id: "req_1",
       }),
     );
@@ -37,7 +39,10 @@ describe("CustomerApiClient", () => {
       jsonResponse({
         conversation_id: "conv_123",
         expires_at: "2026-12-26T00:00:00Z",
+        idle_expires_at: "2026-12-25T09:00:00Z",
+        absolute_expires_at: "2026-12-26T00:00:00Z",
         csrf_token: "csrf-in-memory",
+        csrf_expires_at: "2026-12-26T00:00:00Z",
         request_id: "req_session",
       }),
     );
