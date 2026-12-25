@@ -27,7 +27,7 @@ from app.db.models import (
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
-from app.domain.enums import ActionStatus, ActionType
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNextAttempt
 from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
@@ -1241,6 +1241,14 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
                 response_sha256="a" * 64,
             )
 
+    # The proposal turn must have moved the persisted conversation to
+    # AWAITING_CONFIRMATION before the customer confirmation is processed.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = ConversationStatus.AWAITING_CONFIRMATION.value
+
     writer = FakeTenantWriter()
     trusted_context = SimpleNamespace(
         tenant_id=scenario.tenant_id,
@@ -1311,6 +1319,9 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
         outbox = session.get(OutboxEvent, scenario.outbox_id)
         assert action is not None and action.status == ActionStatus.ACCEPTED.value
         assert action.confirmed_at is not None
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.ACTION_PENDING.value
         assert outbox is not None and outbox.status == "PUBLISHED"
         assert _count(session, Action, scenario.tenant_id) == 1
         assert _count(session, ActionAttempt, scenario.tenant_id) == 1
