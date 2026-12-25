@@ -292,8 +292,8 @@ def _read_env_secret(env: Mapping[str, str], name: str) -> bytes:
 def _decode_aesgcm_key(env: Mapping[str, str], name: str) -> bytes:
     """Decode one canonical 32-byte base64url key without permissive character skipping."""
     raw = env.get(name, "")
-    if not isinstance(raw, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}=?", raw) is None:
-        raise ValueError(f"{name} must be canonical base64url for exactly 32 bytes")
+    if not isinstance(raw, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", raw) is None:
+        raise ValueError(f"{name} must be canonical unpadded base64url for exactly 32 bytes")
     padded = raw + "=" * (-len(raw) % 4)
     try:
         key_bytes = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
