@@ -246,6 +246,37 @@ def test_multilingual_stop_uses_same_customer_message_idempotency_namespace(
     assert not hasattr(command, "idempotency_key")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Please don't stop sending me updates.",
+        "I don't want to stop messaging you.",
+        "I am not asking you to stop.",
+        "Please don't unsubscribe me.",
+        "I don't think you should stop.",
+    ],
+)
+def test_negated_stop_language_does_not_create_permanent_suppression(
+    identity: CustomerSessionContext,
+    service_and_store: tuple[CustomerChatService, FakePersistence],
+    text: str,
+) -> None:
+    service, persistence = service_and_store
+
+    result = service.submit_message(
+        context=identity,
+        text=text,
+        language_hint=SupportedLanguage.ENGLISH,
+        idempotency_key="n" * 40,
+        request_id="request-negated-stop",
+    )
+
+    assert result.status == "QUEUED"
+    assert result.request_id == "request-negated-stop"
+    assert len(persistence.accepted) == 1
+    assert persistence.stops == []
+
+
 def test_non_stop_message_uses_customer_scoped_idempotency_digest_and_request_hash(
     identity: CustomerSessionContext,
     service_and_store: tuple[CustomerChatService, FakePersistence],

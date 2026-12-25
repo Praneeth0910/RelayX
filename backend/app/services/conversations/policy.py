@@ -126,6 +126,13 @@ _OPT_OUT_LATIN = re.compile(
     r"do not contact me|no more messages|stop messaging)(?![\w])",
     re.IGNORECASE,
 )
+_NEGATED_OPT_OUT_LATIN = re.compile(
+    r"(?<![\w])(?:do not|don't|dont|never|not)\s+"
+    r"(?:(?:want|need|wish|ask(?:ing)?|tell(?:ing)?|mean|request(?:ing)?|think)"
+    r"\s+(?:(?:you|me|we)\s+)?(?:to|should)\s+)?"
+    r"(?:to\s+)?(?:stop|unsubscribe)(?![\w])",
+    re.IGNORECASE,
+)
 _OPT_OUT_PHRASES = (
     "बंद करो",
     "मैसेज मत करो",
@@ -155,9 +162,13 @@ def detect_opt_out(message: str) -> bool:
     if not isinstance(message, str) or not message.strip():
         return False
     normalized = " ".join(message.casefold().split())
-    if _OPT_OUT_LATIN.search(normalized):
+    # A negated request to keep communication active must not become an
+    # irreversible customer-wide suppression. Remove only the negated STOP
+    # clause; an independent positive STOP/unsubscribe elsewhere still wins.
+    positive_candidate = _NEGATED_OPT_OUT_LATIN.sub(" ", normalized)
+    if _OPT_OUT_LATIN.search(positive_candidate):
         return True
-    return any(phrase.casefold() in normalized for phrase in _OPT_OUT_PHRASES)
+    return any(phrase.casefold() in positive_candidate for phrase in _OPT_OUT_PHRASES)
 
 
 def normalize_language(value: str | None) -> str | None:
