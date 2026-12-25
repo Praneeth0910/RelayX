@@ -70,7 +70,9 @@ class MappingCustomerHmacKeyResolver(Generic[HmacKeyMaterial]):
             or not isinstance(current_version, int)
             or current_version < 1
             or any(
-                isinstance(version, bool) or not isinstance(version, int) or version < 1
+                isinstance(version, bool)
+                or not isinstance(version, int)
+                or version < 1
                 for version in copied
             )
             or current_version != max(copied)
