@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier, local
 from uuid import UUID, uuid4
 
@@ -25,7 +25,7 @@ from app.db.models import (
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
-from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.domain.enums import ActionStatus, ActionType
 from app.services.actions.dispatcher import (
     ActionExecutionResult,
     ActionIntentError,
