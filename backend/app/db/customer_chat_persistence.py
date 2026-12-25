@@ -232,9 +232,7 @@ def _message_outbox(
         tenant_id=tenant_id,
         action_id=None,
         message_id=message_id,
-        event_type=(
-            "CUSTOMER_CHAT_STOP_RECEIVED" if stop else "CUSTOMER_CHAT_MESSAGE_ACCEPTED"
-        ),
+        event_type=("CUSTOMER_CHAT_STOP_RECEIVED" if stop else "CUSTOMER_CHAT_MESSAGE_ACCEPTED"),
         dedupe_key=f"customer-chat-message:{key_digest.hex()}",
         payload_reference={"message_id": str(message_id), "kind": "CUSTOMER_CHAT"},
         status="PENDING",
@@ -281,8 +279,7 @@ def _replay_message_idempotency(
         select(CustomerMessageIdempotency)
         .where(
             CustomerMessageIdempotency.tenant_id == context.tenant_id,
-            CustomerMessageIdempotency.customer_reference_id
-            == context.customer_reference_id,
+            CustomerMessageIdempotency.customer_reference_id == context.customer_reference_id,
             CustomerMessageIdempotency.operation_namespace == command.operation_namespace,
             CustomerMessageIdempotency.key_digest == command.key_digest,
         )
@@ -516,19 +513,25 @@ class PostgresCustomerChatPersistence:
                         .order_by(OutboxEvent.id)
                         .with_for_update(of=OutboxEvent)
                     ).all()
-                    pending_message_ids = [message.id for _outbox, message, _conv, _ship in pending_rows]
-                    locked_messages = {
-                        message.id: message
-                        for message in db.scalars(
-                            select(Message)
-                            .where(
-                                Message.tenant_id == context.tenant_id,
-                                Message.id.in_(pending_message_ids),
-                            )
-                            .order_by(Message.id)
-                            .with_for_update()
-                        ).all()
-                    } if pending_message_ids else {}
+                    pending_message_ids = [
+                        message.id for _outbox, message, _conv, _ship in pending_rows
+                    ]
+                    locked_messages = (
+                        {
+                            message.id: message
+                            for message in db.scalars(
+                                select(Message)
+                                .where(
+                                    Message.tenant_id == context.tenant_id,
+                                    Message.id.in_(pending_message_ids),
+                                )
+                                .order_by(Message.id)
+                                .with_for_update()
+                            ).all()
+                        }
+                        if pending_message_ids
+                        else {}
+                    )
 
                     for outbox, message_row, conversation_row, shipment_row in pending_rows:
                         outbox.status = "CANCELLED"
@@ -675,10 +678,10 @@ class PostgresCustomerChatPersistence:
                     )
                 if message.display_state == "DISPLAYED" and message.displayed_at is not None:
                     displayed_at = message.displayed_at
-                elif (
-                    message.display_state == "AVAILABLE"
-                    and outbox.status in {"LEASED", "PUBLISHED"}
-                ):
+                elif message.display_state == "AVAILABLE" and outbox.status in {
+                    "LEASED",
+                    "PUBLISHED",
+                }:
                     displayed_at = _utc(db.scalar(select(func.clock_timestamp())))
                     message.display_state = "DISPLAYED"
                     message.displayed_at = displayed_at
@@ -852,7 +855,8 @@ def claim_customer_outbound_message(
         .where(
             Conversation.tenant_id == tenant_id,
             Conversation.status != ConversationStatus.OPTED_OUT.value,
-            Conversation.id == select(Message.conversation_id)
+            Conversation.id
+            == select(Message.conversation_id)
             .where(
                 Message.tenant_id == tenant_id,
                 Message.id == message_id,
