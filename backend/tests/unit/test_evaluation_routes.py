@@ -3,7 +3,6 @@
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
-import httpx
 from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings
 from app.domain.conversation import (
@@ -16,9 +15,7 @@ from app.domain.conversation import (
 from app.domain.enums import ActionType
 from app.integrations.llm.redaction import is_redacted_text
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
-from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteClient
 from app.main import create_app
-from app.services.actions.write_controls import WriteControlSnapshot
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -80,14 +77,11 @@ class _FakeInterpreter:
 
 
 class _FakeEvaluationActionDispatcher:
-    """Test-only downstream boundary; its TMS write uses MockTransport only."""
+    """Test-only proposal boundary; evaluation chat cannot dispatch Actions."""
 
     def __init__(self) -> None:
-        self.reattempt_writes = 0
         self.proposal_persisted = 0
-        self.seen_idempotency_keys: list[str] = []
-        self.seen_authorization_headers: list[str] = []
-        self._tenant_test_key = SecretStr("fake-tenant-secret-from-test-resolver")
+        self.dispatch_attempts = 0
 
     def record_reattempt_proposal(
         self,
@@ -97,50 +91,10 @@ class _FakeEvaluationActionDispatcher:
         assert ActionType.REATTEMPT in trusted_context.allowed_action_types
         self.proposal_persisted += 1
 
-    def dispatch_reattempt(
-        self,
-        *,
-        trusted_context: EvaluationTrustedContext,
-        awb: str,
-        write_request: ReattemptWriteRequest,
-        idempotency_key: str,
-    ):
-        assert ActionType.REATTEMPT in trusted_context.allowed_action_types
-        self.seen_idempotency_keys.append(idempotency_key)
-
-        def handler(http_request: httpx.Request) -> httpx.Response:
-            self.reattempt_writes += 1
-            self.seen_authorization_headers.append(http_request.headers["Authorization"])
-            return httpx.Response(
-                200,
-                json={
-                    "status": "REATTEMPT_SCHEDULED",
-                    "next_attempt": {
-                        "date": write_request.date.isoformat(),
-                        "slot": write_request.slot,
-                    },
-                },
-            )
-
-        with TmsWriteClient(
-            base_url="https://tms.example.test",
-            api_key=self._tenant_test_key,
-            tms_writes_enabled=True,
-            tms_dry_run=False,
-            transport=httpx.MockTransport(handler),
-        ) as client:
-            acknowledgement = client.schedule_reattempt(
-                awb=awb,
-                request=write_request,
-                idempotency_key=idempotency_key,
-                controls=WriteControlSnapshot(
-                    global_enabled=True,
-                    dry_run=False,
-                    tenant_enabled=trusted_context.tenant_writes_enabled,
-                    allowed_action_types=trusted_context.allowed_action_types,
-                ),
-            )
-        return acknowledgement
+    def dispatch_reattempt(self, **kwargs):
+        del kwargs
+        self.dispatch_attempts += 1
+        raise AssertionError("evaluation routes must never dispatch TMS writes")
 
 
 def _settings(*, enabled: bool) -> Settings:
@@ -210,7 +164,7 @@ def test_evaluation_routes_are_not_mounted_by_default(monkeypatch) -> None:
     assert response.status_code == 404
 
 
-def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmation(
+def test_exact_start_and_message_contract_never_dispatches_after_chat_confirmation(
     monkeypatch,
 ) -> None:
     api_key = "synthetic-tms-key-never-echo"
@@ -252,11 +206,8 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert confirmation.status_code == 200, confirmation.text
         assert set(confirmation.json()) == {"messages"}
         assert confirmation.json()["messages"]
-        assert dispatcher.reattempt_writes == 1
-        assert len(set(dispatcher.seen_idempotency_keys)) == 1
-        assert dispatcher.seen_authorization_headers == [
-            "Bearer fake-tenant-secret-from-test-resolver"
-        ]
+        assert dispatcher.dispatch_attempts == 0
+        assert "support team" in confirmation.json()["messages"][0]["text"].lower()
 
         replay = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
@@ -264,7 +215,7 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         )
         assert replay.status_code == 200, replay.text
         assert replay.json() == confirmation.json()
-        assert dispatcher.reattempt_writes == 1
+        assert dispatcher.dispatch_attempts == 0
 
         saved = application.state.evaluation_sessions.get(uuid4())
         assert saved is None
@@ -297,7 +248,7 @@ def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fail
 
     assert response.status_code == 503
     assert response.json()["detail"] == "The customer proposal could not be persisted safely."
-    assert dispatcher.reattempt_writes == 0
+    assert dispatcher.dispatch_attempts == 0
 
 
 def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None:
@@ -322,7 +273,7 @@ def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None
     assert stopped.json() == {"messages": []}
     assert after_stop.status_code == 200, after_stop.text
     assert after_stop.json() == {"messages": []}
-    assert dispatcher.reattempt_writes == 0
+    assert dispatcher.dispatch_attempts == 0
 
 
 def test_start_rejects_missing_open_ndr_without_echoing_credentials(monkeypatch) -> None:

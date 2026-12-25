@@ -34,7 +34,7 @@ from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import TmsRequestError, TmsTransportError
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrRecord
-from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteAcknowledgement
+from app.integrations.tms.write_client import ReattemptWriteRequest
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import detect_opt_out
 from app.services.conversations.templates import render_reply
@@ -176,27 +176,13 @@ class EvaluationInterpreter(Protocol):
 
 
 class EvaluationActionDispatcher(Protocol):
-    """Trusted adapter over the accepted durable Action/Outbox dispatcher.
-
-    Implementations must persist proposal/confirmation state and the Action +
-    Outbox intent before the worker's one-shot TMS write. This route never
-    calls TmsWriteClient directly.
-    """
+    """Read-only proposal adapter; action execution belongs to the durable worker."""
 
     def record_reattempt_proposal(
         self,
         *,
         trusted_context: EvaluationTrustedContext,
     ) -> None: ...
-
-    def dispatch_reattempt(
-        self,
-        *,
-        trusted_context: EvaluationTrustedContext,
-        awb: str,
-        write_request: ReattemptWriteRequest,
-        idempotency_key: str,
-    ) -> TmsWriteAcknowledgement: ...
 
 
 @dataclass(slots=True)
@@ -601,52 +587,12 @@ def evaluate_customer_message(
                 )
                 response = _safe_text_response(turn.reply_text)
             elif decision.kind is DecisionKind.ACTION_READY:
-                if decision.proposed_action is not ActionType.REATTEMPT:
-                    response = _safe_text_response(
-                        render_reply(ReplyTemplate.HUMAN_HANDOFF, saved.language_hint)
-                    )
-                elif saved.pending_reattempt is None:
-                    response = _safe_text_response(
-                        render_reply(ReplyTemplate.HUMAN_HANDOFF, saved.language_hint)
-                    )
-                else:
-                    dispatcher = _build_action_dispatcher(request)
-                    idempotency_key = (
-                        f"evaluation:{saved.trusted_context.conversation_id}:reattempt:v1"
-                    )
-                    try:
-                        acknowledgement = dispatcher.dispatch_reattempt(
-                            trusted_context=saved.trusted_context,
-                            awb=saved.awb,
-                            write_request=saved.pending_reattempt,
-                            idempotency_key=idempotency_key,
-                        )
-                    except Exception:
-                        response = _safe_text_response(
-                            "I could not confirm the delivery update. Our support team will review it."
-                        )
-                    else:
-                        next_attempt = acknowledgement.next_attempt
-                        if (
-                            acknowledgement.status == "REATTEMPT_SCHEDULED"
-                            and next_attempt is not None
-                            and next_attempt.date == saved.pending_reattempt.date
-                            and next_attempt.slot == saved.pending_reattempt.slot
-                        ):
-                            saved.action_completed = True
-                            saved.context = replace(
-                                saved.context,
-                                status=ConversationStatus.ACTION_PENDING,
-                                customer_message="",
-                            )
-                            response = _safe_text_response(
-                                "Your reattempt has been scheduled for "
-                                f"{next_attempt.date.isoformat()} ({next_attempt.slot})."
-                            )
-                        else:
-                            response = _safe_text_response(
-                                "I could not confirm the delivery update. Our support team will review it."
-                            )
+                # Evaluation hooks may surface a proposal but never execute an
+                # operational write. Confirmation is handled by the durable
+                # customer proposal endpoint and Phase 3B worker, not chat text.
+                response = _safe_text_response(
+                    render_reply(ReplyTemplate.HUMAN_HANDOFF, saved.language_hint)
+                )
             else:
                 saved.context = replace(
                     saved.context,
