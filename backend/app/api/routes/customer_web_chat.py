@@ -1,6 +1,6 @@
 """Session-scoped customer web-chat API (ADR-009).
 
-This router is intentionally not mounted by create_app until SENTINEL's
+The router is intentionally not mounted by create_app until SENTINEL's
 PostgreSQL grant/session/CSRF adapter is configured and customer-chat
 persistence is validated. There is no in-memory production fallback.
 """
@@ -34,7 +34,6 @@ from app.services.customer_chat import (
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
-CUSTOMER_CSRF_ROTATION_PATH = "/session/csrf/rotate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +48,10 @@ class CustomerSessionProvider(Protocol):
     """SENTINEL-owned session/grant/CSRF boundary.
 
     Grant and session cookies are resolved by digest-only lookup under forced
-    RLS. Implementations derive CSRF as base64url(HMAC-SHA256(versioned_key,
-    session_token_digest || csrf_version || absolute_expires_at)). Only the
-    version/key ID is persisted. GET returns the stable current token; rotation
-    is explicit, compare-and-swap, immediately invalidates the previous token,
-    and provides no per-token grace window.
+    RLS. CSRF is base64url(HMAC-SHA256(versioned_key, session_token_digest ||
+    csrf_version || absolute_expires_at)); only its version/key ID is persisted.
+    GET returns the stable current token. Explicit rotation is compare-and-swap,
+    immediately invalidates the old token and provides no token grace window.
     """
 
     def exchange_grant(
@@ -147,12 +145,37 @@ def _effective_context(
     return provider, context, False
 
 
+def _session_resolution_error(
+    request: Request,
+    *,
+    provider: CustomerSessionProvider | None,
+    context: CustomerSessionContext | None,
+    unavailable: bool,
+) -> JSONResponse | None:
+    if provider is None or unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if context is None:
+        return _error(
+            request,
+            code="CUSTOMER_SESSION_EXPIRED",
+            message="The customer session is missing, revoked or expired.",
+            http_status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return None
+
+
 def _refresh_session_cookie(
     response: Response,
     cookie_value: str | None,
     context: CustomerSessionContext,
 ) -> None:
-    """Slide browser-cookie expiry with idle deadline; never change its bearer value."""
+    """Slide browser-cookie expiry with the idle deadline; never change its bearer value."""
 
     if not cookie_value:
         return
@@ -239,39 +262,6 @@ def _map_service_error(
     )
 
 
-def _session_resolution_error(
-    request: Request,
-    *,
-    provider: CustomerSessionProvider | None,
-    context: CustomerSessionContext | None,
-    unavailable: bool,
-) -> JSONResponse | None:
-    if provider is None:
-        return _error(
-            request,
-            code="PERSISTENCE_UNAVAILABLE",
-            message="Customer sessions are not configured.",
-            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            retryable=True,
-        )
-    if unavailable:
-        return _error(
-            request,
-            code="PERSISTENCE_UNAVAILABLE",
-            message="The customer session could not be resolved safely.",
-            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            retryable=True,
-        )
-    if context is None:
-        return _error(
-            request,
-            code="CUSTOMER_SESSION_EXPIRED",
-            message="The customer session is missing, revoked or expired.",
-            http_status=status.HTTP_401_UNAUTHORIZED,
-        )
-    return None
-
-
 @router.post("/session/exchange", response_model=CustomerSessionExchangeResponse)
 def exchange_customer_session(
     payload: CustomerSessionExchangeRequest,
@@ -314,11 +304,10 @@ def exchange_customer_session(
             message="The customer session has expired.",
             http_status=status.HTTP_401_UNAUTHORIZED,
         )
-    max_age = max(1, int((result.context.expires_at - now).total_seconds()))
     response.set_cookie(
         key=CUSTOMER_SESSION_COOKIE,
         value=result.cookie_value,
-        max_age=max_age,
+        max_age=max(1, int((result.context.expires_at - now).total_seconds())),
         expires=result.context.expires_at,
         httponly=True,
         secure=True,
@@ -437,14 +426,14 @@ def get_customer_conversation(
 ) -> CustomerConversationResponse | JSONResponse:
     """Read only the session-bound conversation; no browser conversation ID."""
 
-    _provider, context, unavailable = _effective_context(
+    provider, context, unavailable = _effective_context(
         request,
         relayx_customer_session,
         touch_idle=True,
     )
     error = _session_resolution_error(
         request,
-        provider=_provider,
+        provider=provider,
         context=context,
         unavailable=unavailable,
     )
@@ -465,6 +454,39 @@ def get_customer_conversation(
         return service.get_conversation(context=context, request_id=_request_id(request))
     except (CustomerChatRequestError, CustomerChatPersistenceError) as exc:
         return _map_service_error(request, exc)
+
+
+def _refresh_after_valid_csrf(
+    request: Request,
+    response: Response,
+    provider: CustomerSessionProvider,
+    cookie_value: str | None,
+) -> tuple[CustomerSessionContext | None, JSONResponse | None]:
+    """Touch idle only after a valid CSRF token and keep cookie/session state aligned."""
+
+    try:
+        context = provider.resolve_session(
+            cookie_value,
+            now=datetime.now(UTC),
+            touch_idle=True,
+        )
+    except Exception:
+        return None, _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be refreshed safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if context is None:
+        return None, _error(
+            request,
+            code="CUSTOMER_SESSION_EXPIRED",
+            message="The customer session is missing, revoked or expired.",
+            http_status=status.HTTP_401_UNAUTHORIZED,
+        )
+    _refresh_session_cookie(response, cookie_value, context)
+    return context, None
 
 
 @router.post(
@@ -499,29 +521,15 @@ def submit_customer_message(
     csrf_error = _validate_mutation_csrf(request, provider, context, x_csrf_token)
     if csrf_error is not None:
         return csrf_error
-    # Successful CSRF validation makes this authenticated activity; slide idle only.
-    try:
-        context = provider.resolve_session(
-            relayx_customer_session,
-            now=datetime.now(UTC),
-            touch_idle=True,
-        )
-    except Exception:
-        return _error(
-            request,
-            code="PERSISTENCE_UNAVAILABLE",
-            message="The customer session could not be refreshed safely.",
-            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            retryable=True,
-        )
-    if context is None:
-        return _error(
-            request,
-            code="CUSTOMER_SESSION_EXPIRED",
-            message="The customer session is missing, revoked or expired.",
-            http_status=status.HTTP_401_UNAUTHORIZED,
-        )
-    _refresh_session_cookie(response, relayx_customer_session, context)
+    context, refresh_error = _refresh_after_valid_csrf(
+        request,
+        response,
+        provider,
+        relayx_customer_session,
+    )
+    if refresh_error is not None:
+        return refresh_error
+    assert context is not None
     service = _chat_service(request)
     if service is None:
         return _error(
@@ -576,28 +584,15 @@ def acknowledge_customer_message_render(
     csrf_error = _validate_mutation_csrf(request, provider, context, x_csrf_token)
     if csrf_error is not None:
         return csrf_error
-    try:
-        context = provider.resolve_session(
-            relayx_customer_session,
-            now=datetime.now(UTC),
-            touch_idle=True,
-        )
-    except Exception:
-        return _error(
-            request,
-            code="PERSISTENCE_UNAVAILABLE",
-            message="The customer session could not be refreshed safely.",
-            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            retryable=True,
-        )
-    if context is None:
-        return _error(
-            request,
-            code="CUSTOMER_SESSION_EXPIRED",
-            message="The customer session is missing, revoked or expired.",
-            http_status=status.HTTP_401_UNAUTHORIZED,
-        )
-    _refresh_session_cookie(response, relayx_customer_session, context)
+    context, refresh_error = _refresh_after_valid_csrf(
+        request,
+        response,
+        provider,
+        relayx_customer_session,
+    )
+    if refresh_error is not None:
+        return refresh_error
+    assert context is not None
     service = _chat_service(request)
     if service is None:
         return _error(
