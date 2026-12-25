@@ -185,6 +185,7 @@ PR #121 was merged by the owner on 2026-12-25 at merge commit `a98c952b76993340a
 The aggregate frontend job was skipped by path selection because PR #121 changed no frontend paths; the separate frontend workflow passed on the exact PR head, and the merge-triggered frontend workflow passed on the resulting main commit. The aggregate run's platform/workflow/Compose job and required-pr-gate both completed successfully.
 
 This evidence validates the merged local/dev code and its tests. It is not a staging deployment, customer acceptance, live provider use, production security certification, or ORCHER design sign-off.
+
 ## 8. Risks, open decisions and non-goals
 
 1. **Review sequencing:** this design should have preceded implementation. PR #121 is now merged; the sequence deviation remains disclosed and should be acknowledged in ORCHER's formal M1.1 disposition. A successful CI gate and owner merge do not replace that design-review record.
@@ -215,15 +216,3 @@ Please record:
 - Any residual action assigned to SENTINEL, with exact base SHA, owned paths, acceptance criteria and required checks.
 
 **Current SENTINEL disposition:** code integration and exact-head CI for the bounded M1.1 local/dev increment are complete. FORGE's technical recommendation is recorded; ORCHER's formal milestone disposition remains pending. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
-
-
-Please review this document against PR #121 at exact head 93e90f05b28dbd9b51dc9f220397d20e4169386b and answer the following before the provisional implementation is considered accepted:
-
-- Does the stable import path and six-purpose provider contract match the intended M1.1 boundary?
-- Is version-1-only local key behavior and canonical AES key format described accurately?
-- Is the Compose API allow-list / privileged migration separation sufficient for OD-01 local composition?
-- Are the startup, Origin, TMS dry-run, default-off and secret-disclosure boundaries complete?
-- Is the five-lane worker map accurate, and which items must remain blocked for the next M2 assignment?
-- Is any additional test, security review or explicit owner decision required before marking M1.1 accepted?
-
-**Disposition:** document submitted for review. PR #121 remains draft; no merge, customer activation, worker scheduling or production-readiness claim is made.
