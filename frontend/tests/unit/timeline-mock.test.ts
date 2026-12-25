@@ -13,6 +13,7 @@ describe("operator timeline mock response", () => {
       "HUMAN_INTERVENTION",
       "TMS",
     ]);
+    expect(result.items[0].details).toMatchObject({ reason_code: "CUSTOMER_NOT_REACHABLE" });
     expect(result.items.map((event) => event.occurred_at)).toEqual(
       [...result.items.map((event) => event.occurred_at)].sort(),
     );

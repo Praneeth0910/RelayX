@@ -5,7 +5,7 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
   await expect(page).toHaveTitle(/RelayX/);
   await expect(page.getByRole("heading", { name: "Operations, in context." })).toBeVisible();
   await expect(page.getByText("Preview only.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Metrics are intentionally not calculated from sample cases.")).toBeVisible();
+  await expect(page.getByText("Only the fixture count is derived. Operational KPIs remain Not yet known.")).toBeVisible();
 });
 
 test("operations navigation reaches the typed synthetic queue", async ({ page }) => {

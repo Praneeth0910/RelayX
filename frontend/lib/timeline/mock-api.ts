@@ -22,7 +22,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
     action_id: null,
     occurred_at: "2026-12-24T09:08:00+05:30",
     observed_at: "2026-12-24T09:08:02+05:30",
-    details: { reason_code: "CUSTOMER_UNAVAILABLE" },
+    details: { reason_code: "CUSTOMER_NOT_REACHABLE" },
   },
   {
     id: "demo-timeline-02",

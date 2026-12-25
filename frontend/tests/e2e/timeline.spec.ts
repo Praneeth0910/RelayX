@@ -5,7 +5,7 @@ test("operator timeline follows backend progress semantics and cursor paging",as
  await expect(page.getByTestId("timeline-event")).toHaveCount(3);
  await expect(page.getByTestId("timeline-progress")).toContainText("Recovery secured");
  await expect(page.getByTestId("timeline-delivery")).toContainText("Not yet known");
- await expect(page.getByText("Contacted")).toBeVisible();
+ await expect(page.getByText("Delivered to chat", { exact: true })).toBeVisible();
  await expect(page.getByText(/An accepted Action is not proof of delivery or final resolution/)).toBeVisible();
  await page.getByRole("button",{name:"Load older activity"}).click();
  await expect(page.getByTestId("timeline-event")).toHaveCount(5);

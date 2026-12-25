@@ -106,7 +106,7 @@ export default function QueuePage() {
               <div className="queue-case__side">
                 <Badge tone={item.status === "OPTED_OUT" ? "danger" : item.status === "HUMAN_ACTIVE" ? "info" : "neutral"}>{statusLabel(item.status)}</Badge>
                 <span className="queue-case__updated">Last activity · {item.lastActivityAt}</span>
-                <Link className="queue-case__open" href={"/conversations/" + item.id}>Open case <ArrowRight size={14} aria-hidden="true" /></Link>
+                <Link className="queue-case__open" href={"/conversations/" + item.id} aria-label={"Open case " + item.displayId}>Open case <ArrowRight size={14} aria-hidden="true" /></Link>
               </div>
             </Panel>
           ))}
