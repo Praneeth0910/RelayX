@@ -1,0 +1,32 @@
+name: Experiment A — sandbox TMS idempotency
+
+on:
+  push:
+    branches:
+      - experiment/experiment-a-sandbox
+    paths:
+      - experiment_a.py
+      - .github/workflows/experiment-a-sandbox.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-a-sandbox-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sandbox-idempotency:
+    name: Synthetic sandbox idempotency probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out isolated experiment branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Experiment A
+        run: python experiment_a.py
