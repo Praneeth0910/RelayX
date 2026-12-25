@@ -6,9 +6,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-
 from app.domain.conversation import SupportedLanguage
-from app.schemas.customer_chat import CustomerConversationResponse, CustomerMessageQueuedResponse, CustomerRenderAckResponse
+from app.schemas.customer_chat import (
+    CustomerConversationResponse,
+    CustomerMessageQueuedResponse,
+    CustomerRenderAckResponse,
+)
 from app.services.customer_chat import (
     CustomerChatRequestError,
     CustomerChatService,
