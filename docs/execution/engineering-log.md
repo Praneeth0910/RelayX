@@ -741,3 +741,17 @@ The Phase 1 and Phase 2 strict checks above are green for their recorded SHAs. T
 - Phase 1 and Phase 2 test totals overlap and are not additive unique-test counts. The ten Phase 2 skips are PostgreSQL-backed platform tests; Phase 1 covers those with PostgreSQL.
 - PR #65 remains open, mergeable, and pending owner review/merge. SENTINEL's requested read-only P0 security/transaction/replay review and PIXEL's read-only consumer-contract review have been requested; no findings are recorded yet. Phase 4 remains partially accepted.
 - No mainline merge, repository-setting change, live TMS/provider/customer action, poller, worker or scheduler activation occurred.
+
+
+### 2026-12-25 — PR #65 merged; next coding workstreams allocated
+
+- **Accepted main:** `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, created by the owner merge of PR #65 at 2026-12-25 04:48:07 UTC. PR #64 roadmap reconciliation and PR #63 SENTINEL P7 design-only proposal are also merged.
+- **FORGE PR #65:** `feat(forge): add idempotent operator takeover and release routes`; tested head `226d29d0a7e23421436614125496e40a0c90c20c`; merge commit `8fda9219353a9b9fe55be324d8eed6a3d935da1d`. Exact PR Phase 0 #51725583505 passed Ubuntu/Windows; Phase 1/PostgreSQL #51725583549 passed **411 tests, 1 warning**; Phase 2 #51725583485 passed **336 tests, 10 PostgreSQL-only skips, 1 warning**; stable required gate #51725583481 passed. Phase 4 now includes the two operator ownership mutation routes, but the whole phase remains incomplete.
+- **SENTINEL PR #63:** deployment/observability boundaries are accepted as documentation only. No worker, scheduler, Compose/infra, role, schema, metrics exporter, polling or provider operation was added.
+- **Roadmap:** PR #64 merged. This entry updates current status to the exact main SHA and records the next three bounded increments.
+- **FORGE #27 assignment:** implement read-only `GET /api/v1/ops/conversations/{conversation_id}` per approved API v1 §5.3. Tenant-derived operator RLS, safe 404, bounded stable message pagination, masked/redacted allowlisted fields. No customer messaging/grants, consent, provider delivery or action dispatch.
+- **PIXEL #28 assignment:** M1 stays accepted; issue reopened for M2 synthetic-only operations conversation workspace in `frontend/**`. It must visibly declare demo/synthetic data and remain disconnected from APIs/auth/live records; no takeover/release controls.
+- **SENTINEL #30 assignment:** PostgreSQL test-only tenant read-isolation matrix for the existing conversation data graph; no schema/migration or runtime deployment changes.
+- **Agent coordination:** detailed task, base, paths, constraints and acceptance requirements posted to #27, #28, #30 and Agent Control Tower #32. The comments are assignments only; agent acknowledgements/branches/implementation must be recorded when actually observed.
+- **Governance:** the live branch object still reports `main.protected=false`; main ruleset configuration remains an owner-only action. No repository settings changed.
+- **Safety:** no live TMS/provider request, customer message, shipment write, payment operation, webhook registration, polling, worker or scheduler activation was performed.
