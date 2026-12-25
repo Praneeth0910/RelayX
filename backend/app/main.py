@@ -141,7 +141,6 @@ def create_app(
                 application.state.evaluation_context_resolver = evaluation_context_resolver
                 application.state.evaluation_action_dispatcher = evaluation_dispatcher
                 application.state.evaluation_persistence = resolved_customer_chat_runtime.evaluation_persistence
-                application.state.evaluation_interpreter_factory = None
                 application.state.evaluation_sessions = EvaluationSessionStore()
 
             application.state.engine = engine

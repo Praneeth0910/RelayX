@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.core.config import Settings
+from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.domain.conversation import (
     AddressCorrectionFields,
     ConversationExtraction,
@@ -821,6 +822,25 @@ def _trusted_context(request: Request, awb: str, record: TmsNdrRecord) -> Evalua
     return result
 
 
+def _persistence_identity(context: EvaluationTrustedContext) -> TrustedEvaluationIdentity:
+    """Convert only server-resolved context into the typed persistence identity."""
+    try:
+        return TrustedEvaluationIdentity(
+            tenant_id=context.tenant_id,
+            customer_reference_id=context.customer_reference_id,
+            brand_id=context.brand_id,
+            shipment_id=context.shipment_id,
+            conversation_id=context.conversation_id,
+            allowed_action_types=context.allowed_action_types,
+            tenant_writes_enabled=context.tenant_writes_enabled,
+        )
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Trusted evaluation identity is invalid.",
+        ) from None
+
+
 def _initial_prompt(reason_code: NdrReasonCode, language: SupportedLanguage) -> str:
     templates = {
         NdrReasonCode.CUSTOMER_NOT_REACHABLE: ReplyTemplate.ASK_AVAILABILITY,
@@ -952,12 +972,16 @@ def evaluate_customer_message(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Durable evaluation persistence is not configured.",
                 )
+            try:
+                persistence_identity = _persistence_identity(saved.trusted_context)
+            except HTTPException:
+                raise
 
             # STOP is always first, durable and silent. It cannot invoke a TMS writer.
             if detect_opt_out(payload.text):
                 try:
                     dispatcher.record_stop(
-                        trusted_context=saved.trusted_context,
+                        trusted_context=persistence_identity,
                         now=now,
                     )
                 except Exception:
@@ -989,7 +1013,7 @@ def evaluate_customer_message(
                 request_id = str(getattr(request.state, "request_id", "") or uuid4())
                 try:
                     result = dispatcher.confirm_reattempt_proposal(
-                        trusted_context=saved.trusted_context,
+                        trusted_context=persistence_identity,
                         proposal_id=saved.pending_proposal_id,
                         request_id=request_id,
                         now=now,
@@ -1022,94 +1046,87 @@ def evaluate_customer_message(
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
 
-            interpreter_factory = getattr(
-                request.app.state,
-                "evaluation_interpreter_factory",
-                None,
+            # M3 deliberately uses only the deterministic, in-process classifier.
+            # An app-state/provider interpreter is not an authorized M3 execution seam.
+            action_label, det_extraction, addr_fields, has_bad_pin = _classify_deterministic_turn(
+                payload.text,
+                NdrReasonCode(saved.context.reason_code),
+                turn_language,
+                now,
             )
-            if not callable(interpreter_factory):
-                action_label, det_extraction, addr_fields, has_bad_pin = _classify_deterministic_turn(
-                    payload.text,
-                    NdrReasonCode(saved.context.reason_code),
-                    turn_language,
-                    now,
-                )
-                if action_label == "close_politely":
-                    saved.closed_politely = True
-                    response = _safe_text_response(_CLOSE_POLITELY_REPLIES[turn_language])
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                if action_label == "no_promise":
-                    response = _safe_text_response(_NO_PROMISE_REPLIES[turn_language])
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                if action_label == "redirect":
-                    if saved.context.off_topic_redirect_count == 0:
-                        saved.context = replace(
-                            saved.context,
-                            off_topic_redirect_count=1,
-                            customer_message="",
-                        )
-                        response = _safe_text_response(render_reply(ReplyTemplate.SAFE_REDIRECT, turn_language))
-                    else:
-                        response = _safe_text_response(render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language))
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                # The first durable evaluation action is REATTEMPT only.
-                # Preserve the other deterministic reason paths as clarification
-                # or human-handoff outcomes; never create address/prepaid/RTO Actions.
-                if action_label == "address_update":
-                    if has_bad_pin or addr_fields is None or addr_fields.pincode is None:
-                        response = _safe_text_response(_PINCODE_REJECTED_REPLIES[turn_language])
-                    else:
-                        response = _safe_text_response(
-                            render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
-                        )
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                if action_label == "prepaid":
+            if action_label == "close_politely":
+                saved.closed_politely = True
+                response = _safe_text_response(_CLOSE_POLITELY_REPLIES[turn_language])
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            if action_label == "no_promise":
+                response = _safe_text_response(_NO_PROMISE_REPLIES[turn_language])
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            if action_label == "redirect":
+                if saved.context.off_topic_redirect_count == 0:
+                    saved.context = replace(
+                        saved.context,
+                        off_topic_redirect_count=1,
+                        customer_message="",
+                    )
+                    response = _safe_text_response(render_reply(ReplyTemplate.SAFE_REDIRECT, turn_language))
+                else:
+                    response = _safe_text_response(render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language))
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            # The first durable evaluation action is REATTEMPT only.
+            # Preserve the other deterministic reason paths as clarification
+            # or human-handoff outcomes; never create address/prepaid/RTO Actions.
+            if action_label == "address_update":
+                if has_bad_pin or addr_fields is None or addr_fields.pincode is None:
+                    response = _safe_text_response(_PINCODE_REJECTED_REPLIES[turn_language])
+                else:
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
                     )
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                if action_label == "rto":
-                    if saved.context.refusal_clarification_count == 0:
-                        saved.context = replace(
-                            saved.context,
-                            refusal_clarification_count=1,
-                            status=ConversationStatus.NEEDS_CLARIFICATION,
-                            customer_message="",
-                        )
-                        response = _safe_text_response(
-                            render_reply(ReplyTemplate.CLARIFY_REFUSAL, turn_language)
-                        )
-                    else:
-                        response = _safe_text_response(
-                            render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
-                        )
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                if action_label == "clarify":
-                    template = {
-                        NdrReasonCode.CUSTOMER_NOT_REACHABLE: ReplyTemplate.ASK_AVAILABILITY,
-                        NdrReasonCode.FUTURE_DELIVERY_REQUESTED: ReplyTemplate.ASK_REATTEMPT_DATE,
-                        NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_ADDRESS_LINE1,
-                        NdrReasonCode.CUSTOMER_REFUSED: ReplyTemplate.CLARIFY_REFUSAL,
-                        NdrReasonCode.COD_NOT_READY: ReplyTemplate.ASK_PREPAID_CHOICE,
-                    }[NdrReasonCode(saved.context.reason_code)]
-                    response = _safe_text_response(render_reply(template, turn_language))
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            if action_label == "prepaid":
+                response = _safe_text_response(
+                    render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
+                )
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            if action_label == "rto":
+                if saved.context.refusal_clarification_count == 0:
                     saved.context = replace(
                         saved.context,
+                        refusal_clarification_count=1,
                         status=ConversationStatus.NEEDS_CLARIFICATION,
                         customer_message="",
                     )
-                    saved.last_input_hash, saved.last_response = input_hash, response
-                    return response
-                interpreter: EvaluationInterpreter = _StoredExtractionInterpreter(det_extraction)
-            else:
-                interpreter = interpreter_factory()
-
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.CLARIFY_REFUSAL, turn_language)
+                    )
+                else:
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
+                    )
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            if action_label == "clarify":
+                template = {
+                    NdrReasonCode.CUSTOMER_NOT_REACHABLE: ReplyTemplate.ASK_AVAILABILITY,
+                    NdrReasonCode.FUTURE_DELIVERY_REQUESTED: ReplyTemplate.ASK_REATTEMPT_DATE,
+                    NdrReasonCode.ADDRESS_ISSUE: ReplyTemplate.ASK_ADDRESS_LINE1,
+                    NdrReasonCode.CUSTOMER_REFUSED: ReplyTemplate.CLARIFY_REFUSAL,
+                    NdrReasonCode.COD_NOT_READY: ReplyTemplate.ASK_PREPAID_CHOICE,
+                }[NdrReasonCode(saved.context.reason_code)]
+                response = _safe_text_response(render_reply(template, turn_language))
+                saved.context = replace(
+                    saved.context,
+                    status=ConversationStatus.NEEDS_CLARIFICATION,
+                    customer_message="",
+                )
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+            interpreter: EvaluationInterpreter = _StoredExtractionInterpreter(det_extraction)
             context = replace(saved.context, customer_message=payload.text)
             turn = process_customer_turn(
                 context,
@@ -1152,7 +1169,7 @@ def evaluate_customer_message(
                     )
                     try:
                         dispatcher.record_reattempt_proposal(
-                            trusted_context=saved.trusted_context,
+                            trusted_context=persistence_identity,
                             proposal_id=proposal_id,
                             source_message_id=source_id,
                             proposal_payload=proposal.model_dump(mode="json", exclude_none=True),

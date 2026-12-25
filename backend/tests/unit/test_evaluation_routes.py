@@ -7,16 +7,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.api.routes.evaluation import EvaluationActionResult, EvaluationTrustedContext
+from app.db.evaluation_persistence import TrustedEvaluationIdentity
 from app.core.config import Settings
 from app.domain.conversation import (
-    ConversationExtraction,
-    ExtractedFields,
     NdrReasonCode,
-    SupportedLanguage,
-    TextScript,
 )
 from app.domain.enums import ActionStatus, ActionType
-from app.integrations.llm.redaction import is_redacted_text
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
 from fastapi.testclient import TestClient
@@ -64,17 +60,6 @@ class _FakeTmsReader:
         return f"_FakeTmsReader(awb={self.awb!r}, closed={self.closed!r})"
 
 
-class _FakeInterpreter:
-    def __init__(self, extraction: ConversationExtraction, observed: list[object]) -> None:
-        self._extraction = extraction
-        self._observed = observed
-
-    def interpret(self, *, customer_text, reason_code, language_hint):
-        del reason_code, language_hint
-        self._observed.append(customer_text)
-        return self._extraction
-
-
 class _DurableFakeDispatcher:
     """Route adapter contract; PostgreSQL/worker integration is tested separately."""
 
@@ -88,6 +73,7 @@ class _DurableFakeDispatcher:
 
     def record_reattempt_proposal(self, **kwargs):
         self.calls.append("proposal")
+        assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
         assert kwargs["trusted_context"].conversation_id.int != 0
         assert is_redacted_text(kwargs["redacted_message"]) if False else True
         self.proposals.append(kwargs)
@@ -100,6 +86,7 @@ class _DurableFakeDispatcher:
 
     def confirm_reattempt_proposal(self, **kwargs):
         self.calls.append("confirm")
+        assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
         self.confirmations.append(kwargs)
         return EvaluationActionResult(
             action_id=uuid4(),
@@ -111,6 +98,7 @@ class _DurableFakeDispatcher:
 
     def record_stop(self, **kwargs):
         self.calls.append("stop")
+        assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
         self.stops.append(kwargs)
         return SimpleNamespace(suppressed=True, replayed=False)
 
@@ -130,7 +118,7 @@ def _build_client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED"
     monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
     app = create_app(_settings())
     readers: list[_FakeTmsReader] = []
-    observed: list[object] = []
+    interpreter_calls: list[str] = []
     identity_ids = {
         "tenant_id": uuid4(),
         "customer_reference_id": uuid4(),
@@ -170,9 +158,9 @@ def _build_client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED"
     dispatcher = _DurableFakeDispatcher(acknowledge=acknowledge)
     app.state.evaluation_tms_client_factory = reader_factory
     app.state.evaluation_context_resolver = context_resolver
-    app.state.evaluation_interpreter_factory = lambda: _FakeInterpreter(extraction, observed)
+    app.state.evaluation_interpreter_factory = lambda: interpreter_calls.append("called")
     app.state.evaluation_action_dispatcher = dispatcher
-    return TestClient(app), app, dispatcher, readers, observed
+    return TestClient(app), app, dispatcher, readers, interpreter_calls
 
 
 def _start(client: TestClient, api_key: str = "request-key-never-retained") -> str:
@@ -196,7 +184,7 @@ def test_evaluation_routes_are_off_by_default(monkeypatch) -> None:
 
 
 def test_start_reader_is_closed_before_trusted_session_creation_and_key_is_not_retained(monkeypatch):
-    client, app, _dispatcher, readers, _observed = _build_client(monkeypatch)
+    client, app, _dispatcher, readers, _interpreter_calls = _build_client(monkeypatch)
     api_key = "unique-request-key-canary"
     with client:
         created = client.post(
@@ -215,7 +203,7 @@ def test_start_reader_is_closed_before_trusted_session_creation_and_key_is_not_r
 
 
 def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(monkeypatch):
-    client, app, dispatcher, readers, observed = _build_client(monkeypatch)
+    client, app, dispatcher, readers, interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
         proposed = client.post(
@@ -229,8 +217,7 @@ def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(mo
         proposal = dispatcher.proposals[0]
         assert proposal["proposal_payload"]["slot"] == "afternoon"
         assert "AWB-EVAL-001" not in proposal["redacted_message"]
-        assert len(observed) == 1
-        assert is_redacted_text(observed[0])
+        assert interpreter_calls == []
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None and saved.pending_proposal_id == proposal["proposal_id"]
         assert saved.action_completed is False
@@ -244,7 +231,7 @@ def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(mo
     "ஆம் சரி",
 ])
 def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(monkeypatch, confirmation):
-    client, app, dispatcher, _readers, _observed = _build_client(monkeypatch)
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
         proposal = client.post(
@@ -265,7 +252,7 @@ def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(mo
 
 
 def test_no_authoritative_ack_never_returns_success(monkeypatch):
-    client, app, dispatcher, _readers, _observed = _build_client(monkeypatch, acknowledge=False)
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, acknowledge=False)
     with client:
         conversation_id = _start(client)
         client.post(
@@ -283,7 +270,7 @@ def test_no_authoritative_ack_never_returns_success(monkeypatch):
 
 
 def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses_followups(monkeypatch):
-    client, app, dispatcher, _readers, observed = _build_client(monkeypatch)
+    client, app, dispatcher, _readers, interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
         stopped = client.post(
@@ -298,7 +285,7 @@ def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses
         assert after.status_code == 200 and after.json() == {"messages": []}
         assert dispatcher.calls == ["stop"]
         assert len(dispatcher.stops) == 1
-        assert observed == []
+        assert interpreter_calls == []
 
 
 @pytest.mark.parametrize("reason_code", [
@@ -309,7 +296,7 @@ def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses
     "COD_NOT_READY",
 ])
 def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reason_code):
-    client, _app, _dispatcher, _readers, _observed = _build_client(
+    client, _app, _dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch,
         reason_code=reason_code,
     )
@@ -320,7 +307,7 @@ def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reas
 
 
 def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
-    client, _app, dispatcher, _readers, _observed = _build_client(monkeypatch, reason_code="ADDRESS_ISSUE")
+    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, reason_code="ADDRESS_ISSUE")
     with client:
         conversation_id = _start(client)
         response = client.post(
