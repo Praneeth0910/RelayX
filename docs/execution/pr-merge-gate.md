@@ -26,18 +26,23 @@ The path classifier at `scripts/ci/pr_gate.py` maps changed files to required su
 | `docs/database-schema.md` | P0 and P1 |
 | `docs/tms-integration-spec.md`, `docs/evidence-and-assumptions.md` | P0 and P2 |
 | `frontend/**` | Full frontend validation |
-| `docker-compose.yml`, `.env.example`, `Makefile`, `infra/**`, `.agents/**`, backend Dockerfile | Relevant backend and platform validation |
+| `docker-compose.yml`, `.dockerignore`, `.env.example`, `Makefile` | P1 PostgreSQL/backend and platform validation (Compose config for Docker/Compose inputs) |
+| `infra/**` | P1 PostgreSQL/backend and platform validation |
+| `.agents/**` | Platform validation |
+| `backend/Dockerfile` | P1 PostgreSQL/backend, P2 backend contracts and platform validation |
 | Any `.github/**` change | Full matrix: P0, P1, P2, frontend and platform |
 | Gate classifier or its tests | Full matrix |
 | Unmapped path | Fail closed; add a mapping and a unit test before merge |
 
 The P1 and P2 suites overlap by design: P1 runs all `backend/tests`, while P2 runs the selected `backend/tests/unit`, `contract` and `platform` subsets. Their totals are not additive.
 
+The path classifier is unit-tested for root documentation/configuration, backend, frontend, TMS/database/execution documentation, Compose/Docker, infra, agent-skill, workflow and gate-script paths. Empty diffs, absolute/Windows paths, dot segments, duplicate separators and unknown paths fail closed.
+
 ## Fail-closed aggregation
 
-Every validation job depends on the path-detection job. The final `required-pr-gate` job runs with `always()` and fails when detection failed or when any suite marked required did not complete successfully. A skipped suite is accepted only when the classifier explicitly marked that suite as not required.
+Every validation job depends on the path-detection job. The final `required-pr-gate` job runs with `always()` and calls the same pure `evaluate_gate` function exercised by unit tests. It fails when detection failed, any suite decision is missing/invalid, any suite marked required did not complete successfully, or a non-required suite has a result other than `skipped`/`success`. Missing, cancelled, timed-out, queued or in-progress evidence never passes.
 
-A change to the workflow/path map forces all test suites, so a PR cannot use a new unmapped path or a modified path map to silently skip the checks. The workflow's own change is validated by the full matrix.
+A change to any `.github/**` workflow or the gate/path-map implementation forces all test suites, so a PR cannot use a new unmapped path or a modified path map to silently skip the checks. The platform job syntax-parses every workflow file and validates Docker Compose configuration when Docker/Compose/infra inputs change. The workflow's own change is validated by the full matrix.
 
 ## Owner setup after merge
 
