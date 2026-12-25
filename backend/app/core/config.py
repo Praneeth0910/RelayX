@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.customer_origin import CustomerOriginError, CustomerOriginPolicy
+
 
 class Settings(BaseSettings):
     """Runtime settings. Secret values are never rendered in logs or repr output."""
@@ -35,6 +37,7 @@ class Settings(BaseSettings):
     operator_idempotency_hmac_secret: SecretStr | None = None
     enable_eval_endpoints: bool = False
     customer_chat_acceptance_enabled: bool = False
+    customer_chat_allowed_origins: list[str] = Field(default_factory=list)
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
     tms_writes_enabled: bool = False
@@ -137,6 +140,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "customer chat acceptance requires an explicitly configured application database URL"
             )
+        try:
+            CustomerOriginPolicy(
+                self.customer_chat_allowed_origins,
+                app_env=self.app_env,
+            )
+        except CustomerOriginError:
+            raise ValueError(
+                "CUSTOMER_CHAT_ALLOWED_ORIGINS must be a non-empty, unique exact-origin allowlist"
+            ) from None
         return self
 
     @property
