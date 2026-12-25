@@ -85,7 +85,7 @@ class CustomerHmacKeyMaterial:
     secret: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
-        if self.key_version < 1:
+        if isinstance(self.key_version, bool) or self.key_version < 1:
             raise ValueError("customer idempotency key version must be positive")
         if not isinstance(self.secret, bytes) or len(self.secret) < 32:
             raise ValueError("customer idempotency HMAC secret must contain at least 32 bytes")
