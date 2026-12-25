@@ -223,7 +223,7 @@ SENTINEL owns the following interfaces and implementation boundaries. The produc
 | Deployment platform, region and workload identity | Local Docker Compose accepted for M1–M3 dev/test; cloud provider/region/workload identity deferred until before M8 | Owner |
 | KMS/secret manager and key lifecycle | Purpose-separated local/dev resolver interface accepted for M1; cloud KMS adapter deferred until cloud target selection | Owner decision accepted; SENTINEL implementation |
 | AWB encryption and lookup-HMAC rotation/reindex strategy | Envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation before any re-key | Owner decision accepted; SENTINEL implementation/evidence |
-| Trusted operator issuer and browser token handoff | Not selected; verifier exists only | Owner + SENTINEL |
+| Trusted operator issuer and browser token handoff | Existing provider-neutral OIDC/JWKS verifier selected; no new OIDC/BFF. Actual existing issuer, audience, token lifetime and browser acquisition handoff still need configuration/evidence | Owner decision accepted; SENTINEL implementation/owner identifies issuer |
 | Non-production Origin/cookie host and customer link bootstrap | Explicit development Origin allow-list and HttpOnly/SameSite=Lax (Secure on HTTPS)/in-memory CSRF posture approved; synthetic grant issuance/distribution still needs implementation | Owner decision accepted; SENTINEL implementation |
 | QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW, ML-EVAL or qualified human equivalents | Assignment/availability must be confirmed | Owner + ORCHER |
 | External LLM provider and upstream PII/DLP | BLOCKED | Owner + independent privacy review |
@@ -231,13 +231,13 @@ SENTINEL owns the following interfaces and implementation boundaries. The produc
 | Experiment A | Narrow owner authorization only; M1 and M3 preconditions not met | Owner acceptance after evidence |
 | General ambiguous-write retry, production writes, real customers, external sends, deployment | NOT AUTHORIZED | Separate owner decision |
 
-Branch protection is also a governance blocker: the latest ORCHER audit reports `main.protected=false`. Only the owner can enable and verify required PR reviews, required aggregate `required-pr-gate`, stale-approval behavior and direct/force-push restrictions through GitHub Settings.
+OD-12 branch protection remains a governance blocker. The owner-approved decision requires PR-only changes, the `RelayX / required-pr-gate` check, and blocking force-push/deletion. The latest live audit reports `main.protected=false`; only the owner can enable and verify those rules in GitHub Settings.
 
 
 
 ### 9.1 Owner-approved M1 defaults (binding)
 
-The following decisions were approved by the project owner and merged in PR #111 before this refreshed M1.2 base:
+The following decisions were approved by the project owner and merged in PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`; this is part of the current M1.2 base. The binding decision record is [m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md).
 
 - **OD-01:** Local Docker Compose for M1–M3 development/test. Cloud provider, region and workload identity are selected before M8 staging.
 - **OD-02:** Purpose-separated local/dev resolver interface for M1. The cloud KMS adapter is deferred until OD-01 cloud selection.
