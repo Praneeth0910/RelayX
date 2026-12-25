@@ -96,6 +96,39 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
             },
         )
 
+
+    def test_all_ci_mapping_and_platform_paths(self) -> None:
+        self.assertTrue(all(classify_paths(["scripts/ci/new_gate.py"]).values()))
+        self.assertTrue(all(classify_paths(["scripts/tests/test_new_gate.py"]).values()))
+
+        env_flags = classify_paths([".env.example"])
+        self.assertTrue(env_flags["p1"])
+        self.assertTrue(env_flags["platform"])
+        self.assertFalse(env_flags["frontend"])
+
+        docker_flags = classify_paths(["backend/Dockerfile"])
+        self.assertTrue(docker_flags["p1"])
+        self.assertTrue(docker_flags["p2"])
+        self.assertTrue(docker_flags["platform"])
+
+        infra_flags = classify_paths(["infra/worker/runtime.yml"])
+        self.assertTrue(infra_flags["platform"])
+        self.assertFalse(infra_flags["p1"])
+
+    def test_known_root_and_agent_paths_are_classified(self) -> None:
+        self.assertTrue(classify_paths(["README.md"])["p0"])
+        self.assertTrue(classify_paths([".agents/skills/tool/SKILL.md"])["platform"])
+        self.assertTrue(classify_paths([".dockerignore"])["platform"])
+
+    def test_absolute_and_windows_paths_fail_closed(self) -> None:
+        for path in ("/tmp/unmapped.txt", r"backend\\app\\main.py"):
+            with self.subTest(path=path), self.assertRaises(UnknownPathError):
+                classify_paths([path])
+
+    def test_full_matrix_is_sticky_across_mixed_paths(self) -> None:
+        flags = classify_paths(["frontend/src/page.tsx", ".github/dependabot.yml"])
+        self.assertTrue(all(flags.values()))
+
     def test_unknown_paths_fail_closed(self) -> None:
         with self.assertRaises(UnknownPathError):
             classify_paths(["new-top-level-runtime/module.py"])
