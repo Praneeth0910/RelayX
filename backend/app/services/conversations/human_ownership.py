@@ -262,7 +262,7 @@ def takeover_conversation(
             },
             after_redacted={
                 "status": ConversationStatus.HUMAN_ACTIVE.value,
-                "human_owner_ref": subject,
+                "human_owner_present": True,
                 "intervention_id": str(intervention_id),
                 "reason_code": reason_code.value,
             },
@@ -360,7 +360,7 @@ def release_conversation(
             event_type="CONVERSATION_RELEASE",
             before_redacted={
                 "status": previous_status,
-                "human_owner_ref": previous_owner,
+                "human_owner_present": previous_owner is not None,
                 "intervention_id": str(intervention.id),
             },
             after_redacted={
