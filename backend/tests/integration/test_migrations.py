@@ -2,7 +2,7 @@
 
 import pytest
 from app.core.config import get_settings
-from app.db.models import CustomerRenderAckIdempotency, Message
+from app.db.models import CustomerRenderAckIdempotency, CustomerSession, Message
 from app.db.session import build_engine
 from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
@@ -151,7 +151,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0010_customer_message_render_ack_guard"
+    assert revision == "0011_customer_session_absolute_deadline"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -514,6 +514,47 @@ def test_customer_maintenance_role_is_least_privileged_and_not_assumable(
     assert app_can_assume is False
     assert app_can_access_bootstrap_index is False
     assert app_can_execute_purge is False
+
+
+def test_customer_session_absolute_deadline_matches_metadata_and_is_guarded(
+    engine: Engine,
+) -> None:
+    inspector = inspect(engine)
+    database_names = {
+        item["name"] for item in inspector.get_check_constraints("customer_sessions")
+    }
+    metadata_names = {
+        item.name
+        for item in CustomerSession.__table__.constraints
+        if isinstance(item, CheckConstraint)
+    }
+    assert metadata_names.issubset(database_names)
+    assert "ck_customer_sessions_absolute_expiry_within_policy" in database_names
+
+    with engine.connect() as connection:
+        trigger_exists = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'relayx_customer_session_absolute_deadline_guard'
+                      AND NOT tgisinternal
+                )
+                """
+            )
+        )
+        function_definition = connection.scalar(
+            text(
+                """
+                SELECT pg_get_functiondef(
+                    'public.relayx_guard_customer_session_absolute_deadline()'::regprocedure
+                )
+                """
+            )
+        )
+    assert trigger_exists is True
+    assert "absolute expiry is immutable" in function_definition
+    assert "created_at is immutable" in function_definition
 
 
 def test_message_lifecycle_trigger_requires_ack_and_guards_initial_insert(
