@@ -415,6 +415,7 @@ _DETAIL_ACTION_REASON_CODES = frozenset(
 
 
 def _encode_detail_message_cursor(
+    tenant_id: UUID,
     conversation_id: UUID,
     created_at: datetime,
     message_id: UUID,
@@ -423,7 +424,9 @@ def _encode_detail_message_cursor(
         raise ValueError("message cursor timestamps must be timezone-aware")
     payload = {
         "v": 1,
+        "tenant_id": str(tenant_id),
         "conversation_id": str(conversation_id),
+        "sort": "created_at_desc_id_desc",
         "created_at": created_at.isoformat(timespec="microseconds"),
         "message_id": str(message_id),
     }
@@ -435,6 +438,7 @@ def _encode_detail_message_cursor(
 
 def _decode_detail_message_cursor(
     cursor: str,
+    tenant_id: UUID,
     conversation_id: UUID,
 ) -> tuple[datetime, UUID]:
     if not cursor or len(cursor) > _DETAIL_CURSOR_MAX_LENGTH:
@@ -454,12 +458,20 @@ def _decode_detail_message_cursor(
         raise ValueError("invalid cursor payload") from exc
     if not isinstance(payload, dict) or set(payload) != {
         "v",
+        "tenant_id",
         "conversation_id",
+        "sort",
         "created_at",
         "message_id",
     }:
         raise ValueError("invalid cursor fields")
-    if payload["v"] != 1 or payload["conversation_id"] != str(conversation_id):
+    if (
+        type(payload["v"]) is not int
+        or payload["v"] != 1
+        or payload["tenant_id"] != str(tenant_id)
+        or payload["conversation_id"] != str(conversation_id)
+        or payload["sort"] != "created_at_desc_id_desc"
+    ):
         raise ValueError("cursor scope mismatch")
     if not isinstance(payload["created_at"], str) or not isinstance(payload["message_id"], str):
         raise ValueError("invalid cursor values")
@@ -567,7 +579,7 @@ def get_operator_conversation_detail(
     cursor_values: tuple[datetime, UUID] | None = None
     if message_cursor is not None:
         try:
-            cursor_values = _decode_detail_message_cursor(message_cursor, conversation_id)
+            cursor_values = _decode_detail_message_cursor(message_cursor, principal.tenant_id, conversation_id)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -730,7 +742,12 @@ def get_operator_conversation_detail(
     has_more_messages = len(message_rows) > message_limit
     page_rows = message_rows[:message_limit]
     next_cursor = (
-        _encode_detail_message_cursor(conversation_id, page_rows[-1].created_at, page_rows[-1].id)
+        _encode_detail_message_cursor(
+            principal.tenant_id,
+            conversation_id,
+            page_rows[-1].created_at,
+            page_rows[-1].id,
+        )
         if has_more_messages and page_rows
         else None
     )
