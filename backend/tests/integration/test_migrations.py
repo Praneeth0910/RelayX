@@ -50,6 +50,11 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "human_interventions",
         "audit_events",
         "operator_request_idempotency",
+        "operator_request_idempotency",
+        "customer_access_grants",
+        "customer_sessions",
+        "customer_communication_suppressions",
+        "customer_message_idempotency",
     }
     assert expected.issubset(tables)
 
@@ -88,6 +93,11 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "human_interventions",
         "audit_events",
         "operator_request_idempotency",
+        "operator_request_idempotency",
+        "customer_access_grants",
+        "customer_sessions",
+        "customer_communication_suppressions",
+        "customer_message_idempotency",
     ]
     with engine.connect() as connection:
         rows = connection.execute(
@@ -139,7 +149,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0006_customer_grant_scope"
+    assert revision == "0007_customer_chat_persistence"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
