@@ -133,6 +133,7 @@ def process_customer_turn(
     skip_interpreter = (
         context.customer_opted_out
         or context.shipment_opted_out
+        or context.human_owner_active
         or detect_opt_out(customer_text)
         or not context.customer_has_replied
         or context.status

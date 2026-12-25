@@ -146,3 +146,21 @@ def test_inbound_reply_exposes_canonical_entry_transition_for_persistence() -> N
     assert result.state_transition_from is ConversationStatus.CONTACT_PENDING
     assert result.state_transition_to is ConversationStatus.ACTIVE
     assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+
+def test_human_owner_flag_blocks_interpreter_even_when_status_is_active() -> None:
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+    result = process_customer_turn(
+        _context(
+            status=ConversationStatus.ACTIVE,
+            human_owner_active=True,
+        ),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+
+    assert not provider.calls
+    assert not result.interpreter_used
+    assert result.prompt_version is None
+    assert result.decision.action_ready is False
