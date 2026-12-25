@@ -30,7 +30,6 @@ from app.services.customer_chat import (
     CustomerChatRequestError,
     CustomerChatService,
     CustomerSessionContext,
-
 )
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
