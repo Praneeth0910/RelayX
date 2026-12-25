@@ -11,19 +11,16 @@ import math
 from datetime import datetime
 from uuid import UUID
 
+from app.domain.conversation import NdrReasonCode
 from app.domain.customer_chat_contracts import (
     CustomerTurnCompletion,
     CustomerTurnPersistence,
     CustomerTurnWorkClaim,
 )
-from app.domain.conversation import NdrReasonCode
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
 from app.services.conversations.engine import ConversationContext
-from app.services.conversations.turn_processor import (
-    ConversationTurnResult,
-    process_customer_turn,
-)
+from app.services.conversations.turn_processor import process_customer_turn
 
 
 class CustomerTurnWorkerError(RuntimeError):
