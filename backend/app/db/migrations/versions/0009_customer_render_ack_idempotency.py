@@ -57,34 +57,34 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "length(trim(operation_namespace)) BETWEEN 1 AND 120",
-            name="ck_customer_render_ack_idempotency_namespace_valid",
+            name=op.f("ck_customer_render_ack_idempotency_namespace_valid"),
         ),
         sa.CheckConstraint(
             "key_version > 0",
-            name="ck_customer_render_ack_idempotency_key_version_positive",
+            name=op.f("ck_customer_render_ack_idempotency_key_version_positive"),
         ),
         sa.CheckConstraint(
             "octet_length(key_digest) = 32",
-            name="ck_customer_render_ack_idempotency_key_digest_sha256",
+            name=op.f("ck_customer_render_ack_idempotency_key_digest_sha256"),
         ),
         sa.CheckConstraint(
             "octet_length(request_hash) = 32",
-            name="ck_customer_render_ack_idempotency_request_hash_sha256",
+            name=op.f("ck_customer_render_ack_idempotency_request_hash_sha256"),
         ),
         sa.CheckConstraint(
             "status = 'COMPLETED' AND response_status_code = 200 "
             "AND response_projection IS NOT NULL "
             "AND jsonb_typeof(response_projection) = 'object' "
             "AND completed_at IS NOT NULL",
-            name="ck_customer_render_ack_idempotency_completed_response_valid",
+            name=op.f("ck_customer_render_ack_idempotency_completed_response_valid"),
         ),
         sa.CheckConstraint(
             "expires_at > created_at",
-            name="ck_customer_render_ack_idempotency_expiry_after_creation",
+            name=op.f("ck_customer_render_ack_idempotency_expiry_after_creation"),
         ),
         sa.CheckConstraint(
             "expires_at <= created_at + INTERVAL '24 hours'",
-            name="ck_customer_render_ack_idempotency_expiry_within_24_hours",
+            name=op.f("ck_customer_render_ack_idempotency_expiry_within_24_hours"),
         ),
     )
     op.create_index(
