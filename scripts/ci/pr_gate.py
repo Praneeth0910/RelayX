@@ -56,9 +56,9 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
             continue
         if path.startswith("/") or "\\" in path:
             raise UnknownPathError(f"unsupported changed path format: {raw_path!r}")
-        pure_path = PurePosixPath(path)
-        if ".." in pure_path.parts or "." in pure_path.parts:
+        if any(part in {"", ".", ".."} for part in path.split("/")):
             raise UnknownPathError(f"unsafe changed path: {raw_path!r}")
+        pure_path = PurePosixPath(path)
         normalized.append(pure_path.as_posix())
 
     if not normalized:
@@ -103,7 +103,12 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
             flags["p0"] = True
             continue
 
-        if path.startswith("infra/") or path.startswith(".agents/"):
+        if path.startswith("infra/"):
+            flags["p1"] = True
+            flags["platform"] = True
+            continue
+
+        if path.startswith(".agents/"):
             flags["platform"] = True
             continue
 
@@ -113,8 +118,7 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
 
         if path in KNOWN_ROOT_PLATFORM_FILES:
             flags["platform"] = True
-            if path in {".env.example", "Makefile"}:
-                flags["p1"] = True
+            flags["p1"] = True
             continue
 
         if path == "docker-compose.yml":
@@ -150,6 +154,59 @@ def changed_paths(base_sha: str, head_sha: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 
+def evaluate_gate(
+    detection_result: str,
+    required_suites: dict[str, bool | None],
+    suite_results: dict[str, str | None],
+) -> list[str]:
+    """Return fail-closed aggregate errors for the final required PR check.
+
+    Required suites must be successful. Non-required suites may only be
+    explicitly skipped (or succeed harmlessly); missing, failed, cancelled or
+    otherwise ambiguous results always fail the stable gate.
+    """
+    errors: list[str] = []
+    if detection_result != "success":
+        errors.append(f"path detection result is {detection_result!r}, not 'success'")
+
+    for suite in SUITES:
+        if suite not in required_suites or required_suites[suite] not in {True, False}:
+            errors.append(f"{suite}: required/not-required decision is missing or invalid")
+            continue
+        result = suite_results.get(suite)
+        if required_suites[suite] is True:
+            if result != "success":
+                errors.append(f"{suite}: required suite result is {result!r}, expected 'success'")
+        elif result not in {"skipped", "success"}:
+            errors.append(
+                f"{suite}: non-required suite result is {result!r}; "
+                "only 'skipped' or 'success' is acceptable"
+            )
+    return errors
+
+
+def evaluate_from_environment() -> int:
+    """Evaluate the needs.* results exposed to the final GitHub Actions job."""
+    detection_result = os.environ.get("DETECT_RESULT", "")
+    required: dict[str, bool | None] = {}
+    results: dict[str, str | None] = {}
+    for suite in SUITES:
+        raw_required = os.environ.get(f"{suite.upper()}_REQUIRED")
+        required[suite] = True if raw_required == "true" else False if raw_required == "false" else None
+        results[suite] = os.environ.get(f"{suite.upper()}_RESULT")
+    errors = evaluate_gate(detection_result, required, results)
+    if errors:
+        for error in errors:
+            print(f"::error::{error}", file=sys.stderr)
+        print(f"RelayX required PR gate: FAIL ({len(errors)} issue(s))", file=sys.stderr)
+        return 1
+    for suite in SUITES:
+        state = "required" if required[suite] else "not required"
+        print(f"{suite}: {state}; result={results[suite]}")
+    print("RelayX required PR gate: PASS")
+    return 0
+
+
 def write_github_outputs(flags: dict[str, bool], paths: list[str]) -> None:
     """Write classifier results to GitHub Actions outputs when available."""
     output_path = os.environ.get("GITHUB_OUTPUT")
@@ -164,9 +221,19 @@ def write_github_outputs(flags: dict[str, bool], paths: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", required=True, help="Exact pull-request base commit SHA")
-    parser.add_argument("--head", required=True, help="Exact pull-request head commit SHA")
+    parser.add_argument("--base", help="Exact pull-request base commit SHA")
+    parser.add_argument("--head", help="Exact pull-request head commit SHA")
+    parser.add_argument(
+        "--evaluate",
+        action="store_true",
+        help="Evaluate suite results from the needs.* environment in the final gate job",
+    )
     args = parser.parse_args(argv)
+
+    if args.evaluate:
+        return evaluate_from_environment()
+    if not args.base or not args.head:
+        parser.error("--base and --head are required unless --evaluate is selected")
 
     try:
         paths = changed_paths(args.base, args.head)
