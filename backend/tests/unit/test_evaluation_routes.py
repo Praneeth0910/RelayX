@@ -59,8 +59,13 @@ class _FakeTmsReader:
 
 
 class _FakeInterpreter:
-    def __init__(self, extraction: ConversationExtraction) -> None:
+    def __init__(
+        self,
+        extraction: ConversationExtraction,
+        observed_texts: list[str],
+    ) -> None:
         self._extraction = extraction
+        self._observed_texts = observed_texts
 
     def interpret(
         self,
@@ -69,7 +74,8 @@ class _FakeInterpreter:
         reason_code: NdrReasonCode,
         language_hint: SupportedLanguage | None,
     ) -> ConversationExtraction | None:
-        del customer_text, reason_code, language_hint
+        self._observed_texts.append(customer_text)
+        del reason_code, language_hint
         return self._extraction
 
 
@@ -184,9 +190,13 @@ def _client(monkeypatch, *, enabled: bool = True):
         fields=ExtractedFields(reattempt_date=next_day, reattempt_slot="afternoon"),
     )
     dispatcher = _FakeEvaluationActionDispatcher()
+    application.state.evaluation_interpreted_texts = []
     application.state.evaluation_tms_client_factory = tms_reader_factory
     application.state.evaluation_context_resolver = context_resolver
-    application.state.evaluation_interpreter_factory = lambda: _FakeInterpreter(extraction)
+    application.state.evaluation_interpreter_factory = lambda: _FakeInterpreter(
+        extraction,
+        application.state.evaluation_interpreted_texts,
+    )
     application.state.evaluation_action_dispatcher = dispatcher
     return TestClient(application), application, dispatcher, reader_clients
 
@@ -222,12 +232,14 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         conversation_id = start_payload["conversation_id"]
         proposal = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "Please reattempt delivery tomorrow afternoon."},
+            json={"text": "AWB-EVAL-001: Please reattempt delivery tomorrow afternoon."},
         )
         assert proposal.status_code == 200, proposal.text
         assert set(proposal.json()) == {"messages"}
         assert proposal.json()["messages"]
         assert dispatcher.proposal_persisted == 1
+        assert len(application.state.evaluation_interpreted_texts) == 1
+        assert "AWB-EVAL-001" not in application.state.evaluation_interpreted_texts[0]
 
         confirmation = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
