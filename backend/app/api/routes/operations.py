@@ -372,7 +372,7 @@ def takeover_operator_conversation(
     conversation_id: UUID,
     body: OperatorTakeoverRequest,
     request: Request,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
     principal: OperatorPrincipal = Depends(_require_takeover),
     session: Session = Depends(get_operator_session),
 ) -> OperatorConversationOwnershipResponse | JSONResponse:
