@@ -1890,6 +1890,21 @@ class PostgresCustomerChatPersistence:
                             "This proposal was already confirmed with a different request.",
                             409,
                         )
+                elif db.scalar(
+                    select(CustomerCommunicationSuppression.id).where(
+                        CustomerCommunicationSuppression.tenant_id == context.tenant_id,
+                        CustomerCommunicationSuppression.customer_reference_id
+                        == context.customer_reference_id,
+                    )
+                ) is not None:
+                    # Permanent customer-wide STOP takes precedence over a
+                    # cancelled pending proposal's terminal status. Preserve
+                    # idempotent replay of proposals confirmed before STOP.
+                    raise CustomerChatRequestError(
+                        "CUSTOMER_COMMUNICATION_SUPPRESSED",
+                        "This customer confirmation can no longer be used.",
+                        409,
+                    )
                 elif proposal.status != "PENDING":
                     raise CustomerChatRequestError(
                         "CUSTOMER_PROPOSAL_NOT_PENDING",
