@@ -135,18 +135,12 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
         (CustomerTurnCompletion, "customer_turn_completions"),
     ):
         metadata_checks = {
-            item.name
-            for item in model.__table__.constraints
-            if isinstance(item, CheckConstraint)
+            item.name for item in model.__table__.constraints if isinstance(item, CheckConstraint)
         }
-        database_checks = {
-            item["name"] for item in inspector.get_check_constraints(table)
-        }
+        database_checks = {item["name"] for item in inspector.get_check_constraints(table)}
         assert metadata_checks.issubset(database_checks)
 
-    outcome_columns = {
-        item["name"] for item in inspector.get_columns("conversation_outcomes")
-    }
+    outcome_columns = {item["name"] for item in inspector.get_columns("conversation_outcomes")}
     assert {
         "source_message_id",
         "redaction_replacements",
@@ -162,9 +156,7 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
         "uq_customer_proposals_tenant_source_message",
         "uq_customer_proposals_tenant_action",
     }.issubset(proposal_uniques)
-    proposal_indexes = {
-        item["name"] for item in inspector.get_indexes("customer_proposals")
-    }
+    proposal_indexes = {item["name"] for item in inspector.get_indexes("customer_proposals")}
     assert "uq_customer_proposals_one_pending_per_conversation" in proposal_indexes
 
     with engine.connect() as connection:
@@ -219,20 +211,24 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
                 """
             )
         ).one()
-        triggers = connection.execute(
-            text(
-                """
-                SELECT tgname
-                FROM pg_trigger
-                WHERE NOT tgisinternal
-                  AND tgname IN (
-                    'relayx_customer_proposal_transition_guard',
-                    'relayx_customer_turn_completions_append_only',
-                    'relayx_conversation_outcomes_append_only'
-                  )
-                """
+        triggers = (
+            connection.execute(
+                text(
+                    """
+                    SELECT tgname
+                    FROM pg_trigger
+                    WHERE NOT tgisinternal
+                      AND tgname IN (
+                        'relayx_customer_proposal_transition_guard',
+                        'relayx_customer_turn_completions_append_only',
+                        'relayx_conversation_outcomes_append_only'
+                      )
+                    """
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
     assert proposal_rls == (True, True)
     assert completion_rls == (True, True)
