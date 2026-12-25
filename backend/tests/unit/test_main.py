@@ -1,5 +1,6 @@
 """Lifespan and route-composition tests for explicit customer-chat acceptance."""
 
+import base64
 from unittest.mock import Mock
 
 import app.main as main_module
@@ -167,3 +168,48 @@ def test_acceptance_settings_reject_unsafe_environment_and_tms_controls(override
             tms_writes_enabled=overrides.get("tms_writes_enabled", False),
             tms_dry_run=overrides.get("tms_dry_run", True),
         )
+
+
+def test_persistent_router_loads_all_six_purpose_keys_from_environment(monkeypatch) -> None:
+    """The live composition path is opt-in and fails closed without explicit key material."""
+    _engine, dispose = _postgres_engine(monkeypatch)
+    environment = {
+        "RELAYX_CUSTOMER_CSRF_KEY": "csrf-purpose-" + "1" * 32,
+        "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY": "message-purpose-" + "2" * 32,
+        "RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY": "optout-purpose-" + "3" * 32,
+        "RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY": "proposal-purpose-" + "4" * 32,
+        "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY": base64.urlsafe_b64encode(
+            b"A" * 32
+        ).decode("ascii").rstrip("="),
+        "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY": base64.urlsafe_b64encode(
+            b"B" * 32
+        ).decode("ascii").rstrip("="),
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    application = main_module.create_app(_settings(app_env="staging", acceptance_enabled=True))
+    with TestClient(application):
+        assert "/api/v1/customer/session/csrf/rotate" in _route_paths(application)
+        assert application.state.customer_chat_runtime is not None
+        assert application.state.customer_session_provider is not None
+        assert application.state.customer_chat_worker_session_factory is not None
+
+    assert dispose.call_count == 1
+
+
+def test_invalid_environment_key_material_fails_startup_without_secret_disclosure(
+    monkeypatch,
+) -> None:
+    _engine, dispose = _postgres_engine(monkeypatch)
+    secret_canary = "secret-canary-value-that-must-not-appear"
+    monkeypatch.setenv("RELAYX_CUSTOMER_CSRF_KEY", secret_canary)
+    application = main_module.create_app(_settings(acceptance_enabled=True))
+
+    with pytest.raises(RuntimeError, match="could not be initialized safely") as error:
+        with TestClient(application):
+            pytest.fail("acceptance startup unexpectedly succeeded")
+
+    assert secret_canary not in str(error.value)
+    assert dispose.call_count == 1
+    assert not hasattr(application.state, "customer_chat_runtime")

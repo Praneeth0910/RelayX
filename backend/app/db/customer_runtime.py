@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hmac
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -150,6 +151,10 @@ class CustomerChatKeyProviders:
         if any(provider is None for provider in required):
             raise ValueError("customer chat key providers are incomplete")
 
+        # Validate every retained HMAC/CSRF version, then compare the local AES-GCM
+        # material against the same purpose set. The env-backed AES wrapper keeps its
+        # key bytes private and redacts them from repr; it exposes bytes only to this
+        # construction-time validator.
         resolvers = (
             (self.csrf_key_resolver, CustomerCsrfKeyMaterial, "CSRF"),
             (self.message_hmac_key_resolver, CustomerHmacKeyMaterial, "message HMAC"),
@@ -198,6 +203,19 @@ class CustomerChatKeyProviders:
                 current_material = resolver.key_for(current.key_version)
                 if not hmac.compare_digest(current.secret, current_material.secret):
                     raise ValueError(f"{label} current key does not match retained key ring")
+
+            for label, encryptor in (
+                ("STOP AES-GCM", self.opt_out_payload_encryptor),
+                ("proposal AES-GCM", self.proposal_payload_encryptor),
+            ):
+                if isinstance(encryptor, _AesGcmCustomerPayloadEncryptor):
+                    material = encryptor._key_material_for_validation()
+                    if len(material) != 32 or any(
+                        hmac.compare_digest(material, previous)
+                        for previous in retained_secrets
+                    ):
+                        raise ValueError(f"{label} key material is reused or invalid")
+                    retained_secrets.append(material)
         except Exception:
             raise ValueError("customer chat key material is unavailable or invalid") from None
 
@@ -271,36 +289,78 @@ def _read_env_secret(env: Mapping[str, str], name: str) -> bytes:
     return raw.encode("utf-8")
 
 
+def _decode_aesgcm_key(env: Mapping[str, str], name: str) -> bytes:
+    """Decode one canonical 32-byte base64url key without permissive character skipping."""
+    raw = env.get(name, "")
+    if not isinstance(raw, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}=?", raw) is None:
+        raise ValueError(f"{name} must be canonical base64url for exactly 32 bytes")
+    padded = raw + "=" * (-len(raw) % 4)
+    try:
+        key_bytes = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+    except Exception:
+        raise ValueError(f"{name} must be canonical base64url for exactly 32 bytes") from None
+    canonical = base64.urlsafe_b64encode(key_bytes).decode("ascii").rstrip("=")
+    if len(key_bytes) != 32 or not hmac.compare_digest(canonical, raw.rstrip("=")):
+        raise ValueError(f"{name} must be canonical base64url for exactly 32 bytes")
+    return key_bytes
+
+
+class _AesGcmCustomerPayloadEncryptor:
+    """Callable AES-GCM adapter with private key bytes and a redacted repr."""
+
+    __slots__ = ("__cipher", "__key_bytes", "__key_ref", "__key_version")
+
+    def __init__(self, key_bytes: bytes, *, key_ref: str, key_version: int) -> None:
+        if not isinstance(key_bytes, bytes) or len(key_bytes) != 32:
+            raise ValueError("customer AES-GCM key material is invalid")
+        self.__cipher = AESGCM(key_bytes)
+        self.__key_bytes = bytes(key_bytes)
+        self.__key_ref = key_ref
+        self.__key_version = key_version
+
+    def __call__(self, tenant_id: UUID, plaintext: bytes) -> EncryptedCustomerPayload:
+        nonce = os.urandom(12)
+        aad = f"{self.__key_ref}:v{self.__key_version}:{tenant_id}".encode("ascii")
+        ciphertext = nonce + self.__cipher.encrypt(nonce, plaintext, aad)
+        return EncryptedCustomerPayload(
+            ciphertext=ciphertext,
+            key_ref=self.__key_ref,
+            key_version=self.__key_version,
+        )
+
+    @property
+    def key_version(self) -> int:
+        """Non-secret version metadata for tests and diagnostics."""
+        return self.__key_version
+
+    @property
+    def key_ref(self) -> str:
+        """Non-secret logical key reference."""
+        return self.__key_ref
+
+    def _key_material_for_validation(self) -> bytes:
+        """Internal construction-time check; never include this value in logs/repr."""
+        return self.__key_bytes
+
+    def __repr__(self) -> str:
+        return (
+            "_AesGcmCustomerPayloadEncryptor("
+            f"key_ref={self.__key_ref!r}, key_version={self.__key_version}, "
+            "key_material=<redacted>)"
+        )
+
+
 def _build_aesgcm_encryptor(
-    env: Mapping[str, str],
-    name: str,
+    key_bytes: bytes,
     *,
     key_ref: str,
     key_version: int = 1,
 ) -> CustomerOptOutPayloadEncryptor:
-    raw = env.get(name, "").strip()
-    if not raw:
-        raise ValueError(f"{name} must be set")
-    padded = raw + "=" * (-len(raw) % 4)
-    try:
-        key_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
-    except Exception:
-        raise ValueError(f"{name} must be valid base64url") from None
-    if len(key_bytes) != 32:
-        raise ValueError(f"{name} must decode to exactly 32 bytes")
-    cipher = AESGCM(key_bytes)
-
-    def encrypt(tenant_id: UUID, plaintext: bytes) -> EncryptedCustomerPayload:
-        nonce = os.urandom(12)
-        aad = f"{key_ref}:v{key_version}:{tenant_id}".encode("ascii")
-        ciphertext = nonce + cipher.encrypt(nonce, plaintext, aad)
-        return EncryptedCustomerPayload(
-            ciphertext=ciphertext,
-            key_ref=key_ref,
-            key_version=key_version,
-        )
-
-    return encrypt
+    return _AesGcmCustomerPayloadEncryptor(
+        key_bytes,
+        key_ref=key_ref,
+        key_version=key_version,
+    )
 
 
 def load_customer_chat_key_providers_from_env(
@@ -312,10 +372,26 @@ def load_customer_chat_key_providers_from_env(
     across purposes. Never logs or returns raw secret values in error messages.
     """
     source = os.environ if env is None else env
+    # This local environment profile intentionally exposes one retained version only.
+    # It is not a rotation ring or a substitute for the future cloud key provider.
     csrf_secret = _read_env_secret(source, "RELAYX_CUSTOMER_CSRF_KEY")
     message_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY")
     opt_out_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY")
     proposal_hmac_secret = _read_env_secret(source, "RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY")
+    opt_out_encryption_key = _decode_aesgcm_key(source, "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY")
+    proposal_encryption_key = _decode_aesgcm_key(source, "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY")
+
+    purpose_materials = (
+        csrf_secret,
+        message_hmac_secret,
+        opt_out_hmac_secret,
+        opt_out_encryption_key,
+        proposal_hmac_secret,
+        proposal_encryption_key,
+    )
+    for index, material in enumerate(purpose_materials):
+        if any(hmac.compare_digest(material, earlier) for earlier in purpose_materials[:index]):
+            raise ValueError("customer chat purpose keys must use distinct material")
 
     providers = CustomerChatKeyProviders(
         csrf_key_resolver=MappingCustomerCsrfKeyResolver(
@@ -331,8 +407,7 @@ def load_customer_chat_key_providers_from_env(
             current_version=1,
         ),
         opt_out_payload_encryptor=_build_aesgcm_encryptor(
-            source,
-            "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY",
+            opt_out_encryption_key,
             key_ref="env:customer-opt-out",
         ),
         proposal_hmac_key_resolver=MappingCustomerHmacKeyResolver(
@@ -340,8 +415,7 @@ def load_customer_chat_key_providers_from_env(
             current_version=1,
         ),
         proposal_payload_encryptor=_build_aesgcm_encryptor(
-            source,
-            "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY",
+            proposal_encryption_key,
             key_ref="env:customer-proposal",
         ),
     )
