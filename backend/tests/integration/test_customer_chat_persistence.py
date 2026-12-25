@@ -480,6 +480,20 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
         assert replayed_action.idempotency_key_version == 1
         assert replayed_action.payload_key_version == 1
 
+    with Session(postgres_engine) as db:
+        db.begin()
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None
+        action = db.get(Action, proposal.action_id)
+        assert action is not None
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                action.idempotency_key_version = 2
+                action.payload_key_version = 2
+                db.flush()
+        db.rollback()
+
     with pytest.raises(CustomerChatRequestError) as conflict:
         scenario.runtime.chat_service.confirm_proposal(
             context=scenario.context,
