@@ -57,7 +57,60 @@ describe("proposal confirmation CSRF recovery", () => {
     expect(client.getSession).toHaveBeenCalledOnce();
   });
 
-  it("does not retry ambiguous transport failures", async () => {
+  it("preserves the session and does not refresh on a non-CSRF 403", async () => {
+    const client = {
+      confirmProposal: vi.fn().mockRejectedValue(new CustomerApiError({
+        code: "ORIGIN_NOT_ALLOWED",
+        message: "origin is not allowed",
+        status: 403,
+        retryable: false,
+      })),
+      getSession: vi.fn().mockResolvedValue(sessionResponse("csrf-new")),
+    } as unknown as CustomerApiClient;
+    const session = new CustomerSessionMemory();
+    session.setFromSessionResponse(sessionResponse("csrf-old"));
+    const coordinator = new CustomerProposalConfirmationCoordinator(() => "proposal-key-stable");
+
+    await expect(confirmCustomerProposalWithCsrfRecovery({
+      client,
+      session,
+      coordinator,
+      proposalId: "proposal-1",
+    })).rejects.toMatchObject({ code: "ORIGIN_NOT_ALLOWED", status: 403 });
+
+    expect(client.confirmProposal).toHaveBeenCalledOnce();
+    expect(client.getSession).not.toHaveBeenCalled();
+    expect(session.requireCsrfToken()).toBe("csrf-old");
+    expect(coordinator.getPendingIdempotencyKey("proposal-1")).toBe("proposal-key-stable");
+  });
+
+  it("clears the session after an authorization-expired 401", async () => {
+    const client = {
+      confirmProposal: vi.fn().mockRejectedValue(new CustomerApiError({
+        code: "CUSTOMER_SESSION_EXPIRED",
+        message: "session expired",
+        status: 401,
+        retryable: false,
+      })),
+      getSession: vi.fn(),
+    } as unknown as CustomerApiClient;
+    const session = new CustomerSessionMemory();
+    session.setFromSessionResponse(sessionResponse("csrf-old"));
+    const coordinator = new CustomerProposalConfirmationCoordinator(() => "proposal-key-stable");
+
+    await expect(confirmCustomerProposalWithCsrfRecovery({
+      client,
+      session,
+      coordinator,
+      proposalId: "proposal-1",
+    })).rejects.toMatchObject({ status: 401 });
+
+    expect(client.confirmProposal).toHaveBeenCalledOnce();
+    expect(client.getSession).not.toHaveBeenCalled();
+    expect(session.getCsrfToken()).toBeNull();
+  });
+
+  it("does not retry ambiguous transport failures", async () =>
     const client = {
       confirmProposal: vi.fn().mockRejectedValue(new TypeError("response lost")),
       getSession: vi.fn().mockResolvedValue(sessionResponse("csrf-new")),
