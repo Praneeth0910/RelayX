@@ -301,6 +301,16 @@ def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses
         assert interpreter_calls == []
 
 
+@pytest.mark.parametrize(
+    "reason_code",
+    [
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    ],
+)
 def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reason_code):
     client, _app, _dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch,
@@ -312,16 +322,6 @@ def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reas
         assert _dispatcher.calls == []
 
 
-@pytest.mark.parametrize(
-    "reason_code",
-    [
-        "CUSTOMER_NOT_REACHABLE",
-        "FUTURE_DELIVERY_REQUESTED",
-        "ADDRESS_ISSUE",
-        "CUSTOMER_REFUSED",
-        "COD_NOT_READY",
-    ],
-)
 @pytest.mark.parametrize(
     ("message", "expected_slot"),
     [
