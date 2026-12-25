@@ -1217,7 +1217,7 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
                     conversation_id=scenario.conversation_id,
                     direction="INBOUND",
                     channel="WHATSAPP",
-                    body_redacted="Safe redacted transcript text",
+                    body_redacted="Safe redacted transcript text" + ("x" * 5_000),
                     body_ciphertext=b"MESSAGE_CIPHERTEXT_SECRET",
                     language="ta",
                     provider_message_id="PROVIDER_MESSAGE_ID_SECRET",
@@ -1299,7 +1299,9 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
 
     messages = payload["messages"]["items"]
     assert len(messages) == 2
-    assert messages[0]["text"] == "Safe redacted transcript text"
+    safe_prefix = "Safe redacted transcript text"
+    assert messages[0]["text"] == safe_prefix + ("x" * (4_000 - len(safe_prefix)))
+    assert messages[0]["text_truncated"] is True
     assert messages[0]["redaction_state"] == "PII_SCRUBBED"
     assert messages[0]["processing_state"] == "UNAVAILABLE"
     assert messages[1]["text"] is None
@@ -1350,7 +1352,8 @@ def test_operator_conversation_detail_paginates_messages_stably_by_created_at_an
     scenario = _seed_scenario(postgres_engine)
     principal = _operator_detail_principal(scenario.tenant_id)
     tied_timestamp = datetime(2026, 12, 25, 11, 0, tzinfo=UTC)
-    message_ids = [UUID(int=value) for value in range(1, 6)]
+    first_message_uuid = uuid4().int
+    message_ids = [UUID(int=first_message_uuid + offset) for offset in range(5)]
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
