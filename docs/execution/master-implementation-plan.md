@@ -7,7 +7,7 @@
 **Project owner:** Praneeth Gupta  
 **Technical coordinator:** ORCHER  
 **Repository:** https://github.com/Praneeth0910/RelayX  
-**Planning baseline:** main at merge commit 2404a060e3dce25479074a6879e5f8a9983d0c3c (PR #106)  
+**Planning baseline:** main at merge commit ea758c316df56672850789fd9c98054be3205982 (PR #105; includes Phase 5 PR #106)  
 **Target outcome:** a reproducible, secure, end-to-end RelayX build that is ready for controlled sandbox benchmarking, independent testing and a later owner-approved pilot.
 
 ---
@@ -63,7 +63,7 @@ The owner remains the final authority for scope, acceptance, provider selection,
 
 - PR #106, “Phase 5 final acceptance: customer proposal projection and evaluation”, merged on 2026-12-25.
 - Tested PR head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
-- Merge commit and current main at the latest baseline check: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
+- Phase 5 PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c. PR #105 monitor-hardening merge commit and current main: ea758c316df56672850789fd9c98054be3205982.
 - Phase 5 PR #106 is closed and merged.
 - The tested head passed the complete required aggregate gate before merge:
   - PostgreSQL 16 / full backend P1: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed.
@@ -110,7 +110,7 @@ The current merged repository still requires evidence and/or implementation in t
 
 ### 2.4 Existing planning items requiring reconciliation
 
-- PR #105 remains open and Draft. A live compare against current main showed its branch at 2 commits ahead / 0 behind, with a successful aggregate RelayX workflow on its exact head. An earlier audit statement that it was 88 commits behind is stale. ORCHER must inspect its workflow-only diff and owner-review status; do not merge automatically.
+- PR #105 monitor hardening is now MERGED at ea758c316df56672850789fd9c98054be3205982. Its workflow-only diff is part of current main; its observed aggregate PR workflow succeeded. Validate monitor behavior on current main as part of M0, but do not treat monitor hardening as product-runtime acceptance.
 - Issue #96 contains the owner-approved Phase 5 vertical-slice scope and the narrow controlled sandbox Experiment A authorization. Its recorded base SHA predates PR #106. Reconcile it to the current main commit and this plan; preserve the narrow authorization, not its stale branch/base assumptions.
 - docs/execution/current-status.md, docs/execution/phase-wise-execution-plan.md, README.md, AGENTS.md, docs/execution/benchmarks.md and portions of phase5-acceptance-closure.md contain older snapshots or descriptions. Historical entries must be retained as history where useful, but current entrypoints must point to this plan and the new baseline.
 - ADR-008 remains PROPOSED. No cloud, KMS, key lifecycle, AWB encryption or shipment-bootstrap provider choice may be inferred from it.
@@ -309,7 +309,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 6. Update AGENTS.md and README so all agents are required to read this master plan before taking a new implementation task.
 7. Append the PR #106 merge and this plan's acceptance to docs/execution/engineering-log.md.
 8. Reconcile issue #96 with the current main SHA and link this plan. Preserve its explicit reattempt-only first slice, STOP-01..10 matrix, privacy restrictions and narrow Experiment A authorization.
-9. Inspect PR #105's workflow-only diff. It currently compares as 2 commits ahead / 0 behind main and its observed aggregate run succeeded. Confirm all exact-head checks, review the workflow logic and ask the owner to accept or close it. Do not treat the old “88 commits behind” snapshot as current.
+9. Record PR #105 as merged at ea758c316df56672850789fd9c98054be3205982. Confirm the merged workflow is present on main and the monitor reports exact-head blockers without dispatching or merging agents. Do not treat monitor hardening as product-runtime acceptance.
 10. Ask the owner to verify main branch protection in GitHub Settings: require PRs, at least one owner-approved review, the aggregate required-pr-gate, dismissal/staleness behavior for approvals, no force push and no unauthorized direct push. Record screenshots/URLs or settings evidence without exposing secrets.
 11. Refresh open branch/PR inventory and identify abandoned/stale branches. Do not delete branches without owner instruction.
 12. Create the M1–M10 workstream assignments with exact base SHA, named lead, changed-path boundaries, acceptance checklist and dependency links.
@@ -318,7 +318,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - This master plan merged into main.
 - Updated README, AGENTS, current-status, phase-wise plan banner and engineering log.
-- Owner-reviewed PR #105 disposition.
+- PR #105 merge and post-merge monitor baseline recorded.
 - Reconciled issue #96 and current agent issue index.
 - Main branch-protection verification record.
 
@@ -326,7 +326,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - No current entrypoint describes Phase 5 as unmerged or Phase 3B as the current phase.
 - All historical snapshots are clearly labelled historical.
-- Owner knows whether PR #105 is accepted and whether main is protected.
+- PR #105 is recorded as merged; main branch-protection state is separately verified by the owner.
 - Every active agent can identify the same baseline, next milestone and source-of-truth document.
 
 ---
@@ -1109,7 +1109,7 @@ Everything above plus:
 After the owner accepts this plan, ORCHER should dispatch work in this exact order:
 
 1. **M0 / ORCHER:** merge the source-of-truth document and reconcile README, AGENTS, current-status, phase-wise plan banner, engineering log, benchmark register, issue #96 and agent control tower.
-2. **M0 / Owner:** verify GitHub branch protection and decide PR #105 after reviewing its workflow-only diff and exact checks.
+2. **M0 / Owner:** verify GitHub branch protection. PR #105 is already merged; verify the new monitor behavior against current main.
 3. **M1 / Owner + SENTINEL:** resolve deployment and key-custody decisions; SENTINEL writes the ADR and implementation contract before coding.
 4. **M1 / FORGE:** publish the current customer/operator runtime composition requirements and confirm exact provider interfaces; do not invent SENTINEL-owned DB/key APIs.
 5. **M2 / SENTINEL + FORGE:** agree worker entrypoint contracts and separate permission lanes; deploy no recurring worker until configuration and schedule are accepted.
