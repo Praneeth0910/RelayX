@@ -1,9 +1,13 @@
 """Tests for fail-closed customer-chat provider composition."""
 
 import pytest
-from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
+from app.db.customer_runtime import (
+    CustomerChatKeyProviders,
+    MappingCustomerHmacKeyResolver,
+    build_customer_chat_runtime,
+)
 from app.db.customer_sessions import PostgresCustomerSessionProvider
-from app.services.customer_chat import CustomerChatService
+from app.services.customer_chat import CustomerChatService, CustomerHmacKeyMaterial
 from sqlalchemy import create_engine
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
@@ -79,3 +83,32 @@ def test_customer_chat_runtime_fails_closed_when_key_resolver_unavailable() -> N
             build_customer_chat_runtime(engine, keys=unavailable)
     finally:
         engine.dispose()
+
+
+def test_mapping_hmac_key_resolver_retains_old_versions_without_repr_leak() -> None:
+    old_secret = b"customer-message-old-key-material-0000000"
+    current_secret = b"customer-message-new-key-material-0000000"
+    resolver = MappingCustomerHmacKeyResolver(
+        {
+            1: CustomerHmacKeyMaterial(1, old_secret),
+            2: CustomerHmacKeyMaterial(2, current_secret),
+        },
+        current_version=2,
+    )
+
+    assert resolver.current_key().key_version == 2
+    assert resolver.key_for(1).secret == old_secret
+    assert resolver.key_versions() == (1, 2)
+    assert old_secret.decode("ascii") not in repr(resolver)
+    assert current_secret.decode("ascii") not in repr(resolver)
+
+
+def test_mapping_hmac_key_resolver_rejects_non_monotonic_current_version() -> None:
+    with pytest.raises(ValueError, match="highest retained version"):
+        MappingCustomerHmacKeyResolver(
+            {
+                1: CustomerHmacKeyMaterial(1, b"customer-message-old-key-material-0000000"),
+                2: CustomerHmacKeyMaterial(2, b"customer-message-new-key-material-0000000"),
+            },
+            current_version=1,
+        )
