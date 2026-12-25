@@ -150,6 +150,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "source_message_id"],
             ["messages.tenant_id", "messages.id"],
+            name="fk_customer_turn_completions_source_message",
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -353,6 +354,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "reply_message_id"],
             ["messages.tenant_id", "messages.id"],
+            name="fk_customer_turn_completions_reply_message",
             ondelete="RESTRICT",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_customer_turn_completions")),
