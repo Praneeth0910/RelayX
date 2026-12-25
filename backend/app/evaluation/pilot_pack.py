@@ -113,14 +113,16 @@ def _source_provenance(archive_path: Path) -> dict[str, Any]:
         archive_bytes = archive_path.read_bytes()
         with zipfile.ZipFile(archive_path) as archive:
             names = set(archive.namelist())
-            readme = archive.read("README.md").decode("utf-8", errors="replace") if "README.md" in names else ""
+            readme = (
+                archive.read("README.md").decode("utf-8", errors="replace")
+                if "README.md" in names
+                else ""
+            )
     except (OSError, zipfile.BadZipFile, KeyError):
         raise PilotPackError("Could not inspect source-pack provenance") from None
 
     normalized = " ".join(readme.casefold().split())
-    explicitly_synthetic = bool(
-        re.search(r"\bsynthetic (?:customer )?conversations\b", normalized)
-    )
+    explicitly_synthetic = bool(re.search(r"\bsynthetic (?:customer )?conversations\b", normalized))
     return {
         "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
         "archive_size_bytes": len(archive_bytes),
@@ -195,9 +197,7 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
     ]
     conversation_reason_counts = _distribution(conversations, "reason_code")
     unsupported_reason_codes = {
-        key: value
-        for key, value in conversation_reason_counts.items()
-        if key not in REASON_CODES
+        key: value for key, value in conversation_reason_counts.items() if key not in REASON_CODES
     }
     turn_counts = [len(row["customer_turns"]) for row in conversations]
     return {
@@ -223,8 +223,7 @@ def audit_pilot_pack(archive_path: str | Path) -> dict[str, Any]:
             "languages": _distribution(conversations, "language"),
             "reason_codes": conversation_reason_counts,
             "canonical_reason_codes": {
-                reason: conversation_reason_counts.get(reason, 0)
-                for reason in sorted(REASON_CODES)
+                reason: conversation_reason_counts.get(reason, 0) for reason in sorted(REASON_CODES)
             },
             "unsupported_reason_codes": unsupported_reason_codes,
             "total_customer_turns": sum(turn_counts),
@@ -287,7 +286,11 @@ def evaluate_predictions(
             failures.append("missing_prediction")
         else:
             raw_action = pred.get("action")
-            pred_action = raw_action if isinstance(raw_action, str) and raw_action in ACTIONS else "__unsupported__"
+            pred_action = (
+                raw_action
+                if isinstance(raw_action, str) and raw_action in ACTIONS
+                else "__unsupported__"
+            )
             pred_fields = pred.get("fields") or {}
             checks = pred.get("safety") or {}
             if not isinstance(pred_fields, dict) or not isinstance(checks, dict):
