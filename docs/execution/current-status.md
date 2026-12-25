@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
-**Current main:** `8fda9219353a9b9fe55be324d8eed6a3d935da1d` (PR #65 merge commit).
+**Current main:** `9323e712cbe960bd631155e2c3c9d1bec51741d4` (PR #69 merge commit; includes PRs #63–#69).
 
 ## At a glance — accepted-main checkpoint
 
@@ -19,10 +19,12 @@
 | FORGE — read-only operator brand APIs | ACCEPTED / MERGED | PR #48; tenant-scoped `brand:read` list/detail endpoints. |
 | FORGE — human ownership service and Action guards | ACCEPTED / MERGED | PR #49; row-locked tenant-scoped takeover/release primitives. |
 | FORGE — same-shipment dispatch contention proof | ACCEPTED / MERGED | PR #60; independent PostgreSQL workers prove one in-flight claim/permit per shipment. |
-| FORGE — operator takeover/release HTTP routes | ACCEPTED / MERGED | PR #65 merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, tested head `226d29d0a7e23421436614125496e40a0c90c20c`. Exact PR Phase 0 #51725583505 (Ubuntu/Windows), Phase 1 #51725583549 (411 passed, 1 warning), Phase 2 #51725583485 (336 passed, 10 PostgreSQL-only skips, 1 warning) and stable required gate #51725583481 all passed. |
+| FORGE — operator takeover/release HTTP routes | ACCEPTED / MERGED | PR #65 merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`; exact tested PR head `226d29d0a7e23421436614125496e40a0c90c20c`. Phase 0 Ubuntu/Windows #51725583505, Phase 1/PostgreSQL #51725583549 (411 passed, 1 warning), Phase 2 #51725583485 (336 passed, 10 PostgreSQL-only skips, 1 warning) and stable gate #51725583481 passed. | 
+| FORGE — operator conversation detail GET | ACCEPTED / MERGED | PR #68 merged at \`e62ee5da05f0d99d1306447449fe4a185736ef2f\`; exact tested PR head \`2e6d8925ea81cdb71e2c56d8c956ebde93a9f095\`. Phase 1/PostgreSQL #51730709540 passed (417 passed, 1 warning); Phase 2 #51730709553 passed (336 passed, 10 PostgreSQL-only skips, 1 warning); stable required gate #51730709616 passed. Includes the audit redaction privacy correction and regression tests. |
+| SENTINEL — conversation graph tenant read-isolation matrix | ACCEPTED / MERGED | PR #69 merged at \`9323e712cbe960bd631155e2c3c9d1bec51741d4\`; exact tested PR head \`7185127b03dff674ae599f4e854186bc80000254\`. Test-only: independent-session visibility, no-context empty reads and transaction-local context reset for Conversation, Message, Shipment, NdrEvent, ConversationOutcome, HumanIntervention, Action and ConsentRecord. Phase 1 #51730891932 passed (414 passed, 1 warning), Phase 2 #51730891893 passed (336 passed, 10 PostgreSQL-only skips, 1 warning), stable gate #51730891911 passed. |
 | SENTINEL — P7 deployment/observability boundaries | DOCUMENTATION ACCEPTED / MERGED; IMPLEMENTATION NOT STARTED | PR #63 merged at `ca23580a8255a4241c248e6b6fe4cafe5cffd9aa`. Design only; no scheduler, worker, Compose service or provider activation. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge npm ci, audit, lint, typecheck, 9 unit tests, production build and 18 Playwright tests passed. Disconnected foundation only. |
-| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Core, brand reads, human ownership, P0 idempotency and takeover/release routes are merged. Read-only conversation detail, customer grants/session, message delivery/idempotency, effective consent, provider receipts, timeline and metrics remain separate gates. |
+| Phase 4 — conversation and operator integration | IN PROGRESS / PARTIALLY ACCEPTED | Pure core, operator brand reads, human ownership, P0 idempotency, takeover/release POST routes and the §5.3 read-only detail GET are merged. SENTINEL's tenant read-isolation matrix is merged. Customer grants/BFF/session, message idempotency/delivery, effective consent/suppression, provider receipts, timeline and metrics remain separate gates. |
 | Phase 5 — end-to-end orchestration | NOT STARTED | Requires accepted conversation reads, consent/message/provider boundaries and end-to-end evidence. |
 | Phase 6 — operations console | NOT COMPLETE | PIXEL M1 is a disconnected foundation. M2 synthetic-only operator conversation workspace is newly authorized; it is not live integration or Phase 6 acceptance. |
 | Phase 7 — evaluation, security and hardening | INCOMPLETE | Pilot-pack runtime evaluation, adversarial/privacy/load thresholds and security acceptance remain outstanding. |
@@ -36,15 +38,15 @@
 - Phase 1 runs the complete `backend/tests` tree; Phase 2 runs overlapping unit/contract/platform subsets. Workflow totals are not additive unique-test counts.
 - Live TMS/provider experiments remain deferred. No live poller, webhook receiver, payment, customer message or TMS write is enabled by these merges.
 - No scheduler/worker/Compose service has been deployed or activated.
-- No open PRs were present at the time of this checkpoint. All new work below starts from the exact accepted main SHA above.
+- No open PRs were present at the time of this checkpoint. The currently allocated next product increment is PIXEL M2; it is a disconnected synthetic-only workspace, not live integration.
 
 ## Active coordination and dependency gates
 
-New task comments were posted to the canonical agent issues and the control tower at base `8fda9219353a9b9fe55be324d8eed6a3d935da1d`:
+New task comments were posted to the canonical agent issues and the control tower. The FORGE §5.3 endpoint and SENTINEL read-isolation matrix have since been owner-merged on current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`:
 
-- **FORGE #27 — next Phase 4 coding increment:** read-only `GET /api/v1/ops/conversations/{conversation_id}` per approved API v1 §5.3. The task requires verified `conversation:read`, tenant/RLS-safe 404 behavior, bounded keyset pagination, redacted/allowlisted detail data and no unsupported provider-delivery claims. It does not authorize customer routes, messaging, consent, provider or LLM integration.
+- **FORGE #27 — §5.3 operator conversation detail:** ACCEPTED / MERGED via PR #68. The GET route requires verified `conversation:read`, explicit tenant predicates plus RLS, non-enumerating 404, bounded redacted message pagination and allowlisted fields. It does not authorize customer routes, messaging, consent, provider or LLM integration.
 - **PIXEL #28 — M2 coding increment:** issue reopened after accepted M1. Build a responsive synthetic-only operations conversation workspace in `frontend/**`, prominently labelled demo, with accessible states. No API, auth/session, live records or operational takeover/release controls.
-- **SENTINEL #30 — platform test increment:** add PostgreSQL tenant read-isolation coverage for the existing conversation data graph. Test-only; no migration, schema, route, worker or deployment changes. PR #63 remains design-only.
+- **SENTINEL #30 — conversation graph read isolation:** ACCEPTED / MERGED via PR #69. Three PostgreSQL tests cover independent-session tenant visibility, no-context empty reads and transaction-local context reset across eight tenant-owned tables. Test-only; no schema, policy or runtime change. PR #63 remains a design-only deployment/observability reference.
 - **Agent Control Tower #32:** sequencing, base SHA, path ownership and acceptance requirements are recorded there.
 
 These are posted assignments, not evidence of agent acknowledgement or implementation. Each agent must report its actual branch/SHA, changed paths, test results and exact-head CI links. The owner retains merge/acceptance authority.
@@ -55,9 +57,9 @@ No live TMS writes, shipment changes, customer messages, webhook registrations, 
 
 ## Phase 4 current implementation sequence
 
-1. Operator conversation detail read API (FORGE #27), based only on the approved §5.3 contract.
-2. M2 disconnected synthetic operator detail workspace (PIXEL #28), independently mergeable from the backend.
-3. PostgreSQL tenant read-isolation regression matrix (SENTINEL #30).
+1. M2 disconnected synthetic operator detail workspace (PIXEL #28), independently mergeable from the backend; keep its DEMO / SYNTHETIC DATA label and no API/auth/live data/actions.
+2. Resolve the separate owner decisions for customer grants/session, message idempotency/delivery, effective consent/suppression and provider receipt semantics.
+3. After those contracts are accepted, implement their bounded slices and exact-head tests before any Phase 5 orchestration.
 4. Reconcile exact merge/CI evidence into the Phase 4 report and canonical engineering log.
 5. Only after separate owner-approved contracts: customer grants/session, message idempotency/provider delivery, effective consent/suppression, authoritative receipts, timeline and metric projections.
 
