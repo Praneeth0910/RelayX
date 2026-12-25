@@ -561,6 +561,8 @@ def get_operator_conversation_detail(
     conversation_row = session.execute(
         select(
             Conversation.id,
+            Conversation.shipment_id,
+            Conversation.ndr_event_id,
             Conversation.status,
             Conversation.language,
             Conversation.script,
@@ -591,12 +593,7 @@ def get_operator_conversation_detail(
             Shipment.last_tms_sync_at,
             Shipment.payment_mode,
         ).where(
-            Shipment.id == session.scalar(
-                select(Conversation.shipment_id).where(
-                    Conversation.id == conversation_id,
-                    Conversation.tenant_id == principal.tenant_id,
-                )
-            ),
+            Shipment.id == conversation_row.shipment_id,
             Shipment.tenant_id == principal.tenant_id,
         )
     ).one_or_none()
@@ -607,12 +604,7 @@ def get_operator_conversation_detail(
             NdrEvent.attempted_at,
             NdrEvent.occurred_at,
         ).where(
-            NdrEvent.id == session.scalar(
-                select(Conversation.ndr_event_id).where(
-                    Conversation.id == conversation_id,
-                    Conversation.tenant_id == principal.tenant_id,
-                )
-            ),
+            NdrEvent.id == conversation_row.ndr_event_id,
             NdrEvent.tenant_id == principal.tenant_id,
         )
     ).one_or_none()
