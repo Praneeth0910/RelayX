@@ -40,7 +40,6 @@ from app.services.customer_chat import (
     VersionedCustomerMessageKeyDigester,
 )
 
-from sqlalchemy.engine import Engine
 
 HmacKeyMaterial = TypeVar(
     "HmacKeyMaterial",
