@@ -900,3 +900,14 @@ The owner confirmed that the five additional roles were already provisioned with
 - Issue #96 current overlay and base were updated; the old `phase/5-e2e-vertical-slice` branch instructions are historical. Narrow Experiment A authorization unchanged.
 - Owner decision packet posted in issue #32: main branch protection currently disabled (`protected=false`); deployment/workload identity, KMS/key custody, AWB rotation, existing operator issuer, non-production origin/link delivery and independent reviewer assignments remain owner decisions.
 - External effects: none. No customer traffic/messages, external LLM calls, live TMS writes, worker scheduling, or deployment activation.
+
+## 2026-12-25 — M1 owner decisions accepted via PR #111
+
+- PR #111 merged at d30cdef81b5be13efcb5522482c25597338fdcc5; decision record: `docs/execution/m1-owner-decisions-od01-od05.md`.
+- OD-01 accepted: local Docker Compose for M1–M3 dev/test; choose cloud platform/workload identity before M8.
+- OD-02 accepted: purpose-separated local/dev resolver interface for M1; defer cloud KMS adapter until cloud selection.
+- OD-03 accepted: envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation before any re-key.
+- OD-04 accepted: existing provider-neutral OIDC/JWKS verifier; no new OIDC/BFF for first slice.
+- OD-05 accepted: HttpOnly/SameSite=Lax cookies, Secure on HTTPS, in-memory CSRF and explicit dev origin allow-list.
+- OD-12 remains owner action: GitHub still reports `main.protected=false`; configure required PR review, aggregate `RelayX / required-pr-gate`, approval freshness and push/deletion restrictions.
+- M1.1 SENTINEL and M1.2 FORGE are readiness/design assignments only. M1 implementation may proceed against local/dev defaults, fail-closed and disabled by default; no production keys or real customer data.

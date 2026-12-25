@@ -329,7 +329,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - No current entrypoint describes Phase 5 as unmerged or Phase 3B as the current phase.
 - All historical snapshots are clearly labelled historical.
-- PRs #105–#109 and current main are accurately recorded.
+- PRs #105–#111 and current main are accurately recorded.
 - Main branch protection is configured by the owner and verified to require PR review, the aggregate required gate and restricted direct/force pushes.
 - Every active agent can identify the same baseline, next milestone and source-of-truth document.
 
@@ -1047,22 +1047,26 @@ The following decisions must be recorded in GitHub/ADRs before the dependent mil
 
 | Decision ID | Decision | Needed by | Default until accepted |
 |---|---|---|---|
-| OD-01 | Deployment environment, region and workload identity | M1 | No production deployment or workload identity assumed |
-| OD-02 | Secret manager/KMS, key ownership, rotation, recovery and revocation | M1 | Runtime keys are not provisioned; customer route stays disabled |
-| OD-03 | AWB encryption and lookup-HMAC rotation strategy | M1 | No production shipment bootstrap or key rotation |
-| OD-04 | Initial operator token issuer and secure token delivery | M1/M6 | Do not build a new OIDC/BFF path; keep operator access disabled unless trusted existing path is configured |
-| OD-05 | Non-production origins, cookie/domain settings and one-time link delivery | M1/M3 | Customer acceptance remains disabled |
+| OD-01 | Deployment environment, region and workload identity | M1/M8 | ACCEPTED: local Docker Compose for M1–M3 dev/test; choose AWS/GCP/Azure cloud target and workload identity before M8 staging |
+| OD-02 | Secret manager/KMS, key ownership, rotation, recovery and revocation | M1/M8 | ACCEPTED: purpose-separated local/dev resolver interface for M1; cloud KMS adapter only after OD-01 cloud selection; no production key material |
+| OD-03 | AWB encryption and lookup-HMAC rotation strategy | M1 | ACCEPTED: envelope AES-GCM with tenant-bound AAD; dual-read lookup-HMAC rotation is required before re-keying; no production shipment bootstrap |
+| OD-04 | Initial operator token issuer and secure token delivery | M1/M6 | ACCEPTED: retain the existing provider-neutral OIDC/JWKS verifier; no new OIDC/BFF for the first slice; token handoff still requires a trusted externally issued short-lived token |
+| OD-05 | Non-production origins, cookie/domain settings and one-time link delivery | M1/M3 | ACCEPTED: HttpOnly; SameSite=Lax cookies (Secure on HTTPS), CSRF token memory-only and explicit dev origin allow-list; customer acceptance remains disabled until composition/tests pass |
 | OD-06 | Scheduler platform, worker cadences, concurrency, rate limit and retry budgets | M2 | No recurring worker or write schedule |
 | OD-07 | Sandbox Experiment A retry budget and exact test window | M4 | No ambiguous write replay |
 | OD-08 | External LLM provider candidates, allowed region/logging/retention and DLP approval | M5 | No external customer text/provider activation |
 | OD-09 | Benchmark acceptance thresholds and expected pilot workload | M5/M7 | Report metrics only; no pass/fail claim against invented thresholds |
 | OD-10 | Pilot cohort, customer-data retention, support coverage and volume cap | M10 | No real customer data or public pilot |
 | OD-11 | RPO/RTO, SLO, alert thresholds and escalation ownership | M7/M8 | No production-grade operational claim |
-| OD-12 | Main protection, required review and exact required check policy | M0 | GitHub reports `main.protected=false`; owner must configure and verify protection before review-ready implementation PRs |
+| OD-12 | Main protection, required review and exact required check policy | M0 | OWNER ACTION OPEN: GitHub reports `main.protected=false`; configure required PRs/review, `RelayX / required-pr-gate`, approval freshness, and block force-push/deletion |
 
 An open issue comment or a proposed ADR is not an accepted decision. Record the owner approval and resulting implementation reference.
 
 ---
+
+
+
+**Accepted M1 owner-decision record:** [docs/execution/m1-owner-decisions-od01-od05.md](m1-owner-decisions-od01-od05.md), merged via PR #111 at `d30cdef81b5be13efcb5522482c25597338fdcc5`. OD-01 through OD-05 are accepted; OD-12 remains an owner Settings action because `main.protected=false`.
 
 ## 12. Release gates and signoff packet
 
