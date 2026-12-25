@@ -1085,9 +1085,7 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
             assert proposal is not None and proposal.status == "CONFIRMED"
             action = observer.get(Action, proposal.action_id)
             assert action is not None and action.status == ActionStatus.PENDING.value
-            assert _count(
-                observer, ActionAttempt, scenario.tenant_id, action_id=action.id
-            ) == 0
+            assert _count(observer, ActionAttempt, scenario.tenant_id, action_id=action.id) == 0
             assert (
                 _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action.id) == 0
             )

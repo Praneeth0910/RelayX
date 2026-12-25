@@ -575,7 +575,10 @@ class EvaluationPersistence:
                 outbox_id = action_intent.outbox_id
                 replayed = False
             elif proposal.status == "CONFIRMED":
-                if proposal.confirmation_request_hash != confirmation_hash or proposal.action_id is None:
+                if (
+                    proposal.confirmation_request_hash != confirmation_hash
+                    or proposal.action_id is None
+                ):
                     raise EvaluationPersistenceError("proposal confirmation replay conflicts")
                 action_id = proposal.action_id
                 outbox_id = db.scalar(
