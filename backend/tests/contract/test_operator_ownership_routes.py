@@ -13,8 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
 from pydantic import SecretStr
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal, get_current_operator
@@ -383,21 +383,17 @@ def test_concurrent_same_key_http_requests_create_one_intervention(
     principal = _principal(scenario.tenant_id)
     key = _new_key()
     barrier = Barrier(2)
-    client = _make_client(postgres_engine, principal)
+    with _make_client(postgres_engine, principal) as client:
+        def submit():
+            barrier.wait(timeout=10)
+            return client.post(
+                f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
+                headers={"Idempotency-Key": key},
+                json={"reason": "CUSTOMER_REQUEST"},
+            )
 
-    def submit():
-        barrier.wait(timeout=10)
-        return client.post(
-            f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
-            headers={"Idempotency-Key": key},
-            json={"reason": "CUSTOMER_REQUEST"},
-        )
-
-    try:
         with ThreadPoolExecutor(max_workers=2) as executor:
             responses = list(executor.map(lambda _: submit(), range(2)))
-    finally:
-        client.close()
 
     assert [response.status_code for response in responses] == [200, 200]
     bodies = [response.json() for response in responses]
@@ -438,6 +434,22 @@ def test_tenant_scope_hides_other_tenant_conversations(
     assert response.json()["error"]["code"] == "NOT_FOUND"
 
 
+def test_invalid_request_values_are_not_echoed_in_validation_errors(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    with _make_client(postgres_engine, _principal(scenario.tenant_id)) as client:
+        response = client.post(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
+            headers={"Idempotency-Key": _new_key()},
+            json={"reason": "PRIVATE-CUSTOMER-PAYLOAD", "unexpected": "PRIVATE-EXTRA-FIELD"},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "POLICY_VALIDATION_FAILED"
+    assert "PRIVATE-CUSTOMER-PAYLOAD" not in response.text
+    assert "PRIVATE-EXTRA-FIELD" not in response.text
+
 def test_operator_ownership_routes_have_strict_openapi_request_contract(
     postgres_engine: Engine,
 ) -> None:
@@ -452,7 +464,7 @@ def test_operator_ownership_routes_have_strict_openapi_request_contract(
     release = paths[f"/api/v1/ops/conversations/{{conversation_id}}/release"]["post"]
     for operation in (takeover, release):
         parameters = {item["name"]: item for item in operation["parameters"]}
-        assert parameters["Idempotency-Key"]["required"] is False
+        assert parameters["Idempotency-Key"]["required"] is True
         request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
         assert request_schema["additionalProperties"] is False
     assert "CUSTOMER_REQUEST" in str(takeover)
