@@ -9,6 +9,7 @@ from app.db.models import (
     CustomerSession,
     CustomerTurnCompletion,
     Message,
+    OutboxEvent,
 )
 from app.db.session import build_engine
 from sqlalchemy import CheckConstraint, inspect, text
@@ -158,6 +159,21 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
     proposal_indexes = {item["name"] for item in inspector.get_indexes("customer_proposals")}
     assert "uq_customer_proposals_one_pending_per_conversation" in proposal_indexes
 
+    outbox_model_index = next(
+        index
+        for index in OutboxEvent.__table__.indexes
+        if index.name == "uq_outbox_customer_message_accepted"
+    )
+    outbox_database_indexes = {
+        item["name"]: item for item in inspector.get_indexes("outbox_events")
+    }
+    assert "uq_outbox_customer_message_accepted" in outbox_database_indexes
+    assert outbox_database_indexes["uq_outbox_customer_message_accepted"]["unique"] is True
+    assert "CUSTOMER_CHAT_MESSAGE_ACCEPTED" in str(
+        outbox_database_indexes["uq_outbox_customer_message_accepted"]["dialect_options"]
+    )
+    assert outbox_model_index.unique is True
+
     with engine.connect() as connection:
         proposal_rls = connection.execute(
             text(
@@ -277,7 +293,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0013_customer_turn_durability"
+    assert revision == "0014_outbox_customer_message_claim"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
