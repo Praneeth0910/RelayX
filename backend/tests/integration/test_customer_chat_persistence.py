@@ -990,7 +990,7 @@ def test_stop_cancels_pending_proposal_and_queued_message_and_rejects_post_stop_
                 channel="RELAYX_WEB_CHAT",
                 body_redacted="Please deliver tomorrow morning.",
                 pii_scrubbed=True,
-                display_state="AVAILABLE",
+                display_state="NOT_APPLICABLE",
                 created_at=scenario.now,
             )
         )
@@ -1134,7 +1134,7 @@ def test_get_conversation_does_not_lazily_expire_pending_proposal(
                 channel="RELAYX_WEB_CHAT",
                 body_redacted="Please deliver tomorrow afternoon.",
                 pii_scrubbed=True,
-                display_state="AVAILABLE",
+                display_state="NOT_APPLICABLE",
                 created_at=scenario.now - timedelta(minutes=20),
             )
         )
@@ -1194,7 +1194,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
                 channel="RELAYX_WEB_CHAT",
                 body_redacted="Please deliver tomorrow morning.",
                 pii_scrubbed=True,
-                display_state="AVAILABLE",
+                display_state="NOT_APPLICABLE",
                 created_at=scenario.now,
             )
         )
@@ -1237,7 +1237,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
                 channel="RELAYX_WEB_CHAT",
                 body_redacted="Please deliver tomorrow afternoon.",
                 pii_scrubbed=True,
-                display_state="AVAILABLE",
+                display_state="NOT_APPLICABLE",
                 created_at=scenario.now,
             )
         )
@@ -1283,7 +1283,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
             channel="RELAYX_WEB_CHAT",
             body_redacted="Please deliver tomorrow evening.",
             pii_scrubbed=True,
-            display_state="AVAILABLE",
+            display_state="NOT_APPLICABLE",
             created_at=foreign_tenant.now,
         )
         db.add(foreign_message)
