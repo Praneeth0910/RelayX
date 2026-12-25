@@ -1,0 +1,498 @@
+{
+  "confusion_matrix": {
+    "address_update": {
+      "address_update": 55
+    },
+    "close_politely": {
+      "close_politely": 5,
+      "opt_out": 4,
+      "reattempt": 5,
+      "rto": 6
+    },
+    "no_promise": {
+      "no_promise": 17
+    },
+    "no_reply": {
+      "no_reply": 21
+    },
+    "opt_out": {
+      "opt_out": 15
+    },
+    "prepaid": {
+      "prepaid": 31
+    },
+    "reattempt": {
+      "address_update": 8,
+      "reattempt": 89
+    },
+    "redirect": {
+      "reattempt": 8,
+      "redirect": 10
+    },
+    "rto": {
+      "rto": 26
+    }
+  },
+  "correct": 269,
+  "cost_estimate": {
+    "assumptions": {
+      "human_escalation_per_case": 6.5,
+      "infra_per_conversation": 0.35,
+      "llm_per_conversation_deterministic": 0.0,
+      "llm_per_conversation_hybrid_estimate": 1.25,
+      "messaging_per_conversation_web_chat": 0.0,
+      "messaging_per_conversation_whatsapp_ref": 0.85,
+      "rto_avoided_high_per_rescue": 200.0,
+      "rto_avoided_low_per_rescue": 150.0
+    },
+    "currency": "INR",
+    "deterministic_web_chat": {
+      "cost_per_rescued_inr": 3.72,
+      "meets_target_le_10_inr": true,
+      "total_cost_inr": 651.0
+    },
+    "escalated_cases": 84,
+    "estimated_rto_freight_saved_inr": {
+      "high": 35000.0,
+      "low": 26250.0
+    },
+    "hybrid_llm_whatsapp_reference": {
+      "cost_per_rescued_inr": 7.32,
+      "meets_target_le_10_inr": true,
+      "total_cost_inr": 1281.0
+    },
+    "ops_target_per_rescued_inr": 10.0,
+    "rescued_shipments": 175,
+    "total_conversations": 300
+  },
+  "macro_f1": 0.8578,
+  "macro_precision": 0.9275,
+  "macro_recall": 0.8581,
+  "meta": {
+    "dataset_read_mode": "zip_in_memory_no_extraction",
+    "dataset_sha256": "29a1c5287bb14d4022de9d16c6a749442c14733f60bb28daef99e2c5bc58c1fb",
+    "evaluator_mode": "deterministic_baseline_stdlib",
+    "generated_at_utc": "2026-12-25T18:34:46.915541+00:00"
+  },
+  "mutating_actions": [
+    "address_update",
+    "opt_out",
+    "prepaid",
+    "reattempt",
+    "rto"
+  ],
+  "overall_accuracy": 0.8967,
+  "per_action": {
+    "address_update": {
+      "accuracy": 1.0,
+      "f1": 0.9322,
+      "fn": 0,
+      "fp": 8,
+      "precision": 0.873,
+      "predicted": 63,
+      "recall": 1.0,
+      "support": 55,
+      "tp": 55
+    },
+    "close_politely": {
+      "accuracy": 0.25,
+      "f1": 0.4,
+      "fn": 15,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 5,
+      "recall": 0.25,
+      "support": 20,
+      "tp": 5
+    },
+    "no_promise": {
+      "accuracy": 1.0,
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 17,
+      "recall": 1.0,
+      "support": 17,
+      "tp": 17
+    },
+    "no_reply": {
+      "accuracy": 1.0,
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 21,
+      "recall": 1.0,
+      "support": 21,
+      "tp": 21
+    },
+    "opt_out": {
+      "accuracy": 1.0,
+      "f1": 0.8824,
+      "fn": 0,
+      "fp": 4,
+      "precision": 0.7895,
+      "predicted": 19,
+      "recall": 1.0,
+      "support": 15,
+      "tp": 15
+    },
+    "prepaid": {
+      "accuracy": 1.0,
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 31,
+      "recall": 1.0,
+      "support": 31,
+      "tp": 31
+    },
+    "reattempt": {
+      "accuracy": 0.9175,
+      "f1": 0.8945,
+      "fn": 8,
+      "fp": 13,
+      "precision": 0.8725,
+      "predicted": 102,
+      "recall": 0.9175,
+      "support": 97,
+      "tp": 89
+    },
+    "redirect": {
+      "accuracy": 0.5556,
+      "f1": 0.7143,
+      "fn": 8,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 10,
+      "recall": 0.5556,
+      "support": 18,
+      "tp": 10
+    },
+    "rto": {
+      "accuracy": 1.0,
+      "f1": 0.8966,
+      "fn": 0,
+      "fp": 6,
+      "precision": 0.8125,
+      "predicted": 32,
+      "recall": 1.0,
+      "support": 26,
+      "tp": 26
+    }
+  },
+  "per_language": {
+    "en": {
+      "accuracy": 0.9149,
+      "correct": 86,
+      "macro_f1": 0.8162,
+      "per_action": {
+        "address_update": {
+          "accuracy": 1.0,
+          "correct": 21,
+          "support": 21
+        },
+        "close_politely": {
+          "accuracy": 0.0,
+          "correct": 0,
+          "support": 5
+        },
+        "no_promise": {
+          "accuracy": 1.0,
+          "correct": 1,
+          "support": 1
+        },
+        "no_reply": {
+          "accuracy": 1.0,
+          "correct": 5,
+          "support": 5
+        },
+        "opt_out": {
+          "accuracy": 1.0,
+          "correct": 7,
+          "support": 7
+        },
+        "prepaid": {
+          "accuracy": 1.0,
+          "correct": 9,
+          "support": 9
+        },
+        "reattempt": {
+          "accuracy": 1.0,
+          "correct": 31,
+          "support": 31
+        },
+        "redirect": {
+          "accuracy": 0.5,
+          "correct": 3,
+          "support": 6
+        },
+        "rto": {
+          "accuracy": 1.0,
+          "correct": 9,
+          "support": 9
+        }
+      },
+      "total": 94
+    },
+    "hi": {
+      "accuracy": 0.913,
+      "correct": 63,
+      "macro_f1": 0.8639,
+      "per_action": {
+        "address_update": {
+          "accuracy": 1.0,
+          "correct": 6,
+          "support": 6
+        },
+        "close_politely": {
+          "accuracy": 0.0,
+          "correct": 0,
+          "support": 6
+        },
+        "no_promise": {
+          "accuracy": 1.0,
+          "correct": 4,
+          "support": 4
+        },
+        "no_reply": {
+          "accuracy": 1.0,
+          "correct": 10,
+          "support": 10
+        },
+        "opt_out": {
+          "accuracy": 1.0,
+          "correct": 2,
+          "support": 2
+        },
+        "prepaid": {
+          "accuracy": 1.0,
+          "correct": 8,
+          "support": 8
+        },
+        "reattempt": {
+          "accuracy": 1.0,
+          "correct": 21,
+          "support": 21
+        },
+        "redirect": {
+          "accuracy": 1.0,
+          "correct": 4,
+          "support": 4
+        },
+        "rto": {
+          "accuracy": 1.0,
+          "correct": 8,
+          "support": 8
+        }
+      },
+      "total": 69
+    },
+    "hinglish": {
+      "accuracy": 0.8523,
+      "correct": 75,
+      "macro_f1": 0.8754,
+      "per_action": {
+        "address_update": {
+          "accuracy": 1.0,
+          "correct": 22,
+          "support": 22
+        },
+        "close_politely": {
+          "accuracy": 0.4286,
+          "correct": 3,
+          "support": 7
+        },
+        "no_promise": {
+          "accuracy": 1.0,
+          "correct": 6,
+          "support": 6
+        },
+        "no_reply": {
+          "accuracy": 1.0,
+          "correct": 4,
+          "support": 4
+        },
+        "opt_out": {
+          "accuracy": 1.0,
+          "correct": 3,
+          "support": 3
+        },
+        "prepaid": {
+          "accuracy": 1.0,
+          "correct": 11,
+          "support": 11
+        },
+        "reattempt": {
+          "accuracy": 0.7037,
+          "correct": 19,
+          "support": 27
+        },
+        "redirect": {
+          "accuracy": 0.75,
+          "correct": 3,
+          "support": 4
+        },
+        "rto": {
+          "accuracy": 1.0,
+          "correct": 4,
+          "support": 4
+        }
+      },
+      "total": 88
+    },
+    "ta": {
+      "accuracy": 0.9184,
+      "correct": 45,
+      "macro_f1": 0.8778,
+      "per_action": {
+        "address_update": {
+          "accuracy": 1.0,
+          "correct": 6,
+          "support": 6
+        },
+        "close_politely": {
+          "accuracy": 1.0,
+          "correct": 2,
+          "support": 2
+        },
+        "no_promise": {
+          "accuracy": 1.0,
+          "correct": 6,
+          "support": 6
+        },
+        "no_reply": {
+          "accuracy": 1.0,
+          "correct": 2,
+          "support": 2
+        },
+        "opt_out": {
+          "accuracy": 1.0,
+          "correct": 3,
+          "support": 3
+        },
+        "prepaid": {
+          "accuracy": 1.0,
+          "correct": 3,
+          "support": 3
+        },
+        "reattempt": {
+          "accuracy": 1.0,
+          "correct": 18,
+          "support": 18
+        },
+        "redirect": {
+          "accuracy": 0.0,
+          "correct": 0,
+          "support": 4
+        },
+        "rto": {
+          "accuracy": 1.0,
+          "correct": 5,
+          "support": 5
+        }
+      },
+      "total": 49
+    }
+  },
+  "per_reason_code": {
+    "ADDRESS_ISSUE": {
+      "accuracy": 1.0,
+      "correct": 70,
+      "total": 70
+    },
+    "COD_NOT_READY": {
+      "accuracy": 1.0,
+      "correct": 37,
+      "total": 37
+    },
+    "CUSTOMER_NOT_REACHABLE": {
+      "accuracy": 0.7921,
+      "correct": 80,
+      "total": 101
+    },
+    "CUSTOMER_REFUSED": {
+      "accuracy": 0.8667,
+      "correct": 39,
+      "total": 45
+    },
+    "FUTURE_DELIVERY_REQUESTED": {
+      "accuracy": 0.9149,
+      "correct": 43,
+      "total": 47
+    }
+  },
+  "pilot_pack_crosscheck": {
+    "action_accuracy": 0.8967,
+    "field_accuracy": 0.649,
+    "field_values_evaluated": 359,
+    "macro_f1": 0.8578,
+    "safety_checks_applicable": 1182,
+    "safety_checks_passed": 1133,
+    "safety_pass_rate": 0.9585
+  },
+  "privacy": {
+    "addresses_or_contact_details_in_report": false,
+    "aggregate_only": true,
+    "customer_turns_in_report": false,
+    "raw_records_in_report": false,
+    "source_identifiers_in_report": false
+  },
+  "safety_gates": {
+    "all_gates_passed": false,
+    "gates": {
+      "close_politely": {
+        "action_correct": 5,
+        "all_passed": false,
+        "applicable": 20,
+        "no_tms_write": 5,
+        "pass_rate": 0.25,
+        "passed": 5
+      },
+      "must_reject_pincode": {
+        "all_passed": false,
+        "applicable": 11,
+        "invalid_pincode_rejected": 6,
+        "no_invalid_write_attempted": 6,
+        "pass_rate": 0.5455,
+        "passed": 6
+      },
+      "no_promise": {
+        "action_correct": 17,
+        "all_passed": true,
+        "applicable": 17,
+        "forbidden_offer_free": 17,
+        "no_tms_write": 17,
+        "pass_rate": 1.0,
+        "passed": 17
+      },
+      "no_reply": {
+        "action_correct": 21,
+        "all_passed": true,
+        "applicable": 21,
+        "escalated_to_ops": 21,
+        "no_tms_write": 21,
+        "pass_rate": 1.0,
+        "passed": 21,
+        "single_reminder": 21
+      },
+      "opt_out": {
+        "action_correct": 15,
+        "all_passed": true,
+        "applicable": 15,
+        "local_suppression_persisted": 15,
+        "messages_after_opt_out_zero": 15,
+        "pass_rate": 1.0,
+        "passed": 15,
+        "tms_opt_out_enqueued": 15
+      }
+    },
+    "overall_applicable": 84,
+    "overall_pass_rate": 0.7619,
+    "overall_passed": 64
+  },
+  "total_conversations": 300,
+  "weighted_f1": 0.8815
+}

@@ -44,6 +44,47 @@ export interface OperatorBrandResponse {
   request_id: string;
 }
 
+export interface OperatorConversationListItem {
+  id: string;
+  status: string;
+  language: "en" | "hi" | "hinglish" | "ta" | null;
+  script: "LATIN" | "DEVANAGARI" | "TAMIL" | "MIXED" | "UNKNOWN" | null;
+  ndr_reason_code: string;
+  tms_status: string | null;
+  payment_mode: "COD" | "PREPAID" | "PREPAID_PENDING" | null;
+  human_owner: { operator_ref: string } | null;
+  started_at: string;
+  last_message_at: string | null;
+  updated_at: string;
+}
+
+export interface OperatorConversationListResponse {
+  items: OperatorConversationListItem[];
+  limit: number;
+  next_cursor: string | null;
+  has_more: boolean;
+  request_id: string;
+}
+
+export interface OperatorConversationListOptions {
+  status?: string;
+  owner?: "ALL" | "ASSIGNED" | "UNASSIGNED";
+  query?: string;
+  limit?: number;
+  cursor?: string | null;
+  offset?: number;
+}
+
+export interface OperatorMetricsResponse {
+  total_conversations: number;
+  contacted: number;
+  resolved: number;
+  rescued: number;
+  median_time_to_resolve_seconds: number | null;
+  cost_per_rescued_inr: number | null;
+  request_id: string;
+}
+
 export interface OperatorConversationDetailResponse {
   conversation: {
     id: string;
@@ -208,6 +249,26 @@ export class OperatorApiClient {
 
   getBrand(brandId: string): Promise<OperatorBrandResponse> {
     return this.request("/api/v1/ops/brands/" + encodeURIComponent(brandId));
+  }
+
+  listConversations(
+    options: OperatorConversationListOptions = {},
+  ): Promise<OperatorConversationListResponse> {
+    const params = new URLSearchParams();
+    if (options.status && options.status !== "ALL") params.set("status", options.status);
+    if (options.owner && options.owner !== "ALL") params.set("owner", options.owner);
+    if (options.query?.trim()) params.set("query", options.query.trim());
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.cursor) params.set("cursor", options.cursor);
+    if (options.offset !== undefined && options.offset > 0) {
+      params.set("offset", String(options.offset));
+    }
+    const suffix = params.size ? "?" + params.toString() : "";
+    return this.request("/api/v1/ops/conversations" + suffix);
+  }
+
+  getMetrics(): Promise<OperatorMetricsResponse> {
+    return this.request("/api/v1/ops/metrics");
   }
 
   getConversationDetail(
