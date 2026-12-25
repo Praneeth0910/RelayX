@@ -33,8 +33,8 @@ export default function DashboardPage() {
         {metrics.map((metric) => {
           const Icon = metric.icon;
           return (
-            <Panel className="metric-card" key={metric.label}>
-              <div className="metric-card__top"><span className="foundation-card__icon"><Icon size={17} aria-hidden="true" /></span><Badge tone="neutral">Unavailable</Badge></div>
+            <Panel className="metric-card" key={metric.label} data-testid="metric-card">
+              <div className="metric-card__top"><span className="foundation-card__icon"><Icon size={17} aria-hidden="true" /></span><Badge tone="warning">Synthetic preview</Badge></div>
               <span className="metric-card__label">{metric.label}</span>
               <strong>{metric.value}</strong>
               <p>{metric.detail}</p>

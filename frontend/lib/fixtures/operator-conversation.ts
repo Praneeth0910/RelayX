@@ -40,6 +40,15 @@ export type DemoAction = {
   description: string;
 };
 
+export type DemoProposal = {
+  id: string;
+  actionType: DemoAction["type"];
+  state: "PENDING_CONFIRMATION" | "CONFIRMED_PREVIEW";
+  proposedDate: string;
+  proposedSlot: "morning" | "afternoon" | "evening";
+  summary: string;
+};
+
 export type DemoConversation = {
   id: string;
   displayId: string;
@@ -70,6 +79,7 @@ export type DemoConversation = {
     summary: string;
     fields: Array<{ label: string; value: string }>;
   };
+  proposal: DemoProposal | null;
   actions: DemoAction[];
   messages: DemoMessage[];
 };
@@ -107,6 +117,14 @@ const primaryConversation: DemoConversation = {
       { label: "Customer intent", value: "REQUEST_REATTEMPT" },
       { label: "Validation", value: "DEMO · NOT VERIFIED" },
     ],
+  },
+  proposal: {
+    id: "demo-proposal-1042",
+    actionType: "REATTEMPT",
+    state: "PENDING_CONFIRMATION",
+    proposedDate: "25 Dec 2026",
+    proposedSlot: "morning",
+    summary: "Synthetic reattempt proposal for the customer's review. Confirmation changes this local preview only.",
   },
   actions: [
     {
@@ -181,6 +199,7 @@ const emptyConversation: DemoConversation = {
   id: "demo-empty",
   displayId: "CASE-•••-0000",
   messages: [],
+  proposal: null,
   actions: [],
   latestOutcome: {
     title: "No structured outcome",
@@ -204,6 +223,7 @@ const queueCase103 = {
     reason: "This synthetic case is waiting for an operator.",
     assignedAt: "Not assigned",
   },
+  proposal: null,
   actions: [],
   messages: [],
   latestOutcome: {
@@ -223,6 +243,14 @@ const queueCase104 = {
   lastActivityAt: "24 Dec 2026 · 11:03 AM",
   shipment: { ...primaryConversation.shipment, maskedAwb: "•••• ••9156", paymentMode: "PREPAID" as const },
   owner: { ...primaryConversation.owner, reference: "OPS-••12", state: "ACTIVE" as const },
+  proposal: {
+    id: "demo-proposal-1044",
+    actionType: "REATTEMPT",
+    state: "PENDING_CONFIRMATION",
+    proposedDate: "26 Dec 2026",
+    proposedSlot: "afternoon",
+    summary: "Synthetic customer-confirmable reattempt request. No delivery action is sent from this view.",
+  },
   actions: [],
   messages: [],
   latestOutcome: {
@@ -247,6 +275,7 @@ const queueCase105 = {
     state: "RELEASED" as const,
     reason: "STOP is recorded in this local synthetic fixture.",
   },
+  proposal: null,
   actions: [],
   messages: [],
   latestOutcome: {
@@ -285,7 +314,11 @@ export function getQueueFixtures(filters: DemoQueueFilters = {}): DemoConversati
       item.ndr.reasonLabel,
       item.owner.reference,
     ].some((value) => value.toLowerCase().includes(query)))
-    .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
+    .sort((a, b) => {
+      const aTime = Date.parse(a.lastActivityAt.replace(" · ", " "));
+      const bTime = Date.parse(b.lastActivityAt.replace(" · ", " "));
+      return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+    })
     .map((item) => structuredClone(item));
 }
 

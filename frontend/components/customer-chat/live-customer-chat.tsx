@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
-import type { CustomerConversationResponse, CustomerMessage } from "@/lib/customer-chat/contracts";
+import type { CustomerConversationResponse } from "@/lib/customer-chat/contracts";
 import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-client";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
 import { CustomerMessageSubmissionCoordinator } from "@/lib/customer-chat/submission-coordinator";
@@ -18,7 +18,7 @@ import {
   getCustomerConversationPollDelayMs,
   hasPendingCustomerDisplay,
 } from "@/lib/customer-chat/polling";
-import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
+import { customerMessageStatusLabel } from "@/lib/customer-chat/message-status";
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -26,11 +26,7 @@ function formatTime(value: string): string {
   return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" }).format(date);
 }
 
-function messageStateLabel(message: CustomerMessage): string {
-  if (message.display_state === "DISPLAYED") return "Displayed in this chat";
-  if (message.display_state) return customerMessageDisplayStateLabel(message.display_state);
-  return message.direction === "OUTBOUND" ? "Display status not yet known" : "Received";
-}
+
 
 function isStopCommand(value: string): boolean {
   return /^STOP[.!]?$/i.test(value.trim());
@@ -63,13 +59,13 @@ export function LiveCustomerChatPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [pendingSubmission, setPendingSubmission] = useState(false);
+  const [acceptedMessageIds, setAcceptedMessageIds] = useState<Set<string>>(() => new Set());
   const [stopPending, setStopPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [pollTick, setPollTick] = useState(0);
   const idlePollAttempt = useRef(0);
-  const stopNoticeShown = useRef(false);
 
   const optedOut =
     data?.conversation.opted_out === true ||
@@ -208,10 +204,7 @@ export function LiveCustomerChatPage() {
   );
 
   useEffect(() => {
-    if (!optedOut || stopNoticeShown.current) return;
-    stopNoticeShown.current = true;
-    setStopPending(false);
-    setNotice("Your opt-out has been recorded. Automated messaging is now switched off.");
+    if (optedOut) setStopPending(false);
   }, [optedOut]);
 
   async function submitMessage(text: string) {
@@ -232,11 +225,16 @@ export function LiveCustomerChatPage() {
       });
       if (accepted.status !== "QUEUED") throw new Error("CUSTOMER_MESSAGE_ACCEPTANCE_RESPONSE_INVALID");
       setPendingSubmission(false);
+      setAcceptedMessageIds((current) => {
+        const next = new Set(current);
+        next.add(accepted.message_id);
+        return next;
+      });
       setDraft("");
       setNotice(
         isStop
-          ? "Opt-out request accepted. Waiting for the server to confirm suppression."
-          : "Your message request was queued. This does not mean a reply was displayed or a shipment action was accepted.",
+          ? null
+          : "Your message request was accepted. This does not mean a reply was displayed or a shipment action was accepted.",
       );
       try {
         await refreshConversation();
@@ -309,7 +307,7 @@ export function LiveCustomerChatPage() {
                     <p>{message.text ?? "Message content unavailable."}</p>
                     <div className="customer-chat-message__meta">
                       <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                      <span>{messageStateLabel(message)}</span>
+                      <span>{customerMessageStatusLabel(message, acceptedMessageIds)}</span>
                     </div>
                   </article>
                 </li>

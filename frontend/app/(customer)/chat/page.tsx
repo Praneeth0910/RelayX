@@ -28,7 +28,7 @@ function formatTime(value:string):string {
   return new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit"}).format(date);
 }
 function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
-  if (message.id === queuedMessageId) return "Accepted · local preview";
+  if (message.id === queuedMessageId) return "Sent · local preview";
   return message.display_state
     ? customerMessageDisplayStateLabel(message.display_state)
     : message.direction === "OUTBOUND"
