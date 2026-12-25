@@ -595,11 +595,11 @@ def test_customer_message_idempotency_replays_acceptance_and_rejects_changed_pay
             now=scenario.now,
         )
 
-    first = send("Please help me reschedule this delivery.", f"first-{uuid4()}")
+    first_request_id = f"first-{uuid4()}"
+    first = send("Please help me reschedule this delivery.", first_request_id)
     replay = send("Please help me reschedule this delivery.", f"replay-{uuid4()}")
-    assert first.replayed is False
-    assert replay.replayed is True
     assert replay.message_id == first.message_id
+    assert replay.request_id == first_request_id
 
     with pytest.raises(CustomerChatRequestError) as conflict:
         send("Change the original message payload.", f"conflict-{uuid4()}")
