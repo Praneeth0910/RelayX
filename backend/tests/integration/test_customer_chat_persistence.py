@@ -36,6 +36,7 @@ from app.services.customer_chat import CustomerChatRequestError, CustomerSession
 from app.workers.process_customer_turns import CustomerTurnWorker
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
@@ -732,3 +733,36 @@ def test_customer_message_idempotency_replays_after_hmac_key_rotation(
         ),
     )
     assert stored_version == 1
+
+
+def test_customer_action_insert_requires_matching_hmac_and_payload_key_versions(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    invalid_action = Action(
+        id=uuid4(),
+        tenant_id=scenario.tenant_id,
+        shipment_id=scenario.shipment_id,
+        conversation_id=scenario.conversation_id,
+        action_type="REATTEMPT",
+        idempotency_key=f"customer-proposal:v1:{uuid4().hex}",
+        idempotency_key_version=2,
+        payload_hash=b"h" * 64,
+        payload_ciphertext=b"test-only-ciphertext",
+        payload_key_ref="test-only:key-reference:v1",
+        payload_key_version=1,
+        authorization_evidence_redacted={"explicit_confirmation": True},
+        authorized_by="CUSTOMER_EXPLICIT_CONFIRMATION",
+        authorized_at=scenario.now,
+        policy_version="customer-chat-reattempt-v1",
+        status="PENDING",
+        confirmed_at=scenario.now,
+    )
+
+    with Session(postgres_engine) as db:
+        db.begin()
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(invalid_action)
+        with pytest.raises(IntegrityError):
+            db.flush()
+        db.rollback()
