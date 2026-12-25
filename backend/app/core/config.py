@@ -124,6 +124,15 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_eval_endpoint_environment(self) -> "Settings":
+        """Keep synthetic evaluation hooks disabled outside non-production environments."""
+        if self.enable_eval_endpoints and self.app_env not in {"local", "test", "staging"}:
+            raise ValueError(
+                "ENABLE_EVAL_ENDPOINTS is allowed only in local, test, or staging environments"
+            )
+        return self
+
+    @model_validator(mode="after")
     def validate_customer_chat_acceptance(self) -> "Settings":
         """Keep the persistent customer route explicitly opt-in and non-production."""
         if not self.customer_chat_acceptance_enabled:
