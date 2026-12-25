@@ -119,6 +119,23 @@ class CustomerPendingPrompt(BaseModel):
     allowed_values: list[Literal["morning", "afternoon", "evening"]]
 
 
+class CustomerPendingProposal(BaseModel):
+    """Opaque, session-scoped projection of one currently confirmable proposal."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    proposal_id: UUID
+    status: Literal["PENDING"]
+    expires_at: datetime
+
+    @field_validator("expires_at")
+    @classmethod
+    def require_aware_expiry(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("proposal expiry must be timezone-aware")
+        return value
+
+
 class CustomerConversationView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -130,6 +147,7 @@ class CustomerConversationView(BaseModel):
     last_message_at: datetime | None
     opted_out: bool
     pending_prompt: CustomerPendingPrompt | None
+    pending_proposal: CustomerPendingProposal | None = None
 
 
 class CustomerConversationResponse(BaseModel):
