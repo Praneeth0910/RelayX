@@ -1,10 +1,13 @@
-"""External response schemas for the foundation API."""
+"""External response schemas for the RelayX API."""
 
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.domain.enums import ConversationStatus
+from app.services.conversations.human_ownership import HumanReleaseReason, HumanTakeoverReason
 
 
 class HealthResponse(BaseModel):
@@ -48,58 +51,77 @@ class OperatorBrandResponse(BaseModel):
     brand: OperatorBrandRead
     request_id: str
 
+
 class OperatorHumanOwnerRef(BaseModel):
     """Opaque self-reference; never expose an identity-provider subject."""
+
+    model_config = ConfigDict(extra="forbid")
 
     operator_ref: str
 
 
 class OperatorOwnershipConversationRead(BaseModel):
+    """Safe conversation ownership state without an operator subject."""
+
+    model_config = ConfigDict(extra="forbid")
+
     id: UUID
-    status: str
+    status: ConversationStatus
     human_owner: OperatorHumanOwnerRef | None
 
 
 class OperatorOwnershipInterventionRead(BaseModel):
+    """Bounded details for the durable human intervention."""
+
+    model_config = ConfigDict(extra="forbid")
+
     id: UUID
-    status: str
-    reason_code: str
+    status: Literal["ACTIVE", "RELEASED"]
+    reason_code: HumanTakeoverReason | HumanReleaseReason
     released_at: datetime | None = None
 
 
 class OperatorConversationOwnershipResponse(BaseModel):
+    """Authoritative result of a takeover or explicit release."""
+
+    model_config = ConfigDict(extra="forbid")
+
     conversation: OperatorOwnershipConversationRead
     intervention: OperatorOwnershipInterventionRead
     request_id: str
 
 
 class OperatorOwnershipErrorDetail(BaseModel):
+    """Sanitized, stable error details for operator mutation endpoints."""
+
+    model_config = ConfigDict(extra="forbid")
+
     code: str
     message: str
-    retryable: bool
+    retryable: bool = False
     request_id: str
     field_errors: list[dict[str, str]] = Field(default_factory=list)
 
 
 class OperatorOwnershipErrorResponse(BaseModel):
+    """Common sanitized error envelope for operator mutation endpoints."""
+
+    model_config = ConfigDict(extra="forbid")
+
     error: OperatorOwnershipErrorDetail
 
 
 class OperatorTakeoverRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    """Strict takeover body with the domain's closed reason vocabulary."""
 
-    reason: Literal[
-        "CUSTOMER_REQUEST",
-        "NO_REPLY",
-        "LOW_CONFIDENCE",
-        "REPEATED_TMS_FAILURE",
-        "COMPLAINT_OR_ABUSE",
-        "COMPLEX_CASE",
-        "OTHER",
-    ]
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
+
+    reason: HumanTakeoverReason
 
 
 class OperatorReleaseRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    """Strict release body with the domain's closed reason vocabulary."""
 
-    reason: Literal["OPERATOR_RELEASED"]
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
+
+    reason: HumanReleaseReason
