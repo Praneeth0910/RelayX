@@ -48,6 +48,7 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
+
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
