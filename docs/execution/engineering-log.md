@@ -799,3 +799,8 @@ Current `main` already contains `frontend/package-lock.json` (lockfile v3), and 
 - Phase 4 remains partially accepted; Phase 5 is not started; Phase 6 is incomplete; Phases 7–8 remain incomplete.
 - No live TMS request/write, webhook registration, customer message, payment, polling activation, worker or scheduler was performed by this coordination update.
 - Owner acceptance/merge authority is unchanged. Agent acknowledgements, review findings, complaints/blockers and test results must be posted in the linked GitHub issues as they are actually observed.
+
+
+### Coordination routing correction — 2026-12-25
+
+The owner confirmed that the five additional roles were already provisioned with canonical assignments: IDENTITY #76, MESSAGING #77, RECEIPTS #78, INSIGHTS #79 and PHASE4-COORD #80. Since the four specialist contract PRs #72–#75 had already merged, #76–#79 are closed and follow-up review belongs in the corresponding merged PR discussions; PHASE4-COORD remains active on #80. Temporary duplicate issues #81–#85 created during this orchestration pass were closed with duplicate reason and are not authoritative. Canonical routing is PR #72–#75 and issue #80. No agent acknowledgement or new specialist review result is claimed until it appears in those canonical threads.
