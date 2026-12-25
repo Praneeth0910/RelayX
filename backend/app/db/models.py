@@ -734,9 +734,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
-        CheckConstraint(
-            "action_type = 'REATTEMPT'", name="action_type_reattempt"
-        ),
+        CheckConstraint("action_type = 'REATTEMPT'", name="action_type_reattempt"),
         CheckConstraint(
             "status IN ('PENDING','CONFIRMED','EXPIRED','CANCELLED','SUPERSEDED')",
             name="status_valid",
@@ -749,9 +747,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
             name="payload_allowlisted",
         ),
-        CheckConstraint(
-            "expires_at > created_at", name="expiry_after_creation"
-        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
         CheckConstraint(
             "(status = 'CONFIRMED' AND confirmed_by = 'CUSTOMER_EXPLICIT_CONFIRMATION' "
             "AND confirmation_source = 'CUSTOMER_WEB_CHAT_CONFIRM_BUTTON' "
