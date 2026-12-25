@@ -164,9 +164,7 @@ class CustomerTurnWorker:
             # Only the separate authenticated confirmation mutation may set it.
             explicit_confirmation_recorded=False,
             minimum_confidence=(
-                float(claim.minimum_confidence)
-                if claim.minimum_confidence is not None
-                else None
+                float(claim.minimum_confidence) if claim.minimum_confidence is not None else None
             ),
             allowed_actions=frozenset(allowed_actions),
             pincode_valid=claim.pincode_valid,
