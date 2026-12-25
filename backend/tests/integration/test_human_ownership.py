@@ -1201,7 +1201,7 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
         assert conversation is not None
         assert shipment is not None
         conversation.language = "ta"
-        conversation.script = "Tamil"
+        conversation.script = "TAMIL"
         conversation.last_message_at = occurred_at
         shipment.payment_mode = "COD"
         shipment.tms_status = "NDR"
@@ -1259,6 +1259,12 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
         )
         action.last_error_class = "PROVIDER_CORRELATION_UNAVAILABLE"
         action.confirmed_at = occurred_at
+        accepted_action = _add_action(
+            session,
+            scenario,
+            status=ActionStatus.ACCEPTED.value,
+        )
+        accepted_action.confirmed_at = occurred_at
 
     with TestClient(_operator_route_app(principal)) as client:
         response = client.get(
@@ -1271,7 +1277,7 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
     conversation = payload["conversation"]
     assert conversation["status"] == ConversationStatus.HUMAN_ACTIVE.value
     assert conversation["language"] == "ta"
-    assert conversation["script"] == "Tamil"
+    assert conversation["script"] == "TAMIL"
     assert conversation["human_owner"] == {"operator_ref": "current_operator"}
     assert conversation["intervention_status"] == "ACTIVE"
     assert "operator-detail-subject-secret" not in response.text
@@ -1302,12 +1308,17 @@ def test_operator_conversation_detail_returns_allowlisted_redacted_projection(
     assert outcome["confidence"] == 0.91
     assert outcome["fields"] == {"date": "2026-12-26", "slot": "afternoon"}
 
-    assert len(payload["actions"]) == 1
-    action_read = payload["actions"][0]
-    assert action_read["status"] == ActionStatus.UNKNOWN_OUTCOME.value
+    assert len(payload["actions"]) == 2
+    action_read = next(
+        item for item in payload["actions"] if item["status"] == ActionStatus.UNKNOWN_OUTCOME.value
+    )
     assert action_read["type"] == ActionType.REATTEMPT.value
     assert action_read["accepted_at"] is None
     assert action_read["reason_code"] == "PROVIDER_CORRELATION_UNAVAILABLE"
+    accepted_action_read = next(
+        item for item in payload["actions"] if item["status"] == ActionStatus.ACCEPTED.value
+    )
+    assert accepted_action_read["accepted_at"] == occurred_at.isoformat().replace("+00:00", "Z")
     assert payload["conversation"]["status"] != action_read["status"]
 
     for secret in (
