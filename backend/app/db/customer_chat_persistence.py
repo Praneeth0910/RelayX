@@ -114,6 +114,7 @@ def _validated_idempotency_key_candidates(
         or len(candidates) != len(set(version for version, _ in candidates))
         or any(
             isinstance(version, bool)
+            or not isinstance(version, int)
             or version < 1
             or not isinstance(digest, bytes)
             or len(digest) != 32
