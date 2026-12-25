@@ -1804,8 +1804,6 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
             )
             session.flush()
 
-
-
 @pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME"])
 def test_terminal_message_cannot_receive_first_available_at(
     postgres_engine: Engine,
@@ -2042,7 +2040,8 @@ def _customer_message_command(
         operation_namespace="customer-message",
         key_version=1,
         key_digest=key_digest,
-        request_hash=request_hash or hashlib.sha256(
+        request_hash=request_hash
+        or hashlib.sha256(
             (str(context.conversation_id) + "|" + text_value).encode("utf-8")
         ).digest(),
         request_id=request_id,
@@ -2212,11 +2211,14 @@ def test_customer_grant_exchange_single_use_csrf_stability_and_cas_rotation(
     assert new_csrf != old_csrf
     assert provider.validate_csrf_token(resolved, old_csrf) is False
     assert provider.validate_csrf_token(rotated, new_csrf) is True
-    assert provider.rotate_csrf_token(
-        resolved,
-        supplied_token=old_csrf,
-        now=now,
-    ) is None
+    assert (
+        provider.rotate_csrf_token(
+            resolved,
+            supplied_token=old_csrf,
+            now=now,
+        )
+        is None
+    )
 
     with Session(postgres_engine) as session:
         set_tenant_context(session, scenario.tenant_id)
@@ -2229,9 +2231,10 @@ def test_customer_grant_exchange_single_use_csrf_stability_and_cas_rotation(
         stored_session = session.get(CustomerSession, exchanged.context.session_id)
         assert grant is not None and stored_session is not None
         assert bytes(grant.token_digest) == hashlib.sha256(raw_grant.encode("utf-8")).digest()
-        assert bytes(stored_session.session_digest) == hashlib.sha256(
-            exchanged.cookie_value.encode("utf-8")
-        ).digest()
+        assert (
+            bytes(stored_session.session_digest)
+            == hashlib.sha256(exchanged.cookie_value.encode("utf-8")).digest()
+        )
         assert raw_grant.encode("utf-8") not in bytes(grant.token_digest)
         assert exchanged.cookie_value.encode("utf-8") not in bytes(stored_session.session_digest)
 
@@ -2349,8 +2352,7 @@ def test_customer_chat_acceptance_is_atomic_redacted_and_idempotent(
         idempotency = session.scalar(
             select(CustomerMessageIdempotency).where(
                 CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
-                CustomerMessageIdempotency.customer_reference_id
-                == scenario.customer_reference_id,
+                CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id,
                 CustomerMessageIdempotency.key_digest == command.key_digest,
             )
         )
@@ -2533,7 +2535,9 @@ def test_stop_02_same_key_replays_original_acceptance_without_duplicate_side_eff
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     command = _customer_message_command(
@@ -2548,19 +2552,29 @@ def test_stop_02_same_key_replays_original_acceptance_without_duplicate_side_eff
     assert second.request_id == "stop-02-original"
     with Session(postgres_engine) as session:
         set_tenant_context(session, scenario.tenant_id)
-        assert session.scalar(
-            select(func.count()).select_from(CustomerCommunicationSuppression).where(
-                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
-                CustomerCommunicationSuppression.customer_reference_id
-                == scenario.customer_reference_id,
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(CustomerCommunicationSuppression)
+                .where(
+                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == scenario.customer_reference_id,
+                )
             )
-        ) == 1
-        assert session.scalar(
-            select(func.count()).select_from(Action).where(
-                Action.tenant_id == scenario.tenant_id,
-                Action.action_type == ActionType.OPT_OUT.value,
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Action)
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.OPT_OUT.value,
+                )
             )
-        ) == 1
+            == 1
+        )
 
 
 def test_stop_03_same_idempotency_key_with_changed_request_hash_conflicts(
@@ -2852,5 +2866,13 @@ def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
             ).all()
         )
     assert timeline
-    assert all("STOP" not in str(event.detail_redacted).upper() or "CUSTOMER_STOP" in str(event.detail_redacted) for event in timeline)
-    assert all("customer" not in str(event.detail_redacted).lower() or "customer_stop" in str(event.detail_redacted).lower() for event in timeline)
+    assert all(
+        "STOP" not in str(event.detail_redacted).upper()
+        or "CUSTOMER_STOP" in str(event.detail_redacted)
+        for event in timeline
+    )
+    assert all(
+        "customer" not in str(event.detail_redacted).lower()
+        or "customer_stop" in str(event.detail_redacted).lower()
+        for event in timeline
+    )
