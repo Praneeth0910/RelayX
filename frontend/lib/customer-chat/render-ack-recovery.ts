@@ -67,7 +67,7 @@ export function createCustomerRenderAcknowledgementHandler(
 ): AcknowledgeRenderedMessage {
   return (conversationId, messageId, idempotencyKey) => {
     if (!conversationId || session.getConversationId() !== conversationId) {
-      throw new Error("CUSTOMER_CONVERSATION_MISMATCH");
+      return Promise.reject(new Error("CUSTOMER_CONVERSATION_MISMATCH"));
     }
     return acknowledgeCustomerMessageWithCsrfRecovery({
       client,
