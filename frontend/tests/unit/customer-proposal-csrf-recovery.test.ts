@@ -110,7 +110,7 @@ describe("proposal confirmation CSRF recovery", () => {
     expect(session.getCsrfToken()).toBeNull();
   });
 
-  it("does not retry ambiguous transport failures", async () =>
+  it("does not retry ambiguous transport failures", async () => {
     const client = {
       confirmProposal: vi.fn().mockRejectedValue(new TypeError("response lost")),
       getSession: vi.fn().mockResolvedValue(sessionResponse("csrf-new")),
