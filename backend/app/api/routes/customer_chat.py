@@ -28,6 +28,7 @@ class ExchangeLinkResponse(BaseModel):
     conversation_id: str
     expires_at: str
     request_id: str
+    mock_only: bool = True
 
 
 class SubmitCustomerMessageRequest(BaseModel):
@@ -69,6 +70,7 @@ class CustomerConversationResponse(BaseModel):
     conversation: CustomerConversationView
     messages: list[CustomerMessageView]
     request_id: str
+    mock_only: bool = True
 
 
 class SubmitCustomerMessageResult(BaseModel):
@@ -87,6 +89,7 @@ class SubmitCustomerMessageResponse(BaseModel):
     message: SubmitCustomerMessageResult
     conversation: SubmitCustomerConversationRef
     request_id: str
+    mock_only: bool = True
 
 
 class CustomerChatStore:
@@ -124,21 +127,13 @@ class CustomerChatStore:
                 "language": "en",
                 "script": "LATIN",
                 "started_at": ts,
-                "last_message_at": ts,
+                "last_message_at": None,
                 "opted_out": False,
                 "pending_prompt": CustomerPendingPrompt(
                     text="Please choose your preferred reattempt slot.",
                 ),
-                "messages": [
-                    CustomerMessageView(
-                        id=f"msg_{uuid4().hex[:12]}",
-                        direction="OUTBOUND",
-                        text="Hi! Your shipment delivery needs a quick reattempt slot. Reply with morning, afternoon, or evening.",
-                        language="en",
-                        created_at=ts,
-                        processing_state="PROVIDER_ACCEPTED",
-                    )
-                ],
+                # No synthetic outbound message is created or labelled as delivered.
+                "messages": [],
             }
         return self._conversations[conversation_id]
 
@@ -267,7 +262,7 @@ def exchange_customer_link(
         max_age=max(max_age, 1),
         httponly=True,
         samesite="lax",
-        secure=False,
+        secure=True,
         path="/",
     )
     return ExchangeLinkResponse(
