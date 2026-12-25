@@ -178,9 +178,17 @@ class EvaluationInterpreter(Protocol):
 class EvaluationActionDispatcher(Protocol):
     """Trusted adapter over the accepted durable Action/Outbox dispatcher.
 
-    Implementations must persist the Action and Outbox intent before the
-    worker's one-shot TMS write. This route never calls TmsWriteClient directly.
+    Implementations must persist proposal/confirmation state and the Action +
+    Outbox intent before the worker's one-shot TMS write. This route never
+    calls TmsWriteClient directly.
     """
+
+    def record_reattempt_proposal(
+        self,
+        *,
+        trusted_context: EvaluationTrustedContext,
+    ) -> None:
+        ...
 
     def dispatch_reattempt(
         self,
@@ -576,6 +584,16 @@ def evaluate_customer_message(
                     and turn.extraction.fields.reattempt_date is not None
                     and turn.extraction.fields.reattempt_slot is not None
                 ):
+                    dispatcher = _build_action_dispatcher(request)
+                    try:
+                        dispatcher.record_reattempt_proposal(
+                            trusted_context=saved.trusted_context,
+                        )
+                    except Exception:
+                        raise HTTPException(
+                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="The customer proposal could not be persisted safely.",
+                        ) from None
                     saved.pending_extraction = turn.extraction
                     saved.pending_reattempt = ReattemptWriteRequest(
                         date=turn.extraction.fields.reattempt_date,
