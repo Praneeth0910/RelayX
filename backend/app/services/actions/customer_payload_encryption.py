@@ -16,11 +16,7 @@ class EncryptedCustomerPayload:
     def __post_init__(self) -> None:
         if not isinstance(self.ciphertext, bytes) or not self.ciphertext:
             raise ValueError("encrypted customer payload ciphertext is invalid")
-        if (
-            not isinstance(self.key_ref, str)
-            or not self.key_ref.strip()
-            or len(self.key_ref) > 512
-        ):
+        if not isinstance(self.key_ref, str) or not self.key_ref.strip() or len(self.key_ref) > 512:
             raise ValueError("encrypted customer payload key reference is invalid")
         if isinstance(self.key_version, bool) or self.key_version < 1:
             raise ValueError("encrypted customer payload key version must be positive")
