@@ -1910,7 +1910,7 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 message.available_at = available_at + timedelta(seconds=1)
                 session.flush()
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(DBAPIError):
         with Session(postgres_engine, expire_on_commit=False) as session:
             with session.begin():
                 set_tenant_context(session, scenario.tenant_id)
@@ -1918,6 +1918,44 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 assert message is not None
                 message.displayed_at = displayed_at + timedelta(seconds=1)
                 session.flush()
+
+
+
+
+@pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME", "SUPPRESSED"])
+def test_available_at_cannot_be_first_assigned_after_terminal_state(
+    postgres_engine: Engine,
+    terminal_state: str,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    message_id = uuid4()
+    available_at = datetime.now(UTC)
+
+    with Session(postgres_engine, expire_on_commit=False) as session:
+        with session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            message = Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A redacted synthetic prompt.",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+            session.add(message)
+            session.flush()
+
+            # A terminal state may be assigned from QUEUED, but it may never
+            # acquire a first availability timestamp in a later UPDATE.
+            message.display_state = terminal_state
+            session.flush()
+            with pytest.raises(DBAPIError):
+                with session.begin_nested():
+                    message.available_at = available_at
+                    session.flush()
+            assert message.available_at is None
 
 
 def test_customer_token_bootstrap_lookup_works_without_tenant_guc(
