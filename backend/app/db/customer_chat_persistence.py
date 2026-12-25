@@ -1715,7 +1715,11 @@ class PostgresCustomerChatPersistence:
             or len(request_hash) != 32
         ):
             raise ValueError("customer proposal confirmation idempotency data is invalid")
-        if not request_id or len(request_id) > 160:
+        if (
+            not isinstance(request_id, str)
+            or not request_id.strip()
+            or len(request_id) > 160
+        ):
             raise ValueError("customer proposal confirmation request id is invalid")
         candidates = _validated_idempotency_key_candidates(
             key_version=key_version,
@@ -1874,7 +1878,7 @@ class PostgresCustomerChatPersistence:
                                 .order_by(OutboxEvent.created_at.desc())
                                 .limit(1)
                             )
-                        if action is None:
+                        if action is None or not proposal.confirmation_request_id:
                             raise CustomerChatPersistenceError()
                         replay_response = CustomerProposalConfirmation(
                             proposal_id=proposal.id,
@@ -1882,6 +1886,7 @@ class PostgresCustomerChatPersistence:
                             outbox_id=outbox_id,
                             status="CONFIRMED",
                             confirmed_at=proposal.confirmed_at,
+                            request_id=proposal.confirmation_request_id,
                             replayed=True,
                         )
                     else:
@@ -2005,6 +2010,7 @@ class PostgresCustomerChatPersistence:
                         proposal.confirmation_key_digest = key_digest
                         proposal.confirmation_request_hash = request_hash
                         proposal.confirmation_key_expires_at = now + timedelta(hours=24)
+                        proposal.confirmation_request_id = request_id
                         proposal.action_id = intent.action_id
                         try:
                             conversation.status = transition_conversation(
@@ -2041,6 +2047,7 @@ class PostgresCustomerChatPersistence:
                             outbox_id=intent.outbox_id,
                             status="CONFIRMED",
                             confirmed_at=now,
+                            request_id=proposal.confirmation_request_id or request_id,
                             replayed=False,
                         )
                         db.flush()
