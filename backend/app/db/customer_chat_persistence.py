@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -41,7 +39,6 @@ from app.schemas.customer_chat import (
     CustomerConversationView,
     CustomerMessageQueuedResponse,
     CustomerMessageView,
-    CustomerPendingPrompt,
     CustomerRenderAckResponse,
 )
 from app.services.actions.dispatcher import enqueue_action_intent
