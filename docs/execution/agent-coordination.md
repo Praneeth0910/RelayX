@@ -38,11 +38,11 @@ Each agent has exactly one primary workstream issue. Substantial cross-agent req
 - [PIXEL → SENTINEL — Authentication, session & runtime contract (#29)](https://github.com/Praneeth0910/RelayX/issues/29)
 - [SENTINEL — Database & Platform Engineering (#30)](https://github.com/Praneeth0910/RelayX/issues/30)
 - [Project control tower and decision index (#32)](https://github.com/Praneeth0910/RelayX/issues/32)
-- [IDENTITY contract review (#81)](https://github.com/Praneeth0910/RelayX/issues/81)
-- [MESSAGING contract cross-review (#82)](https://github.com/Praneeth0910/RelayX/issues/82)
-- [RECEIPTS evidence and fixture review (#83)](https://github.com/Praneeth0910/RelayX/issues/83)
-- [INSIGHTS source/metric review (#84)](https://github.com/Praneeth0910/RelayX/issues/84)
-- [PHASE4-COORD dependency map and decision register (#85)](https://github.com/Praneeth0910/RelayX/issues/85)
+- [IDENTITY — merged contract and follow-up review (PR #72)](https://github.com/Praneeth0910/RelayX/pull/72)
+- [MESSAGING — merged contract and follow-up review (PR #73)](https://github.com/Praneeth0910/RelayX/pull/73)
+- [RECEIPTS — merged contract and follow-up review (PR #74)](https://github.com/Praneeth0910/RelayX/pull/74)
+- [INSIGHTS — merged contract and follow-up review (PR #75)](https://github.com/Praneeth0910/RelayX/pull/75)
+- [PHASE4-COORD — cross-contract integration review (#80)](https://github.com/Praneeth0910/RelayX/issues/80)
 
 Do not create duplicate primary workstream issues. Link requests to the relevant issue and update it with decisions and evidence.
 
@@ -272,11 +272,11 @@ When blocked, write the exact question and the smallest required decision in the
 
 **Current accepted main:** `8893364e10cb489adfbc7ffc7b15ee052debe0e8`.
 
-- **FORGE:** PR #68 detail-read API increment is complete/accepted. Provide the requested read-only API/service review for IDENTITY #81, MESSAGING #82, RECEIPTS #83 and INSIGHTS #84. Do not begin further messaging, consent, provider, timeline or worker implementation until the relevant contracts and a bounded owner authorization exist.
+- **FORGE:** PR #68 detail-read API increment is complete/accepted. Provide the requested read-only API/service review in merged PR threads #72–#75. Do not begin further messaging, consent, provider, timeline or worker implementation until the relevant contracts and a bounded owner authorization exist.
 - **PIXEL:** M1 PR #53 is accepted. M2 operator conversation detail workspace remains owner-authorized and is the active implementation lane on `frontend/**`. The existing branch is stale (18 commits behind current main, zero ahead); merge current main normally and begin code. The lockfile is already present on main. Keep the workspace synthetic-only/disconnected with the persistent demo disclosure; no auth/API/live data/operational controls.
-- **SENTINEL:** PR #69 tenant-read-isolation increment and PR #40 platform verifier are accepted. Review schema/RLS/auth/secret-custody implications of #81–#84; no new migration, runtime or deployment task is inferred.
-- **IDENTITY:** PR #72 proposal is merged but remains PROPOSED; work on owner decision packet and security cross-review in #81 only.
-- **MESSAGING:** PR #73 proposal is merged but remains PROPOSED; work on idempotency/consent/outbox cross-review in #82 only.
-- **RECEIPTS:** PR #74 proposal and eight offline fixtures are merged but remain PROPOSED; validate evidence and fixture coverage in #83 only.
-- **INSIGHTS:** PR #75 proposal is merged but remains PROPOSED; validate source fields and metric definitions in #84 only.
-- **PHASE4-COORD:** coordinate review dependencies, collect blockers/complaints and maintain the Phase 4 decision map in #85; no production code, owner decisions or merge authority.
+- **SENTINEL:** PR #69 tenant-read-isolation increment and PR #40 platform verifier are accepted. Review schema/RLS/auth/secret-custody implications in merged PR threads #72–#75; no new migration, runtime or deployment task is inferred.
+- **IDENTITY:** PR #72 proposal is merged but remains PROPOSED; resolve routed security/API/browser review findings and prepare the owner decision packet in the PR #72 discussion.
+- **MESSAGING:** PR #73 proposal is merged but remains PROPOSED; resolve routed persistence/API/consent review findings and cross-align with PR #74 in the PR #73 discussion.
+- **RECEIPTS:** PR #74 proposal and eight offline fixtures are merged but remain PROPOSED; validate provider evidence and fixture coverage in the PR #74 discussion.
+- **INSIGHTS:** PR #75 proposal is merged but remains PROPOSED; validate source fields and metric definitions in the PR #75 discussion.
+- **PHASE4-COORD:** coordinate review dependencies, collect blockers/complaints and maintain the Phase 4 decision map in #80; no production code, owner decisions or merge authority.
