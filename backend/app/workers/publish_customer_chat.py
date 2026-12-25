@@ -72,8 +72,7 @@ def publish_customer_outbound_messages(
         .select_from(OutboxEvent)
         .join(
             Message,
-            (Message.tenant_id == OutboxEvent.tenant_id)
-            & (Message.id == OutboxEvent.message_id),
+            (Message.tenant_id == OutboxEvent.tenant_id) & (Message.id == OutboxEvent.message_id),
         )
         .join(
             Conversation,
