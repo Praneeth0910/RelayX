@@ -75,7 +75,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -3111,4 +3111,35 @@ def test_customer_message_cannot_be_inserted_as_available_or_displayed(
                         displayed_at=displayed_at,
                     )
                 )
+                session.flush()
+
+
+def test_customer_session_created_at_and_absolute_deadline_are_immutable(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    assert provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    ) is not None
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                row = session.get(CustomerSession, exchanged.context.session_id)
+                assert row is not None
+                row.absolute_expires_at += timedelta(minutes=1)
+                row.expires_at = min(row.idle_expires_at, row.absolute_expires_at)
+                session.flush()
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine, expire_on_commit=False) as session:
+            with session.begin():
+                set_tenant_context(session, scenario.tenant_id)
+                row = session.get(CustomerSession, exchanged.context.session_id)
+                assert row is not None
+                row.created_at += timedelta(seconds=1)
                 session.flush()
