@@ -896,6 +896,20 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
         )
         assert hidden_conversation.status_code == 404
 
+        # Non-ownership endpoints keep FastAPI's standard validation contract.
+        brand_reader = OperatorPrincipal(
+            tenant_id=principal.tenant_id,
+            subject=principal.subject,
+            permissions=frozenset({OperatorPermission.BRAND_READ}),
+            expires_at=principal.expires_at,
+            issuer=principal.issuer,
+        )
+        client.app.dependency_overrides[get_current_operator] = lambda: brand_reader
+        unrelated_validation = client.get("/api/v1/ops/brands/not-a-uuid")
+        assert unrelated_validation.status_code == 422
+        assert "detail" in unrelated_validation.json()
+        assert "error" not in unrelated_validation.json()
+
         openapi = client.get("/openapi.json").json()
         takeover_path = openapi["paths"]["/api/v1/ops/conversations/{conversation_id}/takeover"][
             "post"
