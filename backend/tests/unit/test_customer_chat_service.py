@@ -15,10 +15,79 @@ from app.schemas.customer_chat import (
 from app.services.customer_chat import (
     CustomerChatRequestError,
     CustomerChatService,
+    CustomerHmacKeyMaterial,
     CustomerIdempotencyKey,
     CustomerMessageCommand,
     CustomerSessionContext,
+    VersionedCustomerMessageKeyDigester,
 )
+
+
+class StaticCustomerKeyResolver:
+    def __init__(self, material: CustomerHmacKeyMaterial) -> None:
+        self.material = material
+
+    def current_key(self) -> CustomerHmacKeyMaterial:
+        return self.material
+
+
+def test_versioned_customer_hmac_digest_is_stable_and_scoped_without_session_id():
+    secret = b"customer-message-hmac-key-for-tests-only-32"
+    resolver = StaticCustomerKeyResolver(CustomerHmacKeyMaterial(3, secret))
+    digester = VersionedCustomerMessageKeyDigester(resolver)
+    tenant_id = uuid4()
+    customer_id = uuid4()
+    kwargs = {
+        "tenant_id": tenant_id,
+        "customer_reference_id": customer_id,
+        "operation_namespace": "customer-message",
+        "raw_key": "logical-submit-key-000000000000000000",
+    }
+
+    first = digester.digest(**kwargs)
+    replay = digester.digest(**kwargs)
+
+    assert first == replay
+    assert first.key_version == 3
+    assert len(first.key_digest) == 32
+
+
+def test_versioned_customer_hmac_digest_separates_tenant_customer_and_operation():
+    digester = VersionedCustomerMessageKeyDigester(
+        StaticCustomerKeyResolver(
+            CustomerHmacKeyMaterial(3, b"customer-message-hmac-key-for-tests-only-32")
+        )
+    )
+    tenant_id = uuid4()
+    customer_id = uuid4()
+    base = {
+        "tenant_id": tenant_id,
+        "customer_reference_id": customer_id,
+        "operation_namespace": "customer-message",
+        "raw_key": "logical-submit-key-000000000000000000",
+    }
+    baseline = digester.digest(**base)
+    variants = [
+        {**base, "tenant_id": uuid4()},
+        {**base, "customer_reference_id": uuid4()},
+        {**base, "operation_namespace": "customer-render-ack"},
+        {**base, "raw_key": "different-logical-submit-key-000000000000"},
+    ]
+
+    assert all(digester.digest(**variant).key_digest != baseline.key_digest for variant in variants)
+
+
+def test_hmac_key_secret_is_hidden_and_requires_256_bit_material():
+    material = CustomerHmacKeyMaterial(
+        1,
+        b"customer-message-hmac-key-for-tests-only-32",
+    )
+
+    assert "customer-message-hmac-key" not in repr(material)
+    with pytest.raises(ValueError):
+        CustomerHmacKeyMaterial(1, b"too-short")
+    with pytest.raises(ValueError):
+        CustomerHmacKeyMaterial(0, b"x" * 32)
 
 
 class FakeKeyDigester:

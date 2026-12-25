@@ -9,6 +9,7 @@ persists or logs the raw Idempotency-Key and never invokes an LLM/interpreter.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -65,6 +66,83 @@ class CustomerSessionContext:
 class CustomerIdempotencyKey:
     key_version: int
     key_digest: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerHmacKeyMaterial:
+    """Dedicated idempotency HMAC secret and positive key version.
+
+    The secret is never rendered in repr/logs. It must come from a dedicated
+    secret-manager/configuration adapter, not the JWT or TMS credential.
+    """
+
+    key_version: int
+    secret: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if self.key_version < 1:
+            raise ValueError("customer idempotency key version must be positive")
+        if not isinstance(self.secret, bytes) or len(self.secret) < 32:
+            raise ValueError("customer idempotency HMAC secret must contain at least 32 bytes")
+
+
+class CustomerMessageHmacKeyResolver(Protocol):
+    """Resolve the active dedicated key; never return credentials from a browser."""
+
+    def current_key(self) -> CustomerHmacKeyMaterial:
+        ...
+
+
+class VersionedCustomerMessageKeyDigester:
+    """Domain-separated HMAC-SHA256 digester for customer-message request keys.
+
+    Scope intentionally excludes session_id so a retry after session refresh or
+    re-exchange keeps the same digest. The selected key version must remain
+    stable for the complete 24-hour idempotency retention window; rotate only
+    after that window has elapsed unless the persistence adapter is extended
+    to search retained historical key versions.
+    """
+
+    _DOMAIN = "relayx.customer-message-idempotency.v1"
+
+    def __init__(self, resolver: CustomerMessageHmacKeyResolver) -> None:
+        self._resolver = resolver
+
+    def digest(
+        self,
+        *,
+        tenant_id: UUID,
+        customer_reference_id: UUID,
+        operation_namespace: str,
+        raw_key: str,
+    ) -> CustomerIdempotencyKey:
+        if not operation_namespace or len(operation_namespace) > 80:
+            raise ValueError("customer idempotency namespace is invalid")
+        if not isinstance(raw_key, str) or not raw_key:
+            raise ValueError("customer idempotency key is required")
+        material = self._resolver.current_key()
+        if not isinstance(material, CustomerHmacKeyMaterial):
+            raise ValueError("customer idempotency key material is invalid")
+        if material.key_version < 1 or not isinstance(material.secret, bytes) or len(material.secret) < 32:
+            raise ValueError("customer idempotency key material is invalid")
+        canonical_scope = json.dumps(
+            {
+                "domain": self._DOMAIN,
+                "tenant_id": str(tenant_id),
+                "customer_reference_id": str(customer_reference_id),
+                "operation_namespace": operation_namespace,
+                "raw_key": raw_key,
+                "key_version": material.key_version,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        digest = hmac.new(material.secret, canonical_scope, hashlib.sha256).digest()
+        return CustomerIdempotencyKey(
+            key_version=material.key_version,
+            key_digest=digest,
+        )
 
 
 class CustomerMessageKeyDigester(Protocol):
