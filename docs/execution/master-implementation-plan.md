@@ -1,14 +1,18 @@
 # RelayX — Master Implementation Plan
 
 **Document ID:** RELAYX-MIP-001
+
 **Version:** 1.0
+
 **Status:** Draft for owner review; becomes the active planning authority when accepted and merged
+
 **Prepared:** 2026-12-25
-**Project owner:** Praneeth Gupta
-**Technical coordinator:** ORCHER
-**Repository:** https://github.com/Praneeth0910/RelayX
-**Planning baseline:** main at merge commit ea758c316df56672850789fd9c98054be3205982 (PR #105; includes Phase 5 PR #106)
-**Target outcome:** a reproducible, secure, end-to-end RelayX build that is ready for controlled sandbox benchmarking, independent testing and a later owner-approved pilot.
+
+- **Project owner:** Praneeth Gupta
+- **Technical coordinator:** ORCHER
+- **Repository:** https://github.com/Praneeth0910/RelayX
+- **Planning baseline:** main at merge commit ea758c316df56672850789fd9c98054be3205982 (PR #105; includes Phase 5 PR #106)
+- **Target outcome:** a reproducible, secure, end-to-end RelayX build that is ready for controlled sandbox benchmarking, independent testing and a later owner-approved pilot.
 
 ---
 
@@ -126,17 +130,17 @@ The first goal is one complete, observable and repeatable reattempt flow. Do not
 
 Target logical flow:
 
-NDR evaluation/start
-→ customer web-chat session exchange
-→ inbound customer message
-→ intent extraction and deterministic policy
-→ one pending REATTEMPT proposal
-→ customer explicitly confirms
-→ durable Action and Outbox creation
-→ accepted Phase 3B dispatcher
-→ controlled TMS reattempt write
-→ authoritative shipment GET/reconciliation
-→ append-only timeline and accurate customer/operator status.
+1. NDR evaluation/start
+2. customer web-chat session exchange
+3. inbound customer message
+4. intent extraction and deterministic policy
+5. one pending REATTEMPT proposal
+6. customer explicitly confirms
+7. durable Action and Outbox creation
+8. accepted Phase 3B dispatcher
+9. controlled TMS reattempt write
+10. authoritative shipment GET/reconciliation
+11. append-only timeline and accurate customer/operator status.
 
 Use reattempt as the first action. Extend to address update, prepaid conversion, RTO or other action types only after the reattempt slice is accepted and separately scoped. No competing dispatcher or direct TMS write path is allowed.
 
@@ -295,9 +299,9 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 ## M0 — Reconcile source of truth, governance and release baseline
 
-**Lead:** ORCHER
-**Owner involvement:** Required
-**Purpose:** Make the merged repository and its planning system internally consistent before feature work resumes.
+- **Lead:** ORCHER
+- **Owner involvement:** Required
+- **Purpose:** Make the merged repository and its planning system internally consistent before feature work resumes.
 
 ### Steps
 
@@ -333,10 +337,10 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 ## M1 — Security, secrets, identity and runtime composition
 
-**Lead:** SENTINEL
-**Application counterpart:** FORGE
-**Review:** PRIVACY-REVIEW and owner
-**Purpose:** Make non-production customer/operator runtime composition safe and repeatable before enabling real API journeys.
+- **Lead:** SENTINEL
+- **Application counterpart:** FORGE
+- **Review:** PRIVACY-REVIEW and owner
+- **Purpose:** Make non-production customer/operator runtime composition safe and repeatable before enabling real API journeys.
 
 ### Owner decisions required before implementation
 
@@ -398,10 +402,10 @@ SENTINEL publishes stable import paths/signatures and an accepted runtime config
 
 ## M2 — Bounded workers, scheduler and operational runtime
 
-**Lead:** SENTINEL
-**Application worker functions:** FORGE
-**Review:** SRE-REVIEW
-**Purpose:** Turn one-shot worker functions into bounded, deployable and observable runtime processes without broad credentials or implicit side effects.
+- **Lead:** SENTINEL
+- **Application worker functions:** FORGE
+- **Review:** SRE-REVIEW
+- **Purpose:** Turn one-shot worker functions into bounded, deployable and observable runtime processes without broad credentials or implicit side effects.
 
 ### Target execution lanes
 
@@ -455,10 +459,10 @@ Every required worker runs as a separately controlled process or scheduled task 
 
 ## M3 — Deterministic backend reattempt vertical slice
 
-**Lead:** FORGE
-**DB/persistence counterpart:** SENTINEL
-**Review:** QA-REDTEAM
-**Purpose:** Prove the full backend path with PostgreSQL and a fake TMS executor before using sandbox writes or an external LLM.
+- **Lead:** FORGE
+- **DB/persistence counterpart:** SENTINEL
+- **Review:** QA-REDTEAM
+- **Purpose:** Prove the full backend path with PostgreSQL and a fake TMS executor before using sandbox writes or an external LLM.
 
 ### Steps
 
@@ -523,11 +527,11 @@ The fake-executor end-to-end journey passes on PostgreSQL 16, all STOP cases pas
 
 ## M4 — Controlled TMS sandbox Experiment A
 
-**Lead:** FORGE
-**Platform and DB support:** SENTINEL
-**Coordinator:** ORCHER
-**Review:** QA-REDTEAM and owner
-**Purpose:** Validate the provider-specific deduplication and lost-response rule using the exact narrow owner authorization already recorded in issue #96.
+- **Lead:** FORGE
+- **Platform and DB support:** SENTINEL
+- **Coordinator:** ORCHER
+- **Review:** QA-REDTEAM and owner
+- **Purpose:** Validate the provider-specific deduplication and lost-response rule using the exact narrow owner authorization already recorded in issue #96.
 
 ### Authorization boundary
 
@@ -579,11 +583,11 @@ Use one fresh synthetic NDR/shipment. No real AWBs, production endpoints, produc
 
 ## M5 — Privacy-approved LLM provider and 300-case benchmark
 
-**Application lead:** FORGE
-**Evaluation infrastructure:** SENTINEL
-**Independent evaluation:** ML-EVAL
-**Privacy signoff:** PRIVACY-REVIEW and owner
-**Purpose:** Select a model/provider from evidence, not preference or one impressive demo.
+- **Application lead:** FORGE
+- **Evaluation infrastructure:** SENTINEL
+- **Independent evaluation:** ML-EVAL
+- **Privacy signoff:** PRIVACY-REVIEW and owner
+- **Purpose:** Select a model/provider from evidence, not preference or one impressive demo.
 
 ### Dataset handling and benchmark integrity
 
@@ -659,11 +663,11 @@ The benchmark is independently reproducible from a frozen dataset/prompt/model m
 
 ## M6 — Live frontend/backend integration
 
-**Lead:** PIXEL
-**Backend counterpart:** FORGE
-**Session/security counterpart:** SENTINEL
-**Review:** QA-REDTEAM
-**Purpose:** Replace mock-only operational flows with verified APIs without losing lifecycle truth or creating false success states.
+- **Lead:** PIXEL
+- **Backend counterpart:** FORGE
+- **Session/security counterpart:** SENTINEL
+- **Review:** QA-REDTEAM
+- **Purpose:** Replace mock-only operational flows with verified APIs without losing lifecycle truth or creating false success states.
 
 ### Steps
 
@@ -693,10 +697,10 @@ No operational screen relies on bundled case fixtures in live mode. A network/ba
 
 ## M7 — Security, safety, reliability and performance validation
 
-**Independent lead:** QA-REDTEAM
-**Implementation owners:** FORGE, SENTINEL and PIXEL
-**Review:** PRIVACY-REVIEW and SRE-REVIEW
-**Purpose:** Challenge the integrated system beyond happy-path unit tests.
+- **Independent lead:** QA-REDTEAM
+- **Implementation owners:** FORGE, SENTINEL and PIXEL
+- **Review:** PRIVACY-REVIEW and SRE-REVIEW
+- **Purpose:** Challenge the integrated system beyond happy-path unit tests.
 
 ### Security and authorization tests
 
@@ -763,11 +767,11 @@ Zero critical/high unresolved vulnerabilities; all hard safety assertions pass; 
 
 ## M8 — Staging deployment and operational readiness
 
-**Lead:** SENTINEL
-**Application support:** FORGE
-**Frontend support:** PIXEL
-**Independent review:** SRE-REVIEW
-**Purpose:** Demonstrate a clean deployment and safe operation in an isolated staging environment.
+- **Lead:** SENTINEL
+- **Application support:** FORGE
+- **Frontend support:** PIXEL
+- **Independent review:** SRE-REVIEW
+- **Purpose:** Demonstrate a clean deployment and safe operation in an isolated staging environment.
 
 ### Steps
 
@@ -805,9 +809,9 @@ A new environment can be deployed from documented automation with no manual secr
 
 ## M9 — Benchmark-ready release candidate and signoff
 
-**Lead:** ORCHER
-**Contributors:** all agents and independent reviewers
-**Owner:** final acceptance authority
+- **Lead:** ORCHER
+- **Contributors:** all agents and independent reviewers
+- **Owner:** final acceptance authority
 
 ### Steps
 
