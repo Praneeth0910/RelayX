@@ -3,6 +3,7 @@ import {
   type CustomerApiClient,
 } from "@/lib/customer-chat/api-client";
 import type { AcknowledgeRenderedCustomerMessageResponse } from "@/lib/customer-chat/contracts";
+import type { AcknowledgeRenderedMessage } from "@/lib/customer-chat/render-ack";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
 
 export interface AcknowledgeCustomerMessageWithRecoveryOptions {
@@ -53,4 +54,26 @@ export async function acknowledgeCustomerMessageWithCsrfRecovery({
       throw retryError;
     }
   }
+}
+
+/**
+ * Adapter for the post-commit render hook. It compares the hook's conversation
+ * with the cookie-backed session projection; the ID is never sent as an API
+ * selector because the server binds the operation from the HttpOnly cookie.
+ */
+export function createCustomerRenderAcknowledgementHandler(
+  client: Pick<CustomerApiClient, "acknowledgeRenderedMessage" | "getSession">,
+  session: CustomerSessionMemory,
+): AcknowledgeRenderedMessage {
+  return (conversationId, messageId, idempotencyKey) => {
+    if (!conversationId || session.getConversationId() !== conversationId) {
+      throw new Error("CUSTOMER_CONVERSATION_MISMATCH");
+    }
+    return acknowledgeCustomerMessageWithCsrfRecovery({
+      client,
+      session,
+      messageId,
+      idempotencyKey,
+    });
+  };
 }

@@ -12,6 +12,7 @@ import {
  * invalidated or when the server reports a CSRF/session error.
  */
 export class CustomerSessionMemory {
+  private conversationId: string | null = null;
   private csrfToken: string | null = null;
   private expiresAt: string | null = null;
   private idleExpiresAt: string | null = null;
@@ -23,6 +24,7 @@ export class CustomerSessionMemory {
     if (!token) {
       throw new Error("The customer session response did not contain a CSRF token.");
     }
+    this.conversationId = session.conversation_id;
     this.csrfToken = token;
     this.expiresAt = session.expires_at;
     this.idleExpiresAt = session.idle_expires_at;
@@ -41,6 +43,10 @@ export class CustomerSessionMemory {
       this.clearForAuthorizationFailure(error);
       throw error;
     }
+  }
+
+  getConversationId(): string | null {
+    return this.conversationId;
   }
 
   getCsrfToken(): string | null {
@@ -93,6 +99,7 @@ export class CustomerSessionMemory {
   }
 
   clear(): void {
+    this.conversationId = null;
     this.csrfToken = null;
     this.expiresAt = null;
     this.idleExpiresAt = null;

@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { CustomerApiClient } from "@/lib/customer-chat/api-client";
 import type { AcknowledgeRenderedCustomerMessageResponse } from "@/lib/customer-chat/contracts";
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
-import { acknowledgeCustomerMessageWithCsrfRecovery } from "@/lib/customer-chat/render-ack-recovery";
+import {
+  acknowledgeCustomerMessageWithCsrfRecovery,
+  createCustomerRenderAcknowledgementHandler,
+} from "@/lib/customer-chat/render-ack-recovery";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -184,4 +187,39 @@ describe("acknowledgeCustomerMessageWithCsrfRecovery", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(session.getCsrfToken()).toBeNull();
   });
+  it("binds the ACK handler to the conversation returned by the cookie-backed session", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(displayed("outbound-bound")));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+    const session = new CustomerSessionMemory();
+    session.setFromSessionResponse(initialSession);
+    expect(session.getConversationId()).toBe("conversation-render-ack");
+
+    const acknowledge = createCustomerRenderAcknowledgementHandler(client, session);
+    await expect(
+      acknowledge("conversation-render-ack", "outbound-bound", "bound-ack-key"),
+    ).resolves.toEqual(displayed("outbound-bound"));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/v1/customer/conversation/messages/outbound-bound/render-ack",
+    );
+  });
+
+  it("rejects a stale or mismatched conversation before making a render ACK request", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+    const session = new CustomerSessionMemory();
+    session.setFromSessionResponse(initialSession);
+    const acknowledge = createCustomerRenderAcknowledgementHandler(client, session);
+
+    await expect(
+      acknowledge("different-conversation", "outbound-stale", "stale-ack-key"),
+    ).rejects.toThrow("CUSTOMER_CONVERSATION_MISMATCH");
+    await expect(
+      acknowledge("", "outbound-stale", "stale-ack-key"),
+    ).rejects.toThrow("CUSTOMER_CONVERSATION_MISMATCH");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
 });
