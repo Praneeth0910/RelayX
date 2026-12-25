@@ -60,7 +60,7 @@ export function LiveCustomerChatPage() {
   const [sending, setSending] = useState(false);
   const [pendingSubmission, setPendingSubmission] = useState(false);
   const [acceptedMessageIds, setAcceptedMessageIds] = useState<Set<string>>(() => new Set());
-  const [stopPending, setStopPending] = useState(false);
+  const [stopSubmitted, setStopSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
@@ -142,7 +142,7 @@ export function LiveCustomerChatPage() {
   useEffect(() => {
     if (!sessionReady || needsNewLink || !data || optedOut) return;
     let active = true;
-    const fastPoll = pendingDisplay || stopPending;
+    const fastPoll = pendingDisplay || stopSubmitted;
     const delay = getCustomerConversationPollDelayMs(fastPoll, idlePollAttempt.current);
     const timer = window.setTimeout(async () => {
       try {
@@ -150,7 +150,7 @@ export function LiveCustomerChatPage() {
         if (!active) return;
         setData(next);
         setPollError(null);
-        idlePollAttempt.current = hasPendingCustomerDisplay(next.messages) || stopPending
+        idlePollAttempt.current = hasPendingCustomerDisplay(next.messages) || stopSubmitted
           ? 0
           : idlePollAttempt.current + 1;
       } catch (cause) {
@@ -183,7 +183,7 @@ export function LiveCustomerChatPage() {
     pollTick,
     requireNewLink,
     sessionReady,
-    stopPending,
+    stopSubmitted,
   ]);
 
   useOutboundMessageRenderAcknowledgements(
@@ -203,18 +203,14 @@ export function LiveCustomerChatPage() {
     },
   );
 
-  useEffect(() => {
-    if (optedOut) setStopPending(false);
-  }, [optedOut]);
-
   async function submitMessage(text: string) {
-    if (!text.trim() || !sessionReady || sending || optedOut || (stopPending && !pendingSubmission)) return;
+    if (!text.trim() || !sessionReady || sending || optedOut || (stopSubmitted && !pendingSubmission)) return;
     const payload = { text: text.trim() };
     const isStop = isStopCommand(payload.text);
     setSending(true);
     setError(null);
     setNotice(null);
-    if (isStop) setStopPending(true);
+    if (isStop) setStopSubmitted(true);
 
     try {
       const accepted = await submitCustomerMessageWithCsrfRecovery({
@@ -247,7 +243,7 @@ export function LiveCustomerChatPage() {
       if (submission.pendingIdempotencyKey) setPendingSubmission(true);
       if (isSessionFailure(cause)) requireNewLink(cause);
       setError(cause instanceof Error ? cause.message : "The message could not be submitted. Keep the same text and retry.");
-      if (isStop && !submission.pendingIdempotencyKey) setStopPending(false);
+      if (isStop && !submission.pendingIdempotencyKey) setStopSubmitted(false);
     } finally {
       setSending(false);
     }
@@ -258,7 +254,7 @@ export function LiveCustomerChatPage() {
     void submitMessage(draft);
   }
 
-  const composerDisabled = sending || !sessionReady || optedOut || stopPending || pendingSubmission;
+  const composerDisabled = sending || !sessionReady || optedOut || stopSubmitted || pendingSubmission;
 
   return (
     <main className="customer-page customer-chat-page" id="customer-main" tabIndex={-1}>
