@@ -17,7 +17,7 @@ const STATUS_OPTIONS: Array<{ value: ConversationStatus | "ALL"; label: string }
   { value: "OPTED_OUT", label: "Opted out" },
 ];
 
-function statusLabel(status: ConversationStatus): string {
+function statusLabel(status: string): string {
   return status.toLowerCase().split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
 }
 

@@ -129,7 +129,7 @@ export interface CurrentOperatorTimelineResponse {
   progress_label: "Contacted" | "Recovery secured" | "Resolved" | "Rescued" | "Not yet known";
   items: Array<{
     id: string;
-    source: "TMS" | "RELAYX" | "AUDIT";
+    source: "TMS" | "CUSTOMER_COMMUNICATION" | "ACTION" | "HUMAN_INTERVENTION" | "RELAYX_AUDIT";
     event_type: string;
     title: string;
     action_id: string | null;
