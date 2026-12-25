@@ -73,7 +73,7 @@ def upgrade() -> None:
                OR NEW.idempotency_key LIKE 'customer-opt-out' || chr(58) || 'v%' THEN
                 version_match := regexp_match(
                     NEW.idempotency_key,
-                    '^customer-(proposal|opt-out):v([1-9][0-9]*):'
+                    '^customer-(proposal|opt-out)' || chr(58) || 'v([1-9][0-9]*):'
                 );
                 IF version_match IS NULL THEN
                     RAISE EXCEPTION 'customer Action idempotency key version is invalid'
