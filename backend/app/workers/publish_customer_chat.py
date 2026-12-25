@@ -89,6 +89,7 @@ def publish_customer_outbound_messages(
             OutboxEvent.tenant_id == tenant_id,
             OutboxEvent.event_type == _OUTBOUND_READY,
             OutboxEvent.status == "PENDING",
+            OutboxEvent.available_at <= current_time,
             OutboxEvent.message_id.is_not(None),
             Message.direction == "OUTBOUND",
             Message.display_state == "QUEUED",
