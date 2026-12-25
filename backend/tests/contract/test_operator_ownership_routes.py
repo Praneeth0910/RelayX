@@ -460,8 +460,8 @@ def test_operator_ownership_routes_have_strict_openapi_request_contract(
     ) as client:
         schema = client.get("/openapi.json").json()
     paths = schema["paths"]
-    takeover = paths[f"/api/v1/ops/conversations/{{conversation_id}}/takeover"]["post"]
-    release = paths[f"/api/v1/ops/conversations/{{conversation_id}}/release"]["post"]
+    takeover = paths["/api/v1/ops/conversations/{conversation_id}/takeover"]["post"]
+    release = paths["/api/v1/ops/conversations/{conversation_id}/release"]["post"]
     for operation in (takeover, release):
         parameters = {item["name"]: item for item in operation["parameters"]}
         assert parameters["Idempotency-Key"]["required"] is True
