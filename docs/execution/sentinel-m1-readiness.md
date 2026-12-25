@@ -9,7 +9,7 @@
 | Review base | 59cf57eafb018c927830ff512c0397dbd7536717 |
 | Review branch | agent/sentinel-m1-readiness |
 | Review PR | [#121](https://github.com/Praneeth0910/RelayX/pull/121) |
-| Document status | **PR #121 merged; exact-head CI green; formal M1.1 milestone disposition remains with ORCHER** |
+| Document status | **PR #121 merged; M1.1 acceptance BLOCKED pending canonical AES environment-alias remediation** |
 | Prepared | 2026-12-25 |
 
 ---
@@ -28,7 +28,7 @@ The design follows owner decisions OD-01..OD-05:
 - OD-04: use the existing provider-neutral OIDC/JWKS verifier; do not add an OIDC/BFF implementation for this slice.
 - OD-05: use HttpOnly, SameSite=Lax cookies (Secure on HTTPS), in-memory CSRF state, and an explicit development Origin allow-list.
 
-**Review sequencing and disposition:** ORCHER's M1.1 handoff required this design artifact to be published and reviewed before implementation. The runtime/Compose code and tests were staged before this document was published; that sequencing deviation is disclosed here and in [issue #30 comment 8071491748](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071491748). The owner subsequently merged [PR #121](https://github.com/Praneeth0910/RelayX/pull/121) at `a98c952b76993340a4717ebfb87d02b54be2b25d`, from tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`; its exact-head checks passed. The code is integrated for the bounded local/dev scope. PR merge and green CI do not substitute for ORCHER's formal design sign-off or M1.1 milestone disposition. This merge does not authorize customer/provider traffic, worker schedules, TMS writes, or deployment.
+**Review sequencing and disposition:** ORCHER's M1.1 handoff required this design artifact to be published and reviewed before implementation. The runtime/Compose code and tests were staged before this document was published; that sequencing deviation is disclosed here and in [issue #30 comment 8071491748](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071491748). The owner subsequently merged [PR #121](https://github.com/Praneeth0910/RelayX/pull/121) at `a98c952b76993340a4717ebfb87d02b54be2b25d`, from tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`; its exact-head checks passed. The code is integrated for the bounded local/dev scope. A post-merge audit then found that the same canonical 43-character AES environment string could be reused as HMAC/CSRF material without detection; ORCHER issued the bounded corrective task in [issue #30 comment 8072100527](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072100527), independently confirmed by FORGE in [comment 8072125941](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8072125941). M1.1 remains unaccepted until that correction passes its exact-head gate and ORCHER records the formal milestone disposition. This merge does not authorize customer/provider traffic, worker schedules, TMS writes, or deployment.
 
 ## 2. Runtime interface map
 
@@ -72,7 +72,7 @@ The current environment adapter is deliberately **version 1 only**:
 
 - Each HMAC/CSRF resolver exposes one retained key at version 1.
 - The two AES-GCM payload encryptors expose key reference/version metadata at version 1.
-- Every purpose's material must be distinct from every other purpose's material; the aggregate validator also checks retained HMAC/CSRF versions against each other and against local AES-GCM material.
+- Every purpose's material must be distinct from every other purpose's material. Validation compares each AES key's decoded 32-byte material and its canonical unpadded Base64url environment representation against HMAC/CSRF materials and other AES purposes; this prevents the same 43-character environment token from being reused as raw HMAC input.
 - HMAC/CSRF environment values are raw UTF-8 strings of at least 32 bytes.
 - AES-GCM values are canonical, **unpadded**, URL-safe Base64 for exactly 32 decoded bytes (43 URL-safe characters). Padded input is rejected.
 - Each AES-GCM encryption uses a fresh 12-byte nonce. Its authenticated associated data binds the logical key reference, version, and tenant UUID: {key_ref}:v{key_version}:{tenant_id}.
@@ -163,7 +163,8 @@ The tenant UUID must come from a trusted scheduler/control-plane binding, never 
 
 The required tests are:
 
-- **Key graph:** each of the six keys missing, too short, malformed or duplicated fails closed; duplicate cases include HMAC/CSRF cross-purpose and AES-to-AES material; representations and startup errors never disclose secret bytes.
+- **Key graph:** each of the six keys missing, too short, malformed or duplicated fails closed; duplicate cases include HMAC/CSRF cross-purpose, AES-to-AES material and canonical encoded AES environment values reused as HMAC/CSRF input; representations and startup errors never disclose secret bytes.
+- **Canonical alias regression:** AES→HMAC and HMAC→AES reuse of the same 43-character unpadded base64url value fail closed; the lower-level provider-graph validator rejects the same alias independently.
 - **Encoding/crypto:** unpadded 43-character AES-256 key accepted; padded, invalid alphabet, invalid Base64 and non-32-byte decoded key rejected; AES-GCM uses a fresh nonce and decrypts only with matching tenant-bound AAD.
 - **Resolver semantics:** current version is exactly 1 in the environment profile; no false rotation claim or unknown-version fallback.
 - **Lifespan:** acceptance default-off; explicit valid non-production setup composes runtime; invalid or partial config fails startup without publishing partial app state or revealing secrets; writes-disabled/dry-run and environment gates are enforced.
@@ -184,7 +185,26 @@ PR #121 was merged by the owner on 2026-12-25 at merge commit `a98c952b76993340a
 
 The aggregate frontend job was skipped by path selection because PR #121 changed no frontend paths; the separate frontend workflow passed on the exact PR head, and the merge-triggered frontend workflow passed on the resulting main commit. The aggregate run's platform/workflow/Compose job and required-pr-gate both completed successfully.
 
-This evidence validates the merged local/dev code and its tests. It is not a staging deployment, customer acceptance, live provider use, production security certification, or ORCHER design sign-off.
+The PR #121 table above is historical baseline evidence. The post-merge canonical AES environment-alias defect was not covered by those runs; the correction is in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125).
+
+### PR #125 corrective evidence
+
+The corrective branch `agent/sentinel-m1-key-alias-correction` is based on `f4046af84a6fb1a025daa3721c3fae077bf35607`. Final validation below was run against exact PR head `d8389a4f6b42d5d5b8bec1d9a7b0b80fa2f4746e`.
+
+| Suite | Result | Exact evidence |
+|---|---|---|
+| P0 offline/docs (Ubuntu + Windows) | PASS | [run 51822345012](https://github.com/Praneeth0910/RelayX/actions/runs/51822345012) |
+| P1 PostgreSQL/backend | PASS — 682 passed, 2 warnings | [run 51822345013](https://github.com/Praneeth0910/RelayX/actions/runs/51822345013) |
+| P2 TMS/unit/contract | PASS — 514 passed, 10 skipped; evaluation regressions 16 passed | [run 51822345185](https://github.com/Praneeth0910/RelayX/actions/runs/51822345185) |
+| Aggregate P0/P1/P2 and `required-pr-gate` | PASS | [run 51822345006](https://github.com/Praneeth0910/RelayX/actions/runs/51822345006) |
+| Standalone frontend lint/typecheck/unit/build/browser journeys | PASS | [run 51822345039](https://github.com/Praneeth0910/RelayX/actions/runs/51822345039) |
+| Push-triggered P1/P2 on the same SHA | PASS | [P1 run 51822339784](https://github.com/Praneeth0910/RelayX/actions/runs/51822339784); [P2 run 51822339737](https://github.com/Praneeth0910/RelayX/actions/runs/51822339737) |
+
+The 10 P2 skips are PostgreSQL-only platform tests skipped because that isolated P2 job did not have a PostgreSQL server; the dedicated P1 PostgreSQL job completed successfully. In the aggregate, frontend and platform/Compose jobs were skipped by path selection because this PR changes neither frontend nor platform/Compose files; standalone frontend validation was run separately and passed.
+
+The corrected validator compares both the decoded 32-byte AES key and its canonical unpadded Base64url configured representation against retained HMAC/CSRF/AES materials using `hmac.compare_digest`. Regression tests cover AES→HMAC and HMAC→AES configured-value reuse, direct provider-graph validation, and retention of the six-distinct-purpose positive control. Errors remain sanitized.
+
+These runs validate the bounded local/dev correction and its tests. They do not constitute ORCHER's formal design sign-off, M1.1 milestone acceptance, a staging deployment, customer acceptance, live provider use, production security certification, or approval to activate customer/provider traffic, worker schedules, TMS writes or deployment.
 
 ## 8. Risks, open decisions and non-goals
 
@@ -196,6 +216,7 @@ This evidence validates the merged local/dev code and its tests. It is not a sta
 6. **Distributed scheduling/throttling:** worker processes are not deployed; the NDR limiter is process-local, and scheduler-level mutual exclusion, heartbeat, retries, deadlines and global per-tenant rate enforcement remain M2/deployment decisions.
 7. **M3/M6 prerequisites:** ADDR-01, STOP-01..10, independent QA/red-team review, and operator live-session/ownership UX contracts remain separate acceptance requirements. M1.1 does not authorize them.
 8. **M8 cloud selection:** cloud KMS, workload identity, secret manager, production key rotation and cloud deployment are deferred until M8 decisions.
+9. **M1.1 corrective gate:** the post-merge review found a canonical encoded-AES/HMAC alias case. M1.1 remains BLOCKED until the bounded cross-representation comparison and regression tests pass on the final corrective PR head.
 
 ### Explicit non-goals
 
@@ -215,4 +236,4 @@ Please record:
 - The final M1.1 status in the Master Implementation Plan and current-status ledger.
 - Any residual action assigned to SENTINEL, with exact base SHA, owned paths, acceptance criteria and required checks.
 
-**Current SENTINEL disposition:** code integration and exact-head CI for the bounded M1.1 local/dev increment are complete. FORGE's technical recommendation is recorded; ORCHER's formal milestone disposition remains pending. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
+**Current SENTINEL disposition:** PR #121 is merged, but M1.1 is **NOT ACCEPTED / BLOCKED** because the post-merge alias-reuse audit identified an uncovered cross-representation key collision. The corrective implementation and regression tests are in [PR #125](https://github.com/Praneeth0910/RelayX/pull/125); exact-head P0/P1/P2/aggregate checks have passed, and ORCHER's formal review/disposition is now the remaining M1.1 gate. PR #123 contained only the earlier readiness-document synchronization and did not include the security fix. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
