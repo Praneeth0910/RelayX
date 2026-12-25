@@ -66,7 +66,7 @@ The owner remains the final authority for scope, acceptance, provider selection,
 
 - PR #106, “Phase 5 final acceptance: customer proposal projection and evaluation”, merged on 2026-12-25.
 - Tested PR head: e411ec124c8c7cbb5c20541e66373f9e59b63498.
-- Phase 5 PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c. PR #105 monitor-hardening merge commit: ea758c316df56672850789fd9c98054be3205982. PR #107 MIP acceptance: dcaa135028851c10535ea379f667a1e41fdd11dd. PR #108 status/whitespace synchronization and current main at this refresh: abf46ce1cc33267a7544b56d90656db59fa19d75.
+- Phase 5 PR #106 merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c. PR #105 monitor-hardening merge commit: ea758c316df56672850789fd9c98054be3205982. PR #107 MIP acceptance: dcaa135028851c10535ea379f667a1e41fdd11dd. PR #108 status/whitespace synchronization: abf46ce1cc33267a7544b56d90656db59fa19d75. PR #109 PIXEL readiness-record merge and current main at this refresh: 08921b2e9793f369be23cdb6abcca5960f9ab120.
 - Phase 5 PR #106 is closed and merged.
 - The tested head passed the complete required aggregate gate before merge:
   - PostgreSQL 16 / full backend P1: 653 passed, zero failures; migrations through 0016, repeat/idempotence and Alembic head passed.
@@ -312,7 +312,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 6. Update AGENTS.md and README so all agents are required to read this master plan before taking a new implementation task.
 7. Append the PR #106 merge and this plan's acceptance to docs/execution/engineering-log.md.
 8. Reconcile issue #96 with the current main SHA and link this plan. Preserve its explicit reattempt-only first slice, STOP-01..10 matrix, privacy restrictions and narrow Experiment A authorization.
-9. Record PRs #105–#108 as merged. Confirm the merged monitor workflow is present on main and reports exact-head blockers without dispatching or merging agents. Do not treat monitor hardening as product-runtime acceptance.
+9. Record PRs #105–#109 as merged. Confirm the merged monitor workflow is present on main and reports exact-head blockers without dispatching or merging agents. Do not treat monitor hardening as product-runtime acceptance.
 10. Ask the owner to verify main branch protection in GitHub Settings: require PRs, at least one owner-approved review, the aggregate required-pr-gate, dismissal/staleness behavior for approvals, no force push and no unauthorized direct push. Record screenshots/URLs or settings evidence without exposing secrets.
 11. Refresh open branch/PR inventory and identify abandoned/stale branches. Do not delete branches without owner instruction.
 12. Create the M1–M10 workstream assignments with exact base SHA, named lead, changed-path boundaries, acceptance checklist and dependency links.
@@ -321,7 +321,7 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 
 - This master plan merged into main.
 - Updated README, AGENTS, current-status, phase-wise plan banner and engineering log.
-- PRs #105–#108 and current-main baseline recorded; post-merge monitor present.
+- PRs #105–#109 and current-main baseline recorded; PIXEL readiness record and post-merge monitor present.
 - Reconciled issue #96 and current agent issue index.
 - Main branch-protection verification record.
 
