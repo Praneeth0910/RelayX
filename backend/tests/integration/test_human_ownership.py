@@ -1922,6 +1922,7 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
     assert getattr(exc_info.value.orig, "sqlstate", None) == "55000"
     assert "displayed_at is immutable once recorded" in str(exc_info.value.orig)
 
+
 @pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME", "SUPPRESSED"])
 def test_available_at_cannot_be_first_assigned_after_terminal_state(
     postgres_engine: Engine,
