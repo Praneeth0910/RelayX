@@ -254,10 +254,10 @@ const queueCase104 = {
   owner: { ...primaryConversation.owner, reference: "OPS-••12", state: "ACTIVE" as const },
   proposal: {
     id: "demo-proposal-1044",
-    actionType: "REATTEMPT",
-    state: "PENDING_CONFIRMATION",
+    actionType: "REATTEMPT" as const,
+    state: "PENDING_CONFIRMATION" as const,
     proposedDate: "26 Dec 2026",
-    proposedSlot: "afternoon",
+    proposedSlot: "afternoon" as const,
     summary: "Synthetic customer-confirmable reattempt request. No delivery action is sent from this view.",
   },
   actions: [],
