@@ -1,16 +1,131 @@
-"""Disabled-by-default, side-effect-free evaluation API tests."""
+"""Exact competition contract tests for the isolated evaluation hooks."""
 
-from datetime import UTC, datetime
+from datetime import date, timedelta
+from uuid import UUID, uuid4
 
-from app.core.config import Settings
-from app.main import create_app
+import httpx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+
+from app.api.routes.evaluation import EvaluationTrustedContext
+from app.core.config import Settings
+from app.domain.conversation import (
+    ConversationExtraction,
+    ExtractedFields,
+    NdrReasonCode,
+    SupportedLanguage,
+    TextScript,
+)
+from app.domain.enums import ActionType
+from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
+from app.integrations.tms.write_client import ReattemptWriteRequest, TmsWriteClient
+from app.main import create_app
+from app.services.actions.write_controls import WriteControlSnapshot
 
 
 class _DummyEngine:
     def dispose(self) -> None:
         return None
+
+
+class _FakeTmsReader:
+    def __init__(self, *, api_key: SecretStr, awb: str) -> None:
+        self._api_key = api_key
+        self._awb = awb
+        self.closed = False
+
+    def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage:
+        assert status == "open"
+        assert page == 1
+        assert per_page == 500
+        return TmsNdrPage(
+            data=[
+                TmsNdrRecord(
+                    ndr_id="SYNTHETIC-NDR-1",
+                    awb=self._awb,
+                    brand="Synthetic Brand",
+                    reason_code="FUTURE_DELIVERY_REQUESTED",
+                    attempt_no=1,
+                )
+            ],
+            next_page=None,
+            page=1,
+            per_page=500,
+            total=1,
+        )
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeInterpreter:
+    def __init__(self, extraction: ConversationExtraction) -> None:
+        self._extraction = extraction
+
+    def interpret(
+        self,
+        *,
+        customer_text: str,
+        reason_code: NdrReasonCode,
+        language_hint: SupportedLanguage | None,
+    ) -> ConversationExtraction | None:
+        del customer_text, reason_code, language_hint
+        return self._extraction
+
+
+class _FakeEvaluationActionDispatcher:
+    """Test-only downstream boundary; its TMS write uses MockTransport only."""
+
+    def __init__(self) -> None:
+        self.reattempt_writes = 0
+        self.seen_idempotency_keys: list[str] = []
+        self.seen_authorization_headers: list[str] = []
+
+    def dispatch_reattempt(
+        self,
+        *,
+        trusted_context: EvaluationTrustedContext,
+        awb: str,
+        write_request: ReattemptWriteRequest,
+        idempotency_key: str,
+        tms_api_key: SecretStr,
+    ):
+        assert ActionType.REATTEMPT in trusted_context.allowed_action_types
+        self.seen_idempotency_keys.append(idempotency_key)
+
+        def handler(http_request: httpx.Request) -> httpx.Response:
+            self.reattempt_writes += 1
+            self.seen_authorization_headers.append(http_request.headers["Authorization"])
+            return httpx.Response(
+                200,
+                json={
+                    "status": "REATTEMPT_SCHEDULED",
+                    "next_attempt": {
+                        "date": write_request.date.isoformat(),
+                        "slot": write_request.slot,
+                    },
+                },
+            )
+
+        with TmsWriteClient(
+            base_url="https://tms.example.test",
+            api_key=tms_api_key,
+            tms_writes_enabled=True,
+            tms_dry_run=False,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            acknowledgement = client.schedule_reattempt(
+                awb=awb,
+                request=write_request,
+                idempotency_key=idempotency_key,
+                controls=WriteControlSnapshot(
+                    global_enabled=True,
+                    dry_run=False,
+                    tenant_enabled=trusted_context.tenant_writes_enabled,
+                    allowed_action_types=trusted_context.allowed_action_types,
+                ),
+            )
+        return acknowledgement
 
 
 def _settings(*, enabled: bool) -> Settings:
@@ -21,141 +136,160 @@ def _settings(*, enabled: bool) -> Settings:
     )
 
 
-def _client(monkeypatch, *, enabled: bool) -> TestClient:
+def _client(monkeypatch, *, enabled: bool = True):
     monkeypatch.setattr("app.main.build_engine", lambda _: _DummyEngine())
-    return TestClient(create_app(_settings(enabled=enabled)))
+    application = create_app(_settings(enabled=enabled))
+    reader_clients: list[_FakeTmsReader] = []
+
+    def tms_reader_factory(*, base_url: str, api_key: SecretStr):
+        del base_url
+        reader = _FakeTmsReader(api_key=api_key, awb="AWB-EVAL-001")
+        reader_clients.append(reader)
+        return reader
+
+    app_ids = {
+        "tenant_id": uuid4(),
+        "shipment_id": uuid4(),
+        "conversation_id": uuid4(),
+    }
+
+    def context_resolver(*, awb: str, ndr_record: TmsNdrRecord, conversation_id):
+        assert awb == "AWB-EVAL-001"
+        assert ndr_record.awb == awb
+        return EvaluationTrustedContext(
+            tenant_id=app_ids["tenant_id"],
+            shipment_id=app_ids["shipment_id"],
+            conversation_id=conversation_id,
+            allowed_action_types=frozenset({ActionType.REATTEMPT, ActionType.OPT_OUT}),
+            tenant_writes_enabled=True,
+        )
+
+    next_day = date.today() + timedelta(days=1)
+    if next_day.weekday() == 6:
+        next_day += timedelta(days=1)
+    extraction = ConversationExtraction(
+        language=SupportedLanguage.ENGLISH,
+        script=TextScript.LATIN,
+        intent="REATTEMPT_REQUEST",
+        confidence=0.95,
+        fields=ExtractedFields(reattempt_date=next_day, reattempt_slot="afternoon"),
+    )
+    dispatcher = _FakeEvaluationActionDispatcher()
+    application.state.evaluation_tms_client_factory = tms_reader_factory
+    application.state.evaluation_context_resolver = context_resolver
+    application.state.evaluation_interpreter_factory = lambda: _FakeInterpreter(extraction)
+    application.state.evaluation_action_dispatcher = dispatcher
+    return TestClient(application), application, dispatcher, reader_clients
 
 
 def test_evaluation_routes_are_not_mounted_by_default(monkeypatch) -> None:
-    with _client(monkeypatch, enabled=False) as client:
+    with _client(monkeypatch, enabled=False)[0] as client:
         response = client.post(
             "/api/eval/conversations",
-            json={"reason_code": "FUTURE_DELIVERY_REQUESTED"},
+            json={"awb": "AWB-EVAL-001", "tms_api_key": "test-secret"},
         )
     assert response.status_code == 404
 
 
-def test_evaluation_turn_requires_fixture_confirmation_and_never_dispatches(monkeypatch) -> None:
-    now = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
-    extraction = {
-        "language": "en",
-        "script": "LATIN",
-        "intent": "REATTEMPT_REQUEST",
-        "confidence": 0.95,
-        "fields": {
-            "reattempt_date": "2026-12-26",
-            "reattempt_slot": "afternoon",
-        },
-    }
-    with _client(monkeypatch, enabled=True) as client:
+def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmation(
+    monkeypatch,
+) -> None:
+    api_key = "synthetic-tms-key-never-echo"
+    with _client(monkeypatch) as (client, application, dispatcher, readers):
         created = client.post(
             "/api/eval/conversations",
-            json={
-                "reason_code": "FUTURE_DELIVERY_REQUESTED",
-                "initial_status": "ACTIVE",
-                "allowed_actions": ["REATTEMPT"],
-            },
+            json={"awb": "AWB-EVAL-001", "tms_api_key": api_key},
         )
-        assert created.status_code == 200
-        evaluation_id = created.json()["evaluation_id"]
+        assert created.status_code == 200, created.text
+        start_payload = created.json()
+        assert set(start_payload) == {"conversation_id", "messages"}
+        assert isinstance(start_payload["conversation_id"], str)
+        assert start_payload["messages"] and isinstance(start_payload["messages"][0]["text"], str)
+        assert api_key not in created.text
+        assert readers[0].closed is True
 
-        proposed = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={
-                "customer_message": "Please try delivery tomorrow afternoon.",
-                "fixture_extraction": extraction,
-                "now": now.isoformat(),
-            },
+        conversation_id = start_payload["conversation_id"]
+        proposal = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please reattempt delivery tomorrow afternoon."},
         )
-        assert proposed.status_code == 200
-        assert proposed.json()["decision_kind"] == "AWAIT_CUSTOMER_CONFIRMATION"
-        assert proposed.json()["action_ready"] is False
-        assert proposed.json()["side_effects"] == {
-            "database_write": False,
-            "action_dispatch": False,
-            "tms_request": False,
-            "customer_message": False,
-        }
+        assert proposal.status_code == 200, proposal.text
+        assert set(proposal.json()) == {"messages"}
+        assert proposal.json()["messages"]
 
-        confirmed = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={
-                "customer_message": "Yes, please.",
-                "fixture_extraction": extraction,
-                "fixture_confirmation_recorded": True,
-                "now": now.isoformat(),
-            },
+        confirmation = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Yes, please."},
         )
-        assert confirmed.status_code == 200
-        assert confirmed.json()["decision_kind"] == "ACTION_READY"
-        assert confirmed.json()["action_ready"] is True
-        assert "action_id" not in confirmed.json()
+        assert confirmation.status_code == 200, confirmation.text
+        assert set(confirmation.json()) == {"messages"}
+        assert confirmation.json()["messages"]
+        assert dispatcher.reattempt_writes == 1
+        assert len(set(dispatcher.seen_idempotency_keys)) == 1
+        assert dispatcher.seen_authorization_headers == [f"Bearer {api_key}"]
+
+        replay = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Yes, please."},
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json() == confirmation.json()
+        assert dispatcher.reattempt_writes == 1
+
+        saved = application.state.evaluation_sessions.get(uuid4())
+        assert saved is None
+        session = application.state.evaluation_sessions.get(
+            UUID(conversation_id)
+        )
+        assert session is not None
+        assert api_key not in repr(session)
+        assert api_key not in repr(application.state.evaluation_sessions._sessions)
 
 
-def test_evaluation_validation_does_not_echo_customer_text(monkeypatch) -> None:
-    private_marker = "PRIVATE-CUSTOMER-TEXT"
-    with _client(monkeypatch, enabled=True) as client:
+def test_stop_is_silent_and_suppresses_every_following_turn(monkeypatch) -> None:
+    with _client(monkeypatch) as (client, _application, dispatcher, _readers):
         created = client.post(
             "/api/eval/conversations",
-            json={"reason_code": "FUTURE_DELIVERY_REQUESTED"},
+            json={"awb": "AWB-EVAL-001", "tms_api_key": "synthetic-tms-key"},
         )
-        evaluation_id = created.json()["evaluation_id"]
-        response = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={"customer_message": private_marker + ("x" * 4100)},
-        )
+        conversation_id = created.json()["conversation_id"]
 
-    assert response.status_code == 422
-    assert private_marker not in response.text
-
-
-def test_evaluation_stop_suppression_is_sticky_in_the_session(monkeypatch) -> None:
-    with _client(monkeypatch, enabled=True) as client:
-        created = client.post(
-            "/api/eval/conversations",
-            json={
-                "reason_code": "FUTURE_DELIVERY_REQUESTED",
-                "initial_status": "ACTIVE",
-                "allowed_actions": ["REATTEMPT", "OPT_OUT"],
-            },
-        )
-        evaluation_id = created.json()["evaluation_id"]
         stopped = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={"customer_message": "STOP"},
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "STOP"},
         )
         after_stop = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={"customer_message": "Hello, can we continue?"},
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Yes, please."},
         )
 
-    assert stopped.status_code == 200
-    assert stopped.json()["suppress_outbound"] is True
-    assert after_stop.status_code == 200
-    assert after_stop.json()["suppress_outbound"] is True
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json() == {"messages": []}
+    assert after_stop.status_code == 200, after_stop.text
+    assert after_stop.json() == {"messages": []}
+    assert dispatcher.reattempt_writes == 0
 
 
-def test_evaluation_no_reply_allows_one_reminder_then_escalates(monkeypatch) -> None:
-    with _client(monkeypatch, enabled=True) as client:
-        created = client.post(
+def test_start_rejects_missing_open_ndr_without_echoing_credentials(monkeypatch) -> None:
+    class MissingNdrReader(_FakeTmsReader):
+        def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage:
+            return TmsNdrPage(
+                data=[],
+                next_page=None,
+                page=1,
+                per_page=500,
+                total=0,
+            )
+
+    with _client(monkeypatch) as (client, application, _dispatcher, _readers):
+        application.state.evaluation_tms_client_factory = (
+            lambda *, base_url, api_key: MissingNdrReader(api_key=api_key, awb="AWB-EVAL-001")
+        )
+        api_key = "never-echo-this-test-key"
+        response = client.post(
             "/api/eval/conversations",
-            json={
-                "reason_code": "CUSTOMER_NOT_REACHABLE",
-                "initial_status": "CONTACT_PENDING",
-                "customer_has_replied": False,
-            },
-        )
-        evaluation_id = created.json()["evaluation_id"]
-        reminder = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={"customer_has_replied": False},
-        )
-        handoff = client.post(
-            f"/api/eval/conversations/{evaluation_id}/messages",
-            json={"customer_has_replied": False},
+            json={"awb": "AWB-EVAL-001", "tms_api_key": api_key},
         )
 
-    assert reminder.status_code == 200
-    assert reminder.json()["decision_kind"] == "SEND_SINGLE_REMINDER"
-    assert handoff.status_code == 200
-    assert handoff.json()["decision_kind"] == "ESCALATE_TO_HUMAN"
+    assert response.status_code == 404
+    assert api_key not in response.text
