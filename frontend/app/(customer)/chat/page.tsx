@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/status-state";
 import { Panel } from "@/components/ui/panel";
 import type { CustomerMessage } from "@/lib/customer-chat/contracts";
+import { customerMessageDisplayStateLabel } from "@/lib/customer-chat/display-state-label";
 import {
   CustomerChatMockError,
   getMockCustomerConversation,
@@ -28,17 +29,8 @@ function formatTime(value:string):string {
 }
 function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
   if (message.id === queuedMessageId) return "Queued · preview";
-  const labels = {
-    NOT_APPLICABLE: "Not applicable",
-    QUEUED: "Queued",
-    CLAIMED: "Sending in chat",
-    DISPLAYED: "Displayed in chat",
-    SUPPRESSED: "Suppressed",
-    UNKNOWN_OUTCOME: "Status not yet known",
-    FAILED: "Not sent",
-  } as const;
   return message.display_state
-    ? labels[message.display_state]
+    ? customerMessageDisplayStateLabel(message.display_state)
     : message.direction === "OUTBOUND"
       ? "Preview"
       : "Status not yet known";

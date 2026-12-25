@@ -13,7 +13,7 @@ export type CustomerMessageDirection = "INBOUND" | "OUTBOUND" | "SYSTEM";
 export type CustomerMessageDisplayState =
   | "NOT_APPLICABLE"
   | "QUEUED"
-  | "CLAIMED"
+  | "AVAILABLE"
   | "DISPLAYED"
   | "SUPPRESSED"
   | "UNKNOWN_OUTCOME"
