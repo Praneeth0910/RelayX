@@ -20,4 +20,6 @@ test("STOP disables the composer without an acknowledgement, queued-success noti
  await expect(page.getByTestId("customer-chat-notice")).toHaveCount(0);
  await expect(page.getByText("Sent · local preview")).toHaveCount(0);
  await expect(page.getByText(/no re-opt-in/i)).toBeVisible();
+ await expect(page.getByText("Read", { exact: true })).toHaveCount(0);
+ await expect(page.getByText(/whatsapp|sms|carrier/i)).toHaveCount(0);
 });

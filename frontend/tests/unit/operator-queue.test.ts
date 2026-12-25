@@ -21,3 +21,15 @@ describe("synthetic operations queue fixtures", () => {
     expect(getQueueFixtures({ query: "not-a-case" })).toHaveLength(0);
   });
 });
+
+
+describe("synthetic queue ordering", () => {
+  it("sorts fixture cases newest first using their sample activity timestamps", () => {
+    expect(getQueueFixtures().map((item) => item.id)).toEqual([
+      "demo-conversation-1045",
+      "demo-conversation-1044",
+      "demo-conversation-1043",
+      "demo-conversation-1042",
+    ]);
+  });
+});

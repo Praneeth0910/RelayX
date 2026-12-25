@@ -73,3 +73,17 @@ test("customer and operations navigation stay isolated without viewport overflow
   );
   expect(operationsOverflowsViewport).toBe(false);
 });
+
+
+test("dashboard shows fixture-derived synthetic case count and keeps operational outcomes unknown", async ({ page }) => {
+  await page.goto("/dashboard");
+  const fixtureMetric = page.getByTestId("metric-card").filter({ hasText: "Synthetic cases in preview" });
+  await expect(fixtureMetric).toContainText("4");
+  await expect(fixtureMetric).toContainText("Synthetic preview");
+  await expect(fixtureMetric).toContainText("not a live queue total");
+
+  for (const label of ["Contacted", "Recovery secured", "Resolved", "Rescued", "Cost per rescued shipment"]) {
+    const card = page.getByTestId("metric-card").filter({ hasText: label });
+    await expect(card).toContainText("Not yet known");
+  }
+});

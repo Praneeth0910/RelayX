@@ -2,8 +2,17 @@ import { Activity, BadgeCheck, CircleHelp, Coins, MessageCircle, PackageCheck, S
 import { Badge } from "@/components/ui/badge";
 import { PageHeading } from "@/components/ui/page-heading";
 import { Panel } from "@/components/ui/panel";
+import { getQueueFixtures } from "@/lib/fixtures/operator-conversation";
+
+const syntheticCaseCount = getQueueFixtures().length;
 
 const metrics = [
+  {
+    label: "Synthetic cases in preview",
+    value: String(syntheticCaseCount),
+    detail: "Count of bundled synthetic case fixtures only. This is not a live queue total.",
+    icon: Activity,
+  },
   { label: "Contacted", value: "Not yet known", detail: "Requires a persisted authenticated DISPLAYED render acknowledgement for the exact outbound web-chat message.", icon: MessageCircle },
   { label: "Recovery secured", value: "Not yet known", detail: "Requires an authoritative TMS acceptance event linked to the intended Action.", icon: PackageCheck },
   { label: "Resolved", value: "Not yet known", detail: "Requires a persisted final outcome confirmation from the delivery system.", icon: BadgeCheck },
@@ -20,7 +29,7 @@ export default function DashboardPage() {
           <span className="eyebrow">PREVIEW WORKSPACE</span>
           <h2>Recovery operations, without invented numbers.</h2>
           <p>The navigation, queue filters and case workspace use typed synthetic fixtures. No customer records, operational feed or live TMS endpoint is connected.</p>
-          <div className="workspace-intro__foot"><Badge tone="warning">Synthetic preview</Badge><span className="muted-inline">Metrics are intentionally not calculated from sample cases.</span></div>
+          <div className="workspace-intro__foot"><Badge tone="warning">Synthetic preview</Badge><span className="muted-inline">Only the fixture count is derived. Operational KPIs remain Not yet known.</span></div>
         </div>
         <div className="workspace-intro__mark" aria-hidden="true">
           <div className="orbit orbit--outer" /><div className="orbit orbit--inner" />
