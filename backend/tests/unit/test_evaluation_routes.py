@@ -4,16 +4,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from fastapi.testclient import TestClient
 import pytest
-from pydantic import SecretStr
-
 from app.api.routes.evaluation import EvaluationActionResult, EvaluationTrustedContext
-from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
+from app.core.config import Settings
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 
 class _DummyEngine:
