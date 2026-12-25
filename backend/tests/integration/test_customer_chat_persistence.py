@@ -1041,7 +1041,7 @@ def test_stop_cancels_pending_proposal_and_queued_message_and_rejects_post_stop_
             )
         )
 
-    before = scenario.runtime.chat_service.get_conversation(
+    before = scenario.runtime.persistence.get_customer_conversation(
         context=scenario.context,
         request_id=f"req-before-stop-{uuid4()}",
     )
@@ -1055,7 +1055,7 @@ def test_stop_cancels_pending_proposal_and_queued_message_and_rejects_post_stop_
         now=scenario.now + timedelta(seconds=1),
     )
 
-    after = scenario.runtime.chat_service.get_conversation(
+    after = scenario.runtime.persistence.get_customer_conversation(
         context=scenario.context,
         request_id=f"req-after-stop-{uuid4()}",
     )
@@ -1155,7 +1155,7 @@ def test_get_conversation_does_not_lazily_expire_pending_proposal(
             )
         )
 
-    view = scenario.runtime.chat_service.get_conversation(
+    view = scenario.runtime.persistence.get_customer_conversation(
         context=scenario.context,
         request_id=f"req-expired-proposal-{uuid4()}",
     )
@@ -1313,7 +1313,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
 
     event.listen(postgres_engine, "before_cursor_execute", capture_dml)
     try:
-        view = scenario.runtime.chat_service.get_conversation(
+        view = scenario.runtime.persistence.get_customer_conversation(
             context=scenario.context,
             request_id=f"req-proposal-scope-{uuid4()}",
         )
@@ -1330,7 +1330,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
         customer_reference_id=uuid4(),
     )
     with pytest.raises(CustomerChatRequestError, match="no longer valid"):
-        scenario.runtime.chat_service.get_conversation(
+        scenario.runtime.persistence.get_customer_conversation(
             context=forged_customer_context,
             request_id=f"req-proposal-foreign-customer-{uuid4()}",
         )
@@ -1343,7 +1343,7 @@ def test_pending_proposal_projection_is_scope_bound_and_read_only(
         assert foreign_proposal is not None
         matching_proposal.status = "CANCELLED"
 
-    terminal_view = scenario.runtime.chat_service.get_conversation(
+    terminal_view = scenario.runtime.persistence.get_customer_conversation(
         context=scenario.context,
         request_id=f"req-terminal-proposal-{uuid4()}",
     )
