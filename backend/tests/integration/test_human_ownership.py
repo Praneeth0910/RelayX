@@ -52,6 +52,7 @@ from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.main import create_app
 from app.services.actions.customer_opt_out import (
+    CustomerOptOutActionError,
     CustomerOptOutActionFactory,
     CustomerOptOutHmacKeyMaterial,
 )
@@ -70,7 +71,11 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
-from app.services.customer_chat import CustomerChatRequestError, CustomerMessageCommand
+from app.services.customer_chat import (
+    CustomerChatPersistenceError,
+    CustomerChatRequestError,
+    CustomerMessageCommand,
+)
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select, text
@@ -3155,3 +3160,144 @@ def test_customer_session_created_at_and_absolute_deadline_are_immutable(
                 assert row is not None
                 row.created_at += timedelta(seconds=1)
                 session.flush()
+
+
+def test_stop_factory_prepares_crypto_before_database_session_and_builds_inside(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    )
+    assert context is not None
+
+    class _Resolver:
+        @staticmethod
+        def current_key() -> CustomerOptOutHmacKeyMaterial:
+            return CustomerOptOutHmacKeyMaterial(
+                key_version=1,
+                secret=b"stop-boundary-test-hmac-key-00001",
+            )
+
+    delegate = CustomerOptOutActionFactory(
+        key_resolver=_Resolver(),
+        payload_encryptor=lambda _tenant_id, plaintext: (
+            b"prepared:" + plaintext,
+            "kms://test/customer-stop",
+        ),
+    )
+    phases: list[str] = []
+    session_open = False
+
+    class _TrackingFactory:
+        def prepare_opt_out_action(self, *, tenant_id, customer_reference_id):
+            assert session_open is False
+            phases.append("prepare")
+            return delegate.prepare_opt_out_action(
+                tenant_id=tenant_id,
+                customer_reference_id=customer_reference_id,
+            )
+
+        def build_opt_out_action(self, **kwargs):
+            assert session_open is True
+            assert kwargs["session"].in_transaction() is True
+            phases.append("build")
+            return delegate.build_opt_out_action(**kwargs)
+
+    real_session = customer_chat_persistence_module.Session
+
+    class _SessionContext:
+        def __init__(self, *args, **kwargs):
+            self._session = real_session(*args, **kwargs)
+
+        def __enter__(self):
+            nonlocal session_open
+            session_open = True
+            return self._session.__enter__()
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            nonlocal session_open
+            try:
+                return self._session.__exit__(exc_type, exc_value, traceback)
+            finally:
+                session_open = False
+
+    monkeypatch.setattr(customer_chat_persistence_module, "Session", _SessionContext)
+    persistence = PostgresCustomerChatPersistence(
+        postgres_engine,
+        opt_out_action_factory=_TrackingFactory(),
+    )
+    command = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"prepared-stop-boundary-key-00001").digest(),
+        request_id="prepared-stop-boundary",
+    )
+    persistence.record_customer_stop(context=context, command=command)
+    assert phases == ["prepare", "build"]
+    assert session_open is False
+
+
+def test_stop_preparation_failure_is_sanitized_before_any_database_write(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=datetime.now(UTC),
+        touch_idle=False,
+    )
+    assert context is not None
+
+    class _FailingFactory:
+        def prepare_opt_out_action(self, **_kwargs):
+            raise CustomerOptOutActionError("secret-manager internal detail")
+
+        def build_opt_out_action(self, **_kwargs):
+            raise AssertionError("builder must not run after failed preparation")
+
+    persistence = PostgresCustomerChatPersistence(
+        postgres_engine,
+        opt_out_action_factory=_FailingFactory(),
+    )
+    command = _customer_message_command(
+        context,
+        text_value="STOP",
+        key_digest=hashlib.sha256(b"failed-stop-preparation-key-0001").digest(),
+        request_id="failed-stop-preparation",
+    )
+    with pytest.raises(CustomerChatPersistenceError) as failure:
+        persistence.record_customer_stop(context=context, command=command)
+    assert failure.value.code == "PERSISTENCE_UNAVAILABLE"
+    assert "secret-manager" not in str(failure.value)
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(CustomerCommunicationSuppression)
+                .where(
+                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == scenario.customer_reference_id,
+                )
+            )
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Action)
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.OPT_OUT.value,
+                )
+            )
+            == 0
+        )
