@@ -963,6 +963,23 @@ class PostgresCustomerChatPersistence:
             )
             is not None
         )
+        latest_customer_consent = db.scalar(
+            select(ConsentRecord)
+            .where(
+                ConsentRecord.tenant_id == tenant_id,
+                ConsentRecord.customer_reference_id == customer_reference_id,
+                ConsentRecord.scope == "CUSTOMER",
+                ConsentRecord.shipment_id.is_(None),
+                ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                ConsentRecord.effective_at <= now,
+            )
+            .order_by(ConsentRecord.effective_at.desc(), ConsentRecord.created_at.desc())
+            .limit(1)
+        )
+        customer_suppressed = customer_suppressed or (
+            latest_customer_consent is not None
+            and latest_customer_consent.state == "OPTED_OUT"
+        )
         latest_shipment_consent = db.scalar(
             select(ConsentRecord)
             .where(
