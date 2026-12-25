@@ -40,7 +40,6 @@ from app.db.models import (
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
-    CustomerTurnCompletion as CustomerTurnCompletionRecord,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -50,6 +49,7 @@ from app.db.models import (
     ShipmentTimelineEvent,
     Tenant,
 )
+from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import build_engine, set_tenant_context
 from app.domain.conversation import (
     ConversationExtraction,
@@ -77,6 +77,11 @@ from app.services.actions.dispatcher import (
     enqueue_action_intent,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.services.conversations.engine import (
+    ConversationDecision,
+    DecisionKind,
+    ReplyTemplate,
+)
 from app.services.conversations.human_ownership import (
     ActionRequiresHumanReview,
     ConversationNotFound,
@@ -84,11 +89,6 @@ from app.services.conversations.human_ownership import (
     HumanReleaseConflict,
     release_conversation,
     takeover_conversation,
-)
-from app.services.conversations.engine import (
-    ConversationDecision,
-    DecisionKind,
-    ReplyTemplate,
 )
 from app.services.conversations.turn_processor import ConversationTurnResult
 from app.services.customer_chat import (
@@ -3382,3 +3382,162 @@ def test_stop_preparation_failure_is_sanitized_before_any_database_write(
             )
             == 0
         )
+
+
+def test_customer_turn_claim_is_serialized_for_two_workers(postgres_engine: Engine) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    now = datetime.now(UTC)
+    context = provider.resolve_session(exchanged.cookie_value, now=now, touch_idle=False)
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="Please contact me about my delivery.",
+        key_digest=hashlib.sha256(b"customer-turn-race-key-000000001").digest(),
+        request_id="customer-turn-race",
+        now=now,
+    )
+    queued = persistence.accept_customer_message(context=context, command=command)
+    barrier = Barrier(2)
+
+    def claim(worker_id: str):
+        barrier.wait(timeout=10)
+        return persistence.claim_next_customer_turn(
+            tenant_id=scenario.tenant_id,
+            worker_id=worker_id,
+            now=now,
+            lease_seconds=30,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(claim, "turn-worker-a")
+        second = executor.submit(claim, "turn-worker-b")
+        claims = [first.result(timeout=20), second.result(timeout=20)]
+
+    winners = [claim for claim in claims if claim is not None]
+    assert len(winners) == 1
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == queued.message_id,
+            )
+        )
+        assert outbox is not None
+        assert outbox.status == "LEASED"
+        assert outbox.fencing_token == 1
+        assert outbox.lease_owner == winners[0].worker_id
+
+
+def test_customer_turn_expired_lease_fences_stale_worker_and_completion_replays_once(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
+    started_at = datetime.now(UTC)
+    context = provider.resolve_session(
+        exchanged.cookie_value,
+        now=started_at,
+        touch_idle=False,
+    )
+    assert context is not None
+    persistence = _customer_chat_persistence(postgres_engine)
+    command = _customer_message_command(
+        context,
+        text_value="Please contact me about my delivery.",
+        key_digest=hashlib.sha256(b"customer-turn-lease-key-00000001").digest(),
+        request_id="customer-turn-lease",
+        now=started_at,
+    )
+    queued = persistence.accept_customer_message(context=context, command=command)
+
+    stale_claim = persistence.claim_next_customer_turn(
+        tenant_id=scenario.tenant_id,
+        worker_id="turn-worker-stale",
+        now=started_at,
+        lease_seconds=5,
+    )
+    assert stale_claim is not None
+    reclaimed_at = started_at + timedelta(seconds=6)
+    current_claim = persistence.claim_next_customer_turn(
+        tenant_id=scenario.tenant_id,
+        worker_id="turn-worker-current",
+        now=reclaimed_at,
+        lease_seconds=5,
+    )
+    assert current_claim is not None
+    assert current_claim.outbox_id == stale_claim.outbox_id
+    assert current_claim.fencing_token == stale_claim.fencing_token + 1
+    assert current_claim.worker_id == "turn-worker-current"
+
+    result = ConversationTurnResult(
+        extraction=None,
+        decision=ConversationDecision(
+            kind=DecisionKind.SUPPRESS_OUTBOUND,
+            suppress_outbound=True,
+            reason="human-owned conversation is not eligible for automated outbound",
+        ),
+        reply_text="",
+        redaction_replacements=0,
+        interpreter_used=False,
+        prompt_version=None,
+    )
+    with pytest.raises(CustomerChatRequestError) as stale:
+        persistence.complete_customer_turn(
+            claim=stale_claim,
+            result=result,
+            now=reclaimed_at,
+        )
+    assert stale.value.code == "CUSTOMER_TURN_CLAIM_STALE"
+
+    completed_at = reclaimed_at + timedelta(seconds=1)
+    first_completion = persistence.complete_customer_turn(
+        claim=current_claim,
+        result=result,
+        now=completed_at,
+    )
+    replay = persistence.complete_customer_turn(
+        claim=current_claim,
+        result=result,
+        now=completed_at + timedelta(seconds=1),
+    )
+    assert first_completion.replayed is False
+    assert replay.replayed is True
+    assert replay.source_message_id == first_completion.source_message_id == queued.message_id
+    assert replay.outcome_id == first_completion.outcome_id
+    assert replay.reply_message_id == first_completion.reply_message_id is None
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        completion_records = list(
+            session.scalars(
+                select(CustomerTurnCompletionRecord).where(
+                    CustomerTurnCompletionRecord.tenant_id == scenario.tenant_id,
+                    CustomerTurnCompletionRecord.source_message_id == queued.message_id,
+                )
+            ).all()
+        )
+        outcomes = list(
+            session.scalars(
+                select(ConversationOutcome).where(
+                    ConversationOutcome.tenant_id == scenario.tenant_id,
+                    ConversationOutcome.source_message_id == queued.message_id,
+                )
+            ).all()
+        )
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == queued.message_id,
+                OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+            )
+        )
+        assert len(completion_records) == 1
+        assert len(outcomes) == 1
+        assert len(completion_records[0].result_hash) == 32
+        assert outbox is not None
+        assert outbox.status == "PUBLISHED"
+        assert outbox.lease_owner is None
+        assert outbox.lease_expires_at is None
