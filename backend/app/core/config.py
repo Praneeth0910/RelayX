@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     operator_jwt_issuer: str | None = None
     operator_jwt_audience: str | None = None
     operator_jwt_algorithms: str = "RS256"
+    operator_idempotency_hmac_secret: SecretStr | None = None
     enable_eval_endpoints: bool = False
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_rpm_limit: int = Field(default=24, ge=1, le=30)
@@ -70,8 +71,21 @@ class Settings(BaseSettings):
             )
         return ",".join(algorithms)
 
+    @field_validator("operator_idempotency_hmac_secret")
+    @classmethod
+    def validate_operator_idempotency_hmac_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("OPERATOR_IDEMPOTENCY_HMAC_SECRET must contain at least 32 characters")
+        return value
+
     @model_validator(mode="after")
     def validate_operator_auth_configuration(self) -> "Settings":
+        if (
+            self.operator_idempotency_hmac_secret is not None
+            and self.operator_idempotency_hmac_secret.get_secret_value()
+            == self.auth_jwt_secret.get_secret_value()
+        ):
+            raise ValueError("OPERATOR_IDEMPOTENCY_HMAC_SECRET must not reuse AUTH_JWT_SECRET")
         configured = (
             self.operator_jwks_url is not None,
             self.operator_jwt_issuer is not None,
@@ -81,6 +95,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "OPERATOR_JWKS_URL, OPERATOR_JWT_ISSUER and OPERATOR_JWT_AUDIENCE "
                 "must be configured together"
+            )
+        if self.operator_jwks_url is not None and self.operator_idempotency_hmac_secret is None:
+            raise ValueError(
+                "OPERATOR_IDEMPOTENCY_HMAC_SECRET is required when operator authentication is enabled"
             )
         if self.operator_jwks_url is not None:
             if self.operator_jwks_url.scheme != "https":

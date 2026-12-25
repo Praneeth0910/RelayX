@@ -49,6 +49,7 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "consent_records",
         "human_interventions",
         "audit_events",
+        "operator_request_idempotency",
     }
     assert expected.issubset(tables)
 
@@ -86,6 +87,7 @@ def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -
         "consent_records",
         "human_interventions",
         "audit_events",
+        "operator_request_idempotency",
     ]
     with engine.connect() as connection:
         rows = connection.execute(
@@ -137,4 +139,131 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0003_action_dispatch_runtime"
+    assert revision == "0004_operator_idempotency"
+
+
+def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
+    with engine.connect() as connection:
+        (
+            app_can_select,
+            app_can_insert,
+            app_can_delete,
+            app_can_update_key,
+            app_can_update_expiry,
+            app_can_update_id,
+        ) = connection.execute(
+            text(
+                """
+                SELECT
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'SELECT'),
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'INSERT'),
+                    has_table_privilege('relayx_app', 'operator_request_idempotency', 'DELETE'),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency',
+                        'idempotency_key_digest', 'UPDATE'
+                    ),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency',
+                        'expires_at', 'UPDATE'
+                    ),
+                    has_column_privilege(
+                        'relayx_app', 'operator_request_idempotency', 'id', 'UPDATE'
+                    )
+                """
+            )
+        ).one()
+        maintenance_can_login, maintenance_is_superuser, maintenance_bypasses_rls = (
+            connection.execute(
+                text(
+                    """
+                    SELECT rolcanlogin, rolsuper, rolbypassrls
+                    FROM pg_roles
+                    WHERE rolname = 'relayx_maintenance'
+                    """
+                )
+            ).one()
+        )
+        maintenance_can_delete = connection.scalar(
+            text(
+                """
+                SELECT has_table_privilege(
+                    'relayx_maintenance', 'operator_request_idempotency', 'DELETE'
+                )
+                """
+            )
+        )
+        maintenance_can_select = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', 'SELECT')"
+            )
+        )
+        maintenance_can_update_digest = connection.scalar(
+            text(
+                "SELECT has_column_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', "
+                "'idempotency_key_digest', 'UPDATE')"
+            )
+        )
+        maintenance_can_update_hash = connection.scalar(
+            text(
+                "SELECT has_column_privilege("
+                "'relayx_maintenance', 'operator_request_idempotency', 'request_hash', 'UPDATE')"
+            )
+        )
+        maintenance_can_update_id = connection.scalar(
+            text(
+                """
+                SELECT has_column_privilege(
+                    'relayx_maintenance', 'operator_request_idempotency', 'id', 'UPDATE'
+                )
+                """
+            )
+        )
+        cleanup_function = connection.execute(
+            text(
+                """
+                SELECT owner_role.rolname, proc.prosecdef
+                FROM pg_proc AS proc
+                JOIN pg_roles AS owner_role ON owner_role.oid = proc.proowner
+                WHERE proc.proname = 'relayx_purge_operator_request_idempotency'
+                """
+            )
+        ).one()
+        trigger_exists = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_trigger
+                    WHERE tgname = 'ck_operator_request_must_complete'
+                      AND NOT tgisinternal
+                )
+                """
+            )
+        )
+
+    assert app_can_select is True
+    assert app_can_insert is True
+    assert app_can_delete is False
+    assert app_can_update_key is False
+    assert app_can_update_expiry is True
+    assert app_can_update_id is False
+    assert maintenance_can_login is False
+    assert maintenance_is_superuser is False
+    assert maintenance_bypasses_rls is False
+    assert maintenance_can_select is True
+    assert maintenance_can_delete is True
+    assert maintenance_can_update_id is True
+    assert maintenance_can_update_digest is False
+    assert maintenance_can_update_hash is False
+    assert cleanup_function == ("relayx_maintenance", True)
+    assert trigger_exists is True
+
+    foreign_keys = inspect(engine).get_foreign_keys("operator_request_idempotency")
+    assert any(
+        fk["constrained_columns"] == ["tenant_id", "conversation_id"]
+        and fk["referred_table"] == "conversations"
+        and fk["referred_columns"] == ["tenant_id", "id"]
+        for fk in foreign_keys
+    )

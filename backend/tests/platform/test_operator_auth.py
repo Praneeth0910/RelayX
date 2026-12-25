@@ -49,6 +49,9 @@ def operator_settings(**overrides: object) -> Settings:
         "operator_jwt_issuer": ISSUER,
         "operator_jwt_audience": AUDIENCE,
         "operator_jwt_algorithms": "RS256",
+        "operator_idempotency_hmac_secret": SecretStr(
+            "test-operator-idempotency-hmac-secret-32chars-min"
+        ),
     }
     values.update(overrides)
     return base_settings(**values)
@@ -137,6 +140,23 @@ def test_operator_auth_is_disabled_without_complete_issuer_configuration() -> No
 def test_operator_settings_must_be_configured_together(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         base_settings(**overrides)
+
+
+def test_operator_auth_requires_a_distinct_idempotency_hmac_secret() -> None:
+    with pytest.raises(ValidationError, match="OPERATOR_IDEMPOTENCY_HMAC_SECRET is required"):
+        base_settings(
+            operator_jwks_url="https://identity.example.test/jwks",
+            operator_jwt_issuer=ISSUER,
+            operator_jwt_audience=AUDIENCE,
+        )
+
+    with pytest.raises(ValidationError, match="must not reuse AUTH_JWT_SECRET"):
+        base_settings(
+            operator_jwks_url="https://identity.example.test/jwks",
+            operator_jwt_issuer=ISSUER,
+            operator_jwt_audience=AUDIENCE,
+            operator_idempotency_hmac_secret=SECRET,
+        )
 
 
 @pytest.mark.parametrize(
