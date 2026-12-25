@@ -78,9 +78,18 @@ class _FakeEvaluationActionDispatcher:
 
     def __init__(self) -> None:
         self.reattempt_writes = 0
+        self.proposal_persisted = 0
         self.seen_idempotency_keys: list[str] = []
         self.seen_authorization_headers: list[str] = []
         self._tenant_test_key = SecretStr("fake-tenant-secret-from-test-resolver")
+
+    def record_reattempt_proposal(
+        self,
+        *,
+        trusted_context: EvaluationTrustedContext,
+    ) -> None:
+        assert ActionType.REATTEMPT in trusted_context.allowed_action_types
+        self.proposal_persisted += 1
 
     def dispatch_reattempt(
         self,
