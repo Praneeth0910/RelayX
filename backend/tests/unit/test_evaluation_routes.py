@@ -249,7 +249,9 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
         assert confirmation.json()["messages"]
         assert dispatcher.reattempt_writes == 1
         assert len(set(dispatcher.seen_idempotency_keys)) == 1
-        assert dispatcher.seen_authorization_headers == ["Bearer fake-tenant-secret-from-test-resolver"]
+        assert dispatcher.seen_authorization_headers == [
+            "Bearer fake-tenant-secret-from-test-resolver"
+        ]
 
         replay = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
@@ -261,9 +263,7 @@ def test_exact_start_and_message_contract_dispatch_one_reattempt_after_confirmat
 
         saved = application.state.evaluation_sessions.get(uuid4())
         assert saved is None
-        session = application.state.evaluation_sessions.get(
-            UUID(conversation_id)
-        )
+        session = application.state.evaluation_sessions.get(UUID(conversation_id))
         assert session is not None
         assert api_key not in repr(session)
         assert not hasattr(session, "tms_api_key")
@@ -329,8 +329,8 @@ def test_start_rejects_missing_open_ndr_without_echoing_credentials(monkeypatch)
             )
 
     with _client(monkeypatch) as (client, application, _dispatcher, _readers):
-        application.state.evaluation_tms_client_factory = (
-            lambda *, base_url, api_key: MissingNdrReader(api_key=api_key, awb="AWB-EVAL-001")
+        application.state.evaluation_tms_client_factory = lambda *, base_url, api_key: (
+            MissingNdrReader(api_key=api_key, awb="AWB-EVAL-001")
         )
         api_key = "never-echo-this-test-key"
         response = client.post(

@@ -172,8 +172,7 @@ class EvaluationInterpreter(Protocol):
         customer_text: str,
         reason_code: NdrReasonCode,
         language_hint: SupportedLanguage | None,
-    ) -> ConversationExtraction | None:
-        ...
+    ) -> ConversationExtraction | None: ...
 
 
 class EvaluationActionDispatcher(Protocol):
@@ -188,8 +187,7 @@ class EvaluationActionDispatcher(Protocol):
         self,
         *,
         trusted_context: EvaluationTrustedContext,
-    ) -> None:
-        ...
+    ) -> None: ...
 
     def dispatch_reattempt(
         self,
@@ -198,8 +196,7 @@ class EvaluationActionDispatcher(Protocol):
         awb: str,
         write_request: ReattemptWriteRequest,
         idempotency_key: str,
-    ) -> TmsWriteAcknowledgement:
-        ...
+    ) -> TmsWriteAcknowledgement: ...
 
 
 @dataclass(slots=True)
@@ -399,8 +396,10 @@ def _is_explicit_confirmation(value: str) -> bool:
 
 
 def _safe_text_response(value: str) -> EvaluationTurnResponse:
-    return EvaluationTurnResponse(messages=[EvaluationMessage(text=value)]) if value else (
-        EvaluationTurnResponse(messages=[])
+    return (
+        EvaluationTurnResponse(messages=[EvaluationMessage(text=value)])
+        if value
+        else (EvaluationTurnResponse(messages=[]))
     )
 
 
@@ -562,11 +561,7 @@ def evaluate_customer_message(
             )
 
             decision = turn.decision
-            next_status = (
-                decision.next_status
-                or turn.state_transition_to
-                or saved.context.status
-            )
+            next_status = decision.next_status or turn.state_transition_to or saved.context.status
 
             if decision.suppress_outbound:
                 saved.opted_out = True
