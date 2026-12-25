@@ -53,6 +53,14 @@ export async function submitCustomerMessageWithCsrfRecovery({
     // rotating it. If the session itself has expired, refresh throws and the
     // coordinator keeps the pending key for a later explicit re-exchange.
     await session.refresh(client);
-    return coordinator.submit(payload, session.requireCsrfToken(), send);
+    try {
+      return await coordinator.submit(payload, session.requireCsrfToken(), send);
+    } catch (retryError) {
+      // The recovery is deliberately one-shot. Clear rejected credentials,
+      // preserve the pending logical-message key, and let the caller decide
+      // whether/how to recover the customer session again.
+      session.clearForAuthorizationFailure(retryError);
+      throw retryError;
+    }
   }
 }
