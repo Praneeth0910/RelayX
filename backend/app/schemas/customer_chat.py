@@ -8,7 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.domain.conversation import SupportedLanguage
+from app.domain.conversation import SupportedLanguage, TextScript
+from app.domain.enums import ConversationStatus
 
 
 class CustomerSessionExchangeRequest(BaseModel):
@@ -87,24 +88,34 @@ class CustomerMessageView(BaseModel):
     language: SupportedLanguage | None
     created_at: datetime
     processing_state: Literal[
-        "QUEUED",
-        "CLAIMED",
-        "DISPLAYED",
+        "PROVIDER_ACCEPTED",
+        "PROVIDER_REJECTED",
+        "UNKNOWN",
         "SUPPRESSED",
-        "UNKNOWN_OUTCOME",
-        "FAILED",
     ] | None = None
+    display_state: Literal["NOT_APPLICABLE", "QUEUED", "CLAIMED", "DISPLAYED", "SUPPRESSED"] | None = None
+    displayed_at: datetime | None = None
+
+
+class CustomerPendingPrompt(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["REATTEMPT_SLOT"]
+    text: str
+    allowed_values: list[Literal["morning", "afternoon", "evening"]]
 
 
 class CustomerConversationView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: UUID
-    status: str
+    status: ConversationStatus
     language: SupportedLanguage | None
+    script: TextScript | None
     started_at: datetime
     last_message_at: datetime | None
     opted_out: bool
+    pending_prompt: CustomerPendingPrompt | None
 
 
 class CustomerConversationResponse(BaseModel):

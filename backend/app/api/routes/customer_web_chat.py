@@ -159,6 +159,28 @@ def _effective_context(
     return provider, context, False
 
 
+def _refresh_session_cookie(
+    response: Response,
+    cookie_value: str | None,
+    context: CustomerSessionContext,
+) -> None:
+    """Slide the browser cookie with the server idle deadline, never absolute expiry."""
+
+    if not cookie_value:
+        return
+    max_age = max(1, int((context.expires_at - datetime.now(UTC)).total_seconds()))
+    response.set_cookie(
+        key=CUSTOMER_SESSION_COOKIE,
+        value=cookie_value,
+        max_age=max_age,
+        expires=context.expires_at,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
+
+
 def _session_response(
     provider: CustomerSessionProvider,
     context: CustomerSessionContext,
@@ -294,6 +316,7 @@ def exchange_customer_session(
 @router.get("/session", response_model=CustomerSessionResponse)
 def get_customer_session(
     request: Request,
+    response: Response,
     relayx_customer_session: str | None = Cookie(default=None),
 ) -> CustomerSessionResponse | JSONResponse:
     """Return the stable current CSRF token and touch idle expiry only."""
@@ -355,6 +378,7 @@ def get_customer_session(
             http_status=status.HTTP_401_UNAUTHORIZED,
         )
     try:
+        _refresh_session_cookie(response, relayx_customer_session, context)
         return _session_response(provider, context, request)
     except Exception:
         return _error(
@@ -369,6 +393,7 @@ def get_customer_session(
 @router.post("/session/csrf/rotate", response_model=CustomerSessionResponse)
 def rotate_customer_csrf(
     request: Request,
+    response: Response,
     relayx_customer_session: str | None = Cookie(default=None),
     x_csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
 ) -> CustomerSessionResponse | JSONResponse:
@@ -380,6 +405,14 @@ def rotate_customer_csrf(
             request,
             code="PERSISTENCE_UNAVAILABLE",
             message="Customer sessions are not configured.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
             http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
             retryable=True,
         )
@@ -415,6 +448,7 @@ def rotate_customer_csrf(
             http_status=status.HTTP_403_FORBIDDEN,
         )
     try:
+        _refresh_session_cookie(response, relayx_customer_session, rotated)
         return _session_response(provider, rotated, request)
     except Exception:
         return _error(
@@ -429,6 +463,7 @@ def rotate_customer_csrf(
 @router.get("/conversation", response_model=CustomerConversationResponse)
 def get_customer_conversation(
     request: Request,
+    response: Response,
     relayx_customer_session: str | None = Cookie(default=None),
 ) -> CustomerConversationResponse | JSONResponse:
     """Read only the server-bound conversation; no browser conversation ID."""
@@ -442,6 +477,14 @@ def get_customer_conversation(
             http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
             retryable=True,
         )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
     if context is None:
         return _error(
             request,
@@ -449,6 +492,9 @@ def get_customer_conversation(
             message="The customer session is missing, revoked or expired.",
             http_status=status.HTTP_401_UNAUTHORIZED,
         )
+    _refresh_session_cookie(response, request.cookies.get(CUSTOMER_SESSION_COOKIE), context)
+    _refresh_session_cookie(response, request.cookies.get(CUSTOMER_SESSION_COOKIE), context)
+    _refresh_session_cookie(response, request.cookies.get(CUSTOMER_SESSION_COOKIE), context)
     service = _chat_service(request)
     if service is None:
         return _error(
@@ -528,6 +574,7 @@ def submit_customer_message(
 def acknowledge_customer_message_render(
     message_id: UUID,
     request: Request,
+    response: Response,
     relayx_customer_session: str | None = Cookie(default=None),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
