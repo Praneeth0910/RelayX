@@ -139,7 +139,7 @@ jobs:
                 "This monitor is read-only except for this deduplicated alert comment. It does not dispatch coding agents, modify source, mark PRs ready, merge, deploy, enable customer traffic, or perform live TMS writes. Owner approval remains required for every merge.",
                 "",
                 marker
-              ].join("\\n");
+              ].join("\n");
               await github.rest.issues.createComment({
                 owner, repo, issue_number: pr.number, body
               });
