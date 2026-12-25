@@ -977,8 +977,7 @@ class PostgresCustomerChatPersistence:
             .limit(1)
         )
         customer_suppressed = customer_suppressed or (
-            latest_customer_consent is not None
-            and latest_customer_consent.state == "OPTED_OUT"
+            latest_customer_consent is not None and latest_customer_consent.state == "OPTED_OUT"
         )
         latest_shipment_consent = db.scalar(
             select(ConsentRecord)
