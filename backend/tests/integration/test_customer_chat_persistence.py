@@ -11,7 +11,6 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-
 from app.core.config import get_settings
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.models import (
