@@ -122,11 +122,11 @@ def test_mapping_csrf_key_resolver_keeps_previous_session_versions_readable() ->
     old_secret = b"customer-csrf-old-key-material-000000000000"
     current_secret = b"customer-csrf-new-key-material-000000000000"
     resolver = MappingCustomerCsrfKeyResolver(
-        {
+        current_version=2,
+        keys={
             1: CustomerCsrfKeyMaterial(1, old_secret),
             2: CustomerCsrfKeyMaterial(2, current_secret),
         },
-        current_version=2,
     )
 
     assert resolver.current_key().key_version == 2
