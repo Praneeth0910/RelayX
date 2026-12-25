@@ -9,7 +9,7 @@
 | Review base | 59cf57eafb018c927830ff512c0397dbd7536717 |
 | Review branch | agent/sentinel-m1-readiness |
 | Review PR | [#121](https://github.com/Praneeth0910/RelayX/pull/121) |
-| Document status | **Submitted for ORCHER review; implementation remains provisional until design review/sign-off** |
+| Document status | **PR #121 merged; exact-head CI green; formal M1.1 milestone disposition remains with ORCHER** |
 | Prepared | 2026-12-25 |
 
 ---
@@ -28,7 +28,7 @@ The design follows owner decisions OD-01..OD-05:
 - OD-04: use the existing provider-neutral OIDC/JWKS verifier; do not add an OIDC/BFF implementation for this slice.
 - OD-05: use HttpOnly, SameSite=Lax cookies (Secure on HTTPS), in-memory CSRF state, and an explicit development Origin allow-list.
 
-**Review sequencing:** ORCHER's M1.1 handoff asked for this design artifact to be published and reviewed before implementation. The accompanying PR #121 currently stages the bounded runtime/Compose implementation and its tests, but this document was not posted before those code changes. The code is therefore submitted as a provisional implementation for review, not represented as ORCHER-approved or M1.1-accepted. Do not merge or activate the capability until ORCHER records design review/sign-off on this document and the exact PR head.
+**Review sequencing and disposition:** ORCHER's M1.1 handoff required this design artifact to be published and reviewed before implementation. The runtime/Compose code and tests were staged before this document was published; that sequencing deviation is disclosed here and in [issue #30 comment 8071491748](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071491748). The owner subsequently merged [PR #121](https://github.com/Praneeth0910/RelayX/pull/121) at `a98c952b76993340a4717ebfb87d02b54be2b25d`, from tested head `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`; its exact-head checks passed. The code is integrated for the bounded local/dev scope. PR merge and green CI do not substitute for ORCHER's formal design sign-off or M1.1 milestone disposition. This merge does not authorize customer/provider traffic, worker schedules, TMS writes, or deployment.
 
 ## 2. Runtime interface map
 
@@ -159,7 +159,7 @@ The current worker modules provide no supported CLI command, console script, sch
 
 The tenant UUID must come from a trusted scheduler/control-plane binding, never a customer payload or TMS record. One invocation must not multiplex tenants. No live provider or TMS write dependency is authorized by this M1.1 document.
 
-## 7. Validation plan and current PR evidence
+## 7. Validation plan and final PR/merge evidence
 
 The required tests are:
 
@@ -170,22 +170,25 @@ The required tests are:
 - **Compose:** explicit API environment allow-list, safe defaults, no blanket env_file, migration/runtime DB URL separation, and no customer secrets on migration service.
 - **Regression:** existing P0/P1/P2, PostgreSQL/RLS, TMS read-only contract, write-control, and platform/Compose workflows remain green.
 
-PR #121 exact tested head is 93e90f05b28dbd9b51dc9f220397d20e4169386b on base 59cf57eafb018c927830ff512c0397dbd7536717. At this head the individual checks and aggregate required-pr-gate passed:
+PR #121 was merged by the owner on 2026-12-25 at merge commit `a98c952b76993340a4717ebfb87d02b54be2b25d`. The exact tested PR head was `7f3bf2e9b63668ce5e08ad51b96802e3f51f1a38`, based on `59cf57eafb018c927830ff512c0397dbd7536717`. All listed PR-head workflows below completed successfully on that exact head:
 
-| Suite | Result |
-|---|---|
-| P0 offline (Ubuntu + Windows) | PASS |
-| P1 PostgreSQL/backend | PASS — 679 passed |
-| P2 TMS/unit/contract | PASS — 511 passed; 10 optional PostgreSQL-only tests skipped in this non-PostgreSQL lane |
-| Platform/workflow/Compose | PASS |
-| Frontend validation (separate workflow) | PASS |
-| Aggregate required-pr-gate | PASS |
+| Suite | Result | Exact evidence |
+|---|---|---|
+| P0 offline (Ubuntu + Windows) | PASS | [run 51816966565](https://github.com/Praneeth0910/RelayX/actions/runs/51816966565) |
+| P1 PostgreSQL/backend | PASS | [run 51816966550](https://github.com/Praneeth0910/RelayX/actions/runs/51816966550) |
+| P2 TMS/unit/contract | PASS | [run 51816966548](https://github.com/Praneeth0910/RelayX/actions/runs/51816966548) |
+| Platform/workflow/Compose configuration (aggregate job) | PASS | [aggregate run 51816966614](https://github.com/Praneeth0910/RelayX/actions/runs/51816966614) |
+| Standalone frontend validation | PASS | [run 51816966551](https://github.com/Praneeth0910/RelayX/actions/runs/51816966551) |
+| Aggregate `required-pr-gate` | PASS | [run 51816966614](https://github.com/Praneeth0910/RelayX/actions/runs/51816966614) |
+| Post-merge frontend validation on `main` | PASS | [run 51817531032](https://github.com/Praneeth0910/RelayX/actions/runs/51817531032) |
 
-The 10 P2 skips are platform tests whose PostgreSQL service is not present in that lane; P1 is the service-backed PostgreSQL lane. This evidence validates the current code/test head only. It is not a staging deployment, customer acceptance, live provider use, production security certification, or ORCHER design sign-off.
+The aggregate frontend job was skipped by path selection because PR #121 changed no frontend paths; the separate frontend workflow passed on the exact PR head, and the merge-triggered frontend workflow passed on the resulting main commit. The aggregate run's platform/workflow/Compose job and required-pr-gate both completed successfully.
+
+This evidence validates the merged local/dev code and its tests. It is not a staging deployment, customer acceptance, live provider use, production security certification, or ORCHER design sign-off.
 
 ## 8. Risks, open decisions and non-goals
 
-1. **Review sequencing:** this design should have preceded implementation. PR #121 remains draft until ORCHER reviews this document and the current exact code diff. A successful CI gate does not waive the required design review.
+1. **Review sequencing:** this design should have preceded implementation. PR #121 is now merged; the sequence deviation remains disclosed and should be acknowledged in ORCHER's formal M1.1 disposition. A successful CI gate and owner merge do not replace that design-review record.
 2. **Local environment secrets:** Compose .env is a developer-controlled secret source. Access, backups, endpoint exposure and rotation remain the local operator's responsibility. Do not use real production keys in this profile.
 3. **Version-1 limitation:** the env adapter has no rotation support. Do not repurpose it for production or claim multi-version key custody.
 4. **Operator identity:** no trusted operator credential issuance/refresh/handoff is implemented here; manual token paste is not API-verified login.
@@ -200,15 +203,16 @@ No schema migration, cloud KMS adapter, production credential, customer-chat act
 
 ---
 
-## 9. ORCHER/FORGE review checklist
+## 9. ORCHER/FORGE review and disposition
 
-Please review this document against PR #121 at exact head 93e90f05b28dbd9b51dc9f220397d20e4169386b and answer the following before the provisional implementation is considered accepted:
+FORGE completed a post-merge technical review and recommended accepting the bounded M1.1 local/dev implementation, subject to ORCHER's formal design review and MIP bookkeeping: [issue #30 comment 8071640860](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8071640860).
 
-- Does the stable import path and six-purpose provider contract match the intended M1.1 boundary?
-- Is version-1-only local key behavior and canonical AES key format described accurately?
-- Is the Compose API allow-list / privileged migration separation sufficient for OD-01 local composition?
-- Are the startup, Origin, TMS dry-run, default-off and secret-disclosure boundaries complete?
-- Is the five-lane worker map accurate, and which items must remain blocked for the next M2 assignment?
-- Is any additional test, security review or explicit owner decision required before marking M1.1 accepted?
+The exact PR #121 implementation is merged and its exact-head acceptance workflows passed. The remaining ORCHER action is to record the disclosed design-before-implementation sequencing deviation and the formal M1.1 milestone disposition in the master plan/current-status ledger.
 
-**Disposition:** document submitted for review. PR #121 remains draft; no merge, customer activation, worker scheduling or production-readiness claim is made.
+Please record:
+
+- Whether ORCHER signs off the merged M1.1 design and bounded local/dev implementation, or requires a follow-up.
+- The final M1.1 status in the Master Implementation Plan and current-status ledger.
+- Any residual action assigned to SENTINEL, with exact base SHA, owned paths, acceptance criteria and required checks.
+
+**Current SENTINEL disposition:** code integration and exact-head CI for the bounded M1.1 local/dev increment are complete. FORGE's technical recommendation is recorded; ORCHER's formal milestone disposition remains pending. No customer activation, worker scheduling, M2/M3/M6 implementation, live provider call, TMS write, or production-readiness claim follows from PR #121.
