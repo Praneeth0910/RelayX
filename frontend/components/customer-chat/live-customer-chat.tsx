@@ -11,10 +11,8 @@ import { CustomerApiClient, CustomerApiError } from "@/lib/customer-chat/api-cli
 import { CustomerSessionMemory } from "@/lib/customer-chat/session-memory";
 import { CustomerMessageSubmissionCoordinator } from "@/lib/customer-chat/submission-coordinator";
 import { submitCustomerMessageWithCsrfRecovery } from "@/lib/customer-chat/submit-with-csrf-recovery";
-import {
-  createCustomerRenderAcknowledgementHandler,
-  useOutboundMessageRenderAcknowledgements,
-} from "@/lib/customer-chat/render-ack";
+import { useOutboundMessageRenderAcknowledgements } from "@/lib/customer-chat/render-ack";
+import { createCustomerRenderAcknowledgementHandler } from "@/lib/customer-chat/render-ack-recovery";
 import { consumeCustomerGrantFragment } from "@/lib/customer-chat/grant-fragment";
 import {
   getCustomerConversationPollDelayMs,
@@ -180,6 +178,7 @@ export function LiveCustomerChatPage() {
     };
   }, [
     client,
+    data,
     data?.conversation.last_message_at,
     data?.messages.length,
     needsNewLink,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getCustomerChatMode, isCustomerChatLiveMode } from "@/lib/customer-chat/live-mode";
+import { getCustomerChatMode } from "@/lib/customer-chat/live-mode";
 
 describe("customer chat mode selection", () => {
   it("keeps LOCAL MOCK as the default", () => {
