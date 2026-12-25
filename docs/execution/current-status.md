@@ -1,6 +1,6 @@
 # RelayX — Current Engineering Status
 
-**Last updated:** 2026-12-25 09:56 IST  
+**Last updated:** 2026-12-25  
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)  
 **Current main:** `2146d0711aea6832bef9630c25623799692b8974` (PR #62 merge).
 
@@ -21,7 +21,7 @@
 | FORGE — human ownership service | ACCEPTED / MERGED | PR #49; row-locked, tenant-scoped takeover/release domain primitives. |
 | FORGE — Phase 4 contract/report reconciliation | ACCEPTED / MERGED | PR #54; FORGE-owned API/report docs reconciled. |
 | FORGE — same-shipment dispatch contention proof (P5 test) | ACCEPTED / MERGED | PR #60 merged at `f540d1ed34e0faeeaf51d459d6f18aa9ed631aee`; two independent PostgreSQL workers prove one permit/attempt per shipment. |
-| FORGE — operator takeover/release HTTP routes | IN PROGRESS | Branch `agent/forge-27-operator-ownership-routes`, current observed head `a9b3c89e13fc67921c2bbef225db5ca548d8ca72`; fresh Phase 1/PostgreSQL #51724449546 and Phase 2 #51724449601 are running. No PR opened; previous heads stopped at Ruff import/format checks before test execution. |
+| FORGE — operator takeover/release HTTP routes | IN PROGRESS | Branch `agent/forge-27-operator-ownership-routes`, current observed head `a7518b9a6cad2e8c94f00c407e0ce190aa33f33f`; fresh Phase 1/PostgreSQL #51724671312 and Phase 2 #51724671317 are queued. No PR opened; previous heads stopped at Ruff import/format checks before test execution. |
 | PIXEL M1 — frontend foundation | ACCEPTED / MERGED | PR #53; post-merge frontend checks passed npm ci, full audit (0 vulnerabilities), lint, typecheck, 9 unit tests, production build and 18 Playwright tests. This is a disconnected UI foundation only. |
 | Phase 4 — broader integration | IN PROGRESS / PARTIALLY ACCEPTED | Pure core, brand reads and human-ownership primitives are merged. The two operator takeover/release HTTP handlers are the active increment. Customer grants/BFF/session, customer messaging/delivery/idempotency, effective consent/suppression, provider receipts, unified timeline and metrics remain separate work/gates. |
 | Phase 5 — end-to-end orchestration | NOT STARTED | Requires accepted conversation routes, message/delivery, consent and provider boundaries; no end-to-end lifecycle is accepted yet. |
