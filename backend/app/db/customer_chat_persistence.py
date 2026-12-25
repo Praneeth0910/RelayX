@@ -483,14 +483,16 @@ class PostgresCustomerChatPersistence:
                     )
                 )
 
+                # CustomerReference is already locked by _scope(). That row
+                # serializes STOP against outbound claims; suppression itself is
+                # append-only and relayx_app intentionally has no UPDATE privilege,
+                # so SELECT FOR UPDATE here would incorrectly require UPDATE.
                 suppression = db.scalar(
-                    select(CustomerCommunicationSuppression)
-                    .where(
+                    select(CustomerCommunicationSuppression).where(
                         CustomerCommunicationSuppression.tenant_id == context.tenant_id,
                         CustomerCommunicationSuppression.customer_reference_id
                         == context.customer_reference_id,
                     )
-                    .with_for_update()
                 )
                 if suppression is None:
                     suppression = CustomerCommunicationSuppression(
