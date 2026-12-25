@@ -11,11 +11,6 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-from sqlalchemy import func, select, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
 
 from app.api.routes import operations as operations_routes
 from app.core.config import get_settings
@@ -54,6 +49,11 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True, slots=True)
@@ -653,9 +653,7 @@ def test_ownership_service_changes_roll_back_with_the_callers_transaction(
 # HTTP takeover/release integration: authentication, idempotency and replay
 # ---------------------------------------------------------------------------
 
-_TEST_OPERATOR_IDEMPOTENCY_SECRET = SecretStr(
-    "test-only-operator-idempotency-hmac-secret-32chars"
-)
+_TEST_OPERATOR_IDEMPOTENCY_SECRET = SecretStr("test-only-operator-idempotency-hmac-secret-32chars")
 
 
 def _operator_route_principal(tenant_id: UUID) -> OperatorPrincipal:
@@ -807,9 +805,7 @@ def test_operator_takeover_and_release_return_durable_operation_scoped_replays(
                 .where(
                     AuditEvent.tenant_id == scenario.tenant_id,
                     AuditEvent.entity_id == scenario.conversation_id,
-                    AuditEvent.event_type.in_(
-                        {"CONVERSATION_TAKEOVER", "CONVERSATION_RELEASE"}
-                    ),
+                    AuditEvent.event_type.in_({"CONVERSATION_TAKEOVER", "CONVERSATION_RELEASE"}),
                 )
                 .order_by(AuditEvent.event_type.asc())
             ).all()
@@ -885,9 +881,7 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
         assert untrusted_tenant.status_code == 422
 
         foreign_tenant_principal = _operator_route_principal(uuid4())
-        client.app.dependency_overrides[get_current_operator] = lambda: (
-            foreign_tenant_principal
-        )
+        client.app.dependency_overrides[get_current_operator] = lambda: foreign_tenant_principal
         hidden_conversation = client.post(
             f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
             json={"reason": "CUSTOMER_REQUEST"},
@@ -896,12 +890,12 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
         assert hidden_conversation.status_code == 404
 
         openapi = client.get("/openapi.json").json()
-        takeover_path = openapi["paths"][
-            "/api/v1/ops/conversations/{conversation_id}/takeover"
-        ]["post"]
-        release_path = openapi["paths"][
-            "/api/v1/ops/conversations/{conversation_id}/release"
-        ]["post"]
+        takeover_path = openapi["paths"]["/api/v1/ops/conversations/{conversation_id}/takeover"][
+            "post"
+        ]
+        release_path = openapi["paths"]["/api/v1/ops/conversations/{conversation_id}/release"][
+            "post"
+        ]
         takeover_parameters = {
             parameter["name"]: parameter for parameter in takeover_path["parameters"]
         }
@@ -910,9 +904,10 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
         }
         assert takeover_parameters["Idempotency-Key"]["required"] is True
         assert release_parameters["Idempotency-Key"]["required"] is True
-        assert "tenant_id" not in openapi["components"]["schemas"][
-            "OperatorTakeoverRequest"
-        ]["properties"]
+        assert (
+            "tenant_id"
+            not in openapi["components"]["schemas"]["OperatorTakeoverRequest"]["properties"]
+        )
 
     assert _count_route_interventions(postgres_engine, scenario) == 0
     with Session(postgres_engine) as observer, observer.begin():
@@ -1030,6 +1025,7 @@ def test_operator_takeover_conflict_is_replayed_without_reattempting_transition(
         assert second.json()["error"]["code"] == "CONVERSATION_CONFLICT"
 
     assert _count_route_interventions(postgres_engine, scenario) == 0
+
 
 def test_operator_release_action_review_conflict_is_stored_and_replayed(
     postgres_engine: Engine,
