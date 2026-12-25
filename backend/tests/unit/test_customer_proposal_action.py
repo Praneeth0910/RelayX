@@ -70,7 +70,7 @@ class _Encryptor:
         self,
         result=EncryptedCustomerPayload(
             ciphertext=b"proposal-ciphertext",
-            key_ref="kms://customer-proposal-v4",
+            key_ref="host-secret-store://customer-proposal-v4",
             key_version=4,
         ),
     ) -> None:
@@ -158,7 +158,7 @@ def test_factory_builds_confirmed_reattempt_from_prepared_material() -> None:
         b'{"date":"2026-12-27","slot":"afternoon"}'
     ).hexdigest().encode("ascii")
     assert action.payload_ciphertext == b"proposal-ciphertext"
-    assert action.payload_key_ref == "kms://customer-proposal-v4"
+    assert action.payload_key_ref == "host-secret-store://customer-proposal-v4"
     assert action.idempotency_key_version == 4
     assert action.payload_key_version == 4
     assert action.authorized_by == "CUSTOMER_EXPLICIT_CONFIRMATION"
