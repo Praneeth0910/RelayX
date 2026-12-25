@@ -5,7 +5,7 @@
 | Milestone | M1 — Security, secrets, identity and runtime composition (`RELAYX-MIP-001`) |
 | Status | **ACCEPTED** (Owner approved 2026-12-25) |
 | Approver | Project Owner (Praneeth Gupta) |
-| Baseline | `origin/main` (`abf46ce`) |
+| Baseline | `main` at PR #111 merge (`d30cdef81b5be13efcb5522482c25597338fdcc5`) |
 
 ## Recorded Decisions
 
