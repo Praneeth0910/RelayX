@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -76,7 +77,7 @@ def _seed_customer_scenario(
     tenant_id, brand_id, customer_reference_id = uuid4(), uuid4(), uuid4()
     shipment_id, ndr_event_id, conversation_id = uuid4(), uuid4(), uuid4()
     grant_id, session_id = uuid4(), uuid4()
-    session_digest = __import__("hashlib").sha256(uuid4().bytes).digest()
+    session_digest = hashlib.sha256(uuid4().bytes).digest()
     idle_expires_at = now + timedelta(minutes=30)
     absolute_expires_at = now + timedelta(hours=8)
 
