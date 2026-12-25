@@ -1,0 +1,510 @@
+"""PostgreSQL race and idempotency tests for durable customer chat."""
+
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
+from app.db.models import (
+    Action,
+    Brand,
+    Conversation,
+    CustomerAccessGrant,
+    CustomerCommunicationSuppression,
+    CustomerProposal,
+    CustomerReference,
+    CustomerSession,
+    NdrEvent,
+    OutboxEvent,
+    Shipment,
+    Tenant,
+)
+from app.db.session import build_engine, set_tenant_context
+from app.domain.customer_chat_contracts import CustomerTurnWorkClaim
+from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
+from app.services.conversations.turn_processor import process_customer_turn
+from app.workers.process_customer_turns import CustomerTurnWorker
+from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerScenario:
+    tenant_id: UUID
+    customer_reference_id: UUID
+    shipment_id: UUID
+    conversation_id: UUID
+    context: CustomerSessionContext
+    runtime: CustomerChatRuntime
+    now: datetime
+
+
+@pytest.fixture(scope="module")
+def postgres_engine() -> Engine:
+    engine = build_engine(get_settings().database_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        engine.dispose()
+        if (
+            get_settings().app_env == "test"
+            and os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1"
+        ):
+            pytest.fail(f"PostgreSQL customer-chat tests are required but DB is unavailable: {exc}")
+        pytest.skip(f"PostgreSQL customer-chat test database unavailable: {exc}")
+    yield engine
+    engine.dispose()
+
+
+def _seed_customer_scenario(
+    engine: Engine,
+    *,
+    conversation_status: str = "ACTIVE",
+) -> CustomerScenario:
+    now = datetime.now(UTC).replace(microsecond=0)
+    tenant_id, brand_id, customer_reference_id = uuid4(), uuid4(), uuid4()
+    shipment_id, ndr_event_id, conversation_id = uuid4(), uuid4(), uuid4()
+    grant_id, session_id = uuid4(), uuid4()
+    session_digest = __import__("hashlib").sha256(uuid4().bytes).digest()
+    idle_expires_at = now + timedelta(minutes=30)
+    absolute_expires_at = now + timedelta(hours=8)
+
+    with Session(engine) as db, db.begin():
+        set_tenant_context(db, tenant_id)
+        db.add(
+            Tenant(
+                id=tenant_id,
+                name=f"customer-chat-test-{tenant_id}",
+                tms_secret_ref="secret://test-only-placeholder",
+                config={"tms_writes_enabled": True},
+            )
+        )
+        db.flush()
+        db.add(
+            Brand(
+                id=brand_id,
+                tenant_id=tenant_id,
+                name=f"customer-chat-brand-{brand_id}",
+                allowed_actions=["REATTEMPT", "OPT_OUT"],
+                supported_languages=["en", "hi", "hinglish", "ta"],
+                config={},
+            )
+        )
+        db.add(
+            CustomerReference(
+                id=customer_reference_id,
+                tenant_id=tenant_id,
+                identity_hmac=uuid4().bytes * 4,
+                encrypted_contact_ref="synthetic://customer-chat-test",
+            )
+        )
+        db.flush()
+        db.add(
+            Shipment(
+                id=shipment_id,
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                customer_reference_id=customer_reference_id,
+                awb_ciphertext=b"synthetic-awb-ciphertext",
+                awb_lookup_hmac=uuid4().bytes * 4,
+                tms_status="NDR",
+            )
+        )
+        db.flush()
+        db.add(
+            NdrEvent(
+                id=ndr_event_id,
+                tenant_id=tenant_id,
+                shipment_id=shipment_id,
+                dedupe_fingerprint=uuid4().bytes * 4,
+                reason_code="CUSTOMER_UNAVAILABLE",
+                attempt_no=1,
+                attempted_at=now,
+                occurred_at=now,
+                source="POLL",
+                payload_hash=uuid4().bytes * 4,
+            )
+        )
+        db.flush()
+        db.add(
+            Conversation(
+                id=conversation_id,
+                tenant_id=tenant_id,
+                shipment_id=shipment_id,
+                ndr_event_id=ndr_event_id,
+                status=conversation_status,
+                language="en",
+                script="neutral",
+                reminder_count=0,
+                started_at=now,
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerAccessGrant(
+                id=grant_id,
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+                token_digest=uuid4().bytes + uuid4().bytes,
+                status="EXCHANGED",
+                ttl_seconds=86400,
+                expires_at=now + timedelta(hours=24),
+                exchanged_at=now,
+                created_at=now,
+            )
+        )
+        db.flush()
+        db.add(
+            CustomerSession(
+                id=session_id,
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+                grant_id=grant_id,
+                session_digest=session_digest,
+                status="ACTIVE",
+                expires_at=idle_expires_at,
+                idle_expires_at=idle_expires_at,
+                absolute_expires_at=absolute_expires_at,
+                csrf_version=1,
+                csrf_key_version=1,
+                created_at=now,
+            )
+        )
+
+    context = CustomerSessionContext(
+        tenant_id=tenant_id,
+        customer_reference_id=customer_reference_id,
+        conversation_id=conversation_id,
+        session_id=session_id,
+        session_token_digest=session_digest,
+        idle_expires_at=idle_expires_at,
+        absolute_expires_at=absolute_expires_at,
+        csrf_version=1,
+        csrf_key_version=1,
+    )
+    runtime = build_customer_chat_runtime(
+        engine,
+        keys=deterministic_customer_chat_key_providers(),
+    )
+    return CustomerScenario(
+        tenant_id=tenant_id,
+        customer_reference_id=customer_reference_id,
+        shipment_id=shipment_id,
+        conversation_id=conversation_id,
+        context=context,
+        runtime=runtime,
+        now=now,
+    )
+
+
+def _submit_message(scenario: CustomerScenario, text_value: str, *, now: datetime):
+    return scenario.runtime.chat_service.submit_message(
+        context=scenario.context,
+        text=text_value,
+        language_hint=None,
+        idempotency_key=f"customer-chat-test-key-{uuid4()}",
+        request_id=f"customer-chat-test-{uuid4()}",
+        now=now,
+    )
+
+
+def _insert_pending_proposal(
+    engine: Engine,
+    scenario: CustomerScenario,
+    *,
+    now: datetime,
+) -> UUID:
+    accepted = _submit_message(scenario, "I can accept a new delivery attempt.", now=now)
+    proposal_id = uuid4()
+    target_date = now.date() + timedelta(days=1)
+    if target_date.weekday() == 6:
+        target_date += timedelta(days=1)
+    with Session(engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            CustomerProposal(
+                id=proposal_id,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                conversation_id=scenario.conversation_id,
+                shipment_id=scenario.shipment_id,
+                source_message_id=accepted.message_id,
+                action_type="REATTEMPT",
+                payload_redacted={"date": target_date.isoformat(), "slot": "afternoon"},
+                status="PENDING",
+                expires_at=now + timedelta(minutes=15),
+                created_at=now,
+            )
+        )
+    return proposal_id
+
+
+def _count_for_tenant(engine: Engine, tenant_id: UUID, statement) -> int:
+    with Session(engine) as db, db.begin():
+        set_tenant_context(db, tenant_id)
+        return int(db.scalar(statement) or 0)
+
+
+def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: Engine) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    barrier = Barrier(2)
+
+    def submit(text_value: str):
+        barrier.wait(timeout=10)
+        try:
+            response = _submit_message(scenario, text_value, now=scenario.now)
+            return ("ok", response.status)
+        except CustomerChatRequestError as exc:
+            return ("error", exc.code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stop_future = pool.submit(submit, "STOP")
+        send_future = pool.submit(submit, "Please help me reschedule this delivery.")
+        stop_result = stop_future.result(timeout=30)
+        send_result = send_future.result(timeout=30)
+
+    assert stop_result == ("ok", "QUEUED")
+    assert send_result in {
+        ("ok", "QUEUED"),
+        ("error", "CUSTOMER_OPTED_OUT"),
+    }
+
+    persistence = scenario.runtime.chat_service._persistence
+    claim = persistence.claim_next_customer_turn(
+        tenant_id=scenario.tenant_id,
+        worker_id="stop-race-check",
+        now=scenario.now + timedelta(seconds=1),
+        lease_seconds=5,
+    )
+    assert claim is None
+
+    suppression_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count()).select_from(CustomerCommunicationSuppression).where(
+            CustomerCommunicationSuppression.customer_reference_id
+            == scenario.customer_reference_id
+        ),
+    )
+    assert suppression_count == 1
+
+    accepted_outbox_rows = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count()).select_from(OutboxEvent).where(
+            OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+            OutboxEvent.status == "CANCELLED",
+        ),
+    )
+    assert accepted_outbox_rows in {0, 1}
+
+    with pytest.raises(CustomerChatRequestError) as blocked:
+        _submit_message(
+            scenario,
+            "A later message must remain suppressed.",
+            now=scenario.now + timedelta(seconds=2),
+        )
+    assert blocked.value.code == "CUSTOMER_OPTED_OUT"
+
+
+def test_customer_turn_claim_reclaim_and_stale_fence_rejection(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    _submit_message(scenario, "Please help me reschedule this delivery.", now=scenario.now)
+    persistence = scenario.runtime.chat_service._persistence
+    barrier = Barrier(2)
+
+    def claim(worker_id: str):
+        barrier.wait(timeout=10)
+        return persistence.claim_next_customer_turn(
+            tenant_id=scenario.tenant_id,
+            worker_id=worker_id,
+            now=scenario.now,
+            lease_seconds=5,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(claim, "turn-worker-a"), pool.submit(claim, "turn-worker-b")]
+        claims = [future.result(timeout=30) for future in futures]
+
+    winners = [item for item in claims if item is not None]
+    assert len(winners) == 1
+    original: CustomerTurnWorkClaim = winners[0]
+    reclaim_time = scenario.now + timedelta(seconds=6)
+    reclaimed = persistence.claim_next_customer_turn(
+        tenant_id=scenario.tenant_id,
+        worker_id="turn-worker-reclaimed",
+        now=reclaim_time,
+        lease_seconds=5,
+    )
+    assert reclaimed is not None
+    assert reclaimed.fencing_token == original.fencing_token + 1
+    assert reclaimed.worker_id == "turn-worker-reclaimed"
+
+    class OfflineInterpreter:
+        def interpret(self, **kwargs):
+            raise RuntimeError("deterministic test interpreter is offline")
+
+    def result_for(claimed: CustomerTurnWorkClaim):
+        return process_customer_turn(
+            CustomerTurnWorker._conversation_context(claimed),
+            claimed.customer_text_redacted,
+            interpreter=OfflineInterpreter(),
+            language_hint=claimed.language_hint,
+            sensitive_values=(),
+            now=reclaim_time,
+        )
+
+    result = result_for(reclaimed)
+    with pytest.raises(CustomerChatRequestError) as stale:
+        persistence.complete_customer_turn(
+            claim=original,
+            result=result,
+            now=reclaim_time,
+        )
+    assert stale.value.code == "CUSTOMER_TURN_CLAIM_STALE"
+
+    completed = persistence.complete_customer_turn(
+        claim=reclaimed,
+        result=result,
+        now=reclaim_time,
+    )
+    replay = persistence.complete_customer_turn(
+        claim=reclaimed,
+        result=result,
+        now=reclaim_time + timedelta(seconds=1),
+    )
+    assert completed.replayed is False
+    assert replay.replayed is True
+    assert replay.source_message_id == completed.source_message_id
+
+
+def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    idempotency_key = f"customer-confirmation-key-{uuid4()}"
+
+    confirmed = scenario.runtime.chat_service.confirm_proposal(
+        context=scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=idempotency_key,
+        request_id=f"confirm-{uuid4()}",
+        now=scenario.now,
+    )
+    replay = scenario.runtime.chat_service.confirm_proposal(
+        context=scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=idempotency_key,
+        request_id=f"confirm-replay-{uuid4()}",
+        now=scenario.now + timedelta(seconds=1),
+    )
+    assert confirmed.status == "CONFIRMED"
+    assert confirmed.replayed is False
+    assert replay.replayed is True
+    assert replay.action_id == confirmed.action_id
+
+    with pytest.raises(CustomerChatRequestError) as conflict:
+        scenario.runtime.chat_service.confirm_proposal(
+            context=scenario.context,
+            proposal_id=proposal_id,
+            idempotency_key=f"changed-confirmation-key-{uuid4()}",
+            request_id=f"confirm-conflict-{uuid4()}",
+            now=scenario.now + timedelta(seconds=2),
+        )
+    assert conflict.value.code == "IDEMPOTENCY_CONFLICT"
+
+    action_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count()).select_from(Action).where(
+            Action.action_type == "REATTEMPT",
+            Action.conversation_id == scenario.conversation_id,
+        ),
+    )
+    assert action_count == 1
+
+
+def test_stop_and_proposal_confirmation_race_never_confirms_after_stop(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    barrier = Barrier(2)
+    confirmation_key = f"customer-confirm-race-key-{uuid4()}"
+
+    def confirm():
+        barrier.wait(timeout=10)
+        try:
+            response = scenario.runtime.chat_service.confirm_proposal(
+                context=scenario.context,
+                proposal_id=proposal_id,
+                idempotency_key=confirmation_key,
+                request_id=f"confirm-race-{uuid4()}",
+                now=scenario.now,
+            )
+            return ("ok", response.status)
+        except CustomerChatRequestError as exc:
+            return ("error", exc.code)
+
+    def stop():
+        barrier.wait(timeout=10)
+        response = _submit_message(scenario, "STOP", now=scenario.now)
+        return ("ok", response.status)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        confirm_future = pool.submit(confirm)
+        stop_future = pool.submit(stop)
+        confirm_result = confirm_future.result(timeout=30)
+        stop_result = stop_future.result(timeout=30)
+
+    assert stop_result == ("ok", "QUEUED")
+    assert confirm_result in {
+        ("ok", "CONFIRMED"),
+        ("error", "CUSTOMER_COMMUNICATION_SUPPRESSED"),
+    }
+    suppression_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count()).select_from(CustomerCommunicationSuppression).where(
+            CustomerCommunicationSuppression.customer_reference_id
+            == scenario.customer_reference_id
+        ),
+    )
+    assert suppression_count == 1
+    reattempt_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count()).select_from(Action).where(
+            Action.action_type == "REATTEMPT",
+            Action.conversation_id == scenario.conversation_id,
+        ),
+    )
+    assert reattempt_count in {0, 1}
