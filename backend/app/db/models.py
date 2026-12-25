@@ -463,7 +463,9 @@ class ConversationOutcome(Base, UUIDPrimaryKey, CreatedAt):
     structured_payload_redacted: Mapped[dict] = mapped_column(JSONB, nullable=False)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     validation_status: Mapped[str] = mapped_column(String(32), nullable=False)
-    redaction_replacements: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    redaction_replacements: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
     interpreter_used: Mapped[bool] = mapped_column(
         nullable=False, server_default=text("false")
     )
@@ -690,7 +692,6 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
 
-
 class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
     """Typed, one-time customer confirmation proposal; never an Action itself."""
 
@@ -709,20 +710,12 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
         ),
         ForeignKeyConstraint(
             ["tenant_id", "conversation_id", "shipment_id"],
-            [
-                "conversations.tenant_id",
-                "conversations.id",
-                "conversations.shipment_id",
-            ],
+            ["conversations.tenant_id", "conversations.id", "conversations.shipment_id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "shipment_id", "customer_reference_id"],
-            [
-                "shipments.tenant_id",
-                "shipments.id",
-                "shipments.customer_reference_id",
-            ],
+            ["shipments.tenant_id", "shipments.id", "shipments.customer_reference_id"],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -1310,7 +1303,9 @@ class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
 
     __tablename__ = "customer_turn_completions"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "source_message_id", name="uq_customer_turn_completion_source"),
+        UniqueConstraint(
+            "tenant_id", "source_message_id", name="uq_customer_turn_completion_source"
+        ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "source_message_id"],
@@ -1373,8 +1368,6 @@ class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     result_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     completion_projection: Mapped[dict] = mapped_column(JSONB, nullable=False)
-
-
 
 
 class ShipmentTimelineEvent(Base, UUIDPrimaryKey, CreatedAt):
