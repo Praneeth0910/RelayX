@@ -7,7 +7,7 @@ Revises: 0015_customer_action_keys
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0016_customer_proposal_request_id"
+revision = "0016_proposal_request_id"
 down_revision = "0015_customer_action_keys"
 branch_labels = None
 depends_on = None
