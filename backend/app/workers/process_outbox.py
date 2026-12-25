@@ -48,6 +48,7 @@ def dispatch_next_action(
     global_writes_enabled: bool,
     dry_run: bool,
     lease_ttl: timedelta = timedelta(seconds=30),
+    outbox_id: UUID | None = None,
     now: datetime | None = None,
 ) -> ActionDispatchRun:
     """Claim, commit, execute once, then append and conditionally project result."""
@@ -62,6 +63,7 @@ def dispatch_next_action(
                 global_writes_enabled=global_writes_enabled,
                 dry_run=dry_run,
                 lease_ttl=lease_ttl,
+                outbox_id=outbox_id,
                 now=now,
             )
 
