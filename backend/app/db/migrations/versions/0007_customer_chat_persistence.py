@@ -6,6 +6,7 @@ Revises: 0006_customer_grant_scope
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 revision = "0007_customer_chat_persistence"
 down_revision = "0006_customer_grant_scope"
@@ -48,7 +49,13 @@ def upgrade() -> None:
         """
         UPDATE customer_sessions
         SET idle_expires_at = LEAST(expires_at, created_at + INTERVAL '30 minutes'),
-            absolute_expires_at = expires_at
+            absolute_expires_at = LEAST(expires_at, created_at + INTERVAL '8 hours')
+        """
+    )
+    op.execute(
+        """
+        UPDATE customer_sessions
+        SET expires_at = LEAST(idle_expires_at, absolute_expires_at)
         """
     )
     op.alter_column("customer_sessions", "idle_expires_at", nullable=False)
@@ -136,7 +143,7 @@ def upgrade() -> None:
         sa.Column("request_hash", sa.LargeBinary(length=32), nullable=False),
         sa.Column("status", sa.String(length=24), server_default="IN_PROGRESS", nullable=False),
         sa.Column("response_status_code", sa.Integer(), nullable=True),
-        sa.Column("response_projection", sa.JSON(), nullable=True),
+        sa.Column("response_projection", postgresql.JSONB(none_as_null=True), nullable=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -180,6 +187,43 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE FUNCTION relayx_guard_customer_message_idempotency()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                IF OLD.expires_at > now() THEN
+                    RAISE EXCEPTION 'customer message idempotency rows cannot be deleted before expiry'
+                        USING ERRCODE = '55000';
+                END IF;
+                RETURN OLD;
+            END IF;
+
+            IF ROW(
+                NEW.id, NEW.tenant_id, NEW.customer_reference_id, NEW.operation_namespace,
+                NEW.key_digest, NEW.key_version, NEW.request_hash, NEW.created_at, NEW.expires_at
+            ) IS DISTINCT FROM ROW(
+                OLD.id, OLD.tenant_id, OLD.customer_reference_id, OLD.operation_namespace,
+                OLD.key_digest, OLD.key_version, OLD.request_hash, OLD.created_at, OLD.expires_at
+            ) THEN
+                RAISE EXCEPTION 'customer message idempotency identity is immutable'
+                    USING ERRCODE = '55000';
+            END IF;
+            IF OLD.status <> 'IN_PROGRESS' OR NEW.status <> 'COMPLETED' THEN
+                RAISE EXCEPTION 'customer message idempotency may only complete once'
+                    USING ERRCODE = '55000';
+            END IF;
+            RETURN NEW;
+        END;
+        $;
+
+        CREATE TRIGGER relayx_customer_message_idempotency_guard
+        BEFORE UPDATE OR DELETE ON customer_message_idempotency
+        FOR EACH ROW EXECUTE FUNCTION relayx_guard_customer_message_idempotency();
+
+        REVOKE DELETE ON customer_message_idempotency FROM relayx_app;
+        REVOKE UPDATE, DELETE ON customer_communication_suppressions FROM relayx_app;
         GRANT SELECT, INSERT, UPDATE ON customer_message_idempotency TO relayx_app;
         GRANT SELECT, INSERT ON customer_communication_suppressions TO relayx_app;
         """
@@ -187,6 +231,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS relayx_customer_message_idempotency_guard ON customer_message_idempotency")
+    op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_message_idempotency()")
     op.drop_table("customer_message_idempotency")
     op.execute("DROP TRIGGER IF EXISTS relayx_append_only_guard ON customer_communication_suppressions")
     op.drop_table("customer_communication_suppressions")

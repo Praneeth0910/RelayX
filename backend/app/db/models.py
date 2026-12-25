@@ -945,7 +945,19 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
             "expires_at > created_at",
             name="ck_customer_sessions_expiry_after_creation",
         ),
+        CheckConstraint("idle_expires_at > created_at", name="idle_expiry_after_creation"),
+        CheckConstraint("absolute_expires_at > created_at", name="absolute_expiry_after_creation"),
+        CheckConstraint("idle_expires_at <= absolute_expires_at", name="idle_not_after_absolute"),
+        CheckConstraint(
+            "expires_at = LEAST(idle_expires_at, absolute_expires_at)",
+            name="effective_expiry_matches_deadlines",
+        ),
+        CheckConstraint(
+            "csrf_version > 0 AND csrf_key_version > 0",
+            name="csrf_versions_positive",
+        ),
         Index("ix_customer_sessions_tenant_expires", "tenant_id", "expires_at"),
+        Index("ix_customer_sessions_tenant_idle_expires", "tenant_id", "idle_expires_at"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
