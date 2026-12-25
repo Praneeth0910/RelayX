@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session
 from app.db.models import Action, Shipment
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.tms.write_client import ReattemptWriteRequest
-from app.services.customer_chat import CustomerSessionContext
 from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
+from app.services.customer_chat import CustomerSessionContext
 
 
 @dataclass(frozen=True, slots=True)
