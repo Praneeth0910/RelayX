@@ -6,9 +6,9 @@ CORS implementation and never trusts Host/Forwarded/X-Forwarded-* headers.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import ipaddress
 import re
+from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 
