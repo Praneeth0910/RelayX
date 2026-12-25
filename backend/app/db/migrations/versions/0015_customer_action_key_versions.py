@@ -106,9 +106,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS relayx_customer_action_key_versions_guard ON actions"
-    )
+    op.execute("DROP TRIGGER IF EXISTS relayx_customer_action_key_versions_guard ON actions")
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_action_key_versions()")
     op.drop_constraint(
         "ck_actions_payload_key_version_positive",
