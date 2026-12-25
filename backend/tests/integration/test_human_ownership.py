@@ -11,6 +11,11 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from app.api.routes import operations as operations_routes
 from app.core.config import get_settings
@@ -49,12 +54,6 @@ from app.services.conversations.human_ownership import (
     release_conversation,
     takeover_conversation,
 )
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-from sqlalchemy import func, select, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
-
 
 @dataclass(frozen=True, slots=True)
 class OwnershipScenario:
