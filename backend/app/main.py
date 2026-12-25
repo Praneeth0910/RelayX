@@ -21,9 +21,11 @@ from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tenants import router as tenants_router
 from app.core.config import Settings, get_settings
+from app.core.customer_origin import CustomerOriginPolicy
 from app.core.logging import configure_logging, request_id_var
 from app.db.customer_runtime import CustomerChatKeyProviders, build_customer_chat_runtime
 from app.db.session import build_engine
+from app.workers.entrypoints import build_worker_session_factory
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 logger = logging.getLogger("relayx.http")
@@ -59,10 +61,15 @@ def create_app(
                         )
                     if customer_chat_keys is None:
                         raise ValueError("customer chat key providers are required")
+                    customer_origin_policy = CustomerOriginPolicy(
+                        runtime_settings.customer_chat_allowed_origins,
+                        app_env=runtime_settings.app_env,
+                    )
                     customer_chat_runtime = build_customer_chat_runtime(
                         engine,
                         keys=customer_chat_keys,
                     )
+                    worker_session_factory = build_worker_session_factory(engine)
                 except Exception:
                     raise RuntimeError(
                         "Customer web-chat acceptance runtime could not be initialized safely."
@@ -70,10 +77,11 @@ def create_app(
 
                 # Publish state only after the complete provider graph validates.
                 application.state.customer_chat_runtime = customer_chat_runtime
-                application.state.customer_session_provider = (
-                    customer_chat_runtime.session_provider
-                )
+                application.state.customer_session_provider = customer_chat_runtime.session_provider
+                application.state.customer_chat_persistence = customer_chat_runtime.persistence
                 application.state.customer_chat_service = customer_chat_runtime.chat_service
+                application.state.customer_origin_policy = customer_origin_policy
+                application.state.customer_chat_worker_session_factory = worker_session_factory
 
             application.state.engine = engine
             yield
@@ -100,6 +108,20 @@ def create_app(
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
         )
+        if path.startswith("/api/v1/customer/") and exc.status_code == 403:
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={
+                    "error": {
+                        "code": "CUSTOMER_ORIGIN_NOT_ALLOWED",
+                        "message": "The customer request origin is not allowed.",
+                        "retryable": False,
+                        "request_id": str(getattr(request.state, "request_id", "")),
+                        "field_errors": [],
+                    }
+                },
+                headers=exc.headers,
+            )
         if is_ownership_mutation and exc.status_code == 403:
             return JSONResponse(
                 status_code=status.HTTP_403_FORBIDDEN,
