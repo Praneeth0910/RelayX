@@ -5,10 +5,10 @@
 - **Owner:** FORGE (application/API semantics).
 - **Consumer review:** PIXEL.
 - **Platform/security review:** SENTINEL.
-- **Current main head at this reconciliation:** `3a133e12c80dbf7ddc573140918022f3363080bd` (PR #67 roadmap/status reconciliation is merged on top of PRs #63–#65; the operator takeover/release routes were merged in PR #65 at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`).
+- **Current main head at this reconciliation:** `9323e712cbe960bd631155e2c3c9d1bec51741d4` (PR #66 docs reconciliation, PR #68 operator conversation detail GET and PR #69 tenant read-isolation tests are merged on top of PR #67; operator takeover/release routes were merged in PR #65 at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`).
 - **Related:** [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32), [ADR-004](../execution/adr-004-canonical-conversation-states.md).
 
-> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not blanket implementation or deployment. On current `main`, the operator-token verifier, immutable `OperatorPrincipal`, closed permission enum and tenant-scoped session primitive are accepted via [SENTINEL PR #40](https://github.com/Praneeth0910/RelayX/pull/40); read-only `brand:read` GET routes via [FORGE PR #48](https://github.com/Praneeth0910/RelayX/pull/48); row-locked human-ownership service primitives/Action guards via [FORGE PR #49](https://github.com/Praneeth0910/RelayX/pull/49); the operation-scoped operator-request idempotency store via [SENTINEL PR #61](https://github.com/Praneeth0910/RelayX/pull/61); and the two operator takeover/release POST routes via [FORGE PR #65](https://github.com/Praneeth0910/RelayX/pull/65), merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`. The customer conversation API, customer grant issuance/lifetime/revocation and browser transport/session remain unimplemented and require separate owner decisions. Message idempotency/delivery, effective consent/suppression and provider receipt behavior remain limited to the repository-backed state below and must not be inferred from the operator routes. Persistence assessments are recorded in [SENTINEL #30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773) and the human ownership lock-order clarification in [FORGE #27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
+> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not blanket implementation or deployment. On current `main`, the operator-token verifier, immutable `OperatorPrincipal`, closed permission enum and tenant-scoped session primitive are accepted via [SENTINEL PR #40](https://github.com/Praneeth0910/RelayX/pull/40); read-only `brand:read` GET routes via [FORGE PR #48](https://github.com/Praneeth0910/RelayX/pull/48); row-locked human-ownership service primitives/Action guards via [FORGE PR #49](https://github.com/Praneeth0910/RelayX/pull/49); the operation-scoped operator-request idempotency store via [SENTINEL PR #61](https://github.com/Praneeth0910/RelayX/pull/61); the two operator takeover/release POST routes via [FORGE PR #65](https://github.com/Praneeth0910/RelayX/pull/65), merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, and the operator conversation detail GET via [FORGE PR #68](https://github.com/Praneeth0910/RelayX/pull/68), merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`. The customer conversation API, customer grant issuance/lifetime/revocation and browser transport/session remain unimplemented and require separate owner decisions. Message idempotency/delivery, effective consent/suppression and provider receipt behavior remain limited to the repository-backed state below and must not be inferred from the operator routes. Persistence assessments are recorded in [SENTINEL #30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773) and the human ownership lock-order clarification in [FORGE #27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
 
 ## 1. Goals and boundaries
 
@@ -289,13 +289,15 @@ The example record is synthetic. AWBs are masked by default. Full identifiers, p
 
 `GET /api/v1/ops/conversations/{conversation_id}`
 
+**IMPLEMENTED / ACCEPTED ON MAIN via FORGE PR #68** (merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`; final tested PR head `bb104f34ea958a2ba78b6937c3c9d1bec51741d4`). PR-event Phase 1/PostgreSQL #51731143463 passed with 417 tests; Phase 2 #51731143854 passed with 336 tests and 10 PostgreSQL-only skips; stable `RelayX / required-pr-gate` #51731143437 passed. The endpoint requires the verified `conversation:read` principal and tenant RLS session, and returns the same 404 for missing and cross-tenant IDs.
+
 - Permission: `conversation:read`.
 - Tenant-scoped lookup; a cross-tenant ID must not disclose existence.
 - Response `200` includes:
-  - `conversation`: id, canonical status, language/script, started/last-message/closed timestamps, reminder count and optimistic-concurrency token.
-  - `shipment`: masked AWB, TMS status, payment mode and only explicitly allow-listed display fields.
+  - `conversation`: id, canonical status, language/script, started/last-message/closed timestamps, reminder count, informational `updated_at`, safe human-owner reference and latest intervention status. There is no optimistic-concurrency token or CAS field.
+  - `shipment`: allow-listed TMS status snapshot (with observation timestamp) and payment mode. `masked_awb` is currently `null` with `awb_display_state=UNAVAILABLE` because no reviewed display/decryption resolver exists; this route never decrypts AWB.
   - `ndr`: reason code, attempt number, attempted/occurred timestamps and redacted courier remark where approved.
-  - `messages`: ordered, paginated redacted transcript with direction, channel, language, processing state and timestamps.
+  - `messages`: bounded keyset-paginated transcript with direction, channel, language, creation timestamp and redaction state. Body text is included only when `pii_scrubbed=true` and is capped at 4,000 characters. `processing_state` remains `UNAVAILABLE`; there is no authoritative provider delivery-state implementation.
   - `latest_outcome`: structured redacted fields, validation status and confidence; no raw model output.
   - `actions`: separate action ID/type/status, accepted timestamp if proven, and safe reason code. Never expose canonical payload, ciphertext, idempotency key or payment-link secret to an operator detail response by default.
   - `human_owner`: masked/pseudonymous operator reference and intervention status.
@@ -343,6 +345,9 @@ Proposed detail response shape:
 
 The `updated_at` value is informational only; it is **not** an optimistic-concurrency token. SENTINEL confirms there is no Conversation version column or enforced compare-and-set contract. Takeover/release must lock the tenant-scoped row and validate current status/owner inside the same transaction. Do not send or rely on `expected_updated_at`, `If-Match` or a stale-version token until an owner-approved version field/CAS mechanism exists.
 
+- **Privacy boundary:** raw operator subjects are absent from the detail response and redacted audit before/after maps. The human-ownership service records owner presence as a boolean; restricted `AuditEvent.actor_id` attribution remains separate.
+- **Transcript paging:** hard limit 1–100 (default 50), deterministic `(created_at DESC, id DESC)` keyset order, tenant/conversation-scoped canonical cursor and oldest-to-newest order within each page.
+- **RLS regression coverage:** SENTINEL PR #69 adds PostgreSQL tests across Conversation, Message, Shipment, NdrEvent, ConversationOutcome, HumanIntervention, Action and ConsentRecord. The tests prove independent-session isolation, absent-context zero rows, and transaction-local context reset after commit/rollback. PR #69 merged at current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`; tested head `7185127b03dff674ae599f4e854186bc80000254`, Phase 1/PostgreSQL #51730891932 (414 passed), Phase 2 #51730891893 (336 passed, 10 PostgreSQL-only skips) and stable gate #51730891911 all passed.
 ### 5.4 Conversation timeline
 
 `GET /api/v1/ops/conversations/{conversation_id}/timeline?limit=50&cursor=...`
@@ -584,9 +589,11 @@ Before API integration, FORGE and PIXEL should jointly confirm:
 | Conversation/brand optimistic concurrency token | **NOT IMPLEMENTED**; `updated_at` is informational only; no accepted version/CAS field exists |
 | Operator message submission | **BLOCKED** on message idempotency, provider delivery evidence and effective-consent/suppression semantics. |
 | Operator takeover/release HTTP handlers | **IMPLEMENTED / ACCEPTED ON MAIN via PR #65**; both POST routes use the PR #49 row-locked service and PR #61 P0 operation-scoped idempotency/replay. |
+| Operator conversation detail read | **IMPLEMENTED / ACCEPTED ON MAIN via PR #68**; read-only tenant-scoped GET with safe 404, bounded redacted transcript and allowlisted fields. |
+| Conversation graph tenant isolation tests | **ACCEPTED / MERGED via PR #69**; three PostgreSQL RLS regression tests cover eight existing tenant-owned graph tables, with no policy/schema change. |
 | Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
 | Customer API implementation | **NOT IMPLEMENTED** on main; customer grant/BFF/session lifecycle remains an owner decision. |
-| Operations API implementation | Read-only operator brand GET routes are **IMPLEMENTED / MERGED** via PR #48; takeover/release POST routes are **IMPLEMENTED / MERGED** via PR #65. Other operator API routes remain separately gated. |
+| Operations API implementation | Read-only operator brand GET routes are **IMPLEMENTED / MERGED** via PR #48; takeover/release POST routes via PR #65; conversation detail GET via PR #68. Queue, timeline, message-send, metrics and other operator routes remain separately gated. |
 | FORGE Phase 4 pure conversation core | **ACCEPTED / MERGED via PR #44**; exact tested head `85d5bb07a3613d37302a5bddd2fa86d83c7b0314`; Phase 0/1/2 passed (Phase 1: 358 tests; Phase 2: 315 tests) |
 | Live TMS writes/customer messaging from this proposal | **NOT PERFORMED / NOT AUTHORIZED** |
 
@@ -595,7 +602,7 @@ Message/delivery/consent persistence statuses above reflect SENTINEL's repositor
 ## 10. Review and handoff status
 
 1. **Owner/orchestrator:** route families and common semantics are approved as the v1 baseline. Further owner decisions are still required for the customer grant/session lifecycle and any schema changes for message idempotency/delivery events. Runtime endpoints must not be labelled implemented until code and exact-head tests exist.
-2. **SENTINEL #30:** P0 operator idempotency is accepted via PR #61 and consumed by the merged FORGE takeover/release routes in PR #65. No P0 schema/core change is needed for these routes. The operator verifier/principal and permission vocabulary are accepted via PR #40; human-ownership lock ordering/service primitives via PR #49. Consent, message idempotency/delivery and provider receipts remain unimplemented and require their own accepted contracts.
+2. **SENTINEL #30:** P0 operator idempotency is accepted via PR #61; its conversation graph RLS test coverage is accepted via PR #69. The operator verifier/principal and permission vocabulary are accepted via PR #40. Consent, message idempotency/delivery and provider receipts remain unimplemented and require their own accepted contracts.
 3. **PIXEL #28:** review request/response fields, message semantics, timeline source labels/order, masked fields, queue filters/pagination and metric denominator/window. Keep all surfaces disconnected until the corresponding runtime endpoints and authentication contracts are implemented.
 
 The approved API shape is the baseline for Phase 4 implementation; conditional security and persistence behavior remains explicitly blocked.
