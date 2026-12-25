@@ -83,7 +83,9 @@ test("dashboard shows fixture-derived synthetic case count and keeps operational
   await expect(fixtureMetric).toContainText("not a live queue total");
 
   for (const label of ["Contacted", "Recovery secured", "Resolved", "Rescued", "Cost per rescued shipment"]) {
-    const card = page.getByTestId("metric-card").filter({ hasText: label });
+    const labelNode = page.getByTestId("metric-card-label").getByText(label, { exact: true });
+    const card = page.getByTestId("metric-card").filter({ has: labelNode });
+    await expect(card).toHaveCount(1);
     await expect(card).toContainText("Not yet known");
   }
 });
