@@ -14,10 +14,8 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes.customer_chat import router as customer_chat_router
-from app.api.routes.customer_web_chat import (
-    CUSTOMER_ORIGIN_REJECTED_DETAIL,
-    router as customer_web_chat_router,
-)
+from app.api.routes.customer_web_chat import CUSTOMER_ORIGIN_REJECTED_DETAIL
+from app.api.routes.customer_web_chat import router as customer_web_chat_router
 from app.api.routes.evaluation import EvaluationSessionStore
 from app.api.routes.evaluation import router as evaluation_router
 from app.api.routes.health import router as health_router
