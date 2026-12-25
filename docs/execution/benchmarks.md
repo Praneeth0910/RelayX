@@ -4,7 +4,17 @@
 
 > This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
 
-## Current measured evidence
+> **Active baseline (2026-12-25):** Phase 5 vertical slice (**PR #106**) is merged (`2404a060e3dce25479074a6879e5f8a9983d0c3c`, tested head `e411ec124c8c7cbb5c20541e66373f9e59b63498`); see [Master Implementation Plan v1.0 (`RELAYX-MIP-001`)](master-implementation-plan.md) and [current-status.md](current-status.md).
+>
+> | Category | Current Status |
+> |---|---|
+> | Correctness / CI (PR #106 exact head `e411ec1`) | **PASS** — P1 PostgreSQL 16 (653 passed, migrations through `0016`), P2 TMS/unit/contract/platform, eval/pilot-pack (16 passed), P0 Ubuntu/Windows, Frontend lint/typecheck/tests/build/Playwright, aggregate `required-pr-gate` |
+> | Live TMS Experiment A (lost-response / dedupe) | **NOT MEASURED / BLOCKED** — awaiting sandbox `TMS_API_KEY` and M4 prerequisites |
+> | 300-case LLM benchmark | **NOT MEASURED / BLOCKED** — awaiting independent DLP/privacy approval and approved provider |
+> | Performance / load / latency (p50/p95/p99) | **NOT MEASURED** — scheduled for M7 |
+> | Pilot business outcomes (rescue/RTO/cost) | **NOT MEASURED** — scheduled for M10 |
+
+## Historical measured evidence (Phase 0 / pre-Phase 5)
 
 | Metric | Recorded result | Source / revision | Confidence |
 |---|---:|---|---|

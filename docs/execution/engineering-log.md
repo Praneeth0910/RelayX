@@ -875,3 +875,28 @@ The owner confirmed that the five additional roles were already provisioned with
 - The plan defines M0–M10 from current governance reconciliation through benchmark-ready release signoff, controlled pilot and separate live-production approval.
 - PR #107 P2/TMS run 51807698857 was green on tested head f263492e000393dabe93ac19169e8cdea13722a0. P1/PostgreSQL run 51807698841 was still in progress and P0/aggregate runs 51807698837/51807698930 were pending at the last status refresh. A later formatting-only correction removed trailing whitespace from the plan; refresh exact-head CI before making a validation claim.
 - Plan acceptance is a planning/governance milestone only. It does not authorize customer activation, external LLM provider use, live TMS writes, deployment or broad ambiguous-outcome retries.
+
+## 2026-12-25 — M0 live baseline reconciliation after PR #108
+
+- PR #108 merged at abf46ce1cc33267a7544b56d90656db59fa19d75; this is current main at the refresh.
+- PR #108 exact-head checks on 64650b95aa47b2b1d21e0a3cbee82849a9b7be0a: P1 PostgreSQL PASS, P2 TMS PASS, P0 Ubuntu/Windows PASS and aggregate required-pr-gate PASS. Frontend/platform suites were skipped by path selection for documentation-only changes.
+- Live GitHub branch metadata reports `main.protected=false`. Branch protection is an actual configuration blocker; owner must enable required PR review, aggregate required check and direct-push/force-push restrictions.
+- Master Implementation Plan PR #107 is accepted and remains the source of truth. PR #105 monitor hardening is merged; no product runtime readiness is implied.
+- No production customer traffic/messages, external LLM provider activation, live TMS writes, scheduled workers or production deployment were enabled by PR #108 or this M0 refresh.
+
+## 2026-12-25 — PR #109 PIXEL readiness record merged
+
+- PR #109 merged at 08921b2e9793f369be23cdb6abcca5960f9ab120. It updates only `docs/execution/pixel-workstream.md`; no frontend runtime behavior changed.
+- PIXEL confirmed the M1 frontend foundation and M2 synthetic operations preview are accepted, while live customer/operator integration remains blocked by M1 runtime/security and M3 backend/API prerequisites.
+- Current UI remains preview/disconnected: customer `/chat` mounts the mock page; dashboard/queue/detail/timeline remain fixture-backed. No live queue-list or dashboard-aggregate endpoint was found. The operator client requires a short-lived token provider; no approved browser token issuer/handoff is present.
+- The current main baseline for M0 docs reconciliation is now 08921b2e9793f369be23cdb6abcca5960f9ab120.
+
+## 2026-12-25 — M1 readiness assignments dispatched
+
+- Current main baseline for M1 assignments: `08921b2e9793f369be23cdb6abcca5960f9ab120` (includes PIXEL readiness PR #109; documentation-only change).
+- SENTINEL M1.1 assignment posted in issue #30: publish a code-path-backed key-custody, runtime composition, Compose environment, operator identity and worker topology readiness/decision packet. No concrete KMS/provider adapter or platform/runtime code until owner selections.
+- FORGE M1.2 assignment posted in issue #27: publish exact customer/operator API inventory, runtime dependency graph, interpreter/address-turn boundary, M3 deterministic slice gap map and worker-consumer contract. No changes to SENTINEL-owned paths.
+- PIXEL M6 hold reaffirmed in issue #28: remain disconnected/mock until M1 and M3 dependencies are accepted; no guessed endpoints or silent fixture fallback.
+- Issue #96 current overlay and base were updated; the old `phase/5-e2e-vertical-slice` branch instructions are historical. Narrow Experiment A authorization unchanged.
+- Owner decision packet posted in issue #32: main branch protection currently disabled (`protected=false`); deployment/workload identity, KMS/key custody, AWB rotation, existing operator issuer, non-production origin/link delivery and independent reviewer assignments remain owner decisions.
+- External effects: none. No customer traffic/messages, external LLM calls, live TMS writes, worker scheduling, or deployment activation.
