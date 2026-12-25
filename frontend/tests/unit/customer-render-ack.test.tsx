@@ -5,24 +5,37 @@ import {
   useCustomerRenderAcknowledgement,
   type AcknowledgeOutboundMessage,
 } from "@/lib/customer-chat/render-ack";
+import type { CustomerMessageRenderAcknowledgementResponse } from "@/lib/customer-chat/contracts";
 
 function RenderedOutboundMessage({
   messageId,
   acknowledge,
   retryToken = 0,
   onError,
+  onAcknowledged,
+  conversationId = "conversation-active",
+  activeConversationId = conversationId,
 }: {
   messageId: string;
   acknowledge: AcknowledgeOutboundMessage;
   retryToken?: number;
   onError?: (messageId: string, error: unknown) => void;
+  onAcknowledged?: (
+    messageId: string,
+    response: CustomerMessageRenderAcknowledgementResponse,
+  ) => void;
+  conversationId?: string;
+  activeConversationId?: string | null;
 }) {
   useCustomerRenderAcknowledgement({
     messageId,
+    conversationId,
+    activeConversationId,
     rendered: true,
     acknowledge,
     retryToken,
     onError,
+    onAcknowledged,
   });
 
   return <article data-testid={`outbound-${messageId}`}>Outbound message</article>;
@@ -32,8 +45,12 @@ describe("CustomerRenderAcknowledgementScheduler", () => {
   it("coalesces concurrent duplicate acknowledgements and remembers successful ACKs", async () => {
     const scheduler = new CustomerRenderAcknowledgementScheduler();
     let finish!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finish = resolve;
+    const pending = new Promise<CustomerMessageRenderAcknowledgementResponse>((resolve) => {
+      finish = () => resolve({
+        message_id: "outbound-message-duplicate",
+        status: "DISPLAYED",
+        request_id: "req_duplicate",
+      });
     });
     const acknowledge = vi.fn(() => pending);
 
@@ -57,7 +74,11 @@ describe("CustomerRenderAcknowledgementScheduler", () => {
     const scheduler = new CustomerRenderAcknowledgementScheduler();
     const acknowledge = vi.fn<AcknowledgeOutboundMessage>()
       .mockRejectedValueOnce(new TypeError("ack response was lost"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({
+        message_id: "outbound-message-retry",
+        status: "DISPLAYED",
+        request_id: "req_retry",
+      });
 
     await expect(
       scheduler.acknowledge("outbound-message-retry", acknowledge),
@@ -87,6 +108,11 @@ describe("useCustomerRenderAcknowledgement", () => {
   it("acknowledges only after the outbound bubble is committed to the DOM", async () => {
     const acknowledge = vi.fn(async (messageId: string) => {
       expect(screen.getByTestId(`outbound-${messageId}`)).toBeInTheDocument();
+      return {
+        message_id: messageId,
+        status: "DISPLAYED" as const,
+        request_id: "req_after_commit",
+      };
     });
 
     render(
@@ -107,6 +133,8 @@ describe("useCustomerRenderAcknowledgement", () => {
     function NotRendered() {
       useCustomerRenderAcknowledgement({
         messageId: "outbound-message-not-rendered",
+        conversationId: "conversation-not-rendered",
+        activeConversationId: "conversation-not-rendered",
         rendered: false,
         acknowledge,
       });
@@ -124,7 +152,11 @@ describe("useCustomerRenderAcknowledgement", () => {
   it("retries the same message ID when the caller advances the retry token", async () => {
     const acknowledge = vi.fn<AcknowledgeOutboundMessage>()
       .mockRejectedValueOnce(new TypeError("temporary failure"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({
+        message_id: "outbound-message-retry-hook",
+        status: "DISPLAYED",
+        request_id: "req_retry_hook",
+      });
     const onError = vi.fn();
 
     const view = render(
@@ -159,4 +191,48 @@ describe("useCustomerRenderAcknowledgement", () => {
       ["outbound-message-retry-hook"],
     ]);
   });
+  it("ignores an acknowledgement completion after the message conversation is no longer active", async () => {
+    let finish!: (response: CustomerMessageRenderAcknowledgementResponse) => void;
+    const ackPromise = new Promise<CustomerMessageRenderAcknowledgementResponse>((resolve) => {
+      finish = resolve;
+    });
+    const acknowledge = vi.fn(() => ackPromise);
+    const onAcknowledged = vi.fn();
+
+    const view = render(
+      <RenderedOutboundMessage
+        messageId="outbound-message-stale-conversation"
+        conversationId="conversation-stale"
+        activeConversationId="conversation-stale"
+        acknowledge={acknowledge}
+        onAcknowledged={onAcknowledged}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(acknowledge).toHaveBeenCalledTimes(1);
+    });
+
+    view.rerender(
+      <RenderedOutboundMessage
+        messageId="outbound-message-stale-conversation"
+        conversationId="conversation-stale"
+        activeConversationId="conversation-current"
+        acknowledge={acknowledge}
+        onAcknowledged={onAcknowledged}
+      />,
+    );
+
+    await act(async () => {
+      finish({
+        message_id: "outbound-message-stale-conversation",
+        status: "DISPLAYED",
+        request_id: "req_stale",
+      });
+      await ackPromise;
+    });
+
+    expect(onAcknowledged).not.toHaveBeenCalled();
+  });
+
 });

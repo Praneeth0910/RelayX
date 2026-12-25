@@ -2,7 +2,11 @@
 
 import { useEffect } from "react";
 
-export type AcknowledgeOutboundMessage = (messageId: string) => Promise<unknown>;
+import type { CustomerMessageRenderAcknowledgementResponse } from "@/lib/customer-chat/contracts";
+
+export type AcknowledgeOutboundMessage = (
+  messageId: string,
+) => Promise<CustomerMessageRenderAcknowledgementResponse>;
 
 /**
  * Coalesces duplicate render acknowledgements in this browser runtime.
@@ -13,7 +17,10 @@ export type AcknowledgeOutboundMessage = (messageId: string) => Promise<unknown>
  */
 export class CustomerRenderAcknowledgementScheduler {
   private readonly acknowledged = new Set<string>();
-  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly inFlight = new Map<
+    string,
+    Promise<CustomerMessageRenderAcknowledgementResponse>
+  >();
 
   hasAcknowledged(messageId: string): boolean {
     return this.acknowledged.has(messageId);
@@ -22,7 +29,7 @@ export class CustomerRenderAcknowledgementScheduler {
   acknowledge(
     messageId: string,
     acknowledgeOutbound: AcknowledgeOutboundMessage,
-  ): Promise<void> {
+  ): Promise<CustomerMessageRenderAcknowledgementResponse> {
     if (!messageId.trim()) {
       return Promise.reject(new Error("A message ID is required for render acknowledgement."));
     }
@@ -38,8 +45,9 @@ export class CustomerRenderAcknowledgementScheduler {
 
     const request = Promise.resolve()
       .then(() => acknowledgeOutbound(messageId))
-      .then(() => {
+      .then((response) => {
         this.acknowledged.add(messageId);
+        return response;
       })
       .finally(() => {
         this.inFlight.delete(messageId);
@@ -54,11 +62,17 @@ const browserRenderAcknowledgements = new CustomerRenderAcknowledgementScheduler
 
 export interface UseCustomerRenderAcknowledgementOptions {
   messageId: string | null | undefined;
+  conversationId: string;
+  activeConversationId: string | null;
   /** Set true only in the message component whose DOM bubble has committed. */
   rendered: boolean;
   acknowledge?: AcknowledgeOutboundMessage;
   /** Increment to retry a failed acknowledgement for the same message ID. */
   retryToken?: number;
+  onAcknowledged?: (
+    messageId: string,
+    response: CustomerMessageRenderAcknowledgementResponse,
+  ) => void;
   onError?: (messageId: string, error: unknown) => void;
 }
 
@@ -68,20 +82,49 @@ export interface UseCustomerRenderAcknowledgementOptions {
  */
 export function useCustomerRenderAcknowledgement({
   messageId,
+  conversationId,
+  activeConversationId,
   rendered,
   acknowledge,
   retryToken = 0,
+  onAcknowledged,
   onError,
 }: UseCustomerRenderAcknowledgementOptions): void {
   useEffect(() => {
-    if (!rendered || !messageId || !acknowledge) {
+    if (
+      !rendered ||
+      !messageId ||
+      !acknowledge ||
+      activeConversationId !== conversationId
+    ) {
       return;
     }
 
+    let active = true;
     void browserRenderAcknowledgements
       .acknowledge(messageId, acknowledge)
+      .then((response) => {
+        if (active) {
+          onAcknowledged?.(messageId, response);
+        }
+      })
       .catch((error: unknown) => {
-        onError?.(messageId, error);
+        if (active) {
+          onError?.(messageId, error);
+        }
       });
-  }, [acknowledge, messageId, onError, rendered, retryToken]);
+
+    return () => {
+      active = false;
+    };
+  }, [
+    acknowledge,
+    activeConversationId,
+    conversationId,
+    messageId,
+    onAcknowledged,
+    onError,
+    rendered,
+    retryToken,
+  ]);
 }

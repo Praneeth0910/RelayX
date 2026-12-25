@@ -59,6 +59,13 @@ export interface SubmitCustomerMessageResponse {
   request_id: string;
 }
 
+/** Authenticated acknowledgement that an outbound web-chat bubble was rendered. */
+export interface CustomerMessageRenderAcknowledgementResponse {
+  message_id: string;
+  status: "DISPLAYED";
+  request_id: string;
+}
+
 export interface CustomerApiErrorEnvelope {
   error: {
     code: string;

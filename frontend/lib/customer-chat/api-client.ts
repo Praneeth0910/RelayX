@@ -3,11 +3,14 @@ import type {
   CustomerConversationResponse,
   SubmitCustomerMessageRequest,
   SubmitCustomerMessageResponse,
+  CustomerMessageRenderAcknowledgementResponse,
 } from "@/lib/customer-chat/contracts";
 import {
   prepareCustomerMessageSubmission,
+  prepareCustomerRenderAcknowledgement,
   type IdempotencyKeyFactory,
   type PreparedCustomerMessageSubmission,
+  type PreparedCustomerRenderAcknowledgement,
 } from "@/lib/customer-chat/submission";
 
 export interface ExchangeCustomerSessionRequest {
@@ -114,6 +117,53 @@ export class CustomerApiClient {
     return this.submitMessage(prepared.payload, {
       idempotencyKey: prepared.idempotencyKey,
       csrfToken,
+    });
+  }
+
+  /** Prepare one stable ACK identity for an outbound message. */
+  prepareRenderAcknowledgement(messageId: string): PreparedCustomerRenderAcknowledgement {
+    return prepareCustomerRenderAcknowledgement(messageId, this.idempotencyKeyFactory);
+  }
+
+  /** Acknowledge only the authenticated outbound message that has rendered in the active conversation. */
+  async acknowledgeRenderedMessage(
+    prepared: PreparedCustomerRenderAcknowledgement,
+    csrfToken: string,
+  ): Promise<CustomerMessageRenderAcknowledgementResponse> {
+    if (!prepared.messageId.trim()) {
+      throw new CustomerApiError({
+        code: "MESSAGE_ID_REQUIRED",
+        message: "A message ID is required for render acknowledgement.",
+        status: 400,
+        retryable: false,
+      });
+    }
+    if (!prepared.idempotencyKey.trim()) {
+      throw new CustomerApiError({
+        code: "IDEMPOTENCY_KEY_REQUIRED",
+        message: "An idempotency key is required.",
+        status: 400,
+        retryable: false,
+      });
+    }
+    if (!csrfToken.trim()) {
+      throw new CustomerApiError({
+        code: "CSRF_TOKEN_REQUIRED",
+        message: "A CSRF token is required for render acknowledgement.",
+        status: 400,
+        retryable: false,
+      });
+    }
+
+    const path =
+      `/api/v1/customer/conversation/messages/${encodeURIComponent(prepared.messageId)}/render-ack`;
+    return this.request<CustomerMessageRenderAcknowledgementResponse>(path, {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: {
+        "Idempotency-Key": prepared.idempotencyKey,
+        "X-CSRF-Token": csrfToken,
+      },
     });
   }
 
