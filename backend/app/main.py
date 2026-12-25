@@ -58,19 +58,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Keep takeover/release permission failures on the documented safe envelope."""
 
         path = request.url.path
-        if path.startswith("/api/eval/"):
-            return JSONResponse(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                content={
-                    "error": {
-                        "code": "INVALID_EVALUATION_REQUEST",
-                        "message": "The evaluation request is invalid.",
-                        "retryable": False,
-                        "request_id": str(getattr(request.state, "request_id", "")),
-                    }
-                },
-                headers=exc.headers,
-            )
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
         )
@@ -113,7 +100,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "request_id": str(getattr(request.state, "request_id", "")),
                     }
                 },
-                headers=exc.headers,
             )
         is_ownership_mutation = path.startswith("/api/v1/ops/conversations/") and path.endswith(
             ("/takeover", "/release")
