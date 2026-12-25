@@ -697,7 +697,11 @@ def _classify_deterministic_turn(
             False,
         )
 
-    if any(k in lowered for k in _ADDRESS_KEYWORDS) or _PINCODE_6_RE.search(text):
+    if (
+        reason_code is NdrReasonCode.ADDRESS_ISSUE
+        or any(k in lowered for k in _ADDRESS_KEYWORDS)
+        or _PINCODE_6_RE.search(text)
+    ):
         addr, has_bad_pin = _extract_address_fields(text)
         return (
             "address_update",
@@ -1079,8 +1083,12 @@ def evaluate_customer_message(
             # Preserve the other deterministic reason paths as clarification
             # or human-handoff outcomes; never create address/prepaid/RTO Actions.
             if action_label == "address_update":
-                if has_bad_pin or addr_fields is None or addr_fields.pincode is None:
+                if has_bad_pin:
                     response = _safe_text_response(_PINCODE_REJECTED_REPLIES[turn_language])
+                elif addr_fields is None or addr_fields.pincode is None:
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.ASK_PINCODE, turn_language)
+                    )
                 else:
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)

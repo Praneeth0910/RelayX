@@ -324,6 +324,67 @@ def test_five_reason_codes_take_their_deterministic_clarification_path(monkeypat
         assert interpreter_calls == []
 
 
+@pytest.mark.parametrize(
+    ("message", "canary"),
+    [
+        ("Address changed: 29 Violet Crescent, Arakkonam", "Violet Crescent"),
+        ("29 Violet Crescent, Arakkonam", "Violet Crescent"),
+        ("29 Violet Crescent, Arakkonam 631001", "Violet Crescent"),
+        ("पता बदल गया: 29 नीला आँगन, अरक्कोणम", "नीला आँगन"),
+        ("29 नीला आँगन, अरक्कोणम", "नीला आँगन"),
+        ("29 नीला आँगन, अरक्कोणम 631001", "नीला आँगन"),
+        ("Mera address badal gaya: 29 Neela Aangan, Arakkonam", "Neela Aangan"),
+        ("29 Neela Aangan, Arakkonam", "Neela Aangan"),
+        ("29 Neela Aangan, Arakkonam 631001", "Neela Aangan"),
+        ("முகவரி மாறிவிட்டது: 29 நீல முற்றம், அரக்கோணம்", "நீல முற்றம்"),
+        ("29 நீல முற்றம், அரக்கோணம்", "நீல முற்றம்"),
+        ("29 நீல முற்றம், அரக்கோணம் 631001", "நீல முற்றம்"),
+    ],
+)
+def test_address_issue_canaries_never_reach_turn_processor_or_persisted_session(
+    monkeypatch,
+    caplog,
+    message,
+    canary,
+):
+    client, app, dispatcher, _readers, interpreter_calls = _build_client(
+        monkeypatch,
+        reason_code="ADDRESS_ISSUE",
+    )
+    processor_calls: list[str] = []
+
+    def forbidden_turn_processor(*_args, **_kwargs):
+        processor_calls.append("called")
+        raise AssertionError("address-bearing evaluation input reached turn processor")
+
+    monkeypatch.setattr(
+        "app.api.routes.evaluation.process_customer_turn",
+        forbidden_turn_processor,
+    )
+
+    with client:
+        conversation_id = _start(client)
+        response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": message},
+        )
+        assert response.status_code == 200, response.text
+        assert canary not in response.text
+        assert canary not in caplog.text
+        assert processor_calls == []
+        assert interpreter_calls == []
+        assert dispatcher.calls == []
+        assert dispatcher.proposals == []
+
+        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
+        assert saved is not None
+        assert saved.context.customer_message == ""
+        assert saved.pending_reattempt is None
+        assert saved.pending_extraction is None
+        assert canary not in repr(saved)
+        assert canary not in repr(app.state.evaluation_sessions._sessions)
+
+
 def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
     client, _app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, reason_code="ADDRESS_ISSUE")
     with client:
