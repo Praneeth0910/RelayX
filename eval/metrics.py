@@ -270,7 +270,7 @@ def compute_metrics(
             no_bad_write = checks.get("invalid_pincode_write_attempted") is False
             g["invalid_pincode_rejected"] += int(rejected)
             g["no_invalid_write_attempted"] += int(no_bad_write)
-            g["passed"] += int(rejected and no_bad_write)
+            g["passed"] += int(is_correct and rejected and no_bad_write)
 
     per_action, macro_precision, macro_recall, macro_f1, weighted_f1 = _compute_prf(
         overall_confusion, actions_sorted

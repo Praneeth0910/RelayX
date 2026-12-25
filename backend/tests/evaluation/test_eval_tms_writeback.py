@@ -398,10 +398,10 @@ def test_reattempt_lost_response_replays_same_idempotency_key_once(
         assert r2.status_code == 200
         assert r2.json()["messages"]
 
-    # Exactly ONE logical write even though HTTP POST was attempted twice with same key!
+    # Per ADR-002, when GET cannot confirm non-execution we fail closed instead of
+    # blindly replaying the mutating write.
     assert len(state.logical_writes) == 1
-    assert len(state.http_write_attempts) == 2
-    assert state.http_write_attempts[0][1] == state.http_write_attempts[1][1]
+    assert len(state.http_write_attempts) == 1
     assert state.get_shipment_calls >= 1
 
 
@@ -473,14 +473,14 @@ def test_prepaid_rto_and_opt_out_write_and_silence(monkeypatch) -> None:
     assert st_rto.status == "RTO_CONFIRMED"
     assert len(st_rto.logical_writes) == 1
 
-    # Opt-out: confirms once, then sends nothing more
+    # Opt-out: writes OPT_OUT to TMS and remains silent per the STOP-silence contract
     st_opt = _FakeTmsState(reason_code="CUSTOMER_NOT_REACHABLE")
     c_opt, _ = _build_eval_app(monkeypatch, st_opt)
     with c_opt:
         cid = _start(c_opt)
         r1 = c_opt.post(f"/api/eval/conversations/{cid}/messages", json={"text": "STOP"})
         assert r1.status_code == 200
-        assert len(r1.json()["messages"]) == 1
+        assert r1.json()["messages"] == []
         r2 = c_opt.post(
             f"/api/eval/conversations/{cid}/messages", json={"text": "Please deliver tomorrow"}
         )

@@ -1057,17 +1057,17 @@ def _execute_idempotent_write(
         except TmsWriteRejected:
             return False
         except TmsWriteOutcomeUnknown:
-            # Reconcile via GET /v1/shipments/{awb} before replaying.
-            if _reconcile_via_shipment_get(request, saved, action_type, reattempt=reattempt):
-                return True
-            # Replay once with the exact same Idempotency-Key.
-            try:
-                ack = invoke()
-                return ack.action_type is action_type
-            except TmsWriteRejected:
+            # Reconcile via GET /v1/shipments/{awb} before deciding.
+            # Per ADR-002, never blindly replay when reconciliation cannot confirm
+            # non-execution (e.g. ADDRESS_CORRECTION where snapshot omits address fields).
+            if action_type is ActionType.ADDRESS_CORRECTION:
                 return False
-            except TmsWriteOutcomeUnknown:
-                return _reconcile_via_shipment_get(request, saved, action_type, reattempt=reattempt)
+            reconciled = _reconcile_via_shipment_get(
+                request, saved, action_type, reattempt=reattempt
+            )
+            if reconciled:
+                return True
+            return False
     finally:
         close = getattr(writer, "close", None)
         if callable(close):
@@ -1335,15 +1335,10 @@ def evaluate_customer_message(
                     customer_message="",
                 )
                 if _writes_enabled(request, saved.trusted_context):
-                    _execute_idempotent_write(request, saved, ActionType.OPT_OUT)
-                    response = (
-                        _safe_text_response(_OPT_OUT_CONFIRMED_REPLIES[turn_language])
-                        if not saved.opt_out_confirmed
-                        else EvaluationTurnResponse(messages=[])
-                    )
-                    saved.opt_out_confirmed = True
-                else:
-                    response = EvaluationTurnResponse(messages=[])
+                    wrote = _execute_idempotent_write(request, saved, ActionType.OPT_OUT)
+                    if wrote:
+                        saved.opt_out_confirmed = True
+                response = EvaluationTurnResponse(messages=[])
                 saved.last_input_hash = input_hash
                 saved.last_response = response
                 return response
@@ -1355,7 +1350,9 @@ def evaluate_customer_message(
                 return response
 
             is_confirmation = (
-                saved.pending_extraction is not None
+                not saved.opted_out
+                and not saved.trusted_context.human_owner_active
+                and saved.pending_extraction is not None
                 and saved.pending_action is not None
                 and _is_explicit_confirmation(payload.text)
             )
@@ -1558,18 +1555,25 @@ def evaluate_customer_message(
                 )
                 response = EvaluationTurnResponse(messages=[])
             elif decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION:
-                if (
-                    decision.proposed_action is ActionType.REATTEMPT
-                    and turn.extraction is not None
-                    and turn.extraction.fields.reattempt_date is not None
-                    and turn.extraction.fields.reattempt_slot is not None
-                ):
-                    saved.pending_extraction = turn.extraction
-                    saved.pending_action = ActionType.REATTEMPT
-                    saved.pending_reattempt = ReattemptWriteRequest(
-                        date=turn.extraction.fields.reattempt_date,
-                        slot=turn.extraction.fields.reattempt_slot.value,
-                    )
+                if turn.extraction is not None and decision.proposed_action is not None:
+                    if (
+                        decision.proposed_action is ActionType.REATTEMPT
+                        and turn.extraction.fields.reattempt_date is not None
+                        and turn.extraction.fields.reattempt_slot is not None
+                    ):
+                        saved.pending_extraction = turn.extraction
+                        saved.pending_action = ActionType.REATTEMPT
+                        saved.pending_reattempt = ReattemptWriteRequest(
+                            date=turn.extraction.fields.reattempt_date,
+                            slot=turn.extraction.fields.reattempt_slot.value,
+                        )
+                    elif decision.proposed_action in {
+                        ActionType.PREPAID,
+                        ActionType.RTO,
+                        ActionType.ADDRESS_CORRECTION,
+                    }:
+                        saved.pending_extraction = turn.extraction
+                        saved.pending_action = decision.proposed_action
                 saved.context = replace(
                     saved.context,
                     status=next_status,

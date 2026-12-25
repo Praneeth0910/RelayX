@@ -126,7 +126,8 @@ export default function QueuePage() {
 
   const liveLoading = isConnected && liveState.requestKey !== requestKey;
   const liveError = isConnected && liveState.requestKey === requestKey ? liveState.error : null;
-  const liveItems = isConnected && !liveError ? liveState.items : [];
+  const liveItems =
+    isConnected && !liveError && liveState.requestKey === requestKey ? liveState.items : [];
   const liveHasMore = isConnected && liveState.requestKey === requestKey && liveState.hasMore;
   const liveNextCursor = isConnected && liveState.requestKey === requestKey ? liveState.nextCursor : null;
 

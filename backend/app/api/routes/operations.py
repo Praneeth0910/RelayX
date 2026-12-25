@@ -730,7 +730,10 @@ def list_operator_conversations(
                 or_(
                     cast(Conversation.id, String).ilike(pattern, escape="\\"),
                     NdrEvent.reason_code.ilike(pattern, escape="\\"),
-                    Shipment.tms_status.ilike(pattern, escape="\\"),
+                    and_(
+                        Shipment.last_tms_sync_at.is_not(None),
+                        Shipment.tms_status.ilike(pattern, escape="\\"),
+                    ),
                     Shipment.payment_mode.ilike(pattern, escape="\\"),
                 )
             )
