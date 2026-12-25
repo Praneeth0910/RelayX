@@ -2147,6 +2147,7 @@ def _customer_chat_persistence(
     )
     proposal_factory = None
     if with_proposals:
+
         class _ProposalResolver:
             @staticmethod
             def current_key() -> CustomerProposalHmacKeyMaterial:
