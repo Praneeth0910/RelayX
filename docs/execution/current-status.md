@@ -1,9 +1,9 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 UTC  
-**Repository:** https://github.com/Praneeth0910/RelayX  
-**Current main:** abf46ce1cc33267a7544b56d90656db59fa19d75  
-**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108)  
+**Last refreshed:** 2026-12-25 UTC
+**Repository:** https://github.com/Praneeth0910/RelayX
+**Current main:** 08921b2e9793f369be23cdb6abcca5960f9ab120
+**Accepted milestones:** Phase 5 final acceptance (PR #106), Master Implementation Plan (PR #107), ORCHER monitor hardening (PR #105), status/whitespace sync (PR #108), PIXEL readiness record (PR #109)
 **Planning authority:** [Master Implementation Plan](master-implementation-plan.md)
 
 > This is the current status ledger. Historical checkpoints below are retained for traceability only. Refresh live refs and exact-head workflows before every new assignment or release claim.
@@ -13,7 +13,8 @@
 - Phase 5 PR #106 tested head: e411ec124c8c7cbb5c20541e66373f9e59b63498; merge commit: 2404a060e3dce25479074a6879e5f8a9983d0c3c.
 - ORCHER monitor-hardening PR #105 merge commit: ea758c316df56672850789fd9c98054be3205982.
 - Master Implementation Plan PR #107 acceptance merge commit: dcaa135028851c10535ea379f667a1e41fdd11dd.
-- MIP activation/status sync PR #108 merge commit and current main: abf46ce1cc33267a7544b56d90656db59fa19d75.
+- MIP activation/status sync PR #108 merge commit: abf46ce1cc33267a7544b56d90656db59fa19d75.
+- PIXEL readiness-record PR #109 merge commit and current main: 08921b2e9793f369be23cdb6abcca5960f9ab120.
 - The MIP at `docs/execution/master-implementation-plan.md` is the accepted source of truth for milestones M0–M10, ownership, dependencies and release gates.
 
 ## PR #108 exact-head validation
@@ -29,6 +30,13 @@ Tested PR head: `64650b95aa47b2b1d21e0a3cbee82849a9b7be0a`.
 | Frontend + platform/Compose suites | SKIPPED BY PATH SELECTION | Documentation-only change; Phase 5 frontend/platform gates were independently green on PR #106's exact tested head. |
 
 The aggregate PR #108 gate completed successfully. This is documentation validation, not an application benchmark or production acceptance.
+
+## PIXEL readiness refresh — PR #109
+
+- PR #109 merged at `08921b2e9793f369be23cdb6abcca5960f9ab120`.
+- [PIXEL workstream record](pixel-workstream.md) confirms M1 frontend foundation and M2 synthetic operations preview are merged, while live customer/operator integration remains blocked by M1 runtime/security and M3 API prerequisites.
+- Current user-visible frontend remains disconnected: customer `/chat` mounts the mock page; dashboard/queue/detail/timeline are still fixture-backed. Operator API client covers brand read, conversation detail, timeline, takeover and release, but requires an externally issued short-lived token provider. No live queue-list or dashboard-aggregate endpoint was found.
+- Frontend baseline remains PR #106 exact-tested tree: 103 unit/component tests, 54 desktop/tablet/mobile Playwright journeys, build/lint/typecheck and zero-vulnerability npm audit passed. PR #109 changes documentation only.
 
 ## M0 governance blocker
 
