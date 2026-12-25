@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+
 from app.api.routes.evaluation import EvaluationActionResult, EvaluationTrustedContext
 from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
