@@ -1074,4 +1074,3 @@ class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
     response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
