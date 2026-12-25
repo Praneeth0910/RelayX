@@ -1715,11 +1715,7 @@ class PostgresCustomerChatPersistence:
             or len(request_hash) != 32
         ):
             raise ValueError("customer proposal confirmation idempotency data is invalid")
-        if (
-            not isinstance(request_id, str)
-            or not request_id.strip()
-            or len(request_id) > 160
-        ):
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 160:
             raise ValueError("customer proposal confirmation request id is invalid")
         candidates = _validated_idempotency_key_candidates(
             key_version=key_version,
