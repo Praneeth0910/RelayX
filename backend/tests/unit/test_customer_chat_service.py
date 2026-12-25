@@ -298,6 +298,7 @@ def test_render_ack_namespace_is_stable_across_session_reexchange(
     assert result.displayed_at == now
     assert persistence.render_acks[0][2] == f"customer-render-ack:{message_id}"
 
+
 def test_render_ack_same_key_replays_same_digest_after_session_reexchange(
     identity: CustomerSessionContext,
     service_and_store: tuple[CustomerChatService, FakePersistence],
@@ -325,7 +326,6 @@ def test_render_ack_same_key_replays_same_digest_after_session_reexchange(
     assert first[2] == replay[2] == f"customer-render-ack:{message_id}"
     assert first[3] == replay[3]
     assert first[4] == replay[4]
-
 
 
 def test_message_request_requires_strong_idempotency_key(

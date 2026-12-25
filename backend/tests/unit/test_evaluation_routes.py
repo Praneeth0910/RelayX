@@ -274,6 +274,7 @@ def test_evaluation_does_not_request_confirmation_when_proposal_persistence_fail
     monkeypatch,
 ) -> None:
     with _client(monkeypatch) as (client, _application, dispatcher, _readers):
+
         def fail_proposal_persistence(*, trusted_context) -> None:
             raise RuntimeError("persistence unavailable")
 
