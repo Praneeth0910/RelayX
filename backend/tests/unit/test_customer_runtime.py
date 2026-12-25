@@ -179,12 +179,12 @@ def _valid_customer_chat_environment() -> dict[str, str]:
         "RELAYX_CUSTOMER_MESSAGE_HMAC_KEY": "message-purpose-" + "2" * 32,
         "RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY": "optout-purpose-" + "3" * 32,
         "RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY": "proposal-purpose-" + "4" * 32,
-        "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY": base64.urlsafe_b64encode(
-            b"A" * 32
-        ).decode("ascii").rstrip("="),
-        "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY": base64.urlsafe_b64encode(
-            b"B" * 32
-        ).decode("ascii").rstrip("="),
+        "RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"A" * 32)
+        .decode("ascii")
+        .rstrip("="),
+        "RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"B" * 32)
+        .decode("ascii")
+        .rstrip("="),
     }
 
 
@@ -318,11 +318,14 @@ def test_environment_aes_gcm_encryptors_bind_ciphertext_to_tenant_aad(
     assert payload.key_version == 1
     nonce, ciphertext = payload.ciphertext[:12], payload.ciphertext[12:]
     cipher = AESGCM(key)
-    assert cipher.decrypt(
-        nonce,
-        ciphertext,
-        f"{key_ref}:v1:{tenant_id}".encode("ascii"),
-    ) == b"payload-for-aad-test"
+    assert (
+        cipher.decrypt(
+            nonce,
+            ciphertext,
+            f"{key_ref}:v1:{tenant_id}".encode("ascii"),
+        )
+        == b"payload-for-aad-test"
+    )
     with pytest.raises(InvalidTag):
         cipher.decrypt(
             nonce,
