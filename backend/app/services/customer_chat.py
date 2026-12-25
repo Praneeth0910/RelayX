@@ -70,6 +70,7 @@ class CustomerSessionContext:
 class CustomerIdempotencyKey:
     key_version: int
     key_digest: bytes
+    candidate_digests: tuple[tuple[int, bytes], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,32 +128,52 @@ class VersionedCustomerMessageKeyDigester:
             raise ValueError("customer idempotency namespace is invalid")
         if not isinstance(raw_key, str) or not raw_key:
             raise ValueError("customer idempotency key is required")
-        material = self._resolver.current_key()
-        if not isinstance(material, CustomerHmacKeyMaterial):
-            raise ValueError("customer idempotency key material is invalid")
+        current = self._resolver.current_key()
+        versions = self._resolver.key_versions()
         if (
-            material.key_version < 1
-            or not isinstance(material.secret, bytes)
-            or len(material.secret) < 32
+            not isinstance(current, CustomerHmacKeyMaterial)
+            or not isinstance(versions, tuple)
+            or not versions
+            or len(versions) != len(set(versions))
+            or any(isinstance(version, bool) or version < 1 for version in versions)
+            or current.key_version != max(versions)
+            or current.key_version not in versions
         ):
             raise ValueError("customer idempotency key material is invalid")
-        canonical_scope = json.dumps(
-            {
-                "domain": self._DOMAIN,
-                "tenant_id": str(tenant_id),
-                "customer_reference_id": str(customer_reference_id),
-                "operation_namespace": operation_namespace,
-                "raw_key": raw_key,
-                "key_version": material.key_version,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        digest = hmac.new(material.secret, canonical_scope, hashlib.sha256).digest()
+
+        candidates: list[tuple[int, bytes]] = []
+        for version in sorted(versions, reverse=True):
+            material = self._resolver.key_for(version)
+            if (
+                not isinstance(material, CustomerHmacKeyMaterial)
+                or material.key_version != version
+                or not isinstance(material.secret, bytes)
+                or len(material.secret) < 32
+            ):
+                raise ValueError("customer idempotency key material is invalid")
+            canonical_scope = json.dumps(
+                {
+                    "domain": self._DOMAIN,
+                    "tenant_id": str(tenant_id),
+                    "customer_reference_id": str(customer_reference_id),
+                    "operation_namespace": operation_namespace,
+                    "raw_key": raw_key,
+                    "key_version": version,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            digest = hmac.new(material.secret, canonical_scope, hashlib.sha256).digest()
+            candidates.append((version, digest))
+
+        current_digest = next(
+            digest for version, digest in candidates if version == current.key_version
+        )
         return CustomerIdempotencyKey(
-            key_version=material.key_version,
-            key_digest=digest,
+            key_version=current.key_version,
+            key_digest=current_digest,
+            candidate_digests=tuple(candidates),
         )
 
 
@@ -179,6 +200,7 @@ class CustomerMessageCommand:
     request_hash: bytes
     request_id: str
     now: datetime
+    key_candidates: tuple[tuple[int, bytes], ...] = ()
 
 
 class CustomerChatPersistence(Protocol):
@@ -214,6 +236,7 @@ class CustomerChatPersistence(Protocol):
         operation_namespace: str,
         key_version: int,
         key_digest: bytes,
+        key_candidates: tuple[tuple[int, bytes], ...],
         request_id: str,
         now: datetime,
     ) -> CustomerRenderAckResponse:
@@ -235,6 +258,7 @@ class CustomerChatPersistence(Protocol):
         operation_namespace: str,
         key_version: int,
         key_digest: bytes,
+        key_candidates: tuple[tuple[int, bytes], ...],
         request_hash: bytes,
         request_id: str,
         now: datetime,
@@ -397,6 +421,7 @@ class CustomerChatService:
             ),
             request_id=request_id,
             now=(now or datetime.now(UTC)).astimezone(UTC),
+            key_candidates=key.candidate_digests,
         )
         try:
             if detect_opt_out(text):
@@ -446,6 +471,7 @@ class CustomerChatService:
                 operation_namespace=operation_namespace,
                 key_version=key.key_version,
                 key_digest=key.key_digest,
+                key_candidates=key.candidate_digests,
                 request_id=request_id,
                 now=(now or datetime.now(UTC)).astimezone(UTC),
             )
@@ -510,6 +536,7 @@ class CustomerChatService:
                 operation_namespace=CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
                 key_version=key.key_version,
                 key_digest=key.key_digest,
+                key_candidates=key.candidate_digests,
                 request_hash=request_hash,
                 request_id=request_id,
                 now=(now or datetime.now(UTC)).astimezone(UTC),
