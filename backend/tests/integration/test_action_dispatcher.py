@@ -1264,9 +1264,27 @@ def test_evaluation_reattempt_reuses_durable_action_outbox_and_worker(
         dry_run=False,
         worker_id="evaluation-integration-worker",
     )
-    adapter.record_reattempt_proposal(trusted_context=trusted_context)
     request = ReattemptWriteRequest(date=date(2026, 12, 26), slot="afternoon")
 
+    # A confirmation cannot create an Action while the persisted conversation
+    # has not reached AWAITING_CONFIRMATION.
+    with pytest.raises(ActionIntentError, match="must be awaiting customer confirmation"):
+        adapter.dispatch_reattempt(
+            trusted_context=trusted_context,
+            awb="AWB-TEST-1",
+            write_request=request,
+            idempotency_key=scenario.idempotency_key,
+        )
+    assert observed["write_count"] == 0
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        pending_action = session.get(Action, scenario.action_id)
+        pending_outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert pending_action is not None and pending_action.status == ActionStatus.PENDING.value
+        assert pending_outbox is not None and pending_outbox.status == "PENDING"
+        assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 0
+
+    adapter.record_reattempt_proposal(trusted_context=trusted_context)
     acknowledgement = adapter.dispatch_reattempt(
         trusted_context=trusted_context,
         awb="AWB-TEST-1",
