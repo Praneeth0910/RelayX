@@ -10,6 +10,7 @@ on:
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
+      - "backend/**"
       - "scripts/**"
       - "README.md"
       - ".github/workflows/phase0-offline.yml"

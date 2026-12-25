@@ -103,3 +103,9 @@ def test_origin_policy_rejects_non_loopback_or_staging_http(
 def test_origin_policy_rejects_production_like_environment() -> None:
     with pytest.raises(CustomerOriginError, match="unavailable"):
         CustomerOriginPolicy(["https://chat.example.test"], app_env="production-like")
+
+
+def test_origin_policy_normalizes_local_http_default_port() -> None:
+    policy = CustomerOriginPolicy(["HTTP://LOCALHOST:80"], app_env="local")
+
+    policy.require_allowed("http://localhost")
