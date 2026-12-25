@@ -30,16 +30,20 @@ def upgrade() -> None:
     # Historical messages are NOT_APPLICABLE; do not infer prior delivery.
     op.add_column(
         "messages",
-        sa.Column("display_state", sa.String(length=24), server_default="NOT_APPLICABLE", nullable=False),
+        sa.Column(
+            "display_state", sa.String(length=24), server_default="NOT_APPLICABLE", nullable=False
+        ),
     )
     op.add_column("messages", sa.Column("available_at", sa.DateTime(timezone=True)))
     op.add_column("messages", sa.Column("displayed_at", sa.DateTime(timezone=True)))
     op.create_check_constraint(
-        "ck_messages_display_state_valid", "messages",
+        "ck_messages_display_state_valid",
+        "messages",
         "display_state IN ('NOT_APPLICABLE','QUEUED','AVAILABLE','DISPLAYED','SUPPRESSED','UNKNOWN_OUTCOME','FAILED')",
     )
     op.create_check_constraint(
-        "ck_messages_display_timestamps_valid", "messages",
+        "ck_messages_display_timestamps_valid",
+        "messages",
         "(direction <> 'OUTBOUND' AND display_state = 'NOT_APPLICABLE' AND available_at IS NULL AND displayed_at IS NULL) OR "
         "(direction = 'OUTBOUND' AND ((display_state IN ('NOT_APPLICABLE','QUEUED','SUPPRESSED') AND available_at IS NULL AND displayed_at IS NULL) OR "
         "(display_state = 'AVAILABLE' AND available_at IS NOT NULL AND displayed_at IS NULL) OR "
