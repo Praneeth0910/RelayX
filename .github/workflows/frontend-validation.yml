@@ -9,8 +9,11 @@ on:
   push:
     branches:
       - main
+      - phase/5-e2e-vertical-slice
     paths:
       - "frontend/**"
+      - "docs/execution/**"
+      - ".github/workflows/frontend-validation.yml"
   workflow_dispatch:
     inputs:
       source_ref:

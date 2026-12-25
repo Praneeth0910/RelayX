@@ -5,6 +5,7 @@ on:
     branches:
       - phase/0-security-hardening
       - phase/3b-durable-action-dispatcher
+      - phase/5-e2e-vertical-slice
     paths:
       - "experiments/fault-proxy/**"
       - "docs/**"
