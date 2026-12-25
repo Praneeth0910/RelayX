@@ -1097,3 +1097,62 @@ class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
     response_projection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerRenderAckIdempotency(Base, UUIDPrimaryKey, CreatedAt):
+    """Twenty-four-hour replay record for authenticated render acknowledgements."""
+
+    __tablename__ = "customer_render_ack_idempotency"
+    __table_args__ = (
+        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            [ "tenant_id", "customer_reference_id" ],
+            [ "customer_references.tenant_id", "customer_references.id" ],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            [ "tenant_id", "message_id" ],
+            [ "messages.tenant_id", "messages.id" ],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "customer_reference_id",
+            "operation_namespace",
+            "key_digest",
+            name="uq_crai_scope_key",
+        ),
+        CheckConstraint(
+            "length(trim(operation_namespace)) BETWEEN 1 AND 120",
+            name="namespace_valid",
+        ),
+        CheckConstraint("key_version > 0", name="key_version_positive"),
+        CheckConstraint("octet_length(key_digest) = 32", name="key_digest_sha256"),
+        CheckConstraint("octet_length(request_hash) = 32", name="request_hash_sha256"),
+        CheckConstraint(
+            "status = 'COMPLETED' AND response_status_code = 200 "
+            "AND response_projection IS NOT NULL "
+            "AND jsonb_typeof(response_projection) = 'object' "
+            "AND completed_at IS NOT NULL",
+            name="completed_response_valid",
+        ),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "expires_at <= created_at + INTERVAL '24 hours'",
+            name="expiry_within_24_hours",
+        ),
+        Index("ix_crai_tenant_expires", "tenant_id", "expires_at"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_reference_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    message_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    operation_namespace: Mapped[str] = mapped_column(String(120), nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="COMPLETED")
+    response_status_code: Mapped[int] = mapped_column(Integer, nullable=False, server_default="200")
+    response_projection: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
