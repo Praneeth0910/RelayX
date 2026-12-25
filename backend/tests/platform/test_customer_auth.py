@@ -3,7 +3,6 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from app.core.customer_auth import (
     CUSTOMER_SESSION_COOKIE_NAME,
     DEFAULT_GRANT_TTL_SECONDS,
@@ -12,6 +11,8 @@ from app.core.customer_auth import (
     clamp_grant_ttl,
     hash_token_digest,
 )
+
+import pytest
 
 
 def test_clamp_grant_ttl_defaults_to_24h_and_caps_at_72h() -> None:

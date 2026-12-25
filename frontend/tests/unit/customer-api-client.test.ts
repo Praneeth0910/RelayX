@@ -33,11 +33,11 @@ describe("CustomerApiClient", () => {
     });
   });
 
-  it("fetches a conversation with encoded id and credentials: include", async () => {
+  it("fetches the conversation through the session-bound singular route", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
         conversation: {
-          id: "conv/1",
+          id: "conv_1",
           status: "ACTIVE",
           language: "en",
           script: "LATIN",
@@ -52,43 +52,56 @@ describe("CustomerApiClient", () => {
     );
 
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
-    const result = await client.getConversation("conv/1");
+    const result = await client.getConversation();
 
-    expect(result.conversation.id).toBe("conv/1");
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/conversations/conv%2F1", {
+    expect(result.conversation.id).toBe("conv_1");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/conversation", {
       method: "GET",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
     });
   });
 
-  it("submits a customer message with client_message_id", async () => {
+  it("submits a customer message with idempotency and CSRF headers", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
-        message: {
-          id: "msg_1",
-          direction: "INBOUND",
-          processing_state: "ACCEPTED_FOR_PROCESSING",
-          created_at: "2026-12-25T00:01:00Z",
-        },
-        conversation: { id: "conv_1", status: "ACTION_PENDING" },
+        message_id: "msg_1",
+        status: "QUEUED",
         request_id: "req_3",
-      }),
+      }, 202),
     );
 
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
-    const result = await client.submitMessage("conv_1", {
-      text: "afternoon",
-      client_message_id: "cm_1",
-    });
+    const result = await client.submitMessage(
+      { text: "afternoon", language_hint: "en" },
+      "request-key-001",
+      "csrf-token-001",
+    );
 
-    expect(result.message.processing_state).toBe("ACCEPTED_FOR_PROCESSING");
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/conversations/conv_1/messages", {
+    expect(result).toEqual({ message_id: "msg_1", status: "QUEUED", request_id: "req_3" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/customer/conversation/messages", {
       method: "POST",
-      body: JSON.stringify({ text: "afternoon", client_message_id: "cm_1" }),
+      body: JSON.stringify({ text: "afternoon", language_hint: "en" }),
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "request-key-001",
+        "X-CSRF-Token": "csrf-token-001",
+      },
     });
+  });
+
+  it("rejects message submissions without idempotency and CSRF proof", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.submitMessage({ text: "hello" }, "", "csrf")).rejects.toThrow(
+      "An Idempotency-Key is required.",
+    );
+    await expect(client.submitMessage({ text: "hello" }, "key", "")).rejects.toThrow(
+      "An X-CSRF-Token is required.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("parses structured CustomerApiErrorEnvelope responses", async () => {
@@ -122,7 +135,7 @@ describe("CustomerApiClient", () => {
     );
 
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
-    await expect(client.getConversation("conv_1")).rejects.toMatchObject({
+    await expect(client.getConversation()).rejects.toMatchObject({
       name: "CustomerApiError",
       code: "HTTP_503",
       status: 503,

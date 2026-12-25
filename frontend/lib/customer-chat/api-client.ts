@@ -80,9 +80,7 @@ export class CustomerApiClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  /**
-   * Exchanges a one-time customer link token for an HttpOnly session cookie (OD-1).
-   */
+  /** Exchanges a one-time customer link token for an HttpOnly session cookie. */
   async exchangeSession(
     payload: ExchangeCustomerSessionRequest,
   ): Promise<ExchangeCustomerSessionResponse> {
@@ -92,26 +90,37 @@ export class CustomerApiClient {
     });
   }
 
-  async getConversation(conversationId: string): Promise<CustomerConversationResponse> {
-    const encodedId = encodeURIComponent(conversationId);
-    return this.request<CustomerConversationResponse>(
-      `/api/v1/customer/conversations/${encodedId}`,
-      { method: "GET" },
-    );
+  /** The authenticated cookie scopes the conversation; no browser-supplied ID is accepted. */
+  async getConversation(): Promise<CustomerConversationResponse> {
+    return this.request<CustomerConversationResponse>("/api/v1/customer/conversation", {
+      method: "GET",
+    });
   }
 
+  /**
+   * Submit with immutable request idempotency and CSRF proof.
+   * The CSRF token is passed by the caller from an in-memory session response;
+   * this client deliberately does not persist it in browser storage.
+   */
   async submitMessage(
-    conversationId: string,
     payload: SubmitCustomerMessageRequest,
+    idempotencyKey: string,
+    csrfToken: string,
   ): Promise<SubmitCustomerMessageResponse> {
-    const encodedId = encodeURIComponent(conversationId);
-    return this.request<SubmitCustomerMessageResponse>(
-      `/api/v1/customer/conversations/${encodedId}/messages`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
+    if (!idempotencyKey.trim()) {
+      throw new TypeError("An Idempotency-Key is required.");
+    }
+    if (!csrfToken.trim()) {
+      throw new TypeError("An X-CSRF-Token is required.");
+    }
+    return this.request<SubmitCustomerMessageResponse>("/api/v1/customer/conversation/messages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      headers: {
+        "Idempotency-Key": idempotencyKey,
+        "X-CSRF-Token": csrfToken,
       },
-    );
+    });
   }
 
   private async request<T>(path: string, init: RequestInit): Promise<T> {

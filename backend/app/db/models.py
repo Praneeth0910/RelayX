@@ -879,6 +879,12 @@ class CustomerAccessGrant(Base, UUIDPrimaryKey, CreatedAt):
             ["conversations.tenant_id", "conversations.id"],
             ondelete="RESTRICT",
         ),
+        UniqueConstraint(
+            "tenant_id",
+            "conversation_id",
+            "id",
+            name="uq_customer_access_grants_tenant_conversation_id",
+        ),
         UniqueConstraint("token_digest", name="uq_customer_access_grants_token_digest"),
         CheckConstraint(
             "octet_length(token_digest) = 32",
@@ -917,8 +923,12 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["grant_id"],
-            ["customer_access_grants.id"],
+            ["tenant_id", "conversation_id", "grant_id"],
+            [
+                "customer_access_grants.tenant_id",
+                "customer_access_grants.conversation_id",
+                "customer_access_grants.id",
+            ],
             ondelete="RESTRICT",
         ),
         UniqueConstraint("session_digest", name="uq_customer_sessions_session_digest"),
@@ -944,4 +954,3 @@ class CustomerSession(Base, UUIDPrimaryKey, CreatedAt):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
