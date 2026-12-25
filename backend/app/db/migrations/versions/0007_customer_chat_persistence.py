@@ -4,8 +4,8 @@ Revision ID: 0007_customer_chat_persistence
 Revises: 0006_customer_grant_scope
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0007_customer_chat_persistence"
@@ -76,14 +76,70 @@ def upgrade() -> None:
         "idle_expires_at <= absolute_expires_at",
     )
     op.create_check_constraint(
-        "ck_customer_sessions_csrf_version_positive",
+        "ck_customer_sessions_csrf_versions_positive",
         "customer_sessions",
         "csrf_version > 0 AND csrf_key_version > 0",
+    )
+    op.create_check_constraint(
+        "ck_customer_sessions_effective_expiry_matches_deadlines",
+        "customer_sessions",
+        "expires_at = LEAST(idle_expires_at, absolute_expires_at)",
     )
     op.create_index(
         "ix_customer_sessions_tenant_idle_expires",
         "customer_sessions",
         ["tenant_id", "idle_expires_at"],
+    )
+    op.execute(
+        """
+        CREATE FUNCTION relayx_guard_customer_session_deadlines()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $relayx$
+        BEGIN
+            IF TG_OP = 'INSERT' THEN
+                IF NEW.absolute_expires_at > NEW.created_at + INTERVAL '8 hours'
+                   OR NEW.idle_expires_at > NEW.created_at + INTERVAL '30 minutes' THEN
+                    RAISE EXCEPTION 'customer session deadlines exceed initial policy limits'
+                        USING ERRCODE = '23514';
+                END IF;
+            ELSE
+                IF ROW(
+                    NEW.tenant_id, NEW.conversation_id, NEW.grant_id,
+                    NEW.session_digest, NEW.created_at, NEW.absolute_expires_at
+                ) IS DISTINCT FROM ROW(
+                    OLD.tenant_id, OLD.conversation_id, OLD.grant_id,
+                    OLD.session_digest, OLD.created_at, OLD.absolute_expires_at
+                ) THEN
+                    RAISE EXCEPTION 'customer session identity and absolute expiry are immutable'
+                        USING ERRCODE = '55000';
+                END IF;
+                IF NEW.idle_expires_at > LEAST(
+                    NEW.absolute_expires_at,
+                    clock_timestamp() + INTERVAL '30 minutes' + INTERVAL '5 seconds'
+                ) THEN
+                    RAISE EXCEPTION 'customer session idle expiry exceeds sliding idle limit'
+                        USING ERRCODE = '23514';
+                END IF;
+                IF NEW.csrf_version < OLD.csrf_version
+                   OR NEW.csrf_version > OLD.csrf_version + 1
+                   OR NEW.csrf_key_version < OLD.csrf_key_version THEN
+                    RAISE EXCEPTION 'customer session CSRF versions cannot move backwards'
+                        USING ERRCODE = '55000';
+                END IF;
+            END IF;
+            IF NEW.expires_at <> LEAST(NEW.idle_expires_at, NEW.absolute_expires_at) THEN
+                RAISE EXCEPTION 'customer session effective expiry must equal the earlier deadline'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $relayx$;
+
+        CREATE TRIGGER relayx_customer_session_deadlines_guard
+        BEFORE INSERT OR UPDATE ON customer_sessions
+        FOR EACH ROW EXECUTE FUNCTION relayx_guard_customer_session_deadlines();
+        """
     )
 
     op.create_table(
@@ -175,6 +231,10 @@ def upgrade() -> None:
             name="ck_customer_message_idempotency_completion_fields_match_status",
         ),
         sa.CheckConstraint("expires_at > created_at", name="ck_customer_message_idempotency_expiry_after_creation"),
+        sa.CheckConstraint(
+            "expires_at <= created_at + INTERVAL '24 hours'",
+            name="ck_customer_message_idempotency_expiry_within_24_hours",
+        ),
     )
     op.create_index(
         "ix_cmi_tenant_expires",
@@ -190,7 +250,7 @@ def upgrade() -> None:
         CREATE FUNCTION relayx_guard_customer_message_idempotency()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $relayx$
         BEGIN
             IF TG_OP = 'DELETE' THEN
                 IF OLD.expires_at > now() THEN
@@ -216,7 +276,7 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END;
-        $;
+        $relayx$;
 
         CREATE TRIGGER relayx_customer_message_idempotency_guard
         BEFORE UPDATE OR DELETE ON customer_message_idempotency
@@ -231,6 +291,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS relayx_customer_session_deadlines_guard ON customer_sessions")
+    op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_session_deadlines()")
     op.execute("DROP TRIGGER IF EXISTS relayx_customer_message_idempotency_guard ON customer_message_idempotency")
     op.execute("DROP FUNCTION IF EXISTS relayx_guard_customer_message_idempotency()")
     op.drop_table("customer_message_idempotency")

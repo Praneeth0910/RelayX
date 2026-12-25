@@ -980,7 +980,7 @@ class CustomerCommunicationSuppression(Base, UUIDPrimaryKey, CreatedAt):
 
     __tablename__ = "customer_communication_suppressions"
     __table_args__ = (
-        ForeignKeyConstraint([ "tenant_id" ], [ "tenants.id" ], ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "customer_reference_id"],
             ["customer_references.tenant_id", "customer_references.id"],
@@ -1050,6 +1050,10 @@ class CustomerMessageIdempotency(Base, UUIDPrimaryKey, CreatedAt):
             name="completion_fields_match_status",
         ),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "expires_at <= created_at + INTERVAL '24 hours'",
+            name="expiry_within_24_hours",
+        ),
         Index("ix_cmi_tenant_expires", "tenant_id", "expires_at"),
     )
 
