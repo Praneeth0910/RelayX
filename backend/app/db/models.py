@@ -694,7 +694,9 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
     __tablename__ = "customer_proposals"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_customer_proposals_tenant_id"),
-        UniqueConstraint("tenant_id", "source_message_id", name="uq_customer_proposals_tenant_source_message"),
+        UniqueConstraint(
+            "tenant_id", "source_message_id", name="uq_customer_proposals_tenant_source_message"
+        ),
         UniqueConstraint("tenant_id", "action_id", name="uq_customer_proposals_tenant_action"),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
@@ -722,20 +724,24 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
-        CheckConstraint("action_type = 'REATTEMPT'", name="ck_customer_proposals_action_type_reattempt"),
+        CheckConstraint(
+            "action_type = 'REATTEMPT'", name="ck_customer_proposals_action_type_reattempt"
+        ),
         CheckConstraint(
             "status IN ('PENDING','CONFIRMED','EXPIRED','CANCELLED','SUPERSEDED')",
             name="ck_customer_proposals_status_valid",
         ),
         CheckConstraint(
             "jsonb_typeof(payload_redacted) = 'object' "
-            "AND jsonb_object_length(payload_redacted) = 2 "
+            "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
             "AND payload_redacted ? 'date' AND payload_redacted ? 'slot' "
             "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
             "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
             name="ck_customer_proposals_payload_allowlisted",
         ),
-        CheckConstraint("expires_at > created_at", name="ck_customer_proposals_expiry_after_creation"),
+        CheckConstraint(
+            "expires_at > created_at", name="ck_customer_proposals_expiry_after_creation"
+        ),
         CheckConstraint(
             "(status = 'CONFIRMED' AND confirmed_by = 'CUSTOMER_EXPLICIT_CONFIRMATION' "
             "AND confirmation_source = 'CUSTOMER_WEB_CHAT_CONFIRM_BUTTON' "
@@ -798,7 +804,9 @@ class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
 
     __tablename__ = "customer_turn_completions"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "source_message_id", name="uq_customer_turn_completion_source"),
+        UniqueConstraint(
+            "tenant_id", "source_message_id", name="uq_customer_turn_completion_source"
+        ),
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "source_message_id"],
@@ -830,9 +838,18 @@ class CustomerTurnCompletion(Base, UUIDPrimaryKey, CreatedAt):
             ["messages.tenant_id", "messages.id"],
             ondelete="RESTRICT",
         ),
-        CheckConstraint("octet_length(result_hash) = 32", name="ck_customer_turn_completions_result_hash_sha256"),
-        CheckConstraint("jsonb_typeof(completion_projection) = 'object'", name="ck_customer_turn_completions_projection_object"),
-        CheckConstraint("length(trim(decision_kind)) BETWEEN 1 AND 80", name="ck_customer_turn_completions_decision_kind_valid"),
+        CheckConstraint(
+            "octet_length(result_hash) = 32",
+            name="ck_customer_turn_completions_result_hash_sha256",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(completion_projection) = 'object'",
+            name="ck_customer_turn_completions_projection_object",
+        ),
+        CheckConstraint(
+            "length(trim(decision_kind)) BETWEEN 1 AND 80",
+            name="ck_customer_turn_completions_decision_kind_valid",
+        ),
         Index("ix_customer_turn_completions_tenant_completed", "tenant_id", "completed_at"),
     )
 
