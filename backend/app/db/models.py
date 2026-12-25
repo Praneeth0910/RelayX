@@ -438,7 +438,7 @@ class ConversationOutcome(Base, UUIDPrimaryKey, CreatedAt):
             ["tenant_id", "source_message_id"],
             ["messages.tenant_id", "messages.id"],
             ondelete="RESTRICT",
-            name="fk_customer_turn_completions_source_message",
+            name="fk_outcomes_tenant_source_message",
         ),
         CheckConstraint(
             "confidence IS NULL OR confidence BETWEEN 0 AND 1", name="confidence_valid"

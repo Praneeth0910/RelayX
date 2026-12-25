@@ -1,13 +1,13 @@
 """Enforce one durable accepted-message event per inbound message.
 
-Revision ID: 0014_outbox_customer_message_claim
+Revision ID: 0014_customer_msg_claim
 Revises: 0013_customer_turn_durability
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0014_outbox_customer_message_claim"
+revision = "0014_customer_msg_claim"
 down_revision = "0013_customer_turn_durability"
 branch_labels = None
 depends_on = None
