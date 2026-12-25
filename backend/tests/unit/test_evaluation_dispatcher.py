@@ -4,7 +4,11 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from app.db.evaluation_persistence import EvaluationConfirmationReceipt, EvaluationStopReceipt
+from app.db.evaluation_persistence import (
+    EvaluationConfirmationReceipt,
+    EvaluationStopReceipt,
+    TrustedEvaluationIdentity,
+)
 from app.domain.enums import ActionType
 from app.services.actions.dispatcher import ActionIntentError
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher

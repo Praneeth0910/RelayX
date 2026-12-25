@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hmac
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -20,14 +21,32 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.engine import Engine
 
 from app.db.customer_chat_persistence import PostgresCustomerChatPersistence
+from app.db.evaluation_persistence import EvaluationPersistence
 from app.db.customer_sessions import (
     CustomerCsrfKeyMaterial,
     CustomerCsrfKeyResolver,
     MappingCustomerCsrfKeyResolver,
     PostgresCustomerSessionProvider,
 )
-from app.db.evaluation_persistence import EvaluationPersistence
-
+from app.services.actions.customer_opt_out import (
+    CustomerOptOutActionFactory,
+    CustomerOptOutHmacKeyMaterial,
+    CustomerOptOutHmacKeyResolver,
+    CustomerOptOutPayloadEncryptor,
+)
+from app.services.actions.customer_payload_encryption import EncryptedCustomerPayload
+from app.services.actions.customer_proposal import (
+    CustomerProposalActionFactory,
+    CustomerProposalHmacKeyMaterial,
+    CustomerProposalHmacKeyResolver,
+    CustomerProposalPayloadEncryptor,
+)
+from app.services.customer_chat import (
+    CustomerChatService,
+    CustomerHmacKeyMaterial,
+    CustomerMessageHmacKeyResolver,
+    VersionedCustomerMessageKeyDigester,
+)
 
 HmacKeyMaterial = TypeVar(
     "HmacKeyMaterial",
