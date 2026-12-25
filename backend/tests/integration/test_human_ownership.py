@@ -1549,6 +1549,7 @@ def test_operator_conversation_detail_cursor_codec_rejects_noncanonical_payloads
             conversation_id,
         )
 
+
 def test_operator_timeline_is_tenant_scoped_and_audit_requires_separate_permission(
     postgres_engine: Engine,
 ) -> None:
@@ -1673,6 +1674,7 @@ def test_operator_timeline_cursor_rejects_scope_mismatch() -> None:
             tenant_id,
             uuid4(),
         )
+
 
 def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
     postgres_engine: Engine,

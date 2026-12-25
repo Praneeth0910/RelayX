@@ -171,7 +171,9 @@ class CustomerChatStore:
             )
         return record["conversation_id"]
 
-    def get_conversation(self, conversation_id: str, request_id: str) -> CustomerConversationResponse:
+    def get_conversation(
+        self, conversation_id: str, request_id: str
+    ) -> CustomerConversationResponse:
         conv = self._ensure_conversation(conversation_id, datetime.now(UTC))
         return CustomerConversationResponse(
             conversation=CustomerConversationView(
