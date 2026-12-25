@@ -29,6 +29,7 @@ function formatTime(value:string):string {
 function stateLabel(message: CustomerMessage, queuedMessageId: string | null): string {
   if (message.id === queuedMessageId) return "Queued · preview";
   const labels = {
+    NOT_APPLICABLE: "Not applicable",
     QUEUED: "Queued",
     CLAIMED: "Sending in chat",
     DISPLAYED: "Displayed in chat",
@@ -36,8 +37,8 @@ function stateLabel(message: CustomerMessage, queuedMessageId: string | null): s
     UNKNOWN_OUTCOME: "Status not yet known",
     FAILED: "Not sent",
   } as const;
-  return message.processing_state
-    ? labels[message.processing_state]
+  return message.display_state
+    ? labels[message.display_state]
     : message.direction === "OUTBOUND"
       ? "Preview"
       : "Status not yet known";

@@ -33,7 +33,8 @@ function message(
     text,
     language: "en",
     created_at: "2026-12-25T08:00:00Z",
-    processing_state: null,
+    display_state: null,
+    displayed_at: null,
   };
 }
 

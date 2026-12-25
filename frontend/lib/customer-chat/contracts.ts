@@ -9,8 +9,9 @@ export type CustomerLanguage = "en" | "hi" | "hinglish" | "ta";
 export type CustomerScript = "LATIN" | "DEVANAGARI" | "TAMIL" | "MIXED" | "UNKNOWN";
 export type CustomerMessageDirection = "INBOUND" | "OUTBOUND" | "SYSTEM";
 
-/** RelayX web-chat lifecycle; these values do not imply a third-party provider receipt. */
-export type CustomerMessageProcessingState =
+/** RelayX web-chat display lifecycle; independent of legacy/provider processing metadata. */
+export type CustomerMessageDisplayState =
+  | "NOT_APPLICABLE"
   | "QUEUED"
   | "CLAIMED"
   | "DISPLAYED"
@@ -42,7 +43,8 @@ export interface CustomerMessage {
   text: string | null;
   language: CustomerLanguage | null;
   created_at: string;
-  processing_state: CustomerMessageProcessingState | null;
+  display_state?: CustomerMessageDisplayState | null;
+  displayed_at?: string | null;
 }
 
 export interface CustomerConversationResponse {
