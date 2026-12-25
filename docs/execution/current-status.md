@@ -3,14 +3,15 @@
 **Last updated:** 2026-12-25
 **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
 **Current main:** `053504d590b8c13a1ae88c7d87a166ba0bd345e2` (PR #100 migration-test correction merged by the owner).
-**Active integration branch:** `phase/5-e2e-vertical-slice` — latest verified head `7f7dba4eca2c97114d85ca7703737b84c633f930`, 32 commits ahead / 0 behind current main.
+**Active integration branch:** `phase/5-e2e-vertical-slice` — latest verified head `6bcbd7ab83da1a9e0b0b792a1a0977964b974f98`, 36 commits ahead / 0 behind current main.
 
 This status document contains historical phase notes below. The latest checkpoint and governance sections supersede older snapshots wherever they conflict.
 
-## Latest checkpoint — Phase 5 evaluation/dispatcher vertical slice (2026-12-25)
+## Latest checkpoint — Phase 5 evaluation/dispatcher + accepted ADR-009 (2026-12-25)
 
 - **Current main:** `053504d590b8c13a1ae88c7d87a166ba0bd345e2`; PR #100 (migration-head assertion correction) was merged by the owner.
-- **Shared Phase 5 branch:** `phase/5-e2e-vertical-slice`, verified head `7f7dba4eca2c97114d85ca7703737b84c633f930`, 32 commits ahead / 0 behind main. Keep all work on this shared branch; no separate implementation PRs.
+- **Shared Phase 5 branch:** `phase/5-e2e-vertical-slice`, verified head `6bcbd7ab83da1a9e0b0b792a1a0977964b974f98`, 36 commits ahead / 0 behind main. Keep all work on this shared branch; no separate implementation PRs.
+- **ADR-009 — customer chat suppression/idempotency/delivery safety:** ACCEPTED by the owner and recorded at [ADR-009](adr-009-phase5-customer-chat-suppression-and-idempotency.md). STOP uses a permanent customer-wide suppression record plus stable idempotency; STOP/send share a PostgreSQL lock order; message acceptance is atomic Message+idempotency+Outbox; web-chat display acknowledgement is distinct from queue/TMS state; sessions use 30m idle / 8h absolute expiry; existing timeline is reused. The ADR commit is documentation-only; it does not validate runtime implementation.
 - **FORGE evaluation API:** exact competition contract implemented: start `{awb,tms_api_key}` → `{conversation_id,messages:[{text}]}`; turn `{text}` → `{messages:[{text}]}`. Feature flag remains disabled by default. TMS key is request-scoped, SecretStr, not persisted in evaluation sessions, not sent to the interpreter or Action adapter; AWB is redacted before interpreter input.
 - **FORGE durable action boundary:** `DurableEvaluationActionDispatcher` now persists a validated proposal transition through tenant RLS, requires `AWAITING_CONFIRMATION`, moves the Conversation to `ACTION_PENDING` atomically with Action+Outbox, and calls the accepted targeted `dispatch_next_action` worker / `TmsActionExecutor`. It returns success only after a stored ACCEPTED Action with matching provider status/date/slot/hash.
 - **Action targeting:** `claim_next_action` and `dispatch_next_action` accept an optional exact `outbox_id`; normal worker behavior is unchanged when omitted. Evaluation dispatch therefore cannot accidentally claim another pending tenant Action.
@@ -18,7 +19,7 @@ This status document contains historical phase notes below. The latest checkpoin
 - **Credential custody blocker:** the adapter is dependency-injected but is not wired by default into `create_app`. ADR-008 is still PROPOSED; a real tenant KMS payload encrypt/decrypt adapter, AWB resolver and tenant-secret-backed TMS writer factory have not been selected/configured. Missing adapters fail closed. No request-provided TMS key is used for writes.
 - **SENTINEL blocker:** no new implementation acknowledgement has been posted after FORGE's Phase 5 request in issue #30 comment #8060375135. The shared branch still lacks the complete safe RLS grant bootstrap, 30m idle / 8h absolute session lifecycle, CSRF, durable customer-wide permanent STOP and send-claim serialization, 24h message idempotency and atomic Message+Outbox acceptance. Keep customer chat labelled mock-only.
 - **PIXEL:** timeline component now supports an injected typed loader while preview/mock remains the default and retains its synthetic disclosure. Customer chat remains a local preview, not connected to production session/CSRF APIs.
-- **Validation:** no push-triggered or PR workflow run/combined status is available for this exact shared head. P1/P2 passing on PR #100 applies only to the narrow migration-head correction; it does not validate this 32-commit Phase 5 branch. Do not claim new tests green.
+- **Validation:** no push-triggered or PR workflow run/combined status is available for this exact shared head. P1/P2 passing on PR #100 applies only to the narrow migration-head correction; it does not validate this 36-commit Phase 5 branch. Do not claim new tests green.
 - **TMS/LLM safety:** no live TMS write, retry, customer message or external LLM invocation was made. Experiment A remains blocked without the required local sandbox credential/evidence; do not implement retry logic before owner acceptance. The 300-case benchmark and privacy/DLP approval remain open.
 
 ## Historical checkpoint — Phase 5 fix-forward after PR #97/#98 merges (2026-12-25)
