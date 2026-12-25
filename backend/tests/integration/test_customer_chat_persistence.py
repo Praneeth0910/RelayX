@@ -441,6 +441,16 @@ def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     assert replay.replayed is True
     assert replay.request_id == confirmation_request_id
 
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None
+        assert proposal.confirmation_key_version == 1
+        original_action = db.get(Action, proposal.action_id)
+        assert original_action is not None
+        original_action_key = original_action.idempotency_key
+        assert original_action_key.startswith("customer-proposal:v1:")
+
     with pytest.raises(CustomerChatRequestError) as conflict:
         scenario.runtime.chat_service.confirm_proposal(
             context=scenario.context,
