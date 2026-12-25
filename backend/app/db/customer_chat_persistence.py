@@ -32,6 +32,7 @@ from app.db.models import (
     CustomerReference,
     CustomerRenderAckIdempotency,
     CustomerSession,
+    CustomerTurnCompletion as CustomerTurnCompletionRecord,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -39,15 +40,14 @@ from app.db.models import (
     Shipment,
     ShipmentTimelineEvent,
 )
-from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import set_tenant_context
-from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
-from app.domain.enums import ActionType, ConversationStatus
 from app.domain.customer_chat_contracts import (
     CustomerProposalConfirmation,
     CustomerTurnCompletion,
     CustomerTurnWorkClaim,
 )
+from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
+from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
