@@ -1,3 +1,20 @@
+## 2026-12-25 — Phase 5 core PostgreSQL gate accepted provisionally; vertical slice still open
+
+**Live refs:** Phase 5 branch 61376658edfde6f97b59ea29163921c6964b8f07; main 8ab74649b34c27448a071781882f9f34257149c3; 232 ahead / 4 behind; merge base 053504d590b8c13a1ae88c7d87a166ba0bd345e2.
+
+**Verified exact-head results:**
+- P1 PostgreSQL run 51770259292: 526 passed, 0 skipped, 1 warning. Compile, Ruff lint/format, fresh PG16 migration, repeat upgrade, Alembic head, backend + PostgreSQL integration and patch whitespace all passed.
+- P2 run 51770259244: 401 passed, 10 PostgreSQL-only skips, 1 warning. Compile, lint/format and TMS unit/contract/fault suite passed.
+- The P1 suite executed STOP-01..STOP-10, tenant/RLS/grant/session/CSRF tests, both STOP/send transaction orderings, render-ACK replay, immutable lifecycle and prepared STOP material ordering; no database tests were skipped.
+
+**Material corrections validated:** migration 0011 constraint normalization; migration 0012 effective append-only privileges; removal of row-locking SELECT from append-only suppression and render-ACK receipts in favor of the already-held CustomerReference mutex; SQLSTATE 55000 lifecycle assertion; shared CustomerSessionProvider/CustomerGrantExchangeResult contract; prepared STOP material resolved before opening the DB transaction; Ruff formatter/import blockers resolved.
+
+**Architecture still incomplete:** pure turn processor process_customer_turn() is present; the durable inbound work claim/lease/fencing, completion, persisted customer proposals, explicit confirmation transaction and worker are not. Current DB migration chain ends at 0012; current persistence has no CustomerTurnWorkClaim/CustomerTurnCompletion/CustomerProposal operations. Current outbound worker only publishes ready outbound messages. Customer API is still not mounted/configured in main.py. PIXEL remains LOCAL MOCK. Production secret-manager/KMS/workload identity is not selected/configured.
+
+**Next ownership:** SENTINEL adds DB claim/complete/proposal/confirmation schema, RLS, locking and PostgreSQL tests; FORGE implements inbound worker, pure processing outside transaction, atomic completion/reply/proposal and separate explicit confirmation through existing Action/Outbox/Phase 3B dispatcher; PIXEL integrates only after stable provider-backed API and full DB acceptance. No production activation or ambiguous retry before owner-accepted Experiment A.
+
+**Still open:** exact-same-SHA P0, frontend and aggregate PR gate; Experiment A; 300-conversation evaluation; PII/address-redaction evidence; production key custody; owner-configured branch protection. Phase 5 remains HOLD / NOT ACCEPTED.
+
 # RelayX — Engineering Log and Decision Ledger
 
 > Append an entry for each meaningful implementation, experiment, review, merge, schema change or accepted decision. Keep this log factual: identify what was changed, what was actually run, and what remains unverified.
