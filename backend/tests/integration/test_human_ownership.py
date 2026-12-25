@@ -1759,4 +1759,3 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
                 )
             )
             session.flush()
-
