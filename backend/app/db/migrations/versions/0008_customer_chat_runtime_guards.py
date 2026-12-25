@@ -290,8 +290,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(
-        "DROP TRIGGER IF EXISTS relayx_customer_session_bootstrap_index "
-        "ON public.customer_sessions"
+        "DROP TRIGGER IF EXISTS relayx_customer_session_bootstrap_index ON public.customer_sessions"
     )
     op.execute(
         "DROP TRIGGER IF EXISTS relayx_customer_grant_bootstrap_index "
