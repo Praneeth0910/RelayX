@@ -875,12 +875,14 @@ def test_operator_ownership_routes_enforce_permissions_keys_schema_and_tenant(
         release_path = openapi["paths"][
             "/api/v1/ops/conversations/{conversation_id}/release"
         ]["post"]
-        assert "Idempotency-Key" in {
-            parameter["name"] for parameter in takeover_path["parameters"]
+        takeover_parameters = {
+            parameter["name"]: parameter for parameter in takeover_path["parameters"]
         }
-        assert "Idempotency-Key" in {
-            parameter["name"] for parameter in release_path["parameters"]
+        release_parameters = {
+            parameter["name"]: parameter for parameter in release_path["parameters"]
         }
+        assert takeover_parameters["Idempotency-Key"]["required"] is True
+        assert release_parameters["Idempotency-Key"]["required"] is True
         assert "tenant_id" not in openapi["components"]["schemas"][
             "OperatorTakeoverRequest"
         ]["properties"]
@@ -1002,3 +1004,72 @@ def test_operator_takeover_conflict_is_replayed_without_reattempting_transition(
 
     assert _count_route_interventions(postgres_engine, scenario) == 0
 
+def test_operator_release_action_review_conflict_is_stored_and_replayed(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    principal = _operator_route_principal(scenario.tenant_id)
+    takeover_key = secrets.token_urlsafe(32)
+    release_key = secrets.token_urlsafe(32)
+
+    with TestClient(_operator_route_app(principal)) as client:
+        takeover = client.post(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
+            json={"reason": "CUSTOMER_REQUEST"},
+            headers=_route_headers(takeover_key),
+        )
+        assert takeover.status_code == 200, takeover.text
+
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            _add_action(session, scenario, status=ActionStatus.HUMAN_REVIEW.value)
+
+        first = client.post(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/release",
+            json={"reason": "OPERATOR_RELEASED"},
+            headers=_route_headers(release_key),
+        )
+        replay = client.post(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/release",
+            json={"reason": "OPERATOR_RELEASED"},
+            headers=_route_headers(release_key),
+        )
+
+    assert first.status_code == 409
+    assert first.json()["error"]["code"] == "ACTION_REQUIRES_HUMAN_REVIEW"
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "ACTION_REQUIRES_HUMAN_REVIEW"
+    with Session(postgres_engine) as observer, observer.begin():
+        set_tenant_context(observer, scenario.tenant_id)
+        conversation = observer.get(Conversation, scenario.conversation_id)
+        intervention = observer.scalar(
+            select(HumanIntervention).where(
+                HumanIntervention.tenant_id == scenario.tenant_id,
+                HumanIntervention.conversation_id == scenario.conversation_id,
+            )
+        )
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.HUMAN_ACTIVE.value
+        assert conversation.human_owner_id == principal.subject
+        assert intervention is not None
+        assert intervention.status == "ACTIVE"
+
+
+def test_invalid_route_values_are_not_echoed_in_validation_errors(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_scenario(postgres_engine)
+    principal = _operator_route_principal(scenario.tenant_id)
+    with TestClient(_operator_route_app(principal)) as client:
+        invalid_reason = "PRIVATE-CUSTOMER-INPUT"
+        invalid_extra = "PRIVATE-UNAPPROVED-FIELD"
+        response = client.post(
+            f"/api/v1/ops/conversations/{scenario.conversation_id}/takeover",
+            json={"reason": invalid_reason, "unexpected": invalid_extra},
+            headers=_route_headers(secrets.token_urlsafe(32)),
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "POLICY_VALIDATION_FAILED"
+    assert invalid_reason not in response.text
+    assert invalid_extra not in response.text
