@@ -41,8 +41,6 @@ from app.services.conversations.human_ownership import (
     HumanClaimConflict,
     HumanOwnershipResult,
     HumanReleaseConflict,
-    HumanReleaseReason,
-    HumanTakeoverReason,
     release_conversation,
     takeover_conversation,
 )
