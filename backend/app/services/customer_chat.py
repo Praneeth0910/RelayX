@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -32,6 +32,7 @@ class CustomerSessionContext:
     customer_reference_id: UUID
     conversation_id: UUID
     session_id: UUID
+    session_token_digest: bytes = field(repr=False)
     idle_expires_at: datetime
     absolute_expires_at: datetime
     csrf_version: int
@@ -46,6 +47,8 @@ class CustomerSessionContext:
             # Idle may be capped at absolute expiry, in which case equality is valid.
             if self.absolute_expires_at != self.idle_expires_at:
                 raise ValueError("idle expiry cannot exceed absolute expiry")
+        if len(self.session_token_digest) != 32:
+            raise ValueError("session token digest must be 32 bytes")
         if self.csrf_version < 1 or self.csrf_key_version < 1:
             raise ValueError("CSRF versions must be positive")
 
@@ -204,6 +207,7 @@ class CustomerChatService:
         if (
             not isinstance(result, CustomerIdempotencyKey)
             or result.key_version < 1
+            or not isinstance(result.key_digest, bytes)
             or len(result.key_digest) != 32
         ):
             raise CustomerChatPersistenceError()

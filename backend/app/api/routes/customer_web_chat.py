@@ -13,7 +13,6 @@ from typing import Protocol
 
 from fastapi import APIRouter, Cookie, Header, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 
 from app.schemas.customer_chat import (
@@ -39,13 +38,12 @@ CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
 CUSTOMER_CSRF_ROTATION_PATH = "/session/csrf/rotate"
 
 
-class CustomerGrantExchangeResult(BaseModel):
-    """Internal adapter result; cookie_value is never included in the JSON body."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+@dataclass(frozen=True, slots=True)
+class CustomerGrantExchangeResult:
+    """Internal exchange result; raw cookie material is transient and redacted."""
 
     context: CustomerSessionContext
-    cookie_value: str
+    cookie_value: str = field(repr=False)
 
 
 class CustomerSessionProvider(Protocol):
@@ -144,16 +142,21 @@ def _effective_context(
     cookie_value: str | None,
     *,
     touch_idle: bool = True,
-) -> tuple[CustomerSessionProvider | None, CustomerSessionContext | None]:
+) -> tuple[CustomerSessionProvider | None, CustomerSessionContext | None, bool]:
+    """Return (provider, context, infrastructure_unavailable)."""
+
     provider = _session_provider(request)
     if provider is None:
-        return None, None
-    context = provider.resolve_session(
-        cookie_value,
-        now=datetime.now(UTC),
-        touch_idle=touch_idle,
-    )
-    return provider, context
+        return None, None, False
+    try:
+        context = provider.resolve_session(
+            cookie_value,
+            now=datetime.now(UTC),
+            touch_idle=touch_idle,
+        )
+    except Exception:
+        return provider, None, True
+    return provider, context, False
 
 
 def _session_response(
@@ -185,7 +188,17 @@ def _validate_mutation_csrf(
             message="X-CSRF-Token header is required.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
-    if not provider.validate_csrf_token(context, supplied_token):
+    try:
+        valid = provider.validate_csrf_token(context, supplied_token)
+    except Exception:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The CSRF token could not be validated safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if not valid:
         return _error(
             request,
             code="CSRF_TOKEN_INVALID",
@@ -285,12 +298,52 @@ def get_customer_session(
 ) -> CustomerSessionResponse | JSONResponse:
     """Return the stable current CSRF token and touch idle expiry only."""
 
-    provider, context = _effective_context(request, relayx_customer_session, touch_idle=True)
+    provider, context, unavailable = _effective_context(request, relayx_customer_session, touch_idle=True)
     if provider is None:
         return _error(
             request,
             code="PERSISTENCE_UNAVAILABLE",
             message="Customer sessions are not configured.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
+    if unavailable:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The customer session could not be resolved safely.",
             http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
             retryable=True,
         )
@@ -301,7 +354,16 @@ def get_customer_session(
             message="The customer session is missing, revoked or expired.",
             http_status=status.HTTP_401_UNAUTHORIZED,
         )
-    return _session_response(provider, context, request)
+    try:
+        return _session_response(provider, context, request)
+    except Exception:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The CSRF token could not be derived safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
 
 
 @router.post("/session/csrf/rotate", response_model=CustomerSessionResponse)
@@ -312,7 +374,7 @@ def rotate_customer_csrf(
 ) -> CustomerSessionResponse | JSONResponse:
     """Explicit security-driven CSRF rotation; the prior token has no grace window."""
 
-    provider, context = _effective_context(request, relayx_customer_session, touch_idle=True)
+    provider, context, unavailable = _effective_context(request, relayx_customer_session, touch_idle=True)
     if provider is None:
         return _error(
             request,
@@ -352,7 +414,16 @@ def rotate_customer_csrf(
             message="The CSRF token was already rotated. Refresh the session.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
-    return _session_response(provider, rotated, request)
+    try:
+        return _session_response(provider, rotated, request)
+    except Exception:
+        return _error(
+            request,
+            code="PERSISTENCE_UNAVAILABLE",
+            message="The new CSRF token could not be derived safely.",
+            http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        )
 
 
 @router.get("/conversation", response_model=CustomerConversationResponse)
@@ -362,7 +433,7 @@ def get_customer_conversation(
 ) -> CustomerConversationResponse | JSONResponse:
     """Read only the server-bound conversation; no browser conversation ID."""
 
-    _provider, context = _effective_context(request, relayx_customer_session, touch_idle=True)
+    _provider, context, unavailable = _effective_context(request, relayx_customer_session, touch_idle=True)
     if _provider is None:
         return _error(
             request,
@@ -408,7 +479,7 @@ def submit_customer_message(
 ) -> CustomerMessageQueuedResponse | JSONResponse:
     """Atomically accept an inbound message or STOP; never emit an outbound STOP reply."""
 
-    provider, context = _effective_context(request, relayx_customer_session, touch_idle=True)
+    provider, context, unavailable = _effective_context(request, relayx_customer_session, touch_idle=True)
     if provider is None:
         return _error(
             request,
@@ -463,7 +534,7 @@ def acknowledge_customer_message_render(
 ) -> CustomerRenderAckResponse | JSONResponse:
     """Record DISPLAYED only after the matching outbound bubble actually rendered."""
 
-    provider, context = _effective_context(request, relayx_customer_session, touch_idle=True)
+    provider, context, unavailable = _effective_context(request, relayx_customer_session, touch_idle=True)
     if provider is None:
         return _error(
             request,

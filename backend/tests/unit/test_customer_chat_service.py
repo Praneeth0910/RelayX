@@ -114,6 +114,7 @@ def identity() -> CustomerSessionContext:
         customer_reference_id=uuid4(),
         conversation_id=uuid4(),
         session_id=uuid4(),
+        session_token_digest=hashlib.sha256(b"fake-session-cookie").digest(),
         idle_expires_at=absolute - timedelta(minutes=10),
         absolute_expires_at=absolute,
         csrf_version=1,
