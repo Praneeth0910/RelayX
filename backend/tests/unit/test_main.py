@@ -6,7 +6,6 @@ import app.main as main_module
 import pytest
 from app.core.config import Settings
 from app.db.customer_runtime import CustomerChatKeyProviders
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine
