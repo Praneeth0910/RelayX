@@ -1805,6 +1805,7 @@ def test_customer_grant_and_session_rls_and_same_conversation_tenant_scope(
             )
             session.flush()
 
+
 @pytest.mark.parametrize("terminal_state", ["FAILED", "UNKNOWN_OUTCOME"])
 def test_terminal_message_cannot_receive_first_available_at(
     postgres_engine: Engine,
@@ -1888,7 +1889,6 @@ def test_available_and_displayed_timestamps_follow_one_way_lifecycle(
                 assert message is not None
                 message.displayed_at = displayed_at + timedelta(seconds=1)
                 session.flush()
-
 
 
 def test_customer_token_bootstrap_lookup_works_without_tenant_guc(
@@ -2595,7 +2595,9 @@ def test_stop_03_same_idempotency_key_with_changed_request_hash_conflicts(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     digest = hashlib.sha256(b"stop-conflict-idempotency-key-0001").digest()
@@ -2623,7 +2625,9 @@ def test_stop_04_stop_first_blocks_later_outbound_send_claim(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     message_id = _add_customer_outbound_message(postgres_engine, scenario)
     persistence = _customer_chat_persistence(postgres_engine)
@@ -2665,7 +2669,9 @@ def test_stop_05_send_claim_first_remains_in_flight_after_stop(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     message_id = _add_customer_outbound_message(postgres_engine, scenario)
     with Session(postgres_engine, expire_on_commit=False) as session:
@@ -2709,7 +2715,9 @@ def test_stop_06_duplicate_stop_with_new_key_does_not_enqueue_second_opt_out_act
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     for index in (1, 2):
@@ -2742,7 +2750,9 @@ def test_stop_07_new_inbound_message_is_rejected_after_permanent_suppression(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     stop = _customer_message_command(
@@ -2768,7 +2778,9 @@ def test_stop_08_suppression_is_append_only_under_application_role(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     stop = _customer_message_command(
@@ -2798,7 +2810,9 @@ def test_stop_09_concurrent_stop_and_send_claim_are_customer_row_serialized(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     message_id = _add_customer_outbound_message(postgres_engine, scenario)
     persistence = _customer_chat_persistence(postgres_engine)
@@ -2858,7 +2872,9 @@ def test_stop_10_customer_timeline_contains_only_redacted_stop_metadata(
 ) -> None:
     scenario = _seed_scenario(postgres_engine)
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
-    context = provider.resolve_session(exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False)
+    context = provider.resolve_session(
+        exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
+    )
     assert context is not None
     persistence = _customer_chat_persistence(postgres_engine)
     command = _customer_message_command(
@@ -2999,8 +3015,7 @@ def test_customer_message_acceptance_rolls_back_message_idempotency_and_outbox_t
         assert session.scalar(
             select(func.count()).select_from(CustomerMessageIdempotency).where(
                 CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
-                CustomerMessageIdempotency.customer_reference_id
-                == scenario.customer_reference_id,
+                CustomerMessageIdempotency.customer_reference_id == scenario.customer_reference_id,
                 CustomerMessageIdempotency.key_digest == command.key_digest,
             )
         ) == 0
