@@ -29,6 +29,7 @@ from app.core.operator_idempotency import (
 )
 from app.db.models import (
     Action,
+    AuditEvent,
     Brand,
     Conversation,
     ConversationOutcome,
@@ -37,7 +38,6 @@ from app.db.models import (
     NdrEvent,
     Shipment,
     ShipmentTimelineEvent,
-    AuditEvent,
 )
 from app.db.session import get_operator_session
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
@@ -52,15 +52,15 @@ from app.schemas import (
     OperatorConversationDetailOutcomeRead,
     OperatorConversationDetailResponse,
     OperatorConversationDetailShipmentRead,
-    OperatorConversationTimelineResponse,
-    OperatorTimelineEventRead,
     OperatorConversationOwnershipResponse,
+    OperatorConversationTimelineResponse,
     OperatorHumanOwnerRef,
     OperatorOwnershipConversationRead,
     OperatorOwnershipErrorResponse,
     OperatorOwnershipInterventionRead,
     OperatorReleaseRequest,
     OperatorTakeoverRequest,
+    OperatorTimelineEventRead,
 )
 from app.services.conversations.human_ownership import (
     ActionRequiresHumanReview,
