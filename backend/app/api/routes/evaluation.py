@@ -10,11 +10,11 @@ missing adapters fail closed.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-import hashlib
-import re
 from threading import RLock
 from typing import Iterator, Protocol
 from uuid import UUID, uuid4
