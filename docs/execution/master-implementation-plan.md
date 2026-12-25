@@ -342,6 +342,25 @@ Parallel work is allowed only where dependencies are satisfied. In particular, P
 - **Review:** PRIVACY-REVIEW and owner
 - **Purpose:** Make non-production customer/operator runtime composition safe and repeatable before enabling real API journeys.
 
+### M1.1 — Local/dev customer runtime composition — ACCEPTED (2026-12-25)
+
+**Disposition:** ORCHER accepts the bounded M1.1 local/dev implementation after owner merge of PRs [#126](https://github.com/Praneeth0910/RelayX/pull/126) (documentation status synchronization) and [#125](https://github.com/Praneeth0910/RelayX/pull/125) (SENTINEL's canonical AES key-alias correction). PR #125 merged at `7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f`; this is the current `main` tip. The final tested PR head was `b161edcb3b53fb1a18227b9b5f7686ec46158926`.
+
+**Accepted local/dev boundary:** purpose-specific customer key materials are checked across decoded AES bytes and canonical unpadded Base64url representations; key collisions fail closed; the configured provider graph retains tenant-bound AES-GCM AAD, v1-only local key semantics, sanitized validation errors, default-off customer acceptance and the explicit Compose/API environment boundary. The original PR #121 runtime composition and the PR #125 correction are reviewed together as the accepted M1.1 slice.
+
+**Final exact-head evidence on PR #125 head `b161edc...`:**
+- P0 offline/docs Ubuntu + Windows: PASS — run [51822840130](https://github.com/Praneeth0910/RelayX/actions/runs/51822840130), 20 tests on each OS.
+- P1 PostgreSQL/backend: PASS — run [51822840077](https://github.com/Praneeth0910/RelayX/actions/runs/51822840077), 682 passed, 2 warnings.
+- P2 TMS/unit/contract: PASS — run [51822840028](https://github.com/Praneeth0910/RelayX/actions/runs/51822840028), 514 passed, 10 PostgreSQL-only platform skips in that isolated lane, 1 warning; separate evaluation regressions 16 passed.
+- Aggregate `required-pr-gate`: PASS — run [51822840117](https://github.com/Praneeth0910/RelayX/actions/runs/51822840117).
+- Supplemental standalone frontend validation: PASS — run [51822840113](https://github.com/Praneeth0910/RelayX/actions/runs/51822840113).
+- The exact logs confirm AES→HMAC, HMAC→AES and direct provider-graph alias rejection. P2's PostgreSQL-only skips are covered by the dedicated service-backed P1 lane.
+
+**Review note:** the design artifact was published after implementation work had begun, contrary to the required sequencing. This deviation was disclosed in the SENTINEL readiness record and issue #30; ORCHER acknowledges it as a process deviation for this bounded increment, not as a waiver of design-before-implementation review on future work.
+
+**Not accepted by M1.1:** production/cloud KMS or secret-manager integration, workload identity, key rotation/recovery/revocation, production credentials, trusted operator token issuance/handoff, isolated per-worker DB identities, worker scheduling, staging/production deployment, customer/provider activation, or live TMS writes. These remain separate M1/M2/M8 and owner/reviewer gates. The broader M1 milestone is therefore **PARTIAL / NOT ACCEPTED**; this acceptance is only for M1.1 local/dev composition.
+
+
 ### Owner decisions required before implementation
 
 1. Select deployment target and workload identity model.
