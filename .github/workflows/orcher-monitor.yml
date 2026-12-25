@@ -58,14 +58,27 @@ jobs:
               });
               const exactChecks = checksResponse.data.check_runs;
 
-              const failedChecks = exactChecks
+              // GitHub retains previous attempts for the same SHA. Consider only
+              // the newest check/workflow attempt per name so an old failure does
+              // not keep alerting after a successful rerun.
+              const latestPerName = items => {
+                const timestamp = item => Date.parse(
+                  item.completed_at || item.started_at || item.created_at || "1970-01-01T00:00:00Z"
+                );
+                const latest = new Map();
+                for (const item of [...items].sort((a, b) => timestamp(b) - timestamp(a))) {
+                  if (!latest.has(item.name)) latest.set(item.name, item);
+                }
+                return [...latest.values()];
+              };
+              const failedChecks = latestPerName(exactChecks)
                 .filter(check => check.status === "completed" &&
                   ["failure", "timed_out", "action_required"].includes(check.conclusion))
                 .map(check => ({
                   id: check.id, name: check.name,
                   conclusion: check.conclusion, url: check.html_url
                 }));
-              const failedRuns = exactRuns
+              const failedRuns = latestPerName(exactRuns)
                 .filter(run => run.status === "completed" &&
                   ["failure", "timed_out", "action_required"].includes(run.conclusion))
                 .map(run => ({
