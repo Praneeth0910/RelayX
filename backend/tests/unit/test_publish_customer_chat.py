@@ -8,7 +8,6 @@ from uuid import uuid4
 import app.workers.publish_customer_chat as publisher
 import pytest
 
-
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
 
