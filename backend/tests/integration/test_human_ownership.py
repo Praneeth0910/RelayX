@@ -282,7 +282,12 @@ def test_takeover_persists_conversation_intervention_and_audit_atomically(
         assert interventions[0].reason == "CUSTOMER_REQUEST"
         assert len(audit_events) == 1
         assert audit_events[0].actor_id == "operator-a"
+        assert audit_events[0].before_redacted["human_owner_present"] is False
+        assert audit_events[0].after_redacted["human_owner_present"] is True
         assert audit_events[0].after_redacted["intervention_id"] == str(interventions[0].id)
+        assert "operator-a" not in repr(
+            (audit_events[0].before_redacted, audit_events[0].after_redacted)
+        )
 
 
 def test_two_concurrent_operators_cannot_both_claim_one_conversation(
@@ -407,8 +412,10 @@ def test_operator_release_updates_intervention_and_audit_atomically(
         assert intervention.resolved_at is not None
         assert intervention.resolved_at == result.released_at
         assert audit is not None
-        assert audit.before_redacted["human_owner_ref"] == "operator-a"
+        assert audit.actor_id == "operator-a"
+        assert audit.before_redacted["human_owner_present"] is True
         assert audit.after_redacted["human_owner_present"] is False
+        assert "operator-a" not in repr((audit.before_redacted, audit.after_redacted))
 
 
 def test_release_is_owner_only(postgres_engine: Engine) -> None:
