@@ -3,6 +3,7 @@
 The request's ephemeral TMS key is never accepted by this module. All trusted
 identity and key custody are resolved by application-owned providers.
 """
+
 from __future__ import annotations
 
 import re
@@ -40,11 +41,15 @@ from app.workers.process_outbox import dispatch_next_action
 
 
 class EvaluationIdentityResolver(Protocol):
-    def __call__(self, *, awb: str, ndr_record, conversation_id: UUID) -> TrustedEvaluationIdentity: ...
+    def __call__(
+        self, *, awb: str, ndr_record, conversation_id: UUID
+    ) -> TrustedEvaluationIdentity: ...
 
 
 class EvaluationPayloadDecryptor(Protocol):
-    def __call__(self, tenant_id: UUID, key_ref: str, key_version: int | None, ciphertext: bytes) -> bytes: ...
+    def __call__(
+        self, tenant_id: UUID, key_ref: str, key_version: int | None, ciphertext: bytes
+    ) -> bytes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +144,9 @@ class DurableEvaluationActionDispatcher:
             worker_id=self._worker_id,
             controls=controls,
             executor=executor,
-            global_writes_enabled=(True if self._test_fake_executor else self._global_writes_enabled),
+            global_writes_enabled=(
+                True if self._test_fake_executor else self._global_writes_enabled
+            ),
             dry_run=(False if self._test_fake_executor else self._dry_run),
             outbox_id=receipt.outbox_id,
             now=current,

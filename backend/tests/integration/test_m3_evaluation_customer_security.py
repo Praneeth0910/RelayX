@@ -358,7 +358,10 @@ def test_pending_proposal_has_no_action_until_explicit_confirmation_and_replays_
             identity=_identity(scenario),
             proposal_id=proposal_id,
             source_message_id=uuid4(),
-            payload={"date": (_reattempt_date(scenario.now) + timedelta(days=1)).isoformat(), "slot": "evening"},
+            payload={
+                "date": (_reattempt_date(scenario.now) + timedelta(days=1)).isoformat(),
+                "slot": "evening",
+            },
             message_redacted="Changed proposal payload.",
             now=scenario.now,
         )
@@ -416,12 +419,15 @@ def test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_o
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
-        assert _count(
-            db,
-            CustomerCommunicationSuppression,
-            scenario.tenant_id,
-            customer_reference_id=scenario.customer_reference_id,
-        ) == 1
+        assert (
+            _count(
+                db,
+                CustomerCommunicationSuppression,
+                scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+            )
+            == 1
+        )
         conversations = list(
             db.scalars(
                 select(Conversation).where(
@@ -570,8 +576,12 @@ def test_dispatcher_claim_is_committed_before_executor_and_ack_projects_authorit
             assert outbox is not None and outbox.status == "LEASED"
             assert outbox.lease_owner == lease.worker_id
             assert outbox.fencing_token == lease.fencing_token
-            attempt_count = _count(observer, ActionAttempt, scenario.tenant_id, action_id=lease.action_id)
-            permit_count = _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=lease.action_id)
+            attempt_count = _count(
+                observer, ActionAttempt, scenario.tenant_id, action_id=lease.action_id
+            )
+            permit_count = _count(
+                observer, ActionDispatchPermit, scenario.tenant_id, action_id=lease.action_id
+            )
             assert attempt_count == 1 and permit_count == 1
             observation.append((action.status, attempt_count, permit_count, outbox.status))
 
@@ -680,8 +690,12 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
             action = observer.get(Action, lease.action_id)
             assert action is not None and action.status == ActionStatus.DISPATCHING.value
             assert observer.get(OutboxEvent, lease.outbox_id).status == "LEASED"
-            attempts = _count(observer, ActionAttempt, scenario.tenant_id, action_id=lease.action_id)
-            permits = _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=lease.action_id)
+            attempts = _count(
+                observer, ActionAttempt, scenario.tenant_id, action_id=lease.action_id
+            )
+            permits = _count(
+                observer, ActionDispatchPermit, scenario.tenant_id, action_id=lease.action_id
+            )
             observed_claim.append((action.status, attempts, permits))
         executor_entered.set()
         assert finish_executor.wait(timeout=15), "test did not release the in-flight fake executor"
@@ -716,15 +730,21 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
 
         with Session(postgres_engine) as db, db.begin():
             set_tenant_context(db, scenario.tenant_id)
-            action = db.get(Action, observed_action_id := db.scalar(
-                select(CustomerProposal.action_id).where(
-                    CustomerProposal.tenant_id == scenario.tenant_id,
-                    CustomerProposal.id == proposal_id,
-                )
-            ))
+            action = db.get(
+                Action,
+                observed_action_id := db.scalar(
+                    select(CustomerProposal.action_id).where(
+                        CustomerProposal.tenant_id == scenario.tenant_id,
+                        CustomerProposal.id == proposal_id,
+                    )
+                ),
+            )
             assert action is not None and action.status == ActionStatus.DISPATCHING.value
             assert _count(db, ActionAttempt, scenario.tenant_id, action_id=observed_action_id) == 1
-            assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=observed_action_id) == 1
+            assert (
+                _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=observed_action_id)
+                == 1
+            )
 
         finish_executor.set()
         result = dispatch_future.result(timeout=15)
@@ -737,12 +757,15 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
         assert action is not None and action.status == ActionStatus.ACCEPTED.value
-        assert _count(
-            db,
-            CustomerCommunicationSuppression,
-            scenario.tenant_id,
-            customer_reference_id=scenario.customer_reference_id,
-        ) == 1
+        assert (
+            _count(
+                db,
+                CustomerCommunicationSuppression,
+                scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+            )
+            == 1
+        )
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
         assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=result.action_id) == 1
         timeline = list(
@@ -825,7 +848,9 @@ def test_stop_wins_dispatcher_shipment_lock_race_without_attempt_or_permit(
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             stop_future = pool.submit(stop_worker)
-            assert stop_shipment_locked.wait(timeout=10), "STOP did not acquire the customer Shipment locks"
+            assert stop_shipment_locked.wait(timeout=10), (
+                "STOP did not acquire the customer Shipment locks"
+            )
             dispatch_future = pool.submit(dispatcher_worker)
             stop_receipt = stop_future.result(timeout=20)
             dispatch_result = dispatch_future.result(timeout=20)
@@ -886,7 +911,8 @@ def test_missing_tenant_guc_and_cross_tenant_identity_fail_closed(
         visible_foreign_suppression = db.scalar(
             select(CustomerCommunicationSuppression.id).where(
                 CustomerCommunicationSuppression.tenant_id == other.tenant_id,
-                CustomerCommunicationSuppression.customer_reference_id == other.customer_reference_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == other.customer_reference_id,
             )
         )
         assert visible_foreign_customer is None
@@ -908,7 +934,11 @@ def _seed_other_tenant(engine: Engine) -> EvaluationScenario:
     """Create a second, RLS-isolated tenant with the same structural fixture."""
     now = datetime.now(UTC).replace(microsecond=0)
     tenant_id, brand_id, customer_reference_id = uuid4(), uuid4(), uuid4()
-    shipment_ids, ndr_event_ids, conversation_ids = (uuid4(), uuid4()), (uuid4(), uuid4()), (uuid4(), uuid4())
+    shipment_ids, ndr_event_ids, conversation_ids = (
+        (uuid4(), uuid4()),
+        (uuid4(), uuid4()),
+        (uuid4(), uuid4()),
+    )
     with Session(engine, expire_on_commit=False) as db, db.begin():
         set_tenant_context(db, tenant_id)
         db.add(
@@ -1058,9 +1088,9 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
             assert _count(
                 observer, ActionAttempt, scenario.tenant_id, action_id=action.id
             ) == 0
-            assert _count(
-                observer, ActionDispatchPermit, scenario.tenant_id, action_id=action.id
-            ) == 0
+            assert (
+                _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action.id) == 0
+            )
             action_id = action.id
 
         stop_receipt = scenario.runtime.evaluation_persistence.record_stop(
@@ -1077,9 +1107,9 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
             assert _count(
                 observer, ActionAttempt, scenario.tenant_id, action_id=action_id
             ) == 0
-            assert _count(
-                observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id
-            ) == 0
+            assert (
+                _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id) == 0
+            )
 
         allow_dispatcher_claim.set()
         result = confirmation_future.result(timeout=15)
@@ -1104,9 +1134,5 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
         )
         assert len(matching_outbox) == 1
         assert matching_outbox[0].status == "CANCELLED"
-        assert _count(
-            observer, ActionAttempt, scenario.tenant_id, action_id=action_id
-        ) == 0
-        assert _count(
-            observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id
-        ) == 0
+        assert _count(observer, ActionAttempt, scenario.tenant_id, action_id=action_id) == 0
+        assert _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id) == 0

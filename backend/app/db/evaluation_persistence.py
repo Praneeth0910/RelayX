@@ -6,6 +6,7 @@ and serializes customer-wide mutation on CustomerReference -> Shipments ->
 Conversations -> Actions. Provider key resolution/encryption is performed
 before database locks. No TMS or model I/O occurs in a transaction.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -143,7 +144,9 @@ class EvaluationPersistence:
 
     def _lock_scope(
         self, db: Session, identity: TrustedEvaluationIdentity
-    ) -> tuple[CustomerReference, list[Shipment], list[Conversation], Shipment, Conversation, Brand]:
+    ) -> tuple[
+        CustomerReference, list[Shipment], list[Conversation], Shipment, Conversation, Brand
+    ]:
         self._tenant(db, identity.tenant_id)
         customer = db.scalar(
             select(CustomerReference)
@@ -192,33 +195,34 @@ class EvaluationPersistence:
             if shipments
             else []
         )
-        conversation = next(
-            (c for c in conversations if c.id == identity.conversation_id), None
-        )
+        conversation = next((c for c in conversations if c.id == identity.conversation_id), None)
         if conversation is None or conversation.shipment_id != shipment.id:
             raise EvaluationPersistenceError("trusted evaluation conversation was not found")
         return customer, shipments, conversations, shipment, conversation, brand
 
     @staticmethod
-    def _require_reattempt_policy(
-        identity: TrustedEvaluationIdentity, brand: Brand
-    ) -> None:
+    def _require_reattempt_policy(identity: TrustedEvaluationIdentity, brand: Brand) -> None:
         if ActionType.REATTEMPT not in identity.allowed_action_types:
             raise EvaluationPersistenceError("reattempt is not in the trusted runtime allowlist")
         if ActionType.REATTEMPT.value not in (brand.allowed_actions or []):
-            raise EvaluationPersistenceError("reattempt is not enabled by the persisted brand policy")
+            raise EvaluationPersistenceError(
+                "reattempt is not enabled by the persisted brand policy"
+            )
         if not identity.tenant_writes_enabled:
             raise EvaluationPersistenceError("tenant TMS writes are disabled")
 
     @staticmethod
     def _suppressed(db: Session, identity: TrustedEvaluationIdentity) -> bool:
-        return db.scalar(
-            select(CustomerCommunicationSuppression.id).where(
-                CustomerCommunicationSuppression.tenant_id == identity.tenant_id,
-                CustomerCommunicationSuppression.customer_reference_id
-                == identity.customer_reference_id,
+        return (
+            db.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.tenant_id == identity.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == identity.customer_reference_id,
+                )
             )
-        ) is not None
+            is not None
+        )
 
     def record_reattempt_proposal(
         self,
@@ -236,7 +240,11 @@ class EvaluationPersistence:
             raise EvaluationPersistenceError("proposal identity is invalid")
         if not isinstance(source_message_id, UUID) or source_message_id.int == 0:
             raise EvaluationPersistenceError("proposal source identity is invalid")
-        if not isinstance(message_redacted, str) or not message_redacted.strip() or len(message_redacted) > 2000:
+        if (
+            not isinstance(message_redacted, str)
+            or not message_redacted.strip()
+            or len(message_redacted) > 2000
+        ):
             raise EvaluationPersistenceError("proposal message must be redacted text")
         try:
             request = ReattemptWriteRequest.model_validate(dict(payload))
@@ -247,7 +255,9 @@ class EvaluationPersistence:
             raise EvaluationPersistenceError("reattempt proposal payload is invalid") from None
 
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
-            customer, shipments, _conversations, shipment, conversation, brand = self._lock_scope(db, identity)
+            customer, shipments, _conversations, shipment, conversation, brand = self._lock_scope(
+                db, identity
+            )
             self._require_reattempt_policy(identity, brand)
             if self._suppressed(db, identity):
                 raise EvaluationPersistenceError("customer communication is permanently suppressed")
@@ -274,8 +284,12 @@ class EvaluationPersistence:
             )
             if existing is not None:
                 if existing.status != "PENDING" or dict(existing.payload_redacted) != canonical:
-                    raise EvaluationPersistenceError("proposal replay conflicts with stored proposal")
-                return EvaluationProposalReceipt(existing.id, existing.status, existing.expires_at, True)
+                    raise EvaluationPersistenceError(
+                        "proposal replay conflicts with stored proposal"
+                    )
+                return EvaluationProposalReceipt(
+                    existing.id, existing.status, existing.expires_at, True
+                )
 
             pending = db.scalar(
                 select(CustomerProposal.id).where(
@@ -345,7 +359,9 @@ class EvaluationPersistence:
                 try:
                     next_status = transition_conversation(source, target)
                 except InvalidConversationTransition:
-                    raise EvaluationPersistenceError("proposal state transition is invalid") from None
+                    raise EvaluationPersistenceError(
+                        "proposal state transition is invalid"
+                    ) from None
                 db.add(
                     AuditEvent(
                         tenant_id=identity.tenant_id,
@@ -378,7 +394,9 @@ class EvaluationPersistence:
                 )
             )
             db.flush()
-            return EvaluationProposalReceipt(proposal.id, proposal.status, proposal.expires_at, False)
+            return EvaluationProposalReceipt(
+                proposal.id, proposal.status, proposal.expires_at, False
+            )
 
     def confirm_reattempt_proposal(
         self,
@@ -443,13 +461,19 @@ class EvaluationPersistence:
             except CustomerProposalActionError:
                 raise EvaluationPersistenceError("proposal key custody is unavailable") from None
         elif proposal_status == "CONFIRMED":
-            if original_action_id is None or original_request_hash != confirmation_hash or not original_request_id:
+            if (
+                original_action_id is None
+                or original_request_hash != confirmation_hash
+                or not original_request_id
+            ):
                 raise EvaluationPersistenceError("proposal confirmation replay conflicts")
         else:
             raise EvaluationPersistenceError("proposal is no longer pending")
 
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
-            customer, _shipments, _conversations, shipment, conversation, brand = self._lock_scope(db, identity)
+            customer, _shipments, _conversations, shipment, conversation, brand = self._lock_scope(
+                db, identity
+            )
             self._require_reattempt_policy(identity, brand)
             if self._suppressed(db, identity):
                 raise EvaluationPersistenceError("customer communication is permanently suppressed")
@@ -479,7 +503,9 @@ class EvaluationPersistence:
                 # Check the irreversible suppression record immediately before
                 # authorizing the state transition and Action insert.
                 if self._suppressed(db, identity):
-                    raise EvaluationPersistenceError("customer communication is permanently suppressed")
+                    raise EvaluationPersistenceError(
+                        "customer communication is permanently suppressed"
+                    )
                 if prepared is None or proposal.expires_at <= current:
                     raise EvaluationPersistenceError("proposal expired before confirmation")
                 if conversation.status != ConversationStatus.AWAITING_CONFIRMATION.value:
@@ -517,7 +543,9 @@ class EvaluationPersistence:
                         prepared_action=prepared,
                     )
                 except CustomerProposalActionError:
-                    raise EvaluationPersistenceError("confirmed proposal Action is invalid") from None
+                    raise EvaluationPersistenceError(
+                        "confirmed proposal Action is invalid"
+                    ) from None
                 action_intent = enqueue_action_intent(db, action, now=current)
                 if action_intent.outbox_id is None:
                     raise EvaluationPersistenceError("confirmed Action Outbox is unavailable")
@@ -621,7 +649,9 @@ class EvaluationPersistence:
             raise EvaluationPersistenceError("customer STOP key custody is unavailable") from None
 
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
-            customer, shipments, conversations, shipment, conversation, _brand = self._lock_scope(db, identity)
+            customer, shipments, conversations, shipment, conversation, _brand = self._lock_scope(
+                db, identity
+            )
             if self._suppressed(db, identity):
                 return EvaluationStopReceipt(suppressed=True, replayed=True)
 
@@ -695,7 +725,9 @@ class EvaluationPersistence:
                 .order_by(OutboxEvent.id)
                 .with_for_update(of=OutboxEvent)
             ).all()
-            pending_message_ids = [message.id for _event, message, _conversation, _shipment in pending_outbound]
+            pending_message_ids = [
+                message.id for _event, message, _conversation, _shipment in pending_outbound
+            ]
             locked_messages = (
                 {
                     row.id: row

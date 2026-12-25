@@ -1,4 +1,5 @@
 """Lifespan tests for explicit, fail-closed evaluation provider composition."""
+
 from __future__ import annotations
 
 from unittest.mock import Mock
@@ -97,7 +98,7 @@ def test_eval_routes_are_mounted_only_after_explicit_provider_composition(monkey
         _settings(app_env="test", eval_enabled=True),
         customer_chat_keys=deterministic_customer_chat_key_providers(),
         **_evaluation_adapters(),
-        evaluation_executor_factory=lambda: (lambda _lease: None),
+        evaluation_executor_factory=lambda: lambda _lease: None,
     )
 
     with TestClient(application):
@@ -117,7 +118,7 @@ def test_eval_startup_fails_closed_without_customer_key_providers(monkeypatch) -
     application = main_module.create_app(
         _settings(app_env="test", eval_enabled=True),
         **_evaluation_adapters(),
-        evaluation_executor_factory=lambda: (lambda _lease: None),
+        evaluation_executor_factory=lambda: lambda _lease: None,
     )
 
     with pytest.raises(RuntimeError, match="persistence runtime could not be initialized safely"):
@@ -149,7 +150,7 @@ def test_fake_executor_is_rejected_outside_test_mode(monkeypatch) -> None:
         _settings(app_env="staging", eval_enabled=True),
         customer_chat_keys=deterministic_customer_chat_key_providers(),
         **_evaluation_adapters(),
-        evaluation_executor_factory=lambda: (lambda _lease: None),
+        evaluation_executor_factory=lambda: lambda _lease: None,
     )
     with pytest.raises(RuntimeError, match="fake executor is allowed only in test mode"):
         with TestClient(application):
@@ -174,5 +175,7 @@ def test_eval_setting_rejects_production_or_live_write_configuration(overrides) 
             enable_eval_endpoints=True,
             tms_writes_enabled=overrides.get("tms_writes_enabled", False),
             tms_dry_run=overrides.get("tms_dry_run", True),
-            evaluation_global_writes_enabled=overrides.get("evaluation_global_writes_enabled", False),
+            evaluation_global_writes_enabled=overrides.get(
+                "evaluation_global_writes_enabled", False
+            ),
         )

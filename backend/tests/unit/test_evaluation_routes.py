@@ -1,4 +1,5 @@
 """Route-level contract for the trusted, non-production evaluation workflow."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -109,7 +110,9 @@ def _settings(*, enabled: bool = True) -> Settings:
     )
 
 
-def _build_client(monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED", acknowledge: bool = True):
+def _build_client(
+    monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED", acknowledge: bool = True
+):
     monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
     app = create_app(_settings())
     readers: list[_FakeTmsReader] = []
@@ -168,7 +171,9 @@ def test_evaluation_routes_are_off_by_default(monkeypatch) -> None:
     assert response.status_code == 404
 
 
-def test_start_reader_is_closed_before_trusted_session_creation_and_key_is_not_retained(monkeypatch):
+def test_start_reader_is_closed_before_trusted_session_creation_and_key_is_not_retained(
+    monkeypatch,
+):
     client, app, _dispatcher, readers, _interpreter_calls = _build_client(monkeypatch)
     api_key = "unique-request-key-canary"
     with client:
@@ -209,13 +214,18 @@ def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(mo
         assert readers[0].closed
 
 
-@pytest.mark.parametrize("confirmation", [
-    "Yes correct",
-    "haan sahi hai",
-    "हाँ सही है",
-    "ஆம் சரி",
-])
-def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(monkeypatch, confirmation):
+@pytest.mark.parametrize(
+    "confirmation",
+    [
+        "Yes correct",
+        "haan sahi hai",
+        "हाँ सही है",
+        "ஆம் சரி",
+    ],
+)
+def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(
+    monkeypatch, confirmation
+):
     client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
@@ -237,7 +247,9 @@ def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(mo
 
 
 def test_no_authoritative_ack_never_returns_success(monkeypatch):
-    client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, acknowledge=False)
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
+        monkeypatch, acknowledge=False
+    )
     with client:
         conversation_id = _start(client)
         client.post(
@@ -254,7 +266,9 @@ def test_no_authoritative_ack_never_returns_success(monkeypatch):
         assert dispatcher.calls == ["proposal", "confirm"]
 
 
-def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses_followups(monkeypatch):
+def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses_followups(
+    monkeypatch,
+):
     client, app, dispatcher, _readers, interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
@@ -273,13 +287,16 @@ def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses
         assert interpreter_calls == []
 
 
-@pytest.mark.parametrize("reason_code", [
-    "CUSTOMER_NOT_REACHABLE",
-    "FUTURE_DELIVERY_REQUESTED",
-    "ADDRESS_ISSUE",
-    "CUSTOMER_REFUSED",
-    "COD_NOT_READY",
-])
+@pytest.mark.parametrize(
+    "reason_code",
+    [
+        "CUSTOMER_NOT_REACHABLE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "ADDRESS_ISSUE",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    ],
+)
 def test_five_canonical_ndr_reason_codes_start_without_aliases(monkeypatch, reason_code):
     client, _app, _dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch,
@@ -386,7 +403,9 @@ def test_address_issue_canaries_never_reach_turn_processor_or_persisted_session(
 
 
 def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
-    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch, reason_code="ADDRESS_ISSUE")
+    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(
+        monkeypatch, reason_code="ADDRESS_ISSUE"
+    )
     with client:
         conversation_id = _start(client)
         response = client.post(

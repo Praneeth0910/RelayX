@@ -368,6 +368,7 @@ _DAY_AFTER_KEYWORDS = (
     "நாளை மறுநாள்",
 )
 
+
 class EvaluationStartRequest(BaseModel):
     """The exact problem-statement start contract."""
 
@@ -499,8 +500,7 @@ class EvaluationSessionStore:
 
     def _purge_expired(self, now: datetime) -> None:
         expired = [
-            key for key, item in self._sessions.items()
-            if now - item.created_at >= _EVALUATION_TTL
+            key for key, item in self._sessions.items() if now - item.created_at >= _EVALUATION_TTL
         ]
         for key in expired:
             self._sessions.pop(key, None)
@@ -916,7 +916,11 @@ def _is_explicit_confirmation(value: str) -> bool:
 
 
 def _safe_text_response(value: str) -> EvaluationTurnResponse:
-    return EvaluationTurnResponse(messages=[EvaluationMessage(text=value)]) if value else EvaluationTurnResponse(messages=[])
+    return (
+        EvaluationTurnResponse(messages=[EvaluationMessage(text=value)])
+        if value
+        else EvaluationTurnResponse(messages=[])
+    )
 
 
 @router.post("/conversations", response_model=EvaluationStartResponse)
@@ -1086,9 +1090,7 @@ def evaluate_customer_message(
                         status=ConversationStatus.RESOLVED,
                         customer_message="",
                     )
-                    response = _safe_text_response(
-                        _REATTEMPT_CONFIRMED_REPLIES[turn_language]
-                    )
+                    response = _safe_text_response(_REATTEMPT_CONFIRMED_REPLIES[turn_language])
                 else:
                     if result.status in {
                         ActionStatus.UNKNOWN_OUTCOME,
@@ -1126,9 +1128,13 @@ def evaluate_customer_message(
                         off_topic_redirect_count=1,
                         customer_message="",
                     )
-                    response = _safe_text_response(render_reply(ReplyTemplate.SAFE_REDIRECT, turn_language))
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.SAFE_REDIRECT, turn_language)
+                    )
                 else:
-                    response = _safe_text_response(render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language))
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
+                    )
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
             # The first durable evaluation action is REATTEMPT only.

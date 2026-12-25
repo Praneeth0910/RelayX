@@ -71,12 +71,17 @@ def create_app(
             engine = build_engine(runtime_settings.database_url)
             resolved_customer_chat_runtime = None
             resolved_keys = None
-            if runtime_settings.customer_chat_acceptance_enabled or runtime_settings.enable_eval_endpoints:
+            if (
+                runtime_settings.customer_chat_acceptance_enabled
+                or runtime_settings.enable_eval_endpoints
+            ):
                 try:
                     if runtime_settings.app_env not in {"local", "test", "staging"}:
                         raise ValueError("non-production runtime required")
                     if runtime_settings.tms_writes_enabled or not runtime_settings.tms_dry_run:
-                        raise ValueError("evaluation/customer-chat runtime requires TMS writes disabled and dry-run")
+                        raise ValueError(
+                            "evaluation/customer-chat runtime requires TMS writes disabled and dry-run"
+                        )
                     resolved_keys = (
                         customer_chat_keys
                         if customer_chat_keys is not None
@@ -103,9 +108,15 @@ def create_app(
                         "Customer web-chat origin policy could not be initialized safely."
                     ) from None
                 application.state.customer_chat_runtime = resolved_customer_chat_runtime
-                application.state.customer_session_provider = resolved_customer_chat_runtime.session_provider
-                application.state.customer_chat_persistence = resolved_customer_chat_runtime.persistence
-                application.state.customer_chat_service = resolved_customer_chat_runtime.chat_service
+                application.state.customer_session_provider = (
+                    resolved_customer_chat_runtime.session_provider
+                )
+                application.state.customer_chat_persistence = (
+                    resolved_customer_chat_runtime.persistence
+                )
+                application.state.customer_chat_service = (
+                    resolved_customer_chat_runtime.chat_service
+                )
                 application.state.customer_origin_policy = customer_origin_policy
                 application.state.customer_chat_worker_session_factory = worker_session_factory
 
@@ -122,8 +133,12 @@ def create_app(
                 if any(not callable(adapter) for adapter in required_adapters):
                     raise RuntimeError("Trusted evaluation provider adapters are incomplete.")
                 if evaluation_executor_factory is not None:
-                    if runtime_settings.app_env != "test" or not callable(evaluation_executor_factory):
-                        raise RuntimeError("A fake evaluation executor is allowed only in test mode.")
+                    if runtime_settings.app_env != "test" or not callable(
+                        evaluation_executor_factory
+                    ):
+                        raise RuntimeError(
+                            "A fake evaluation executor is allowed only in test mode."
+                        )
                 evaluation_dispatcher = DurableEvaluationActionDispatcher(
                     persistence=resolved_customer_chat_runtime.evaluation_persistence,
                     session_factory=worker_session_factory,
@@ -142,7 +157,9 @@ def create_app(
                 )
                 application.state.evaluation_context_resolver = evaluation_context_resolver
                 application.state.evaluation_action_dispatcher = evaluation_dispatcher
-                application.state.evaluation_persistence = resolved_customer_chat_runtime.evaluation_persistence
+                application.state.evaluation_persistence = (
+                    resolved_customer_chat_runtime.evaluation_persistence
+                )
                 application.state.evaluation_sessions = EvaluationSessionStore()
 
             application.state.engine = engine

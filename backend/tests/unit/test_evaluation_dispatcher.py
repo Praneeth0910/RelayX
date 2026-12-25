@@ -1,4 +1,5 @@
 """Unit contract for REATTEMPT-only evaluation dispatch wiring."""
+
 from __future__ import annotations
 
 from uuid import uuid4
@@ -74,7 +75,9 @@ def _dispatcher(
         session_factory=lambda: None,
         payload_decryptor=lambda *_: b"",
         awb_resolver=lambda *_: "never-used",
-        writer_factory=lambda *_: (_ for _ in ()).throw(AssertionError("TMS writer must not be opened")),
+        writer_factory=lambda *_: (_ for _ in ()).throw(
+            AssertionError("TMS writer must not be opened")
+        ),
         controls_resolver=controls_resolver,
         global_writes_enabled=global_writes_enabled,
         dry_run=dry_run,
@@ -98,7 +101,7 @@ def test_live_write_gate_fails_before_proposal_confirmation_mutation() -> None:
 def test_fake_executor_is_bound_to_test_only_worker_identity() -> None:
     with pytest.raises(ValueError, match="test-only evaluation worker"):
         _dispatcher(
-            fake_executor=lambda: (lambda _lease: None),
+            fake_executor=lambda: lambda _lease: None,
             worker_id="evaluation-api",
         )
 
@@ -106,7 +109,7 @@ def test_fake_executor_is_bound_to_test_only_worker_identity() -> None:
 def test_fake_executor_does_not_accept_live_write_settings() -> None:
     with pytest.raises(ActionIntentError, match="cannot run with live write settings"):
         _dispatcher(
-            fake_executor=lambda: (lambda _lease: None),
+            fake_executor=lambda: lambda _lease: None,
             worker_id="evaluation-api-test",
             dry_run=False,
             global_writes_enabled=True,
@@ -115,7 +118,7 @@ def test_fake_executor_does_not_accept_live_write_settings() -> None:
 
 def test_fake_executor_uses_test_only_synthetic_policy_snapshot() -> None:
     dispatcher = _dispatcher(
-        fake_executor=lambda: (lambda _lease: None),
+        fake_executor=lambda: lambda _lease: None,
         worker_id="evaluation-api-test",
         dry_run=True,
         global_writes_enabled=False,

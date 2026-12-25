@@ -131,9 +131,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "ENABLE_EVAL_ENDPOINTS is allowed only in local, test, or staging environments"
             )
-        if self.enable_eval_endpoints and (
-            self.tms_writes_enabled or not self.tms_dry_run
-        ):
+        if self.enable_eval_endpoints and (self.tms_writes_enabled or not self.tms_dry_run):
             raise ValueError(
                 "ENABLE_EVAL_ENDPOINTS requires TMS_WRITES_ENABLED=false and TMS_DRY_RUN=true"
             )
