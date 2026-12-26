@@ -23,24 +23,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Checkout monitor helpers
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - name: Inspect exact PR heads and escalate new blockers
         uses: actions/github-script@v7
         with:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
+            const {
+              latestPerName,
+              sanitizePlainText,
+              safeGitHubLink,
+              buildBlockerFingerprint,
+            } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/orcher-monitor-helpers.cjs`);
+            const repositoryFullName = `${owner}/${repo}`;
+            const safeText = sanitizePlainText;
+            const safeLink = url => safeGitHubLink(url, repositoryFullName);
+            const addSummaryLine = value => core.summary.addRaw(safeText(value)).addEOL();
             const prs = await github.paginate(github.rest.pulls.list, {
               owner, repo, state: "open", base: "main", per_page: 100
             });
             const targets = prs.filter(pr =>
               pr.head.ref.startsWith("phase/") &&
-              pr.head.repo?.full_name === `${owner}/${repo}`
+              pr.head.repo?.full_name === repositoryFullName
             );
 
             core.summary.addHeading("ORCHER five-minute phase monitor");
-            core.summary.addText(`Open phase PRs inspected: ${targets.length}`);
+            addSummaryLine(`Open phase PRs inspected: ${targets.length}`);
             if (targets.length === 0) {
-              core.summary.addText("No open phase/* pull requests target main.");
+              addSummaryLine("No open phase/* pull requests target main.");
               await core.summary.write();
               return;
             }
@@ -58,31 +73,22 @@ jobs:
               });
               const exactChecks = checksResponse.data.check_runs;
 
-              // GitHub retains previous attempts for the same SHA. Consider only
-              // the newest check/workflow attempt per name so an old failure does
-              // not keep alerting after a successful rerun.
-              const latestPerName = items => {
-                const timestamp = item => Date.parse(
-                  item.completed_at || item.started_at || item.created_at || "1970-01-01T00:00:00Z"
-                );
-                const latest = new Map();
-                for (const item of [...items].sort((a, b) => timestamp(b) - timestamp(a))) {
-                  if (!latest.has(item.name)) latest.set(item.name, item);
-                }
-                return [...latest.values()];
-              };
+              // A completed older attempt may finish after a newer attempt starts.
+              // Use immutable attempt identity/creation order, never completion time.
+              const latestChecks = latestPerName(exactChecks, "check");
+              const latestRuns = latestPerName(exactRuns, "workflow");
 
               // A queued or in-progress run should not remain invisible forever.
               // Alert only after a generous threshold to avoid flagging normal CI startup.
               const STALE_AFTER_MINUTES = 30;
               const staleBefore = Date.now() - STALE_AFTER_MINUTES * 60 * 1000;
-              const staleChecks = latestPerName(exactChecks)
+              const staleChecks = latestChecks
                 .filter(check => check.status !== "completed" &&
                   Date.parse(check.started_at || check.created_at || "1970-01-01T00:00:00Z") < staleBefore)
                 .map(check => ({
                   id: check.id, name: check.name, status: check.status, url: check.html_url
                 }));
-              const staleRuns = latestPerName(exactRuns)
+              const staleRuns = latestRuns
                 .filter(run => run.status !== "completed" &&
                   Date.parse(run.run_started_at || run.created_at || "1970-01-01T00:00:00Z") < staleBefore)
                 .map(run => ({
@@ -90,14 +96,14 @@ jobs:
                 }));
               const missingCi = exactRuns.length === 0 && exactChecks.length === 0 &&
                 Date.parse(pr.updated_at || pr.created_at || "1970-01-01T00:00:00Z") < staleBefore;
-              const failedChecks = latestPerName(exactChecks)
+              const failedChecks = latestChecks
                 .filter(check => check.status === "completed" &&
                   ["failure", "timed_out", "action_required", "cancelled", "startup_failure", "stale"].includes(check.conclusion))
                 .map(check => ({
                   id: check.id, name: check.name,
                   conclusion: check.conclusion, url: check.html_url
                 }));
-              const failedRuns = latestPerName(exactRuns)
+              const failedRuns = latestRuns
                 .filter(run => run.status === "completed" &&
                   ["failure", "timed_out", "action_required", "cancelled", "startup_failure", "stale"].includes(run.conclusion))
                 .map(run => ({
@@ -116,72 +122,74 @@ jobs:
                   status: compare.data.status
                 };
               } catch (error) {
-                core.warning(`PR #${pr.number}: base comparison unavailable: ${error.message}`);
+                core.warning(`PR #${Number(pr.number)}: base comparison unavailable: ${safeText(error.message)}`);
               }
 
               const blockers = [];
-              // Keep both check-level and workflow-level failures. A failed check
-              // must not mask a separate failed workflow with no corresponding check run.
+              // Keep both check-level and workflow-level failures. Dynamic metadata
+              // is rendered only after sanitization; URLs link only within this repo.
               const failedItems = [
                 ...failedChecks.map(item => ({ ...item, source: "check" })),
                 ...failedRuns.map(item => ({ ...item, source: "workflow" }))
               ];
               blockers.push(...failedItems.map(item =>
-                `- **${item.name}** (${item.source}): ${item.conclusion} — ${item.url}`
+                `- **${safeText(item.name)}** (${safeText(item.source)}): ${safeText(item.conclusion)} — ${safeLink(item.url)}`
               ));
               blockers.push(...staleChecks.map(item =>
-                `- **${item.name}**: still ${item.status} for more than ${STALE_AFTER_MINUTES} minutes — ${item.url}`
+                `- **${safeText(item.name)}**: still ${safeText(item.status)} for more than ${STALE_AFTER_MINUTES} minutes — ${safeLink(item.url)}`
               ));
               blockers.push(...staleRuns.map(item =>
-                `- **${item.name}** workflow: still ${item.status} for more than ${STALE_AFTER_MINUTES} minutes — ${item.url}`
+                `- **${safeText(item.name)}** workflow: still ${safeText(item.status)} for more than ${STALE_AFTER_MINUTES} minutes — ${safeLink(item.url)}`
               ));
               if (missingCi) {
                 blockers.push(`- No workflow runs or check runs have appeared for this exact head after ${STALE_AFTER_MINUTES} minutes.`);
               }
               if (comparison && comparison.behind > 0) {
-                blockers.push(`- Branch is ${comparison.behind} commit(s) behind ${pr.base.ref}; reconcile before review.`);
+                blockers.push(`- Branch is ${Number(comparison.behind)} commit(s) behind ${safeText(pr.base.ref)}; reconcile before review.`);
               }
               if (pr.mergeable === false) {
                 blockers.push("- GitHub reports a merge conflict; resolve it before review.");
               }
 
-              core.summary.addHeading(`PR #${pr.number}: ${pr.title}`, 2);
-              core.summary.addText(`Head: ${headSha}; draft: ${pr.draft}; mergeable: ${pr.mergeable}`);
-              core.summary.addText(`Exact-head workflow runs: ${exactRuns.length}; checks: ${exactChecks.length}`);
+              core.summary.addHeading(safeText(`PR #${Number(pr.number)}: ${pr.title}`), 2);
+              addSummaryLine(`Head: ${headSha}; draft: ${Boolean(pr.draft)}; mergeable: ${pr.mergeable}`);
+              addSummaryLine(`Exact-head workflow runs: ${exactRuns.length}; checks: ${exactChecks.length}`);
               if (comparison) {
-                core.summary.addText(`Divergence: ${comparison.ahead} ahead / ${comparison.behind} behind (${comparison.status})`);
+                addSummaryLine(`Divergence: ${Number(comparison.ahead)} ahead / ${Number(comparison.behind)} behind (${safeText(comparison.status)})`);
               }
               if (!blockers.length) {
-                core.summary.addText("No failed exact-head checks or detected divergence.");
+                addSummaryLine("No failed exact-head checks or detected divergence.");
                 continue;
               }
 
               core.summary.addList(blockers);
-              const fingerprintInput = [
-                ...failedChecks.map(item => `check:${item.id}:${item.conclusion}`),
-                ...failedRuns.map(item => `run:${item.id}:${item.conclusion}`),
-                ...staleChecks.map(item => `stale-check:${item.id}:${item.status}`),
-                ...staleRuns.map(item => `stale-run:${item.id}:${item.status}`),
-                missingCi ? "missing-ci" : "",
-                comparison && comparison.behind > 0 ? `behind:${comparison.behind}` : "",
-                pr.mergeable === false ? "mergeable:false" : ""
-              ].filter(Boolean).sort().join("|");
+              // Fingerprints intentionally use raw check/run IDs and status values,
+              // not sanitized names or URL presentation strings.
+              const fingerprintInput = buildBlockerFingerprint({
+                failedChecks,
+                failedRuns,
+                staleChecks,
+                staleRuns,
+                missingCi,
+                behind: comparison?.behind ?? 0,
+                mergeable: pr.mergeable,
+              });
               const marker = `<!-- ORCHER-5M:${headSha}:${fingerprintInput} -->`;
               const comments = await github.paginate(github.rest.issues.listComments, {
                 owner, repo, issue_number: pr.number, per_page: 100
               });
               if (comments.some(comment => (comment.body || "").includes(marker))) {
-                core.info(`PR #${pr.number}: blocker fingerprint already escalated.`);
+                core.info(`PR #${Number(pr.number)}: blocker fingerprint already escalated.`);
                 continue;
               }
 
               const body = [
                 "## [ORCHER] Automated five-minute monitor detected a new phase blocker",
                 "",
-                `- PR: #${pr.number}`,
-                `- Exact head: \`${headSha}\``,
-                `- Branch: \`${branch}\``,
-                comparison ? `- Base divergence: ${comparison.ahead} ahead / ${comparison.behind} behind` : "- Base divergence: unavailable",
+                `- PR: #${Number(pr.number)}`,
+                `- Exact head: \`${safeText(headSha)}\``,
+                `- Branch: \`${safeText(branch)}\``,
+                comparison ? `- Base divergence: ${Number(comparison.ahead)} ahead / ${Number(comparison.behind)} behind` : "- Base divergence: unavailable",
                 "",
                 ...blockers,
                 "",
@@ -192,6 +200,6 @@ jobs:
               await github.rest.issues.createComment({
                 owner, repo, issue_number: pr.number, body
               });
-              core.info(`PR #${pr.number}: new blocker escalated.`);
+              core.info(`PR #${Number(pr.number)}: new blocker escalated.`);
             }
             await core.summary.write();
