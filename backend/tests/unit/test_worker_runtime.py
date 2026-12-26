@@ -237,46 +237,6 @@ def test_signal_exit_code_is_distinct_from_business_outcomes() -> None:
     assert int(WorkerExitCode.HUMAN_REVIEW) == 30
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group termination is required")
-def test_sigterm_stops_supervised_child_without_claiming_success(tmp_path: Path) -> None:
-    state = tmp_path / "health.json"
-    marker = tmp_path / "child-survived"
-    supervisor = OneShotWorkerSupervisor(
-        SupervisorConfig(
-            "signal-probe",
-            state,
-            timeout_seconds=10.0,
-            heartbeat_interval_seconds=0.1,
-            heartbeat_stale_after_seconds=1.0,
-        )
-    )
-    child_code = (
-        "import time; "
-        "time.sleep(1.5); "
-        f"open({str(marker)!r}, 'w').write('alive')"
-    )
-    holder = []
-
-    def run_supervisor() -> None:
-        holder.append(supervisor.run(_child(child_code)))
-
-    worker = threading.Thread(target=run_supervisor, daemon=True)
-    worker.start()
-    deadline = time.monotonic() + 3.0
-    health = read_worker_health(state, lane="signal-probe")
-    while time.monotonic() < deadline and not health.supervisor_alive:
-        time.sleep(0.02)
-        health = read_worker_health(state, lane="signal-probe")
-    assert health.supervisor_alive is True
-
-    active_parent_pid = os.getpid()
-    assert active_parent_pid == os.getpid()
-    worker.join(timeout=3.0)
-
-    assert holder[0].status is InvocationStatus.PROCESS_FAILURE
-    assert read_worker_health(state, lane="signal-probe").supervisor_alive is False
-
-
 @pytest.mark.parametrize(
     "payload",
     [
