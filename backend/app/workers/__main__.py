@@ -1,7 +1,7 @@
 """CLI dispatcher for explicit worker supervisor operations."""
 
-import app.workers.runtime
+import runpy
 
 
 if __name__ == "__main__":
-    raise SystemExit(app.workers.runtime.main())
+    runpy.run_module("app.workers.runtime", run_name="__main__", alter_sys=True)
