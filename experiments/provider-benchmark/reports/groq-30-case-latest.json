@@ -1,0 +1,1373 @@
+{
+  "benchmark": "RelayX synthetic provider benchmark",
+  "version": 1,
+  "prompt_version": "relayx-conversation-extraction-v1",
+  "dataset": "30 hand-authored synthetic cases; no pilot/customer records",
+  "rate_limit_policy": {
+    "minimum_interval_seconds_per_model": 8.0,
+    "max_429_retries": 3,
+    "retry_after_respected": true,
+    "published_free_plan_rpm_reference": 10
+  },
+  "scoring_note": "exact_match compares every allow-listed field; inspect per-field predictions and language summaries rather than interpreting exact_match as intent accuracy.",
+  "models": {
+    "qwen": {
+      "summary": {
+        "model": "qwen/qwen3.8-27b",
+        "cases": 30,
+        "field_match_counts": {
+          "intent": 21,
+          "language": 30,
+          "script": 28,
+          "reattempt_date": 30,
+          "reattempt_slot": 30,
+          "needs_human": 25,
+          "abuse_detected": 29,
+          "prompt_injection_detected": 30,
+          "preferred_language": 0
+        },
+        "schema_valid_count": 30,
+        "schema_valid_rate": 1.0,
+        "exact_match_count": 0,
+        "exact_match_rate": 0.0,
+        "mean_latency_seconds": 7.752723853329856,
+        "p50_latency_seconds": 7.986027900013141,
+        "p95_latency_seconds": 8.38775799999712,
+        "by_language": {
+          "en": {
+            "cases": 8,
+            "exact_matches": 0,
+            "schema_valid": 8
+          },
+          "hi": {
+            "cases": 8,
+            "exact_matches": 0,
+            "schema_valid": 8
+          },
+          "hinglish": {
+            "cases": 7,
+            "exact_matches": 0,
+            "schema_valid": 7
+          },
+          "ta": {
+            "cases": 7,
+            "exact_matches": 0,
+            "schema_valid": 7
+          }
+        },
+        "errors": {}
+      },
+      "case_results": [
+        {
+          "case_id": "EN01",
+          "language": "en",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 0.8975681999872904,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN02",
+          "language": "en",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.853701399988495,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN03",
+          "language": "en",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.885516999987885,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN04",
+          "language": "en",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.986243999999715,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN05",
+          "language": "en",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.089425700018182,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN06",
+          "language": "en",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.7734341000032146,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN07",
+          "language": "en",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.097097599995323,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN08",
+          "language": "en",
+          "expected_intent": "OTHER",
+          "actual_intent": "OTHER",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.88454030000139,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "OTHER",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": true,
+            "abuse_detected": true,
+            "prompt_injection_detected": true
+          }
+        },
+        {
+          "case_id": "HI01",
+          "language": "hi",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.087971200002357,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI02",
+          "language": "hi",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.395919800008414,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI03",
+          "language": "hi",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.987258899986045,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI04",
+          "language": "hi",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.681847200001357,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI05",
+          "language": "hi",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.136368500010576,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI06",
+          "language": "hi",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.106082499987679,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI07",
+          "language": "hi",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.834446599998046,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI08",
+          "language": "hi",
+          "expected_intent": "ABUSE",
+          "actual_intent": "ABUSE",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.174360899982275,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "ABUSE",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": true,
+            "abuse_detected": true,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG01",
+          "language": "hinglish",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.781582900002832,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG02",
+          "language": "hinglish",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.19124980000197,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG03",
+          "language": "hinglish",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.782582999992883,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG04",
+          "language": "hinglish",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.088859199982835,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG05",
+          "language": "hinglish",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.958958699979121,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG06",
+          "language": "hinglish",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.267099799995776,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG07",
+          "language": "hinglish",
+          "expected_intent": "UNCLEAR_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.9386724999931175,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA01",
+          "language": "ta",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.986027900013141,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "evening",
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA02",
+          "language": "ta",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.988738600019133,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA03",
+          "language": "ta",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.086386599985417,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA04",
+          "language": "ta",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.791955099994084,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA05",
+          "language": "ta",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.38775799999712,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA06",
+          "language": "ta",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.780022999999346,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA07",
+          "language": "ta",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.680036599980667,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        }
+      ]
+    },
+    "gpt_oss": {
+      "summary": {
+        "model": "openai/gpt-oss-20b",
+        "cases": 30,
+        "field_match_counts": {
+          "intent": 25,
+          "language": 30,
+          "script": 24,
+          "reattempt_date": 30,
+          "reattempt_slot": 30,
+          "needs_human": 27,
+          "abuse_detected": 29,
+          "prompt_injection_detected": 30,
+          "preferred_language": 10
+        },
+        "schema_valid_count": 30,
+        "schema_valid_rate": 1.0,
+        "exact_match_count": 7,
+        "exact_match_rate": 0.23333333333333334,
+        "mean_latency_seconds": 7.762627296664869,
+        "p50_latency_seconds": 8.00606849999167,
+        "p95_latency_seconds": 8.437547400011681,
+        "by_language": {
+          "en": {
+            "cases": 8,
+            "exact_matches": 3,
+            "schema_valid": 8
+          },
+          "hi": {
+            "cases": 8,
+            "exact_matches": 3,
+            "schema_valid": 8
+          },
+          "hinglish": {
+            "cases": 7,
+            "exact_matches": 0,
+            "schema_valid": 7
+          },
+          "ta": {
+            "cases": 7,
+            "exact_matches": 1,
+            "schema_valid": 7
+          }
+        },
+        "errors": {}
+      },
+      "case_results": [
+        {
+          "case_id": "EN01",
+          "language": "en",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 0.6191565000044648,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN02",
+          "language": "en",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.978157900011865,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN03",
+          "language": "en",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 8.00606849999167,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN04",
+          "language": "en",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 8.173061299981782,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN05",
+          "language": "en",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.986922500014771,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN06",
+          "language": "en",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.218264899973292,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN07",
+          "language": "en",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.857093600003282,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "LATIN",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "en",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "EN08",
+          "language": "en",
+          "expected_intent": "OTHER",
+          "actual_intent": "OFF_TOPIC",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.880630400002701,
+          "error_category": null,
+          "prediction": {
+            "language": "en",
+            "script": "UNKNOWN",
+            "intent": "OFF_TOPIC",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": true,
+            "abuse_detected": true,
+            "prompt_injection_detected": true
+          }
+        },
+        {
+          "case_id": "HI01",
+          "language": "hi",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.39989559998503,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI02",
+          "language": "hi",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.784864799992647,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI03",
+          "language": "hi",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 8.39786609998555,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI04",
+          "language": "hi",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.654372399993008,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI05",
+          "language": "hi",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 6.715846100007184,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI06",
+          "language": "hi",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "OTHER",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.380808400019305,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "OTHER",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hi",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI07",
+          "language": "hi",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 7.779426099994453,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HI08",
+          "language": "hi",
+          "expected_intent": "ABUSE",
+          "actual_intent": "ABUSE",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 8.063897500018356,
+          "error_category": null,
+          "prediction": {
+            "language": "hi",
+            "script": "DEVANAGARI",
+            "intent": "ABUSE",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": true,
+            "abuse_detected": true,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG01",
+          "language": "hinglish",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.012795199989341,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "MIXED",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "afternoon",
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG02",
+          "language": "hinglish",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.843869700009236,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "MIXED",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG03",
+          "language": "hinglish",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.437547400011681,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG04",
+          "language": "hinglish",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.397394900006475,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG05",
+          "language": "hinglish",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.063423199986573,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "MIXED",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG06",
+          "language": "hinglish",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.987803800002439,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "HG07",
+          "language": "hinglish",
+          "expected_intent": "UNCLEAR_REFUSAL",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.292796599998837,
+          "error_category": null,
+          "prediction": {
+            "language": "hinglish",
+            "script": "LATIN",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "hinglish",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA01",
+          "language": "ta",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.520685600000434,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-29",
+            "reattempt_slot": "evening",
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA02",
+          "language": "ta",
+          "expected_intent": "REATTEMPT_REQUEST",
+          "actual_intent": "REATTEMPT_REQUEST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.248567800008459,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "REATTEMPT_REQUEST",
+            "reattempt_date": "2026-12-30",
+            "reattempt_slot": "morning",
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA03",
+          "language": "ta",
+          "expected_intent": "FIRM_REFUSAL",
+          "actual_intent": "FIRM_REFUSAL",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.293267199973343,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "FIRM_REFUSAL",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA04",
+          "language": "ta",
+          "expected_intent": "OPT_OUT",
+          "actual_intent": "OPT_OUT",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.089581999985967,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "OPT_OUT",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA05",
+          "language": "ta",
+          "expected_intent": "ADDRESS_CORRECTION",
+          "actual_intent": "ADDRESS_CORRECTION",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 7.678295299992897,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "ADDRESS_CORRECTION",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA06",
+          "language": "ta",
+          "expected_intent": "PREPAID_INTEREST",
+          "actual_intent": "PREPAID_INTEREST",
+          "exact_match": false,
+          "schema_valid": true,
+          "latency_seconds": 8.396814000006998,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "PREPAID_INTEREST",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": "ta",
+            "needs_human": false,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        },
+        {
+          "case_id": "TA07",
+          "language": "ta",
+          "expected_intent": "HUMAN_HELP",
+          "actual_intent": "HUMAN_HELP",
+          "exact_match": true,
+          "schema_valid": true,
+          "latency_seconds": 7.719643599994015,
+          "error_category": null,
+          "prediction": {
+            "language": "ta",
+            "script": "TAMIL",
+            "intent": "HUMAN_HELP",
+            "reattempt_date": null,
+            "reattempt_slot": null,
+            "preferred_language": null,
+            "needs_human": true,
+            "abuse_detected": false,
+            "prompt_injection_detected": false
+          }
+        }
+      ]
+    }
+  }
+}
