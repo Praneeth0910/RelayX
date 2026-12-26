@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import {
   Activity,
@@ -98,7 +96,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className={styles.explore} id="explore" aria-labelledby="explore-title">
+        <section className={styles.explore} id="explore" tabIndex={-1} aria-labelledby="explore-title">
           <div className={styles.sectionHeading}>
             <div>
               <p className={styles.eyebrow}>EXPLORE RELAYX</p>

@@ -110,3 +110,12 @@ test("dashboard shows fixture-derived synthetic case count and keeps operational
     await expect(card).toContainText("Not yet known");
   }
 });
+
+test("root entry page provides a keyboard skip link to the preview destinations", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Skip to preview destinations" });
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#explore")).toBeFocused();
+});
