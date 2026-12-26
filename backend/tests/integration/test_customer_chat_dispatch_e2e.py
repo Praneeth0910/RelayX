@@ -472,7 +472,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             return ActionExecutionResult(
                 status=ActionStatus.ACCEPTED,
                 provider_acknowledged=True,
-                response_hash=hashlib.sha512(b"synthetic-positive-ack").digest(),
+                response_hash=hashlib.sha256(b"synthetic-positive-ack").hexdigest().encode("ascii"),
                 evidence_redacted={
                     "provider_status": "REATTEMPT_SCHEDULED",
                     "next_attempt_date": reattempt_date.isoformat(),
