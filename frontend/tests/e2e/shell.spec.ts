@@ -1,5 +1,24 @@
 import { expect, test } from "@playwright/test";
 
+test("root entry page routes to the synthetic RelayX workspaces", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle(/RelayX/);
+  await expect(
+    page.getByRole("heading", { name: "A clearer path through delivery exceptions." }),
+  ).toBeVisible();
+  await expect(page.getByText("Synthetic preview · no live operations", { exact: true })).toBeVisible();
+  await expect(page.getByText(/does not contact customers, access real shipment records/)).toBeVisible();
+
+  await expect(page.getByRole("link", { name: "Open operations overview" })).toHaveAttribute("href", "/dashboard");
+  await expect(page.getByRole("link", { name: "Browse the queue" })).toHaveAttribute("href", "/queue");
+  await expect(page.getByRole("link", { name: "Try the chat" })).toHaveAttribute("href", "/chat");
+
+  const overflowsViewport = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(overflowsViewport).toBe(false);
+});
+
 test("operations preview clearly identifies its disconnected state", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveTitle(/RelayX/);
@@ -13,7 +32,7 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
 test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "NDR queue" }).click();
-  await expect(page).toHaveURL(/\/queue$/);
+  await expect(page).toHaveURL(new RegExp("/queue$"));
   await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
   await expect(page.getByText("DEMO / SYNTHETIC DATA", { exact: false })).toBeVisible();
   await expect(page.getByText(/local fixtures/)).toBeVisible();
@@ -90,4 +109,13 @@ test("dashboard shows fixture-derived synthetic case count and keeps operational
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("Not yet known");
   }
+});
+
+test("root entry page provides a keyboard skip link to the preview destinations", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Skip to preview destinations" });
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#explore")).toBeFocused();
 });
