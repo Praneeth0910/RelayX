@@ -241,41 +241,41 @@ def test_signal_exit_code_is_distinct_from_business_outcomes() -> None:
 def test_sigterm_stops_child_and_records_interrupted_result(tmp_path: Path) -> None:
     state = tmp_path / "health.json"
     marker = tmp_path / "child-survived"
-    parent = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "app.workers",
-            "run-once",
-            "--lane",
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
             "signal-probe",
-            "--state-file",
-            str(state),
-            "--timeout-seconds",
-            "10",
-            "--",
-            sys.executable,
-            "-c",
-            f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+            state,
+            timeout_seconds=10.0,
+            heartbeat_interval_seconds=0.1,
+            heartbeat_stale_after_seconds=1.0,
+        )
     )
+    result_holder = []
+    supervisor_thread = threading.Thread(
+        target=lambda: result_holder.append(
+            supervisor.run(
+                _child(
+                    "import time; "
+                    "time.sleep(1.5); "
+                    f"open({str(marker)!r}, 'w').write('alive')"
+                )
+            )
+        ),
+        daemon=True,
+    )
+    supervisor_thread.start()
+
     deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
-        health = read_worker_health(state, lane="signal-probe")
-        if health.supervisor_alive:
-            break
+    health = read_worker_health(state, lane="signal-probe")
+    while time.monotonic() < deadline and not health.supervisor_alive:
         time.sleep(0.02)
-    else:
-        parent.kill()
-        raise AssertionError("supervisor never reported live")
+        health = read_worker_health(state, lane="signal-probe")
+    assert health.supervisor_alive is True
 
-    parent.terminate()
-    stdout, stderr = parent.communicate(timeout=5)
-    assert parent.returncode == int(WorkerExitCode.INTERRUPTED), (stdout, stderr)
+    os.kill(os.getpid(), signal.SIGTERM)
+    supervisor_thread.join(timeout=3)
 
+    assert result_holder[0].status is InvocationStatus.INTERRUPTED
     health = read_worker_health(state, lane="signal-probe")
     assert health.supervisor_alive is False
     assert health.last_status is InvocationStatus.INTERRUPTED
