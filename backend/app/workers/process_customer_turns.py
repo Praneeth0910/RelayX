@@ -36,16 +36,20 @@ class CustomerTurnWorker:
         persistence: CustomerTurnPersistence,
         interpreter: ConversationInterpreter,
         lease_seconds: int = 60,
+        deterministic_first: bool = False,
     ) -> None:
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int):
             raise ValueError("lease_seconds must be an integer")
         if not 5 <= lease_seconds <= 300:
             raise ValueError("lease_seconds must be between 5 and 300 seconds")
+        if not isinstance(deterministic_first, bool):
+            raise ValueError("deterministic_first must be a boolean")
         if interpreter is None:
             raise ValueError("customer turn worker requires an explicitly injected interpreter")
         self._persistence = persistence
         self._interpreter = interpreter
         self._lease_seconds = lease_seconds
+        self._deterministic_first = deterministic_first
 
     @staticmethod
     def _validate_claim(
@@ -188,6 +192,7 @@ class CustomerTurnWorker:
             language_hint=claim.language_hint,
             sensitive_values=(),
             now=now,
+            deterministic_first=self._deterministic_first,
         )
         # This adapter call persists outcomes/proposals/replies and completes the
         # inbound event atomically. This worker never creates an Action.
