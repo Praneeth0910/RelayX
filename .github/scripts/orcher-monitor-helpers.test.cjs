@@ -87,15 +87,15 @@ test("ORCHER monitor grants PR comment permission without unrelated write scopes
   const workflowPath = path.join(__dirname, "..", "workflows", "orcher-monitor.yml");
   const workflow = fs.readFileSync(workflowPath, "utf8");
   const permissionBlock = workflow.match(
-    /^permissions:\\r?\\n((?:[ \\t]+[a-z-]+:[ \\t]*(?:read|write|none)[ \\t]*\\r?\\n)+)/m
+    /^permissions:\r?\n((?:[ \t]+[a-z-]+:[ \t]*(?:read|write|none)[ \t]*\r?\n)+)/m
   );
 
   assert.ok(permissionBlock, "workflow-level GITHUB_TOKEN permissions must be explicit");
   const permissions = Object.fromEntries(
     permissionBlock[1]
       .trim()
-      .split(/\\r?\\n/)
-      .map(line => line.trim().split(/:[ \\t]*/))
+      .split(/\r?\n/)
+      .map(line => line.trim().split(/:[ \t]*/))
   );
 
   assert.deepEqual(permissions, {
@@ -111,4 +111,4 @@ test("ORCHER monitor grants PR comment permission without unrelated write scopes
     ["pull-requests"],
     "PR comment capability must be the only write permission"
   );
-});
+});;
