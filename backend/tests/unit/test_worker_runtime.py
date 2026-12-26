@@ -82,7 +82,9 @@ def test_business_failure_classifications_remain_distinct(
     exit_code: int,
     expected: InvocationStatus,
 ) -> None:
-    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
     result = supervisor.run(_child(_envelope(status, exit_code)))
     assert result.status is expected
     assert result.exit_code == exit_code
