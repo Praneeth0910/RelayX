@@ -80,3 +80,6 @@ test("fingerprint ignores display names and URLs but tracks raw attempt identity
   assert.equal(before, same);
   assert.notEqual(before, different);
 });
+test("temporary ORCHER monitor acceptance blocker", () => {
+  assert.equal("expected", "intentional-failure");
+});
