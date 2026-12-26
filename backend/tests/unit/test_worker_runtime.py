@@ -231,6 +231,58 @@ def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Pat
     assert supervisor.health().supervisor_alive is False
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal delivery is required")
+def test_cli_sigterm_terminates_child_and_records_interrupted_state(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "child-survived"
+    child_code = (
+        "import time; "
+        "time.sleep(1.5); "
+        f"open({str(marker)!r}, 'w').write('alive')"
+    )
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.workers.runtime",
+            "run-once",
+            "--lane",
+            "signal-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "10",
+            "--",
+            sys.executable,
+            "-c",
+            child_code,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5.0
+    health = read_worker_health(state, lane="signal-probe")
+    while time.monotonic() < deadline and not health.supervisor_alive:
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"supervisor exited before heartbeat: {stdout} {stderr}")
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="signal-probe")
+    assert health.supervisor_alive is True
+
+    parent.send_signal(signal.SIGTERM)
+    stdout, stderr = parent.communicate(timeout=5)
+    assert parent.returncode == int(WorkerExitCode.INTERRUPTED), (stdout, stderr)
+
+    final_health = read_worker_health(state, lane="signal-probe")
+    assert final_health.supervisor_alive is False
+    assert final_health.last_status is InvocationStatus.INTERRUPTED
+    assert final_health.last_success_at is None
+    time.sleep(1.7)
+    assert marker.exists() is False
+
+
 def test_signal_exit_code_is_distinct_from_business_outcomes() -> None:
     assert int(WorkerExitCode.INTERRUPTED) == 41
     assert int(WorkerExitCode.UNKNOWN_OUTCOME) == 31
