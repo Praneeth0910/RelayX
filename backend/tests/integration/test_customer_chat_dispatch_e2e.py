@@ -254,17 +254,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
 
     scenario = _seed_active_customer_grant(postgres_engine)
     offline_interpreter = OfflineInterpreterSpy()
-    # The Settings acceptance guard rejects the literal development placeholder
-    # URL even though CI provisions this least-privilege test role. Percent-encode
-    # the underscore in the username; SQLAlchemy decodes it to the same role.
-    acceptance_database_url = get_settings().database_url.replace(
-        "relayx_app:relayx_app@",
-        "relayx%5Fapp:relayx_app@",
-    )
     base_settings = Settings(
         _env_file=None,
         app_env="test",
-        database_url=acceptance_database_url,
+        database_url=get_settings().database_url,
         auth_jwt_secret=SecretStr("synthetic-m3-e2e-auth-secret-material-0000001"),
         customer_chat_acceptance_enabled=True,
         customer_chat_allowed_origins=[CUSTOMER_ORIGIN],

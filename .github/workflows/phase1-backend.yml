@@ -55,7 +55,6 @@ jobs:
       AUTH_JWT_SECRET: test-only-signing-secret-not-for-production-0001
       AUTH_JWT_ISSUER: relayx-test
       AUTH_JWT_AUDIENCE: relayx-api-test
-      DATABASE_URL: postgresql+psycopg://relayx_app:relayx_app@127.0.0.1:5432/relayx
       MIGRATION_DATABASE_URL: postgresql+psycopg://relayx_admin:relayx_admin@127.0.0.1:5432/relayx
       RELAYX_REQUIRE_POSTGRES_TESTS: "1"
       ENABLE_EVAL_ENDPOINTS: "false"
@@ -82,12 +81,14 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import secrets
           import psycopg
 
           connection_url = os.environ["MIGRATION_DATABASE_URL"].replace("+psycopg", "")
+          app_password = secrets.token_hex(32)
           with psycopg.connect(connection_url) as connection:
               connection.execute(
-                  "CREATE ROLE relayx_app LOGIN PASSWORD 'relayx_app' "
+                  f"CREATE ROLE relayx_app LOGIN PASSWORD '{app_password}' "
                   "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
               )
               # Migration-owned SECURITY DEFINER helpers use this isolated
@@ -102,6 +103,14 @@ jobs:
                   )
               connection.execute("GRANT CONNECT ON DATABASE relayx TO relayx_app")
               connection.execute("GRANT USAGE ON SCHEMA public TO relayx_app")
+
+          # Use a unique per-run password rather than the guarded development
+          # placeholder. This credential exists only in the ephemeral PG16 job.
+          print(f"::add-mask::{app_password}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as github_env:
+              github_env.write(
+                  f"DATABASE_URL=postgresql+psycopg://relayx_app:{app_password}@127.0.0.1:5432/relayx\n"
+              )
           PY
 
       - name: Verify minimum supported PyJWT security behavior
