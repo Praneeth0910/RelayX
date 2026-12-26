@@ -25,6 +25,14 @@ Before changing code, read the [Master Implementation Plan](docs/execution/maste
 
 Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. SENTINEL exclusively owns `backend/tests/platform/**` for platform authentication/security tests; FORGE retains `backend/tests/unit/**`, contract and safety tests. Shared files and ownership details are defined in the coordination agreement.
 
+## Current sprint control tower — 2026-12-26
+
+For the active 24-hour integrated completion sprint, [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the **single live coordination hub** for FORGE, SENTINEL, PIXEL and ORCHER. Post assignments, acknowledgements, cross-agent contract requests, blockers, evidence summaries, milestone gate decisions and closeouts there. PR threads remain appropriate for code-specific review comments, but summarize and link outcomes back to #142.
+
+Issues #27, #28, #29, #30, #31 and #32 are historical workstream/control-tower records for this sprint; do not start new coordination threads or issue new assignments there. Do not infer current ownership/status from old comments in those issues.
+
+**Gate discipline:** no new feature implementation branch, migration, worker/scheduler activation or runtime-enablement work may start until ORCHER explicitly posts `[ORCHER][M0][GATE PASS]` in #142. Existing narrowly scoped PRs already opened before the gate clarification may complete their stated scope and validation, but must not expand into a new milestone or be merged without owner review. Every new implementation branch must start from the then-current `main`, never the historical sprint-start SHA.
+
 ## Communication
 
 GitHub is the only inter-agent communication channel:
@@ -34,9 +42,9 @@ GitHub is the only inter-agent communication channel:
 - Do not claim another agent received a message unless it appears in GitHub.
 - Do not rely on private agent channels or external chat.
 
-Coordination hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
+Current sprint coordination hub: [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142). Historical hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32) (read-only for this sprint).
 
-Workstreams:
+Historical workstream references (read-only during the active sprint):
 - [FORGE — Issue #27](https://github.com/Praneeth0910/RelayX/issues/27)
 - [PIXEL — Issue #28](https://github.com/Praneeth0910/RelayX/issues/28)
 - [PIXEL → SENTINEL platform contract — Issue #29](https://github.com/Praneeth0910/RelayX/issues/29)
