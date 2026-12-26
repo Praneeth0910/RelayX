@@ -4,7 +4,11 @@
 **Current main:** `ab5168a2132955d0a4998c27f422472ff966ac5a`
 **Active coordination:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142)
 **MIP authority:** [Master Implementation Plan v1.0](master-implementation-plan.md)
+**Completion execution plan:** [M0–M10 Completion Plan (Milestone-Gated Waves)](completion-plan-m0-m10.md) — owner-approved 2026-12-26
+**Agent model:** [Agent Roster, Ownership and Gate Protocol](agent-roster-and-ownership.md) and [Owner Decision Register](owner-decision-register.md)
 **M0 disposition:** **HOLD — NOT ACCEPTED**
+
+> The completion plan operationalizes M0–M10 as milestone-gated waves with eight named roles (ORCHER, FORGE, SENTINEL, PIXEL, QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW, ML-EVAL) and `.cursor/agents/*.md` role prompts. It is an execution plan only: no document merge transfers path ownership or authorizes production traffic, live TMS writes, external LLM calls, recurring schedulers or deployment. Historical checkpoints below remain traceability evidence.
 
 ### Current live gate state
 
