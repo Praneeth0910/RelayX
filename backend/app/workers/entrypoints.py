@@ -86,13 +86,15 @@ def process_one_customer_turn(
     tenant_id: UUID,
     worker_id: str,
     now: datetime,
-    interpreter: ConversationInterpreter | None = None,
+    interpreter: ConversationInterpreter,
     lease_seconds: int = 60,
 ) -> CustomerTurnCompletion | None:
-    """Process one turn with the shared runtime adapter and explicit interpreter."""
+    """Process one turn using a caller-supplied interpreter; never constructs one implicitly."""
 
     if interpreter is None:
-        interpreter = build_interpreter()
+        raise ValueError(
+            "process_one_customer_turn requires an explicitly injected interpreter"
+        )
     worker = CustomerTurnWorker(
         persistence=runtime.persistence,
         interpreter=interpreter,
