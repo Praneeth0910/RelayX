@@ -111,4 +111,4 @@ test("ORCHER monitor grants PR comment permission without unrelated write scopes
     ["pull-requests"],
     "PR comment capability must be the only write permission"
   );
-});;
+});
