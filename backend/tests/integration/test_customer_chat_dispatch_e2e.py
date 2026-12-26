@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from app.core.config import Settings, get_settings
+from app.core.config import get_settings, Settings
 from app.db.models import (
     Action,
     ActionAttempt,
