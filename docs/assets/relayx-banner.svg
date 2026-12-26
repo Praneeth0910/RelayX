@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">RelayX delivery recovery system</title>
+  <desc id="desc">An abstract shipment route moves from an incoming delivery signal through policy and a durable action to a verified outcome, with human review available when evidence is uncertain.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A1422"/><stop offset="1" stop-color="#14283A"/>
+    </linearGradient>
+    <linearGradient id="route" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4DD8C0"/><stop offset="1" stop-color="#A0F1D9"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" fill="none" stroke="#8AA5B7" stroke-opacity=".10" stroke-width="1"/>
+    </pattern>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="8" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1280" height="360" rx="22" fill="url(#bg)"/><rect width="1280" height="360" rx="22" fill="url(#grid)"/>
+  <path d="M0 288 C185 238 250 332 405 279 S690 222 825 268 S1078 330 1280 226" fill="none" stroke="#7D9AAD" stroke-opacity=".10" stroke-width="2"/>
+  <path d="M0 315 C185 265 250 359 405 306 S690 249 825 295 S1078 357 1280 253" fill="none" stroke="#7D9AAD" stroke-opacity=".08" stroke-width="2"/>
+  <g transform="translate(76 70)">
+    <rect x="0" y="0" width="10" height="86" rx="5" fill="#FF765F"/>
+    <text x="34" y="28" fill="#F4F7FA" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" letter-spacing="4">RELAYX</text>
+    <text x="34" y="78" fill="#F4F7FA" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700" letter-spacing="-1.8">From NDR signal</text>
+    <text x="34" y="132" fill="#F4F7FA" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700" letter-spacing="-1.8">to verified outcome.</text>
+    <text x="36" y="174" fill="#AFC2D0" font-family="Arial, Helvetica, sans-serif" font-size="18">Multilingual delivery recovery. Deterministic policy. Durable execution.</text>
+  </g>
+  <g transform="translate(770 94)">
+    <path d="M42 94 H420" fill="none" stroke="#27445A" stroke-width="14" stroke-linecap="round"/>
+    <path d="M42 94 H420" fill="none" stroke="url(#route)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M146 94 V44 H222 V94 M288 94 V148 H364 V94" fill="none" stroke="#4DD8C0" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 7"/>
+    <g filter="url(#glow)">
+      <circle cx="42" cy="94" r="12" fill="#0A1422" stroke="#4DD8C0" stroke-width="4"/>
+      <circle cx="168" cy="94" r="12" fill="#0A1422" stroke="#4DD8C0" stroke-width="4"/>
+      <circle cx="294" cy="94" r="12" fill="#0A1422" stroke="#4DD8C0" stroke-width="4"/>
+      <circle cx="420" cy="94" r="15" fill="#0A1422" stroke="#A0F1D9" stroke-width="4"/>
+    </g>
+    <g fill="#E5EEF3" font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="middle">
+      <text x="42" y="133">SIGNAL</text><text x="168" y="133">POLICY</text><text x="294" y="133">ACTION</text><text x="420" y="133">VERIFY</text>
+    </g>
+    <path d="M406 82 L420 94 L406 106" fill="none" stroke="#A0F1D9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="122" y="6" width="92" height="28" rx="14" fill="#213B4D" stroke="#446277"/>
+    <text x="168" y="25" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#B8D4DE" text-anchor="middle" letter-spacing="1">GUARDRAILS</text>
+    <rect x="245" y="151" width="98" height="28" rx="14" fill="#3A2A2D" stroke="#74453F"/>
+    <text x="294" y="170" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#FFB2A4" text-anchor="middle" letter-spacing="1">HUMAN REVIEW</text>
+  </g>
+  <text x="76" y="318" fill="#7F9AAB" font-family="Arial, Helvetica, sans-serif" font-size="12" letter-spacing="2">A TRUST-FIRST OPERATIONS SYSTEM</text>
+  <text x="1204" y="318" fill="#7F9AAB" font-family="Arial, Helvetica, sans-serif" font-size="12" text-anchor="end">BUILD · VERIFY · RECONCILE</text>
+</svg>
