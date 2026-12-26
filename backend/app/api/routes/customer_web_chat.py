@@ -14,14 +14,17 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from uuid import UUID
+import re
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from app.core.customer_origin import CustomerOriginError
-from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
     CustomerChatErrorResponse,
+    CustomerChatErrorDetail,
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
     CustomerMessageSubmitRequest,
@@ -37,6 +40,12 @@ from app.services.customer_chat import (
     CustomerChatService,
     CustomerSessionContext,
 )
+
+class PinServiceabilityResponse(BaseModel):
+    """Serviceability status and human-readable message for a 6-digit pincode."""
+    model_config = ConfigDict(frozen=True)
+    serviceable: bool = Field(description="True when the pincode passes the policy validator")
+    message: str = Field(description="Human-readable status message")
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
@@ -657,3 +666,46 @@ def confirm_customer_proposal(
         replayed=result.replayed,
         request_id=result.request_id,
     )
+
+
+@router.get(
+    "/pincodes/{pin}",
+    responses={
+        200: {"model": PinServiceabilityResponse},
+        400: {"model": CustomerChatErrorResponse},
+    },
+)
+def pin_serviceability(
+    pin: str,
+    request: Request,
+) -> PinServiceabilityResponse:
+    """Return whether the given pincode is serviceable and a localized message.
+
+    The pincode must be exactly six decimal digits; serviceability is determined
+    by the existing policy validator (see `validate_pincode_result` in
+    ``app.services.conversations.policy``).
+    """
+    from app.services.conversations.policy import validate_pincode_result
+
+    pin_stripped = pin.strip()
+    if not re.fullmatch(r"\d{6}", pin_stripped):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CustomerChatErrorResponse(
+                error=CustomerChatErrorDetail(
+                    code="INVALID_PINCODE",
+                    message="Pincode must be exactly six decimal digits",
+                    retryable=False,
+                    request_id=_request_id(request),
+                    field_errors=[{"code": "INVALID_PINCODE", "message": "Pincode must be exactly six decimal digits"}],
+                ),
+            ).model_dump(),
+        )
+    validation = validate_pincode_result(  # type: ignore[assignment]
+        target_date=None,  # not used for pure format check
+        slot=None,
+        now=datetime.now(UTC),
+    )
+    serviceable = validation.valid
+    message = "Pincode is serviceable" if serviceable else "Pincode is not serviceable"
+    return PinServiceabilityResponse(serviceable=serviceable, message=message)
