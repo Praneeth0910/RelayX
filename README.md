@@ -33,7 +33,7 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
-**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** while canonical status reconciliation and owner-side main branch protection are outstanding; the live GitHub branch metadata still reports `protected=false`. Current `main` at this refresh is `4606a30edd3739d6c96beb6f18233b7a8a8ca039` (PR #143 merge).
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `4606a30edd3739d6c96beb6f18233b7a8a8ca039` (PR #143 merge).
 
 | Workstream | Current disposition | What that means |
 |---|---|---|
@@ -57,9 +57,9 @@ Recent evidence:
 - [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
 - [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
-- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor; exact-head CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock, an unsafe default env allowlist and unresolved FORGE/SENTINEL path ownership. Keep Draft; frozen until owner resolves path ownership.
+- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor; exact-head CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock and an unsafe default env allowlist. Owner authorized a narrow remediation exception: rehome implementation/tests into SENTINEL-owned paths and close those defects; old head remains not Ready and no runtime activation is authorized.
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
-- [Draft PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — replacement ORCHER M0 docs PR against `main=4606a30...`, showing exactly seven documentation files; fresh PR-head review is pending.
+- [Draft PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — replacement ORCHER M0 docs PR against `main=4606a30...`; its latest exact head `46dd137...` contains seven documentation files and passes P0/P1/P2 plus aggregate required CI. Fresh specialist reviews are pending.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
