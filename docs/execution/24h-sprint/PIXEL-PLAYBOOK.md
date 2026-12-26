@@ -1,8 +1,8 @@
 # PIXEL — 24-Hour RelayX Completion Playbook
 
-**Role:** Customer web-chat and operations-console frontend, UX truthfulness, accessibility, API consumer contracts and browser acceptance.  
-**Canonical coordination:** RelayX Control Tower issue **TBD-24H** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).  
-**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.  
+**Role:** Customer web-chat and operations-console frontend, UX truthfulness, accessibility, API consumer contracts and browser acceptance.
+**Canonical coordination:** RelayX Control Tower issue **#142** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).
+**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.
 **Execution baseline:** `main` at `e57e9c5fc3501bef3dbed6b07056176d18f69815` (PR #140 is merged). Refresh main before creating a branch.
 
 > **Non-negotiable:** M6 live integration is downstream of M3, M4 and M5 in the accepted Master Implementation Plan. Work in parallel on contracts, audits, UX/test preparation and explicit mock-only preview, but do not wire live customer/operator flows to guessed or unaccepted APIs. No false success, fabricated KPI, silent mock fallback, browser-side PII redaction or bypass of consent/session/STOP rules.
