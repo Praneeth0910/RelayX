@@ -33,7 +33,7 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
-**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `a836e5fa22113be88a9e44c556c643d7b309fc2b` (PR #144 merge).
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `ab5168a2132955d0a4998c27f422472ff966ac5a` after the owner merged PRs #149 and #148.
 
 | Workstream | Current disposition | What that means |
 |---|---|---|
@@ -60,7 +60,7 @@ Recent evidence:
 - [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
 - [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
-- [Ready PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — clean seven-file docs replacement based directly on current `main=a836e5f...`; exact-head P0/P1/P2/aggregate all passed. ORCHER content review is APPROVE; owner decides whether to merge. FORGE/SENTINEL/PIXEL current-head specialist reviews are still requested.
+- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-file source-of-truth documentation reconciliation; merge commit `ab5168a...`, tested head `c74b543...`. Exact-head P0/P1/P2 passed; the aggregate `required-pr-gate` run was still in progress at this documentation refresh.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
