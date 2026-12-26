@@ -14,10 +14,9 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -107,6 +106,12 @@ class SupervisorConfig:
     state_file: Path
     timeout_seconds: float = 60.0
     terminate_grace_seconds: float = 5.0
+    environment_allowlist: tuple[str, ...] = (
+        "PATH", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+        "LANG", "LC_ALL", "TZ", "PYTHONPATH", "PYTHONHOME", "PYTHONUTF8",
+    )
+    heartbeat_interval_seconds: float = 1.0
+    heartbeat_stale_after_seconds: float = 5.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.lane, str) or not self.lane.strip() or len(self.lane) > 64:
@@ -117,6 +122,16 @@ class SupervisorConfig:
             raise ValueError("terminate grace must be between 0 and 60 seconds")
         if not isinstance(self.state_file, Path):
             raise ValueError("worker state_file must be a Path")
+        if not isinstance(self.environment_allowlist, tuple) or any(
+            not isinstance(key, str) or not key or len(key) > 128 for key in self.environment_allowlist
+        ):
+            raise ValueError("worker environment allowlist is invalid")
+        if len(self.environment_allowlist) != len(set(self.environment_allowlist)):
+            raise ValueError("worker environment allowlist contains duplicates")
+        if not 0.1 <= self.heartbeat_interval_seconds <= 5:
+            raise ValueError("worker heartbeat interval must be between 0.1 and 5 seconds")
+        if not self.heartbeat_interval_seconds <= self.heartbeat_stale_after_seconds <= 30:
+            raise ValueError("worker heartbeat stale window must be between the interval and 30 seconds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +159,8 @@ class WorkerHealth:
     last_status: InvocationStatus | None
     last_exit_code: int | None
     last_run_id: str | None
+    supervisor_pid: int | None = None
+    heartbeat_at: datetime | None = None
 
 
 def _utc_now() -> datetime:
@@ -189,6 +206,8 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             last_status=None,
             last_exit_code=None,
             last_run_id=None,
+            supervisor_pid=None,
+            heartbeat_at=None,
         )
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -200,9 +219,22 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
         parse = lambda key: (
             datetime.fromisoformat(data[key]).astimezone(UTC) if data.get(key) else None
         )
+        heartbeat_at = parse("heartbeat_at")
+        supervisor_pid = data.get("supervisor_pid")
+        pid_alive = False
+        if isinstance(supervisor_pid, int) and not isinstance(supervisor_pid, bool) and supervisor_pid > 0:
+            try:
+                os.kill(supervisor_pid, 0)
+                pid_alive = True
+            except (OSError, ProcessLookupError, PermissionError):
+                pid_alive = False
+        heartbeat_fresh = (
+            heartbeat_at is not None
+            and (_utc_now() - heartbeat_at).total_seconds() <= 5.0
+        )
         return WorkerHealth(
             lane=lane,
-            supervisor_alive=bool(data.get("supervisor_alive", False)),
+            supervisor_alive=bool(data.get("supervisor_alive", False)) and pid_alive and heartbeat_fresh,
             last_started_at=parse("last_started_at"),
             last_finished_at=parse("last_finished_at"),
             last_success_at=parse("last_success_at"),
@@ -211,6 +243,8 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
                 int(data["last_exit_code"]) if data.get("last_exit_code") is not None else None
             ),
             last_run_id=data.get("last_run_id"),
+            supervisor_pid=supervisor_pid if isinstance(supervisor_pid, int) else None,
+            heartbeat_at=heartbeat_at,
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
         return WorkerHealth(
@@ -244,12 +278,16 @@ class OneShotWorkerSupervisor:
         run_id = str(uuid4())
         start_monotonic = time.monotonic()
         previous = read_worker_health(self._config.state_file, lane=self._config.lane)
+        pid = os.getpid()
+        heartbeat_at = _utc_now()
         _atomic_write_json(
             self._config.state_file,
             {
                 "schema_version": 1,
                 "lane": self._config.lane,
                 "supervisor_alive": True,
+                "supervisor_pid": pid,
+                "heartbeat_at": _json_timestamp(heartbeat_at),
                 "last_started_at": _json_timestamp(started_at),
                 "last_finished_at": _json_timestamp(previous.last_finished_at),
                 "last_success_at": _json_timestamp(previous.last_success_at),
@@ -259,27 +297,61 @@ class OneShotWorkerSupervisor:
             },
         )
         child: subprocess.Popen[str] | None = None
-        child_result: dict[str, object] | None = None
         status = InvocationStatus.PROCESS_FAILURE
         reason_code: str | None = None
         child_return_code: int | None = None
 
         try:
+            inherited_environment = {
+                key: value
+                for key, value in os.environ.items()
+                if key in self._config.environment_allowlist
+            }
             child = subprocess.Popen(
                 list(command),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
                 close_fds=True,
                 shell=False,
+                env=inherited_environment,
                 start_new_session=(os.name != "nt"),
             )
+            deadline = start_monotonic + self._config.timeout_seconds
+            stdout = ""
             try:
-                stdout, _stderr = child.communicate(timeout=self._config.timeout_seconds)
-                child_return_code = child.returncode
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, self._config.timeout_seconds)
+                    try:
+                        stdout, _ = child.communicate(
+                            timeout=min(self._config.heartbeat_interval_seconds, remaining)
+                        )
+                        child_return_code = child.returncode
+                        break
+                    except subprocess.TimeoutExpired:
+                        heartbeat_at = _utc_now()
+                        _atomic_write_json(
+                            self._config.state_file,
+                            {
+                                "schema_version": 1,
+                                "lane": self._config.lane,
+                                "supervisor_alive": True,
+                                "supervisor_pid": pid,
+                                "heartbeat_at": _json_timestamp(heartbeat_at),
+                                "last_started_at": _json_timestamp(started_at),
+                                "last_finished_at": _json_timestamp(previous.last_finished_at),
+                                "last_success_at": _json_timestamp(previous.last_success_at),
+                                "last_status": previous.last_status.value if previous.last_status else None,
+                                "last_exit_code": previous.last_exit_code,
+                                "last_run_id": run_id,
+                            },
+                        )
             except subprocess.TimeoutExpired:
                 self._terminate(child)
+                child_return_code = child.returncode
                 status = InvocationStatus.TIMED_OUT
                 reason_code = "INVOCATION_TIMEOUT"
             else:
@@ -287,7 +359,6 @@ class OneShotWorkerSupervisor:
                     try:
                         envelope = json.loads(stdout.strip().splitlines()[-1])
                         status = InvocationStatus(envelope["status"])
-                        child_result = envelope
                         reason_code = self._safe_reason(envelope.get("reason_code"))
                         operation_id = str(envelope.get("operation_id", ""))
                         completed_at = datetime.fromisoformat(envelope["completed_at"])
@@ -308,6 +379,12 @@ class OneShotWorkerSupervisor:
                 else:
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "MISSING_RESULT_ENVELOPE"
+        except KeyboardInterrupt:
+            if child is not None:
+                self._terminate(child)
+                child_return_code = child.returncode
+            status = InvocationStatus.INTERRUPTED
+            reason_code = "OPERATOR_SHUTDOWN"
         except OSError:
             status = InvocationStatus.PROCESS_FAILURE
             reason_code = "CHILD_START_FAILED"
@@ -331,7 +408,9 @@ class OneShotWorkerSupervisor:
             {
                 "schema_version": 1,
                 "lane": self._config.lane,
-                "supervisor_alive": True,
+                "supervisor_alive": False,
+                "supervisor_pid": None,
+                "heartbeat_at": None,
                 "last_started_at": _json_timestamp(started_at),
                 "last_finished_at": _json_timestamp(finished_at),
                 "last_success_at": _json_timestamp(
@@ -439,7 +518,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             terminate_grace_seconds=args.terminate_grace_seconds,
         )
     )
-    result = supervisor.run(command, correlation_id=args.correlation_id)
+    previous_handlers = {}
+    def request_shutdown(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        previous_handlers[signum] = signal.getsignal(signum)
+        signal.signal(signum, request_shutdown)
+    try:
+        result = supervisor.run(command, correlation_id=args.correlation_id)
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
     print(
         json.dumps(
             {
