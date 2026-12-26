@@ -27,8 +27,8 @@ from app.db.evaluation_persistence import (
 from app.db.models import (
     Action,
     ActionAttempt,
-    AuditEvent,
     ActionDispatchPermit,
+    AuditEvent,
     Brand,
     Conversation,
     CustomerCommunicationSuppression,

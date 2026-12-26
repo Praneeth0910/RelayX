@@ -38,6 +38,8 @@ from app.db.models import (
 from app.db.session import build_engine, set_tenant_context
 from app.domain.customer_chat_contracts import CustomerTurnWorkClaim
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.services.actions.dispatcher import DispatchClaimStatus, claim_next_action
+from app.services.actions.write_controls import WriteControlSnapshot
 from app.services.conversations.human_ownership import (
     HumanClaimConflict,
     HumanTakeoverReason,
@@ -45,10 +47,8 @@ from app.services.conversations.human_ownership import (
 )
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
-from app.services.actions.dispatcher import DispatchClaimStatus, claim_next_action
-from app.services.actions.write_controls import WriteControlSnapshot
-from app.workers.process_outbox import dispatch_next_action
 from app.workers.process_customer_turns import CustomerTurnWorker
+from app.workers.process_outbox import dispatch_next_action
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
