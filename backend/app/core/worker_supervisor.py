@@ -325,18 +325,31 @@ _WINDOWS_BOOTSTRAP_CODE = """\
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 command = json.loads(sys.argv[1])
 if sys.stdin.buffer.read(1) != b"G":
     raise SystemExit(50)
-worker = subprocess.Popen(
-    command,
-    stdin=subprocess.DEVNULL,
-    stdout=sys.stdout.buffer,
-    stderr=subprocess.DEVNULL,
-    close_fds=True,
-    shell=False,
-)
+try:
+    worker = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=sys.stdout.buffer,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        shell=False,
+    )
+except OSError:
+    failure = {
+        "status": "PROCESS_FAILURE",
+        "operation_id": "worker-bootstrap",
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "processed_count": 0,
+        "reason_code": "CHILD_START_FAILED",
+    }
+    sys.stdout.write(json.dumps(failure) + "\\n")
+    sys.stdout.flush()
+    raise SystemExit(50)
 raise SystemExit(worker.wait())
 """
 
