@@ -1057,3 +1057,23 @@ The owner confirmed that the five additional roles were already provisioned with
 - PR #136 was synchronized with main `7d55684ebb96774a1bd543b2008460212e1f7cc2`; the pre-review head `42ae4bb9a75621658522b822109d50cc2a85fca7` contained exactly two docs paths and was 10 ahead / 0 behind.
 - Exact-head P0 [51912965375](https://github.com/Praneeth0910/RelayX/actions/runs/51912965375), P1 [51912965439](https://github.com/Praneeth0910/RelayX/actions/runs/51912965439), P2 [51912965338](https://github.com/Praneeth0910/RelayX/actions/runs/51912965338) and aggregate [51912965340](https://github.com/Praneeth0910/RelayX/actions/runs/51912965340) all completed successfully. This green result validates the prior head only; this follow-up status correction creates a new exact head and must be rerun.
 - The live status now records PR #134's completed suppression-guard/race acceptance and Ready-for-owner-review disposition, PR #137's separate docs clarification and Ready-for-owner-review disposition, and the remaining PR #133 monitor blockers. Full M3 stays HOLD / NOT ACCEPTED.
+
+
+## 2026-12-26 — PR #134 customer STOP/dispatcher fix merged
+
+- Owner merged PR [#134](https://github.com/Praneeth0910/RelayX/pull/134) at 2026-12-26 07:12:11 UTC. Merge commit: `7ccd8d60b961492f6e4757320a193570d4441e61`; tested head: `d9a25e68d7f65e9fa13b14dc1f5ac2d78706c605`; five backend files changed.
+- The merged code cancels customer-scoped PENDING/RETRY_SCHEDULED REATTEMPT Actions in persistent STOP without STOP-side Action Outbox locking; records exact before-status audit evidence; preserves already-permitted DISPATCHING work; and independently checks permanent CustomerCommunicationSuppression in `claim_next_action()` before Attempt/Permit creation, cancelling the Action and already-locked Outbox on suppression.
+- Direct PG16 regressions prove the claim-time guard for independently seeded PENDING and RETRY_SCHEDULED legacy states, with zero Attempt/Permit and no executor entry. The STOP/confirmation concurrency test has deterministic state-specific outcomes; the permissive `{0,1}` assertion is removed.
+- Exact-head P0 [51912772508](https://github.com/Praneeth0910/RelayX/actions/runs/51912772508), P1/PostgreSQL 16.16 [51912772374](https://github.com/Praneeth0910/RelayX/actions/runs/51912772374) (742 passed / 0 skipped), P2 [51912772477](https://github.com/Praneeth0910/RelayX/actions/runs/51912772477), frontend [51912772493](https://github.com/Praneeth0910/RelayX/actions/runs/51912772493), and aggregate [51912772589](https://github.com/Praneeth0910/RelayX/actions/runs/51912772589) all passed. No schema/migration or live-write activation.
+
+## 2026-12-26 — PR #137 M2 contract clarification merged
+
+- Owner merged PR [#137](https://github.com/Praneeth0910/RelayX/pull/137) at 2026-12-26 07:12:28 UTC. Merge commit / new main: `1bb80db046cfa72f5daad23e47a95c3511f623cb`; tested head: `71da05bf5e62b58f184a377c9efae387d58991a5`.
+- PR #137 changes only `docs/execution/forge-m1-runtime-contract.md`: proposed process exit codes 0/30 are disjoint; code 30 is a durable operator-attention result, not permission to retry. It also states that `customer_text_redacted` does not prove complete free-form address removal, and that ADDR-01 local deterministic classifier/capture/bypass plus PostgreSQL zero-interpreter/zero-`complete_json` tests remain open.
+- Exact-head P0 [51912790953](https://github.com/Praneeth0910/RelayX/actions/runs/51912790953), P1 [51912790786](https://github.com/Praneeth0910/RelayX/actions/runs/51912790786) (734 passed / 0 skipped), P2 [51912790758](https://github.com/Praneeth0910/RelayX/actions/runs/51912790758), and aggregate [51912790760](https://github.com/Praneeth0910/RelayX/actions/runs/51912790760) all passed. This is documentation only; M2 runtime and ADDR-01 remain open.
+
+## 2026-12-26 — PR #136 rebase/synchronization after #134 and #137 merges
+
+- Current main advanced from `7d55684ebb96774a1bd543b2008460212e1f7cc2` to `1bb80db046cfa72f5daad23e47a95c3511f623cb` after #134 and #137 merged. PR #136's previous exact head `0d3b8923aaf0b1a3afd436f97d0397a8594652d8` is now behind the new main and its content snapshot is stale.
+- ORCHER is refreshing `current-status.md` and `engineering-log.md` to record both merge receipts, the merged STOP/dispatcher correctness correction, the M2 documentation follow-up and the remaining full M3/ADDR-01/monitor gates. The merged worker-contract document from main is being inherited, not reintroduced in the PR diff.
+- The old #136 exact-head checks on `42ae4bb9...` and `0d3b8923...` do not validate the new synchronized content. Fresh P0/P1/P2/aggregate checks are required before Ready for Review. Full M3 remains HOLD / NOT ACCEPTED.
