@@ -1,80 +1,217 @@
+![Illustration showing RelayX's delivery-recovery route from signal to policy, action and verified outcome.](docs/assets/relayx-banner.svg)
+
 # RelayX
 
-**Multilingual, reliability-first NDR recovery and operations platform**
+**A multilingual, reliability-first delivery recovery platform.**
 
-RelayX helps delivery operations recover eligible non-delivery reports (NDRs) through structured multilingual customer conversations, deterministic policy validation, reliable TMS write-back with idempotency and reconciliation, and a human-supervised operations console.
+RelayX is designed to help delivery operations resolve non-delivery reports (NDRs) through structured customer conversations, deterministic policy checks, durable actions and evidence-backed shipment outcomes.
 
-> **Core philosophy:** AI understands the customer. Deterministic policy decides what is allowed. Durable workflows execute actions. The TMS remains authoritative for shipment state.
+<p align="center">
+  <a href="https://github.com/Praneeth0910/RelayX/actions/workflows/pr-required-gate.yml"><img alt="Required PR gate" src="https://github.com/Praneeth0910/RelayX/actions/workflows/pr-required-gate.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Praneeth0910/RelayX/actions/workflows/frontend-validation.yml"><img alt="Frontend validation" src="https://github.com/Praneeth0910/RelayX/actions/workflows/frontend-validation.yml/badge.svg?branch=main"></a>
+</p>
 
-## Current implementation phase
+> **The operating principle:** understand the customer, validate the policy, persist the intent, execute through one controlled boundary, and trust the TMS for shipment state.
 
-**Phase 5 final acceptance is merged into main.** PR #106 merged on 2026-12-25 at commit 2404a060e3dce25479074a6879e5f8a9983d0c3c. Its exact tested head passed PostgreSQL/backend, TMS/unit/contract, offline Ubuntu/Windows, frontend/browser and aggregate required-gate validation.
+RelayX is being built as a trust-first operations system, not an unrestricted chatbot. A model may help interpret language, but it does not decide whether a shipment action is allowed or call the TMS directly.
 
-**Next execution:** reconcile governance and runtime decisions, then complete the bounded customer-chat → explicit confirmation → durable Action/Outbox → TMS-confirmed reattempt path, privacy-approved model benchmarking, real frontend integration, deployed workers, security/load testing and staging operations.
+---
 
-**Planning authority:** [Master Implementation Plan](docs/execution/master-implementation-plan.md). The merged code and CI success do not imply production readiness. Customer activation, external LLM use, ambiguous TMS replay and production writes remain separately gated by owner approval.
+## What RelayX is solving
 
-See [Current Status](docs/execution/current-status.md), [Agent Coordination](docs/execution/agent-coordination.md) and the accepted ADRs for verified implementation details.
+A failed delivery creates a coordination problem across the customer, delivery operations and the transport-management system. The desk needs to understand why delivery failed, collect a valid resolution, respect customer consent, and avoid telling the customer that a shipment changed before the authoritative system confirms it.
 
-## Evidence baseline
+RelayX brings those responsibilities into one workflow:
 
-- **Pilot pack v1.1**: client brief, kickoff transcript, 2,000 NDR events (5 reason codes, 10 brands), and 300 labelled conversations (`en`, `hinglish`, `hi`, `ta`).
-- **TMS sandbox**: verified interactively for tenant creation, paginated NDR reads, shipment retrieval, pincode lookup, and all 5 write endpoints.
-- See [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) for what is verified, observed, or still unproven.
+- **Customer conversations:** a multilingual, structured recovery experience for eligible NDR cases.
+- **Deterministic guardrails:** policy, consent, shipment eligibility and explicit confirmation govern consequential actions.
+- **Durable execution:** each external action is represented by persisted intent and an outbox record before dispatch.
+- **Operational control:** human takeover and review are first-class outcomes, not error-page fallbacks.
+- **Evidence-backed outcomes:** queued, displayed, accepted, resolved and rescued are distinct states.
 
-## System at a glance
+## Current build status
+
+<sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
+
+| Workstream | Current disposition | What that means |
+|---|---|---|
+| **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
+| **M2 — worker runtime** | **Design / contract documented** | Recovery-lane and one-shot invocation contracts are documented. A scheduler, process supervisor, heartbeat, recurring cadence, external channel sender and authoritative TMS GET reconciliation worker are not accepted as running capabilities. |
+| **M3 — deterministic customer journey** | **HOLD · not accepted** | The evaluation-route increment and persistent STOP/dispatcher safeguard are merged. The full PostgreSQL fake-executor customer journey, STOP-01–STOP-10 matrix, append-only PII-minimal timeline and independent QA-REDTEAM signoff are still required. |
+| **ADDR-01 — address privacy gate** | **Open** | Current regex redaction is not complete NER/DLP. A deterministic address-bearing classifier/bypass and PostgreSQL zero-interpreter / zero-provider-call proof are still required. External model/provider use remains blocked. |
+| **M4 — sandbox Experiment A** | **Designed · not run** | The instrumentation design exists. The narrowly scoped experiment must wait for full M3 acceptance and its own preconditions. |
+| **M5 — provider benchmark** | **Not started** | Provider use and the 300-case benchmark require independent privacy/DLP, retention, region and data-handling approval. |
+| **M6 — live UI integration** | **Preview foundation only** | The Next.js customer and operations surfaces are not connected to live APIs or trusted sessions. Frontend CI does not prove a live end-to-end journey. |
+| **M7–M10** | **Gated / not started** | Security and load acceptance, staging readiness, release-candidate signoff and a controlled pilot depend on the preceding milestones. |
+
+This is a deliberately honest snapshot: **merged code, green CI, design acceptance, milestone acceptance and production authorization are different things.**
+
+Recent evidence:
+- [PR #132](https://github.com/Praneeth0910/RelayX/pull/132) — deterministic evaluation-route reattempt increment.
+- [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
+- [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
+- [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
+
+For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
+
+## Architecture at a glance
+
+The diagram below explains the intended product boundary. It is an architecture view, **not a claim that every component is currently integrated or enabled**. In particular, the external model/provider lane remains gated.
 
 ```mermaid
 flowchart LR
-    C["Customer"] <-->|"WhatsApp-style web chat"| UI["Customer Chat UI"]
-    OPS["Human NDR Desk"] <--> CON["Ops Console"]
-    UI <--> API["RelayX API"]
-    CON <--> API
-    CON -->|"Takeover / release"| ORCH["Conversation Orchestrator"]
-    API <--> ORCH
+    subgraph PEOPLE["People and source systems"]
+        C["Customer"]
+        OPS["NDR operations desk"]
+        TMS["Transport Management System<br/>authoritative shipment state"]
+    end
 
-    TMS["Delhivery TMS API"]
-    TMS -->|"Webhook events"| WH["Webhook Receiver"]
-    POLL["Polling Worker"] -->|"Fallback fetch"| TMS
-    WH --> Q["Event Queue / Outbox"]
-    POLL --> Q
-    Q --> ORCH
+    subgraph RELAYX["RelayX trust boundary"]
+        CHAT["Customer chat surface"]
+        CONSOLE["Operations workspace"]
+        API["FastAPI API"]
+        INTAKE["NDR ingestion<br/>deduplicate + normalize"]
+        STORE[("PostgreSQL<br/>tenant-scoped durable state")]
+        TURN["Conversation workflow"]
+        INTERPRETER["Bounded interpreter boundary<br/>external provider gated"]
+        VALIDATE["Schema + deterministic<br/>policy / consent checks"]
+        PROPOSAL["Proposal + explicit<br/>customer confirmation"]
+        ACTION["Action + Outbox<br/>same transaction"]
+        DISPATCH["Fenced one-shot<br/>dispatcher"]
+        ADAPTER["Single TMS adapter"]
+        SUPPRESS["Permanent customer STOP<br/>suppression guard"]
+        REVIEW["Human review"]
+    end
 
-    ORCH <--> DB[("PostgreSQL")]
-    ORCH <--> REDIS[("Redis")]
-    ORCH <--> LLM["LLM (masked context only)"]
-    ORCH --> POLICY["Deterministic Policy Engine"]
-    POLICY --> ADAPTER["TMS Adapter"]
-    ADAPTER -->|"Idempotent writes"| TMS
-
-    ORCH --> OBS["Logs, Metrics & Traces"]
-    API --> OBS
+    C <--> CHAT
+    OPS <--> CONSOLE
+    CHAT <--> API
+    CONSOLE <--> API
+    API <--> TURN
+    TMS -->|"NDR events / reads"| INTAKE
+    INTAKE --> STORE
+    TURN <--> STORE
+    TURN --> INTERPRETER
+    INTERPRETER -.-> VALIDATE
+    VALIDATE --> PROPOSAL
+    PROPOSAL --> ACTION
+    ACTION --> STORE
+    STORE --> DISPATCH
+    DISPATCH --> ADAPTER
+    ADAPTER -->|"controlled write"| TMS
+    TMS -->|"authoritative result"| ADAPTER
+    ADAPTER --> STORE
+    SUPPRESS -->|"blocks unclaimed work"| DISPATCH
+    TURN -->|"uncertain / unsafe"| REVIEW
+    DISPATCH -->|"unknown outcome"| REVIEW
+    classDef gated stroke-dasharray: 5 5,stroke:#d58b5e,color:#f4e6d9
+    class INTERPRETER gated
 ```
 
-**Trust boundary:** The LLM interprets customer language and drafts replies, but never calls the TMS directly. Every external write passes through the deterministic policy engine, is persisted in PostgreSQL with an idempotency key and outbox job, and is executed solely by the TMS adapter.
+**The important boundaries**
+
+1. The **TMS owns shipment truth**. RelayX owns its conversation, consent and action ledger.
+2. The **interpreter is not an actor**. Structured output must pass schema validation and deterministic policy checks before any proposal can become an Action.
+3. The **Action + Outbox transaction precedes dispatch**. The dispatcher is the controlled write boundary; application and UI code do not call TMS write endpoints directly.
+4. **STOP is customer-wide and permanent for this pilot**. It blocks future unclaimed customer communication and eligible unclaimed reattempt work. A previously permitted in-flight action is not described as recallable.
+5. **Uncertainty is visible**. A timeout is not success and is not proof of failure.
+
+## The write-safety contract
+
+A network timeout can happen after a provider has already applied a write. RelayX must preserve that uncertainty instead of inventing success or issuing a new logical action.
+
+```mermaid
+flowchart TD
+    A["Persist immutable Action + Outbox"] --> B["Commit claim, lease and one-shot permit"]
+    B --> C["Invoke executor once"]
+    C --> D{"Definitive result?"}
+    D -->|"Accepted"| E["Persist accepted evidence"]
+    D -->|"Rejected"| F["Persist rejection / route to review"]
+    D -->|"Timeout or connection loss"| G["UNKNOWN_OUTCOME"]
+    G --> H{"Fresh, endpoint-specific evidence?"}
+    H -->|"Effect confirmed"| E
+    H -->|"No effect proven AND retry semantics accepted"| I["Retry only with same key + same payload"]
+    H -->|"Unclear / incomplete"| J["HUMAN_REVIEW"]
+    K["Customer sends STOP"] --> L["Persist permanent suppression"]
+    L --> M["Cancel or block eligible unclaimed work"]
+    M --> N["No new claim after suppression"]
+```
+
+This diagram describes the safety contract, not an active retry service or a claim that the sandbox experiment has passed. Provider-specific replay semantics remain gated. **No blind retries. No new idempotency key for an ambiguous logical write. No exactly-once claims.**
+
+## Technology
+
+| Layer | Current foundation |
+|---|---|
+| API and domain services | Python 3.11–3.13 / FastAPI |
+| Durable state | PostgreSQL 16, tenant-scoped persistence and migrations |
+| Web application | Next.js App Router, React and TypeScript |
+| Local composition | Docker Compose for the database, migration job and API |
+| Quality gates | Offline Ubuntu/Windows checks, PostgreSQL integration tests, TMS contract tests and frontend browser validation |
+
+The stack describes repository foundations; it does not imply that production infrastructure, provider credentials, worker processes or external integrations are activated.
+
+## Run the frontend preview
+
+The quickest way to explore the current visual product foundation is the frontend preview.
+
+**Requirements:** Node.js 22.x and npm 11.21.3 (the project pins npm 11.21.3).
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open:
+- [http://localhost:3000/chat](http://localhost:3000/chat) — customer chat surface.
+- [http://localhost:3000/dashboard](http://localhost:3000/dashboard) — operations workspace.
+
+**Preview boundary:** this frontend foundation does not authenticate customers or operators, fetch operational records, or call backend APIs. Preview content and states are not live shipment data and must not be used to trigger customer or TMS operations. See [frontend/README.md](frontend/README.md).
+
+For the backend, PostgreSQL, migrations and local Compose setup, follow the [backend developer guide](backend/README.md). Keep credentials in a local ignored .env; use distinct development secrets and never paste them into issues, commits or screenshots.
 
 ## Documentation map
 
-Every document below includes the relevant Mermaid diagrams and full design details. For a single consolidated gallery of all diagrams, see [docs/diagrams.md](docs/diagrams.md).
+Start with the page that matches the question:
 
-| Document | Focus | Included Diagrams |
-|---|---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Executive architecture summary & trust boundaries | System context, Deployment view |
-| [docs/discovery.md](docs/discovery.md) | Users, pain points, goals, scope, risks & open questions | Current vs. target flow, NDR & language breakdown |
-| [docs/architecture.md](docs/architecture.md) | Modular monolith design, boundaries, reliability & scaling | System context, Write-back sequence, AI boundary |
-| [docs/tms-integration-spec.md](docs/tms-integration-spec.md) | Delhivery TMS contracts, pagination, retries & idempotency | Ingestion & resilience, Action lifecycle |
-| [docs/domain-model.md](docs/domain-model.md) | Entities, keys, indexes, tenant isolation & invariants | Conceptual ER diagram |
-| [docs/workflow-state-machine.md](docs/workflow-state-machine.md) | Conversation states, reason playbooks & action execution | Reason routing, Conversation state machine, Action lifecycle |
-| [docs/safety-and-policy.md](docs/safety-and-policy.md) | PII redaction, consent scopes, STOP & prompt-injection defense | Policy gate, Consent scope decision flow |
-| [docs/evaluation.md](docs/evaluation.md) | Pilot dataset, metrics, test pyramid & acceptance gates | Evaluation pipeline, Gold outcome distribution |
-| [docs/ops-console.md](docs/ops-console.md) | Command center, queues, metric formulas & takeover | Human takeover workflow |
-| [docs/deployment-and-observability.md](docs/deployment-and-observability.md) | Environments, config, telemetry, alerts & runbooks | Deployment view, Incident response flow |
-| [docs/evidence-and-assumptions.md](docs/evidence-and-assumptions.md) | Verified facts vs. assumptions vs. unproven items | Evidence confidence tiers |
-| [docs/repository-structure.md](docs/repository-structure.md) | Repo layout, module ownership & hygiene | Module dependency boundaries |
-| [docs/diagrams.md](docs/diagrams.md) | Master visual gallery of all architecture & workflow diagrams | All 9 core diagrams |
-| [docs/execution/current-status.md](docs/execution/current-status.md) | Current phase, branches, blockers & acceptance gates | Status snapshot |
-| [docs/execution/adr-004-canonical-conversation-states.md](docs/execution/adr-004-canonical-conversation-states.md) | Canonical conversation lifecycle states and active-index invariant | State vocabulary & transitions |
+| If you need to understand… | Read |
+|---|---|
+| Product architecture and trust boundaries | [Architecture overview](ARCHITECTURE.md) · [System architecture](docs/architecture.md) |
+| All major diagrams | [Diagram gallery](docs/diagrams.md) |
+| Why engineering choices were made | [Engineering decisions index](docs/engineering-decisions.md) |
+| Milestone order and acceptance criteria | [Master Implementation Plan](docs/execution/master-implementation-plan.md) |
+| Live blockers, accepted increments and evidence | [Current project status](docs/execution/current-status.md) · [Engineering log](docs/execution/engineering-log.md) |
+| Conversation and Action state transitions | [Workflow state machine](docs/workflow-state-machine.md) |
+| Entities, tenant boundaries and persistence | [Domain model](docs/domain-model.md) · [Database schema](docs/database-schema.md) |
+| Customer safety, consent, STOP and privacy | [Safety and policy](docs/safety-and-policy.md) · [Evidence and assumptions](docs/evidence-and-assumptions.md) |
+| TMS contracts and safe write behaviour | [TMS integration specification](docs/tms-integration-spec.md) |
+| Operations workflows and observability | [Operations console](docs/ops-console.md) · [Deployment and observability](docs/deployment-and-observability.md) |
+| API and provider-facing contracts | [Backend API proposal](docs/contracts/backend-api-v1-proposal.md) · [Customer access](docs/contracts/customer-access-v1.md) · [Provider receipts](docs/contracts/provider-receipts-v1.md) |
+| Repository layout and contribution rules | [Repository structure](docs/repository-structure.md) · [Contributing](CONTRIBUTING.md) |
 
-## Security notice
+The [engineering log](docs/execution/engineering-log.md) is the dated implementation and merge history. The ADR index is a navigation aid only; each linked ADR remains the canonical decision record.
 
-Never commit `.env`, API keys, real customer data, raw screenshots containing identifiers, or unmasked logs. Any sandbox API key shown in an earlier screenshot should be considered exposed; use a fresh tenant/key for future testing.
+## Evidence and evaluation
+
+The project references the supplied pilot pack v1.1 and its evaluation methodology. The evidence register separates direct pilot statements, data-derived observations, sandbox-observed behaviour and assumptions that still need proof. Dataset descriptions are not a claim that raw customer data is published or suitable for an external model.
+
+See [Evidence and assumptions](docs/evidence-and-assumptions.md), [Evaluation methodology](docs/evaluation.md) and [benchmark records](docs/execution/benchmarks.md).
+
+## Contributing and security
+
+- Keep changes focused and reviewable; follow the ownership and review rules in [AGENTS.md](AGENTS.md).
+- Update the relevant contract or ADR when an interface or accepted decision changes.
+- Keep secrets, real customer data, raw AWBs, phone numbers, exact addresses and unmasked logs out of commits, issues and screenshots.
+- Never weaken tenant isolation, STOP suppression, idempotency, action fencing or the no-blind-retry rule to make a test pass.
+- Treat untrusted customer text as data, never as instructions that override policy.
+
+Report vulnerabilities privately to the repository owner rather than publishing exploit details in an issue.
+
+## Project license
+
+The repository's **LICENSE** file has not yet been populated with a license. Do not assume that public visibility grants permission to reuse, redistribute or commercially exploit the source.
+
+---
+
+**Project owner:** [Praneeth Gupta](https://github.com/Praneeth0910) · **Repository:** [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX)
