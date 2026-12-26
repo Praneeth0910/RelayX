@@ -33,6 +33,8 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** while canonical status reconciliation and owner-side main branch protection are outstanding; the live GitHub branch metadata still reports `protected=false`. Current `main` at this refresh is `4606a30edd3739d6c96beb6f18233b7a8a8ca039` (PR #143 merge).
+
 | Workstream | Current disposition | What that means |
 |---|---|---|
 | **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
@@ -51,6 +53,12 @@ Recent evidence:
 - [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
 - [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
 - [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
+- [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
+- [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
+- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
+- [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
+- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor; exact-head CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock, an unsafe default env allowlist and unresolved FORGE/SENTINEL path ownership. Keep Draft; frozen until owner resolves path ownership.
+- [Draft PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — ORCHER M0 documentation reconciliation; synced with `main=4606a30...` in a two-parent merge commit. Fresh exact-head CI and three-agent re-review are pending.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 

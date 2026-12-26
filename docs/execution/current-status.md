@@ -1,14 +1,49 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-26 — after PR #134 and #137 merges
+**Live refresh:** 2026-12-26, after owner merge of PR #143 and branch rebaseline
+**Current main:** `4606a30edd3739d6c96beb6f18233b7a8a8ca039`
+**Active coordination:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142)
+**MIP authority:** [Master Implementation Plan v1.0](master-implementation-plan.md)
+**M0 disposition:** **HOLD — NOT ACCEPTED**
+
+### Current live gate state
+
+- **M0 governance/baseline reconciliation:** FORGE, SENTINEL and PIXEL completed source audits and cross-PR reviews; ORCHER independently reviewed the exact heads. PR #143 was owner-merged. GitHub still reports `main.protected=false` and the rulesets endpoint returned an empty array; owner-side branch protection is outstanding. Post-PR #140 monitor alert/dedup dispatch remains NOT RUN. M0 is HOLD; no GATE PASS has been issued.
+- **Main / open PRs:** `main` is `4606a30edd3739d6c96beb6f18233b7a8a8ca039`, merge commit for owner-merged PR #143. [PR #143](https://github.com/Praneeth0910/RelayX/pull/143) is closed/merged. [PR #144](https://github.com/Praneeth0910/RelayX/pull/144) remains Draft/REQUEST CHANGES at old base `b3f2808...` and is 28 ahead / 3 behind new main. [PR #145](https://github.com/Praneeth0910/RelayX/pull/145) is Draft; its documentation branch has been synchronized with this new main by a two-parent merge commit and requires fresh exact-head CI/reviews.
+- **PR #141:** merged playbook package; its exact tested head `b21f94a7faaf649f7d0f3ed8a290661ed71c4054` passed P0/P1/P2 and aggregate `required-pr-gate` in run [51925062416](https://github.com/Praneeth0910/RelayX/actions/runs/51925062416). Platform and frontend jobs were path-filtered/skipped for that documentation-only change.
+- **PR #143 — MERGED:** FORGE's narrow interpreter-usage telemetry correction; merged at `4606a30edd3739d6c96beb6f18233b7a8a8ca039` on 2026-12-26 09:37:57 UTC, tested head `a300b8762c07081e631a190a178a52442f0c2c66`, two files. Pre-merge exact-head P0/P1/P2/frontend/aggregate checks passed as recorded above; post-merge Frontend Validation [51929292943](https://github.com/Praneeth0910/RelayX/actions/runs/51929292943) passed. This integrates truthful interpreter-use telemetry only; it does not accept M3 or authorize provider/TMS activation.
+- **PR #144 — DRAFT / REQUEST CHANGES:** SENTINEL one-shot supervisor, old base `b3f2808...`, exact reviewed head `4cef401e70989b64cc8c84ed3324bd64502be12b`, 28 commits ahead / 3 behind current main at this refresh. Exact-head P0 [51928573664](https://github.com/Praneeth0910/RelayX/actions/runs/51928573664) passed; P1 PostgreSQL 16 [51928573599](https://github.com/Praneeth0910/RelayX/actions/runs/51928573599) **760 passed, 0 skipped, 3 warnings**; P2 [51928573563](https://github.com/Praneeth0910/RelayX/actions/runs/51928573563) **568 passed, 10 PostgreSQL-only skips, 1 warning**, eval pack 24 passed; frontend [51928573649](https://github.com/Praneeth0910/RelayX/actions/runs/51928573649) and aggregate `required-pr-gate` [51928573571](https://github.com/Praneeth0910/RelayX/actions/runs/51928573571) passed. All three agents and ORCHER reviewed this exact head. **Not Ready**: unbounded child stdout buffering; process-tree termination not bounded on POSIX/Windows; no same-state-file single-instance lock; `PYTHONPATH`/`PYTHONHOME` in default environment allowlist. Its changed paths `backend/app/workers/**` and `backend/tests/unit/**` are assigned to FORGE by MIP/AGENTS, not SENTINEL; no owner-approved exception exists. Do not rebase or push fixes until owner resolves path ownership and ORCHER issues a fresh assignment. No M2 acceptance or runtime activation is granted.
+- **PR #145 — DRAFT / REBASELINED:** ORCHER's seven-file documentation reconciliation branch is synchronized with new main `4606a30...` by a two-parent merge commit whose parents are current main and the pre-sync docs head `e430a09...`. The old head's P0/P1/P2/aggregate checks passed but do not validate the new merged tree. Fresh exact-head CI and all three agent reviews are required before Ready. The PR does not itself pass M0.
+- **Agent audits and cross-reviews:** FORGE's M0 backend/API inventory, SENTINEL's DB/security/runtime inventory and PIXEL's screen-to-endpoint/auth crosswalk are recorded in #142. All three completed reviews for the previous exact heads; the new PR #145 merge-synced head requires fresh reports. PIXEL's no-bootstrap operator-token model remains source-level contract only, not M6 implementation. Queue-filter, metric provenance/RESOLVED semantics and timeline source vocabulary remain open contract/implementation items.
+- **Monitor acceptance:** PR #140 permission fix is merged, but post-merge manual `workflow_dispatch` acceptance for effective token scope, first alert and unchanged second-run dedup remains **NOT RUN**. PR #139 is closed/unmerged; do not reopen it or claim monitor runtime acceptance.
+- **Branch inventory:** two GitHub branch-list pages returned 128 branch refs. Many are named for prior phases/agent increments. No stale branch has been deleted or adopted as an active dependency; new implementation branches must use current `main` after M0 passes. Exact ahead/behind reconciliation of all legacy refs remains outstanding.
+
+### Product milestone disposition (unchanged)
+
+- **M1.1:** ACCEPTED only for bounded local/dev composition; broader M1 remains PARTIAL / NOT ACCEPTED (no cloud KMS, workload identity, production key custody, operator issuer/token handoff or per-worker DB identities).
+- **M2:** NOT ACCEPTED as operational runtime; worker callables are not deployed worker processes, heartbeat, scheduler or supervised services.
+- **M3:** **HOLD / NOT ACCEPTED.** No single current-head PostgreSQL 16 trace yet proves persistent chat → proposal → explicit confirmation → Action/Outbox → fake executor → authoritative fake shipment snapshot → append-only PII-minimal timeline. The complete STOP-01..STOP-10 customer-chat service/API + PG16 matrix and independent QA-REDTEAM review remain required.
+- **ADDR-01:** OPEN/BLOCKING for any external LLM; deterministic address-bearing classifier/capture/bypass and PostgreSQL zero-interpreter/zero-`complete_json` proof are absent.
+- **M4:** Experiment A designed but NOT RUN; waits for M3 and exact preconditions. Only the narrowly authorized synthetic one-reattempt / post-commit drop / same-key replay / read-only GET remains allowed.
+- **M5:** NOT STARTED; provider and 300-case benchmark await DLP/privacy/retention/region approval and owner decision.
+- **M6:** preview foundation only; live UI integration remains blocked until M3, M4 and M5 gates pass.
+- **M7–M10:** gated/not started; no staging, pilot or production approval implied.
+
+No production customer traffic, production AWB, provider call, live TMS write, recurring scheduler, deployment or other external side effect is authorized by this status refresh.
+
+---
+
+## Historical status snapshot — before PR #140/#141 control-tower refresh
+
+**Historical snapshot last refreshed:** 2026-12-26 — after PR #134 and #137 merges
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 1bb80db046cfa72f5daad23e47a95c3511f623cb
+**Main at that historical snapshot:** 1bb80db046cfa72f5daad23e47a95c3511f623cb
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
 **Branch protection:** BLOCKED — GitHub main-branch metadata rechecked on 2026-12-26 reports `protected=false`; owner-side ruleset change remains pending.
 
 > The live status and acceptance disposition immediately below are authoritative. Sections explicitly labelled historical are retained for traceability and must not be treated as current. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
-## Live status — PRs #132, #134 and #137 merged; full M3 milestone remains HOLD — 2026-12-26
+### Prior live status — before PR #140/#141 and the #142 sprint refresh
 
 ### Current main and merged increments
 

@@ -25,6 +25,16 @@ Before changing code, read the [Master Implementation Plan](docs/execution/maste
 
 Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. SENTINEL exclusively owns `backend/tests/platform/**` for platform authentication/security tests; FORGE retains `backend/tests/unit/**`, contract and safety tests. Shared files and ownership details are defined in the coordination agreement.
 
+**M2 role/path boundary:** The MIP makes SENTINEL the M2 runtime/process-topology lead and FORGE the owner of business worker callables. That milestone responsibility does **not** transfer file ownership: `backend/app/workers/**` and `backend/tests/unit/**` remain FORGE-owned under the current MIP/AGENTS table. SENTINEL may design the supervisor and deployment topology, but implementation must stay in SENTINEL-owned paths (for example `backend/app/core/**`, platform/infra, packaging or deployment files). Any code or tests placed under FORGE-owned paths require explicit owner-approved path reassignment before work begins. PR #144 currently crosses this boundary and is not eligible for merge until rehomed or formally reassigned.
+
+## Current sprint control tower — 2026-12-26
+
+For the active 24-hour integrated completion sprint, [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the **single live coordination hub** for FORGE, SENTINEL, PIXEL and ORCHER. Post assignments, acknowledgements, cross-agent contract requests, blockers, evidence summaries, milestone gate decisions and closeouts there. PR threads remain appropriate for code-specific review comments, but summarize and link outcomes back to #142.
+
+Issues #27, #28, #29, #30, #31 and #32 are historical workstream/control-tower records for this sprint; do not start new coordination threads or issue new assignments there. Do not infer current ownership/status from old comments in those issues.
+
+**Gate discipline:** no new feature implementation branch, migration, worker/scheduler activation or runtime-enablement work may start until ORCHER explicitly posts `[ORCHER][M0][GATE PASS]` in #142. PR #143 was owner-merged at `4606a30edd3739d6c96beb6f18233b7a8a8ca039`; its narrow telemetry correction is integrated but M3 remains open. PR #144 is Draft/REQUEST CHANGES and frozen at `4cef401e70989b64cc8c84ed3324bd64502be12b`; it must not receive further commits or integration until the owner resolves the path-ownership exception and ORCHER issues a fresh assignment after M0. PR #145 is ORCHER's docs-only M0 reconciliation, synced with the new main and awaiting fresh CI/review. Do not create additional implementation branches or merge any PR without owner review. Every new implementation branch must start from the then-current `main`, never the historical sprint-start SHA.
+
 ## Communication
 
 GitHub is the only inter-agent communication channel:
@@ -34,9 +44,9 @@ GitHub is the only inter-agent communication channel:
 - Do not claim another agent received a message unless it appears in GitHub.
 - Do not rely on private agent channels or external chat.
 
-Coordination hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
+Current sprint coordination hub: [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142). Historical hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32) (read-only for this sprint).
 
-Workstreams:
+Historical workstream references (read-only during the active sprint):
 - [FORGE — Issue #27](https://github.com/Praneeth0910/RelayX/issues/27)
 - [PIXEL — Issue #28](https://github.com/Praneeth0910/RelayX/issues/28)
 - [PIXEL → SENTINEL platform contract — Issue #29](https://github.com/Praneeth0910/RelayX/issues/29)
