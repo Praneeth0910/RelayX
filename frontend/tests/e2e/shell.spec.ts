@@ -32,7 +32,7 @@ test("operations preview clearly identifies its disconnected state", async ({ pa
 test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "NDR queue" }).click();
-  await expect(page).toHaveURL(/\\/queue$/);
+  await expect(page).toHaveURL(new RegExp("/queue$"));
   await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
   await expect(page.getByText("DEMO / SYNTHETIC DATA", { exact: false })).toBeVisible();
   await expect(page.getByText(/local fixtures/)).toBeVisible();
