@@ -831,6 +831,135 @@ def test_customer_stop_does_not_recall_previously_permitted_reattempt(
         )
 
 
+@pytest.mark.parametrize(
+    "pre_claim_status",
+    [ActionStatus.PENDING.value, ActionStatus.RETRY_SCHEDULED.value],
+)
+def test_claim_next_action_cancels_reattempt_with_preexisting_customer_suppression(
+    postgres_engine: Engine,
+    pre_claim_status: str,
+) -> None:
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    confirmed = scenario.runtime.chat_service.confirm_proposal(
+        context=scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=f"claim-suppression-confirm-{uuid4()}",
+        request_id=f"claim-suppression-request-{uuid4()}",
+        now=scenario.now,
+    )
+    assert confirmed.status == "CONFIRMED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        action = db.get(Action, confirmed.action_id)
+        assert proposal is not None and action is not None
+        action.status = pre_claim_status
+        # Legacy/partial state: permanent suppression exists but the Action
+        # was not cancelled. Do not call STOP here; the dispatcher must fail closed.
+        db.add(
+            CustomerCommunicationSuppression(
+                id=uuid4(),
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                source_message_id=proposal.source_message_id,
+                reason_code="CUSTOMER_STOP",
+                channel="RELAYX_WEB_CHAT",
+                created_at=scenario.now + timedelta(seconds=1),
+            )
+        )
+
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
+    )
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        claim = claim_next_action(
+            db,
+            scenario.tenant_id,
+            worker_id="customer-stop-claim-guard-test",
+            controls=controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            outbox_id=confirmed.outbox_id,
+            now=scenario.now + timedelta(seconds=2),
+        )
+        assert claim.status is DispatchClaimStatus.ACTION_NOT_READY
+        assert claim.lease is None
+        action = db.get(Action, confirmed.action_id)
+        outbox = db.get(OutboxEvent, confirmed.outbox_id)
+        assert action is not None and action.status == ActionStatus.CANCELLED.value
+        assert action.last_error_class == "CUSTOMER_STOP_SUPPRESSION"
+        assert outbox is not None and outbox.status == "CANCELLED"
+        audit = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == scenario.tenant_id,
+                AuditEvent.entity_type == "ACTION",
+                AuditEvent.entity_id == confirmed.action_id,
+                AuditEvent.event_type == "ACTION_CANCELLED_BY_CUSTOMER_STOP",
+            )
+        )
+        assert audit is not None
+        assert audit.before_redacted == {"status": pre_claim_status}
+        assert audit.after_redacted == {
+            "status": ActionStatus.CANCELLED.value,
+            "reason_code": "CUSTOMER_STOP_SUPPRESSION",
+        }
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionAttempt)
+                .where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == confirmed.action_id,
+                )
+            )
+            == 0
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id == confirmed.action_id,
+                )
+            )
+            == 0
+        )
+
+    executor_calls: list[UUID] = []
+
+    def unexpected_executor(lease):
+        executor_calls.append(lease.action_id)
+        raise AssertionError("pre-existing customer suppression must block executor entry")
+
+    dispatch_result = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="customer-stop-claim-worker-test",
+        controls=controls,
+        executor=unexpected_executor,
+        global_writes_enabled=True,
+        dry_run=False,
+        outbox_id=confirmed.outbox_id,
+        now=scenario.now + timedelta(seconds=3),
+    )
+    assert dispatch_result.status == DispatchClaimStatus.EMPTY.value
+    assert executor_calls == []
+
+
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     postgres_engine: Engine,
 ) -> None:
@@ -886,17 +1015,159 @@ def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
         ),
     )
     assert suppression_count == 1
+
     reattempt_count = _count_for_tenant(
         postgres_engine,
         scenario.tenant_id,
         select(func.count())
         .select_from(Action)
         .where(
-            Action.action_type == "REATTEMPT",
+            Action.action_type == ActionType.REATTEMPT.value,
             Action.conversation_id == scenario.conversation_id,
         ),
     )
-    assert reattempt_count in {0, 1}
+    action_outbox_count = _count_for_tenant(
+        postgres_engine,
+        scenario.tenant_id,
+        select(func.count())
+        .select_from(OutboxEvent)
+        .join(
+            Action,
+            (Action.tenant_id == OutboxEvent.tenant_id)
+            & (Action.id == OutboxEvent.action_id),
+        )
+        .where(
+            Action.tenant_id == scenario.tenant_id,
+            Action.action_type == ActionType.REATTEMPT.value,
+            Action.conversation_id == scenario.conversation_id,
+            OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+        ),
+    )
+
+    if confirm_result == ("error", "CUSTOMER_COMMUNICATION_SUPPRESSED"):
+        # STOP acquired the CustomerReference lock first; confirmation cannot
+        # create any durable Action, Outbox, Attempt or Permit.
+        assert reattempt_count == 0
+        assert action_outbox_count == 0
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(ActionAttempt)
+                .join(
+                    Action,
+                    (Action.tenant_id == ActionAttempt.tenant_id)
+                    & (Action.id == ActionAttempt.action_id),
+                )
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                    Action.conversation_id == scenario.conversation_id,
+                ),
+            )
+            == 0
+        )
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .join(
+                    Action,
+                    (Action.tenant_id == ActionDispatchPermit.tenant_id)
+                    & (Action.id == ActionDispatchPermit.action_id),
+                )
+                .where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                    Action.conversation_id == scenario.conversation_id,
+                ),
+            )
+            == 0
+        )
+        return
+
+    # Confirmation committed first; STOP must have cancelled the one Action.
+    assert confirm_result == ("ok", "CONFIRMED")
+    assert reattempt_count == 1
+    assert action_outbox_count == 1
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.scalar(
+            select(Action).where(
+                Action.tenant_id == scenario.tenant_id,
+                Action.action_type == ActionType.REATTEMPT.value,
+                Action.conversation_id == scenario.conversation_id,
+            )
+        )
+        assert action is not None and action.status == ActionStatus.CANCELLED.value
+        outbox = db.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == action.id,
+                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+            )
+        )
+        assert outbox is not None and outbox.status == "PENDING"
+        action_id, outbox_id = action.id, outbox.id
+
+    executor_calls: list[UUID] = []
+
+    def unexpected_executor(lease):
+        executor_calls.append(lease.action_id)
+        raise AssertionError("STOP-cancelled Action must not enter the executor")
+
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
+    )
+    dispatch_result = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="customer-stop-confirm-race-test",
+        controls=controls,
+        executor=unexpected_executor,
+        global_writes_enabled=True,
+        dry_run=False,
+        outbox_id=outbox_id,
+        now=scenario.now + timedelta(seconds=2),
+    )
+    assert dispatch_result.status == DispatchClaimStatus.ACTION_NOT_READY.value
+    assert executor_calls == []
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, action_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        assert action is not None and action.status == ActionStatus.CANCELLED.value
+        assert outbox is not None and outbox.status == "CANCELLED"
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionAttempt)
+                .where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == action_id,
+                )
+            )
+            == 0
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id == action_id,
+                )
+            )
+            == 0
+        )
+
 
 
 def test_customer_chat_tables_fail_closed_without_tenant_context(
