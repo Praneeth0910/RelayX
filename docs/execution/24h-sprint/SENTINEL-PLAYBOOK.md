@@ -44,7 +44,7 @@ PR #140 was merged into current main at `e57e9c5fc3501bef3dbed6b07056176d18f6981
 
 The unused `issues: write` grant was removed; the Phase 0 test asserts this exact permission map. The exact-head PR/Phase 0 runs were green before merge (Node helper/permission suite 9/9 on Ubuntu and Windows; P1 742 passed/0 skipped; P2 550 passed/10 optional PG-only skips; frontend 103 unit + 54 browser tests; aggregate gate passed).
 
-**Manual runtime permission proof is still outstanding.** PR #139 remains an open Draft test fixture with one deliberate Phase 0 failure on branch `phase/monitor-acceptance-20261226-01`, head `d15cfff84e64aa4007ab7b089bdb9306e8ceba81`. A previous dispatch on main failed to create its comment with HTTP 403; PR #140 corrected the requested token scope, but the effective scope and behavior after merge have not yet been confirmed.
+**Manual runtime permission proof is still outstanding.** PR #139 was found **closed and unmerged** during the 2026-12-26 14:27 IST live-state check; it had zero comments. Its prior head was `d15cfff84e64aa4007ab7b089bdb9306e8ceba81`. The post-PR-140 manual dispatch run search on merged main `e57e9c5fc3501bef3dbed6b07056176d18f69815` returned no workflow-dispatch runs, so do **not** claim that the post-merge permission/alert/dedup test passed. Branch deletion was not verified. Do not reopen #139 or create another fixture without owner/ORCHER authorization. The permission-scope code repair is merged; runtime verification remains BLOCKED / NOT RUN.
 
 Operator-only acceptance sequence:
 1. Dispatch `ORCHER five-minute phase PR monitor` from `main` once.
