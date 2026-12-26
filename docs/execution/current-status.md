@@ -39,7 +39,7 @@ The MIP's M3 exit criteria remain unchanged: the fake-executor end-to-end custom
 
 ### Current agent workstreams
 
-- **ORCHER:** PR [#133](https://github.com/Praneeth0910/RelayX/pull/133), `fix/orcher-monitor-summary-api-20261226`, head `9fce7778fce6793222c5dd707abe1a97253115b0`, is a Draft, one-file workflow repair for the monitor's unsupported `core.summary.addText()` calls. Exact-head standard RelayX CI run [51909903795](https://github.com/Praneeth0910/RelayX/actions/runs/51909903795) is in progress. Manual `workflow_dispatch` acceptance for both empty and blocker paths is still pending.
+- **ORCHER:** PR [#133](https://github.com/Praneeth0910/RelayX/pull/133), `fix/orcher-monitor-summary-api-20261226`, head `9fce7778fce6793222c5dd707abe1a97253115b0`, is a Draft, one-file workflow repair for the monitor's unsupported `core.summary.addText()` calls. Exact-head standard RelayX CI run [51909903795](https://github.com/Praneeth0910/RelayX/actions/runs/51909903795) completed successfully: P0 Ubuntu/Windows, P1 PostgreSQL/backend, P2 TMS/unit/contract, frontend, platform/Compose and aggregate `required-pr-gate` all passed. This is normal PR CI, not execution of the scheduled/manual monitor script. Manual `workflow_dispatch` acceptance for both empty and blocker paths remains pending.
 - **SENTINEL:** implementing the bounded persistent customer-chat STOP/REATTEMPT consistency fix on the branch above; no implementation or CI evidence is yet claimed.
 - **FORGE:** no overlapping edits to SENTINEL-owned persistence/dispatcher paths are authorized. The M3 evaluation-route code is merged.
 - **PIXEL:** M3 consumer/milestone review only; no new frontend implementation is authorized by PR #132.
