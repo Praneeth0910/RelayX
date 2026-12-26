@@ -311,9 +311,7 @@ def _process_group_exists(pgid: int, child: subprocess.Popen[bytes]) -> bool:
         return True
 
 
-def _wait_for_process_group_exit(
-    pgid: int, timeout: float, child: subprocess.Popen[bytes]
-) -> bool:
+def _wait_for_process_group_exit(pgid: int, timeout: float, child: subprocess.Popen[bytes]) -> bool:
     deadline = time.monotonic() + max(0.0, timeout)
     while time.monotonic() < deadline:
         if not _process_group_exists(pgid, child):
@@ -384,7 +382,10 @@ if os.name == "nt":
             kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
             kernel32.CreateJobObjectW.restype = wintypes.HANDLE
             kernel32.SetInformationJobObject.argtypes = [
-                wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD
+                wintypes.HANDLE,
+                ctypes.c_int,
+                wintypes.LPVOID,
+                wintypes.DWORD,
             ]
             kernel32.SetInformationJobObject.restype = wintypes.BOOL
             kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
@@ -405,9 +406,7 @@ if os.name == "nt":
                 error = ctypes.get_last_error()
                 kernel32.CloseHandle(handle)
                 raise OSError(error, "SetInformationJobObject failed")
-            if not kernel32.AssignProcessToJobObject(
-                handle, wintypes.HANDLE(int(child._handle))
-            ):
+            if not kernel32.AssignProcessToJobObject(handle, wintypes.HANDLE(int(child._handle))):
                 error = ctypes.get_last_error()
                 kernel32.CloseHandle(handle)
                 raise OSError(error, "AssignProcessToJobObject failed")
