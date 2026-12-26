@@ -61,7 +61,7 @@ Recent evidence:
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
 - [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
 - [Merged PR #149](https://github.com/Praneeth0910/RelayX/pull/149) — SENTINEL's one-line Windows supervisor test startup-budget correction; merged at `57a987dc47b05f7b86df3b08acccc8ad14d42803` after P0/P1/P2/frontend/aggregate exact-head checks passed. It changes test timing only, not supervisor runtime behavior.
-- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-path documentation and source-of-truth reconciliation; merged at `ab5168a2132955d0a4998c27f422472ff966ac5a` from final branch head `c74b543d9ad76a8910ff17bd3910239190c09757`. Its prior documented validation snapshot `42617f56...` passed P0/P1/P2/aggregate; the branch received later documentation-only status edits, and no separate final-head CI pass is claimed here.
+- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-path documentation and source-of-truth reconciliation; merged at `ab5168a2132955d0a4998c27f422472ff966ac5a` from final branch head `c74b543d9ad76a8910ff17bd3910239190c09757`. Its final branch head `c74b543...` passed P0/P1/P2/aggregate; the post-merge main-push Frontend Validation also passed. See the exact run IDs in the current project status.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
