@@ -233,14 +233,21 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
         )
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError
         if data.get("schema_version") != 1 or data.get("lane") != lane:
             raise ValueError
         last_status = (
             InvocationStatus(data["last_status"]) if data.get("last_status") else None
         )
-        parse = lambda key: (
-            datetime.fromisoformat(data[key]).astimezone(UTC) if data.get(key) else None
-        )
+        def parse(key: str) -> datetime | None:
+            value = data.get(key)
+            if value is None:
+                return None
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError("worker health timestamps must be timezone-aware")
+            return parsed.astimezone(UTC)
         heartbeat_at = parse("heartbeat_at")
         supervisor_pid = data.get("supervisor_pid")
         pid_alive = False
@@ -259,7 +266,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
         )
         return WorkerHealth(
             lane=lane,
-            supervisor_alive=bool(data.get("supervisor_alive", False)) and pid_alive and heartbeat_fresh,
+            supervisor_alive=data.get("supervisor_alive") is True and pid_alive and heartbeat_fresh,
             last_started_at=parse("last_started_at"),
             last_finished_at=parse("last_finished_at"),
             last_success_at=parse("last_success_at"),
