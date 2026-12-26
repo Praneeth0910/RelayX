@@ -31,7 +31,7 @@ For the active 24-hour integrated completion sprint, [Issue #142](https://github
 
 Issues #27, #28, #29, #30, #31 and #32 are historical workstream/control-tower records for this sprint; do not start new coordination threads or issue new assignments there. Do not infer current ownership/status from old comments in those issues.
 
-**Gate discipline:** no new feature implementation branch, migration, worker/scheduler activation or runtime-enablement work may start until ORCHER explicitly posts `[ORCHER][M0][GATE PASS]` in #142. Existing narrowly scoped PRs already opened before the gate clarification may complete their stated scope and validation, but must not expand into a new milestone or be merged without owner review. Every new implementation branch must start from the then-current `main`, never the historical sprint-start SHA.
+**Gate discipline:** no new feature implementation branch, migration, worker/scheduler activation or runtime-enablement work may start until ORCHER explicitly posts `[ORCHER][M0][GATE PASS]` in #142. PR #143 is the narrow FORGE increment already opened under an earlier explicit authorization; it remains Draft/frozen. PR #144 was opened after M0 HOLD and continued to advance after two freeze instructions; it is now frozen by ORCHER at the latest observed head and must receive no further commits or integration until a fresh post-M0 assignment. PR #145 is ORCHER's documentation-only M0 reconciliation. Do not create additional implementation branches or merge any of these without owner review. Every new implementation branch must start from the then-current `main`, never the historical sprint-start SHA.
 
 ## Communication
 
