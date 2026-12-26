@@ -16,6 +16,9 @@ from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.models import (
     Action,
+    ActionAttempt,
+    ActionDispatchPermit,
+    AuditEvent,
     Brand,
     Conversation,
     CustomerAccessGrant,
@@ -34,7 +37,7 @@ from app.db.models import (
 )
 from app.db.session import build_engine, set_tenant_context
 from app.domain.customer_chat_contracts import CustomerTurnWorkClaim
-from app.domain.enums import ConversationStatus
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.services.conversations.human_ownership import (
     HumanClaimConflict,
     HumanTakeoverReason,
@@ -42,6 +45,9 @@ from app.services.conversations.human_ownership import (
 )
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
+from app.services.actions.dispatcher import DispatchClaimStatus, claim_next_action
+from app.services.actions.write_controls import WriteControlSnapshot
+from app.workers.process_outbox import dispatch_next_action
 from app.workers.process_customer_turns import CustomerTurnWorker
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
@@ -601,6 +607,210 @@ def test_new_customer_actions_persist_active_hmac_and_payload_versions(
         assert stop_action.payload_key_version == 2
         assert stop_action.payload_key_ref == "test-only:key-reference:v2"
         assert stop_action.payload_ciphertext == b"test-only-ciphertext-v2"
+
+
+@pytest.mark.parametrize(
+    "pre_stop_status",
+    [ActionStatus.PENDING.value, ActionStatus.RETRY_SCHEDULED.value],
+)
+def test_customer_stop_cancels_unclaimed_reattempt_before_dispatch(
+    postgres_engine: Engine,
+    pre_stop_status: str,
+) -> None:
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    confirmed = scenario.runtime.chat_service.confirm_proposal(
+        context=scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=f"customer-stop-confirm-{uuid4()}",
+        request_id=f"customer-stop-confirm-request-{uuid4()}",
+        now=scenario.now,
+    )
+    assert confirmed.status == "CONFIRMED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, confirmed.action_id)
+        assert action is not None and action.status == ActionStatus.PENDING.value
+        action.status = pre_stop_status
+
+    _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=1),
+    )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, confirmed.action_id)
+        outbox = db.get(OutboxEvent, confirmed.outbox_id)
+        assert action is not None
+        assert action.status == ActionStatus.CANCELLED.value
+        assert action.last_error_class == "CUSTOMER_STOP_SUPPRESSION"
+        assert outbox is not None and outbox.status == "PENDING"
+        audit_rows = list(
+            db.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.tenant_id == scenario.tenant_id,
+                    AuditEvent.entity_type == "ACTION",
+                    AuditEvent.entity_id == confirmed.action_id,
+                    AuditEvent.event_type == "ACTION_CANCELLED_BY_CUSTOMER_STOP",
+                )
+            ).all()
+        )
+        assert len(audit_rows) == 1
+        assert audit_rows[0].before_redacted == {"status": pre_stop_status}
+        assert audit_rows[0].after_redacted == {"status": ActionStatus.CANCELLED.value}
+
+    executor_calls: list[UUID] = []
+
+    def unexpected_executor(lease):
+        executor_calls.append(lease.action_id)
+        raise AssertionError("customer STOP must prevent executor entry")
+
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
+    )
+    dispatched = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="customer-stop-cancelled-action-test",
+        controls=controls,
+        executor=unexpected_executor,
+        global_writes_enabled=True,
+        dry_run=False,
+        outbox_id=confirmed.outbox_id,
+        now=scenario.now + timedelta(seconds=2),
+    )
+    assert dispatched.status == DispatchClaimStatus.ACTION_NOT_READY.value
+    assert executor_calls == []
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, confirmed.action_id)
+        outbox = db.get(OutboxEvent, confirmed.outbox_id)
+        assert action is not None and action.status == ActionStatus.CANCELLED.value
+        assert outbox is not None and outbox.status == "CANCELLED"
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionAttempt)
+                .where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == confirmed.action_id,
+                )
+            )
+            == 0
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id == confirmed.action_id,
+                )
+            )
+            == 0
+        )
+
+
+def test_customer_stop_does_not_recall_previously_permitted_reattempt(
+    postgres_engine: Engine,
+) -> None:
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    confirmed = scenario.runtime.chat_service.confirm_proposal(
+        context=scenario.context,
+        proposal_id=proposal_id,
+        idempotency_key=f"customer-stop-inflight-confirm-{uuid4()}",
+        request_id=f"customer-stop-inflight-request-{uuid4()}",
+        now=scenario.now,
+    )
+    controls = WriteControlSnapshot(
+        global_enabled=True,
+        dry_run=False,
+        tenant_enabled=True,
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
+    )
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        claim = claim_next_action(
+            db,
+            scenario.tenant_id,
+            worker_id="customer-stop-already-permitted-test",
+            controls=controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            outbox_id=confirmed.outbox_id,
+            now=scenario.now + timedelta(seconds=1),
+        )
+        assert claim.lease is not None
+        action_id = claim.lease.action_id
+
+    _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=2),
+    )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, action_id)
+        outbox = db.get(OutboxEvent, confirmed.outbox_id)
+        assert action is not None and action.status == ActionStatus.DISPATCHING.value
+        assert outbox is not None and outbox.status == "LEASED"
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionAttempt)
+                .where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == action_id,
+                )
+            )
+            == 1
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id == action_id,
+                )
+            )
+            == 1
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
+                    AuditEvent.tenant_id == scenario.tenant_id,
+                    AuditEvent.entity_id == action_id,
+                    AuditEvent.event_type == "ACTION_CANCELLED_BY_CUSTOMER_STOP",
+                )
+            )
+            == 0
+        )
 
 
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
