@@ -347,55 +347,73 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             assert conversation.human_owner_id is None
             assert shipment is not None
             assert shipment.customer_reference_id == scenario.customer_reference_id
-            assert diagnostic.scalar(
-                select(CustomerCommunicationSuppression.id).where(
-                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
-                    CustomerCommunicationSuppression.customer_reference_id
-                    == scenario.customer_reference_id,
+            assert (
+                diagnostic.scalar(
+                    select(CustomerCommunicationSuppression.id).where(
+                        CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                        CustomerCommunicationSuppression.customer_reference_id
+                        == scenario.customer_reference_id,
+                    )
                 )
-            ) is None
-            assert diagnostic.scalar(
-                select(ConsentRecord.id).where(
-                    ConsentRecord.tenant_id == scenario.tenant_id,
-                    ConsentRecord.customer_reference_id == scenario.customer_reference_id,
-                    ConsentRecord.scope == "CUSTOMER",
-                    ConsentRecord.shipment_id.is_(None),
-                    ConsentRecord.channel == "RELAYX_WEB_CHAT",
-                    ConsentRecord.state == "OPTED_OUT",
-                    ConsentRecord.effective_at <= worker_now,
+                is None
+            )
+            assert (
+                diagnostic.scalar(
+                    select(ConsentRecord.id).where(
+                        ConsentRecord.tenant_id == scenario.tenant_id,
+                        ConsentRecord.customer_reference_id == scenario.customer_reference_id,
+                        ConsentRecord.scope == "CUSTOMER",
+                        ConsentRecord.shipment_id.is_(None),
+                        ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                        ConsentRecord.state == "OPTED_OUT",
+                        ConsentRecord.effective_at <= worker_now,
+                    )
                 )
-            ) is None
-            assert diagnostic.scalar(
-                select(ConsentRecord.id).where(
-                    ConsentRecord.tenant_id == scenario.tenant_id,
-                    ConsentRecord.customer_reference_id == scenario.customer_reference_id,
-                    ConsentRecord.scope == "SHIPMENT",
-                    ConsentRecord.shipment_id == scenario.shipment_id,
-                    ConsentRecord.channel == "RELAYX_WEB_CHAT",
-                    ConsentRecord.state == "OPTED_OUT",
-                    ConsentRecord.effective_at <= worker_now,
+                is None
+            )
+            assert (
+                diagnostic.scalar(
+                    select(ConsentRecord.id).where(
+                        ConsentRecord.tenant_id == scenario.tenant_id,
+                        ConsentRecord.customer_reference_id == scenario.customer_reference_id,
+                        ConsentRecord.scope == "SHIPMENT",
+                        ConsentRecord.shipment_id == scenario.shipment_id,
+                        ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                        ConsentRecord.state == "OPTED_OUT",
+                        ConsentRecord.effective_at <= worker_now,
+                    )
                 )
-            ) is None
-            assert diagnostic.scalar(
-                select(HumanIntervention.id).where(
-                    HumanIntervention.tenant_id == scenario.tenant_id,
-                    HumanIntervention.conversation_id == scenario.conversation_id,
-                    HumanIntervention.status == "ACTIVE",
+                is None
+            )
+            assert (
+                diagnostic.scalar(
+                    select(HumanIntervention.id).where(
+                        HumanIntervention.tenant_id == scenario.tenant_id,
+                        HumanIntervention.conversation_id == scenario.conversation_id,
+                        HumanIntervention.status == "ACTIVE",
+                    )
                 )
-            ) is None
-            assert diagnostic.scalar(
-                select(NdrEvent.id).where(
-                    NdrEvent.tenant_id == scenario.tenant_id,
-                    NdrEvent.id == conversation.ndr_event_id,
-                    NdrEvent.shipment_id == scenario.shipment_id,
+                is None
+            )
+            assert (
+                diagnostic.scalar(
+                    select(NdrEvent.id).where(
+                        NdrEvent.tenant_id == scenario.tenant_id,
+                        NdrEvent.id == conversation.ndr_event_id,
+                        NdrEvent.shipment_id == scenario.shipment_id,
+                    )
                 )
-            ) is not None
-            assert diagnostic.scalar(
-                select(Brand.id).where(
-                    Brand.tenant_id == scenario.tenant_id,
-                    Brand.id == shipment.brand_id,
+                is not None
+            )
+            assert (
+                diagnostic.scalar(
+                    select(Brand.id).where(
+                        Brand.tenant_id == scenario.tenant_id,
+                        Brand.id == shipment.brand_id,
+                    )
                 )
-            ) is not None
+                is not None
+            )
 
         worker = CustomerTurnWorker(
             persistence=application.state.customer_chat_persistence,
