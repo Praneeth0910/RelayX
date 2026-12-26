@@ -87,7 +87,11 @@ class InvocationResult:
             or self.processed_count < 0
         ):
             raise ValueError("worker processed_count is invalid")
-        if self.completed_at.tzinfo is None or self.completed_at.utcoffset() is None:
+        if (
+            not isinstance(self.completed_at, datetime)
+            or self.completed_at.tzinfo is None
+            or self.completed_at.utcoffset() is None
+        ):
             raise ValueError("worker completed_at must be timezone-aware")
         for value in (self.correlation_id, self.reason_code):
             if value is not None and (
@@ -116,9 +120,19 @@ class SupervisorConfig:
     def __post_init__(self) -> None:
         if not isinstance(self.lane, str) or not self.lane.strip() or len(self.lane) > 64:
             raise ValueError("worker lane must contain 1 to 64 characters")
-        if self.timeout_seconds <= 0 or self.timeout_seconds > 3600:
+        if (
+            isinstance(self.timeout_seconds, bool)
+            or not isinstance(self.timeout_seconds, (int, float))
+            or self.timeout_seconds <= 0
+            or self.timeout_seconds > 3600
+        ):
             raise ValueError("worker timeout must be in (0, 3600] seconds")
-        if self.terminate_grace_seconds < 0 or self.terminate_grace_seconds > 60:
+        if (
+            isinstance(self.terminate_grace_seconds, bool)
+            or not isinstance(self.terminate_grace_seconds, (int, float))
+            or self.terminate_grace_seconds < 0
+            or self.terminate_grace_seconds > 60
+        ):
             raise ValueError("terminate grace must be between 0 and 60 seconds")
         if not isinstance(self.state_file, Path):
             raise ValueError("worker state_file must be a Path")
@@ -128,9 +142,17 @@ class SupervisorConfig:
             raise ValueError("worker environment allowlist is invalid")
         if len(self.environment_allowlist) != len(set(self.environment_allowlist)):
             raise ValueError("worker environment allowlist contains duplicates")
-        if not 0.1 <= self.heartbeat_interval_seconds <= 5:
+        if (
+            isinstance(self.heartbeat_interval_seconds, bool)
+            or not isinstance(self.heartbeat_interval_seconds, (int, float))
+            or not 0.1 <= self.heartbeat_interval_seconds <= 5
+        ):
             raise ValueError("worker heartbeat interval must be between 0.1 and 5 seconds")
-        if not self.heartbeat_interval_seconds <= self.heartbeat_stale_after_seconds <= 30:
+        if (
+            isinstance(self.heartbeat_stale_after_seconds, bool)
+            or not isinstance(self.heartbeat_stale_after_seconds, (int, float))
+            or not self.heartbeat_interval_seconds <= self.heartbeat_stale_after_seconds <= 30
+        ):
             raise ValueError("worker heartbeat stale window must be between the interval and 30 seconds")
 
 
@@ -228,9 +250,12 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
                 pid_alive = True
             except (OSError, ProcessLookupError, PermissionError):
                 pid_alive = False
+        stale_after = data.get("heartbeat_stale_after_seconds", 5.0)
         heartbeat_fresh = (
-            heartbeat_at is not None
-            and (_utc_now() - heartbeat_at).total_seconds() <= 5.0
+            isinstance(stale_after, (int, float))
+            and not isinstance(stale_after, bool)
+            and heartbeat_at is not None
+            and (_utc_now() - heartbeat_at).total_seconds() <= stale_after
         )
         return WorkerHealth(
             lane=lane,
@@ -288,6 +313,7 @@ class OneShotWorkerSupervisor:
                 "supervisor_alive": True,
                 "supervisor_pid": pid,
                 "heartbeat_at": _json_timestamp(heartbeat_at),
+                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
                 "last_started_at": _json_timestamp(started_at),
                 "last_finished_at": _json_timestamp(previous.last_finished_at),
                 "last_success_at": _json_timestamp(previous.last_success_at),
@@ -341,6 +367,7 @@ class OneShotWorkerSupervisor:
                                 "supervisor_alive": True,
                                 "supervisor_pid": pid,
                                 "heartbeat_at": _json_timestamp(heartbeat_at),
+                                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
                                 "last_started_at": _json_timestamp(started_at),
                                 "last_finished_at": _json_timestamp(previous.last_finished_at),
                                 "last_success_at": _json_timestamp(previous.last_success_at),
@@ -411,6 +438,7 @@ class OneShotWorkerSupervisor:
                 "supervisor_alive": False,
                 "supervisor_pid": None,
                 "heartbeat_at": None,
+                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
                 "last_started_at": _json_timestamp(started_at),
                 "last_finished_at": _json_timestamp(finished_at),
                 "last_success_at": _json_timestamp(
@@ -459,13 +487,6 @@ class OneShotWorkerSupervisor:
         if len(value) > 160 or any(ord(character) < 32 for character in value):
             return None
         return value
-
-
-def _status_from_exit_code(value: int) -> InvocationStatus:
-    for status, code in _EXIT_CODES.items():
-        if int(code) == value:
-            return status
-    return InvocationStatus.PROCESS_FAILURE
 
 
 def main(argv: Sequence[str] | None = None) -> int:
