@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
-import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -141,6 +140,7 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(tmp
     assert content["supervisor_alive"] is False
     assert content["supervisor_pid"] is None
     assert content["heartbeat_at"] is None
+    assert content["heartbeat_stale_after_seconds"] == 5.0
     assert set(content) == {
         "schema_version",
         "lane",
@@ -176,12 +176,13 @@ def test_child_does_not_inherit_parent_secrets_by_default(tmp_path: Path, monkey
         "from datetime import datetime, timezone; "
         "print(json.dumps({"
         "'status':'NO_WORK','operation_id':'probe','completed_at':datetime.now(timezone.utc).isoformat(),"
-        "'processed_count':0,'secret_seen':'RELAYX_TEST_PARENT_SECRET' in os.environ"
+        "'processed_count':0,'reason_code':'SECRET_IN_CHILD' if 'RELAYX_TEST_PARENT_SECRET' in os.environ else 'NO_SECRET_IN_CHILD'"
         "}));"
         "raise SystemExit(0)"
     )
     result = supervisor.run(_child(code))
     assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "NO_SECRET_IN_CHILD"
     assert "must-not-cross-process-boundary" not in (tmp_path / "health.json").read_text()
 
 
@@ -219,3 +220,50 @@ def test_signal_exit_code_is_distinct_from_business_outcomes() -> None:
     assert int(WorkerExitCode.INTERRUPTED) == 41
     assert int(WorkerExitCode.UNKNOWN_OUTCOME) == 31
     assert int(WorkerExitCode.HUMAN_REVIEW) == 30
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal delivery is required for this test")
+def test_sigterm_stops_child_and_records_interrupted_result(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "child-survived"
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.workers",
+            "run-once",
+            "--lane",
+            "signal-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "10",
+            "--",
+            sys.executable,
+            "-c",
+            f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        health = read_worker_health(state, lane="signal-probe")
+        if health.supervisor_alive:
+            break
+        time.sleep(0.02)
+    else:
+        parent.kill()
+        raise AssertionError("supervisor never reported live")
+
+    parent.terminate()
+    stdout, stderr = parent.communicate(timeout=5)
+    assert parent.returncode == int(WorkerExitCode.INTERRUPTED), (stdout, stderr)
+
+    health = read_worker_health(state, lane="signal-probe")
+    assert health.supervisor_alive is False
+    assert health.last_status is InvocationStatus.INTERRUPTED
+    assert health.last_success_at is None
+    time.sleep(1.7)
+    assert marker.exists() is False
