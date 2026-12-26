@@ -236,11 +236,7 @@ def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Pat
 def test_cli_sigterm_terminates_child_and_records_interrupted_state(tmp_path: Path) -> None:
     state = tmp_path / "health.json"
     marker = tmp_path / "child-survived"
-    child_code = (
-        "import time; "
-        "time.sleep(1.5); "
-        f"open({str(marker)!r}, 'w').write('alive')"
-    )
+    child_code = f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')"
     parent = subprocess.Popen(
         [
             sys.executable,
