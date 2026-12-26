@@ -1,4 +1,4 @@
-![RelayX — from NDR signal to verified outcome](docs/assets/relayx-banner.svg)
+![Illustration showing RelayX's delivery-recovery route from signal to policy, action and verified outcome.](docs/assets/relayx-banner.svg)
 
 # RelayX
 
