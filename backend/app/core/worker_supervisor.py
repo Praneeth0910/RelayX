@@ -450,6 +450,35 @@ else:
             return None
 
 
+def _pid_is_alive(pid: int) -> bool:
+    """Check process liveness without sending a signal or terminating it."""
+    if os.name == "nt":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        exit_code = wintypes.DWORD()
+        try:
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))) and (
+                exit_code.value == 259  # STILL_ACTIVE
+            )
+        finally:
+            kernel32.CloseHandle(handle)
+
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError, PermissionError):
+        return False
+
+
 def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
     """Read a last-run record. Missing/invalid health never means healthy work."""
     if not isinstance(path, Path) or not isinstance(lane, str) or not lane.strip():
@@ -486,17 +515,13 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
 
         heartbeat_at = parse("heartbeat_at")
         supervisor_pid = data.get("supervisor_pid")
-        pid_alive = False
-        if (
-            isinstance(supervisor_pid, int)
+        pid_alive = (
+            _pid_is_alive(supervisor_pid)
+            if isinstance(supervisor_pid, int)
             and not isinstance(supervisor_pid, bool)
             and supervisor_pid > 0
-        ):
-            try:
-                os.kill(supervisor_pid, 0)
-                pid_alive = True
-            except (OSError, ProcessLookupError, PermissionError):
-                pid_alive = False
+            else False
+        )
         stale_after = data.get("heartbeat_stale_after_seconds", 5.0)
         heartbeat_fresh = (
             isinstance(stale_after, (int, float))

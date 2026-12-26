@@ -203,6 +203,36 @@ def test_child_does_not_inherit_parent_secrets_by_default(tmp_path: Path, monkey
     assert "must-not-cross-process-boundary" not in (tmp_path / "health.json").read_text()
 
 
+def test_health_checks_supervisor_pid_without_signalling_current_process(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=5.0,
+            heartbeat_interval_seconds=0.1,
+            heartbeat_stale_after_seconds=1.0,
+        )
+    )
+    results = []
+    worker = threading.Thread(
+        target=lambda: results.append(supervisor.run(_child("import time; time.sleep(0.5)"))),
+        daemon=True,
+    )
+    worker.start()
+    deadline = time.monotonic() + 2.0
+    observed = False
+    while time.monotonic() < deadline and worker.is_alive():
+        health = supervisor.health()
+        if health.supervisor_alive and health.supervisor_pid == os.getpid():
+            observed = True
+            break
+        time.sleep(0.02)
+    worker.join(timeout=3)
+    assert observed is True
+    assert results[0].status is InvocationStatus.PROCESS_FAILURE
+
+
 def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Path) -> None:
     state = tmp_path / "health.json"
     supervisor = OneShotWorkerSupervisor(
