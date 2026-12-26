@@ -38,6 +38,7 @@ MAX_STDOUT_BYTES = 64 * 1024
 _READ_CHUNK_BYTES = 4096
 _POST_KILL_WAIT_SECONDS = 2.0
 
+
 class InvocationStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     NO_WORK = "NO_WORK"
@@ -341,6 +342,7 @@ raise SystemExit(worker.wait())
 
 
 if os.name == "nt":
+
     class _WindowsJob:
         """Kill-on-close Job Object that contains a child and its descendants."""
 
@@ -421,6 +423,7 @@ if os.name == "nt":
                 self._kernel32.CloseHandle(self._handle)
                 self._handle = None
 else:
+
     class _WindowsJob:
         """POSIX placeholder; process groups provide descendant containment."""
 
