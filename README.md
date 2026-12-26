@@ -143,7 +143,7 @@ This diagram describes the safety contract, not an active retry service or a cla
 
 | Layer | Current foundation |
 |---|---|
-| API and domain services | Python 3.11+ / FastAPI |
+| API and domain services | Python 3.11–3.13 / FastAPI |
 | Durable state | PostgreSQL 16, tenant-scoped persistence and migrations |
 | Web application | Next.js App Router, React and TypeScript |
 | Local composition | Docker Compose for the database, migration job and API |
