@@ -59,7 +59,7 @@ Recent evidence:
 - [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
 - [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor; exact-head CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock and an unsafe default env allowlist. Owner authorized a narrow remediation exception: rehome implementation/tests into SENTINEL-owned paths and close those defects; old head remains not Ready and no runtime activation is authorized.
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
-- [Draft PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — replacement ORCHER M0 docs PR against `main=4606a30...`; its latest exact head `46dd137...` contains seven documentation files and passes P0/P1/P2 plus aggregate required CI. Fresh specialist reviews are pending.
+- [Draft PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — replacement ORCHER M0 docs PR against `main=4606a30...`. Its seven-file docs-only head `46dd137...` passed P0/P1/P2 and aggregate CI; follow-up edits now reconcile reviewer findings on the scoped PR #144 remediation exception. Those edits require fresh exact-head checks and specialist reviews.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
