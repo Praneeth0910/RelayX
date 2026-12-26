@@ -28,10 +28,14 @@ from app.db.models import (
     ActionAttemptEvent,
     ActionDispatchPermit,
     Brand,
+    ConsentRecord,
     Conversation,
     CustomerAccessGrant,
+    CustomerCommunicationSuppression,
     CustomerProposal,
     CustomerReference,
+    HumanIntervention,
+    Message,
     NdrEvent,
     OutboxEvent,
     Shipment,
@@ -315,6 +319,83 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         # The accepted outbox row is timestamped by the API; claim using a time
         # after acceptance so available_at is eligible for this one-shot worker.
         worker_now = datetime.now(UTC) + timedelta(seconds=1)
+
+        # Assert the exact durable claim preconditions before invoking the worker.
+        # These checks make a missing/blocked candidate diagnosable from CI rather
+        # than collapsing every ineligibility reason into a None completion.
+        with Session(postgres_engine) as diagnostic, diagnostic.begin():
+            set_tenant_context(diagnostic, scenario.tenant_id)
+            message = diagnostic.get(Message, queued_message_id)
+            assert message is not None
+            assert message.direction == "INBOUND"
+            assert message.channel == "RELAYX_WEB_CHAT"
+            assert message.pii_scrubbed is True
+            assert message.body_redacted and message.body_redacted.strip()
+            outbox = diagnostic.scalar(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.message_id == queued_message_id,
+                    OutboxEvent.event_type == "CUSTOMER_CHAT_MESSAGE_ACCEPTED",
+                )
+            )
+            assert outbox is not None
+            assert outbox.status == "PENDING"
+            assert outbox.available_at <= worker_now
+            conversation = diagnostic.get(Conversation, scenario.conversation_id)
+            shipment = diagnostic.get(Shipment, scenario.shipment_id)
+            assert conversation is not None and conversation.status == "ACTIVE"
+            assert conversation.human_owner_id is None
+            assert shipment is not None
+            assert shipment.customer_reference_id == scenario.customer_reference_id
+            assert diagnostic.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == scenario.customer_reference_id,
+                )
+            ) is None
+            assert diagnostic.scalar(
+                select(ConsentRecord.id).where(
+                    ConsentRecord.tenant_id == scenario.tenant_id,
+                    ConsentRecord.customer_reference_id == scenario.customer_reference_id,
+                    ConsentRecord.scope == "CUSTOMER",
+                    ConsentRecord.shipment_id.is_(None),
+                    ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                    ConsentRecord.state == "OPTED_OUT",
+                    ConsentRecord.effective_at <= worker_now,
+                )
+            ) is None
+            assert diagnostic.scalar(
+                select(ConsentRecord.id).where(
+                    ConsentRecord.tenant_id == scenario.tenant_id,
+                    ConsentRecord.customer_reference_id == scenario.customer_reference_id,
+                    ConsentRecord.scope == "SHIPMENT",
+                    ConsentRecord.shipment_id == scenario.shipment_id,
+                    ConsentRecord.channel == "RELAYX_WEB_CHAT",
+                    ConsentRecord.state == "OPTED_OUT",
+                    ConsentRecord.effective_at <= worker_now,
+                )
+            ) is None
+            assert diagnostic.scalar(
+                select(HumanIntervention.id).where(
+                    HumanIntervention.tenant_id == scenario.tenant_id,
+                    HumanIntervention.conversation_id == scenario.conversation_id,
+                    HumanIntervention.status == "ACTIVE",
+                )
+            ) is None
+            assert diagnostic.scalar(
+                select(NdrEvent.id).where(
+                    NdrEvent.tenant_id == scenario.tenant_id,
+                    NdrEvent.id == conversation.ndr_event_id,
+                    NdrEvent.shipment_id == scenario.shipment_id,
+                )
+            ) is not None
+            assert diagnostic.scalar(
+                select(Brand.id).where(
+                    Brand.tenant_id == scenario.tenant_id,
+                    Brand.id == shipment.brand_id,
+                )
+            ) is not None
 
         worker = CustomerTurnWorker(
             persistence=application.state.customer_chat_persistence,
