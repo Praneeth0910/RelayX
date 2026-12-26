@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const {
   latestPerName,
   sanitizePlainText,
@@ -79,4 +81,34 @@ test("fingerprint ignores display names and URLs but tracks raw attempt identity
   const different = buildBlockerFingerprint({ failedChecks: [{ id: 11, conclusion: "failure" }], behind: 2 });
   assert.equal(before, same);
   assert.notEqual(before, different);
+});
+
+test("ORCHER monitor grants PR comment permission without unrelated write scopes", () => {
+  const workflowPath = path.join(__dirname, "..", "workflows", "orcher-monitor.yml");
+  const workflow = fs.readFileSync(workflowPath, "utf8");
+  const permissionBlock = workflow.match(
+    /^permissions:\r?\n((?:[ \t]+[a-z-]+:[ \t]*(?:read|write|none)[ \t]*\r?\n)+)/m
+  );
+
+  assert.ok(permissionBlock, "workflow-level GITHUB_TOKEN permissions must be explicit");
+  const permissions = Object.fromEntries(
+    permissionBlock[1]
+      .trim()
+      .split(/\r?\n/)
+      .map(line => line.trim().split(/:[ \t]*/))
+  );
+
+  assert.deepEqual(permissions, {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    "pull-requests": "write",
+  });
+  assert.deepEqual(
+    Object.entries(permissions)
+      .filter(([, access]) => access === "write")
+      .map(([permission]) => permission),
+    ["pull-requests"],
+    "PR comment capability must be the only write permission"
+  );
 });
