@@ -158,7 +158,6 @@ def process_customer_turn(
                 sensitive_values=sensitive_values,
             )
             replacements = safe_text.replacements
-            interpreter_used = True
             extraction = interpreter.interpret(
                 customer_text=safe_text,
                 reason_code=NdrReasonCode(context.reason_code),
@@ -168,6 +167,9 @@ def process_customer_turn(
                     else None
                 ),
             )
+            # This records a completed structured interpretation, not merely
+            # an attempted provider invocation. Exceptions remain false.
+            interpreter_used = True
         except (LLMNotConfigured, InvalidLLMOutput, ValueError, TypeError):
             # Missing/unavailable model output is not a reason to guess. The
             # deterministic engine converts the absent extraction to escalation.

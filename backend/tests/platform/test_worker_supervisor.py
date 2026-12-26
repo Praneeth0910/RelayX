@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 import pytest
-from app.workers.runtime import (
+from app.core.worker_supervisor import (
+    MAX_STDOUT_BYTES,
     InvocationStatus,
     OneShotWorkerSupervisor,
     SupervisorConfig,
@@ -241,7 +242,7 @@ def test_cli_sigterm_terminates_child_and_records_interrupted_state(tmp_path: Pa
         [
             sys.executable,
             "-m",
-            "app.workers.runtime",
+            "app.core.worker_supervisor",
             "run-once",
             "--lane",
             "signal-probe",
@@ -299,3 +300,125 @@ def test_invalid_health_shapes_fail_closed(tmp_path: Path, payload: str) -> None
     health = read_worker_health(state, lane="offline-probe")
     assert health.supervisor_alive is False
     assert health.last_success_at is None
+
+
+def test_stdout_overflow_fails_closed_and_is_bounded(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=5,
+            terminate_grace_seconds=0.1,
+        )
+    )
+    code = (
+        "import sys,time; "
+        "sys.stdout.write('X' * (1024 * 1024)); "
+        "sys.stdout.flush(); time.sleep(10)"
+    )
+    started = time.monotonic()
+    result = supervisor.run(_child(code))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code == "STDOUT_LIMIT_EXCEEDED"
+    assert time.monotonic() - started < 4
+    assert MAX_STDOUT_BYTES == 64 * 1024
+
+
+def test_leader_exit_with_sigterm_resistant_descendant_is_bounded(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "descendant-survived"
+    grandchild = (
+        "import signal,time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "time.sleep(2); "
+        f"open({str(marker)!r}, 'w').write('alive')"
+    )
+    parent = (
+        "import subprocess,sys,time; "
+        "time.sleep(0.15); "
+        "subprocess.Popen([sys.executable, '-c', "
+        f"{grandchild!r}], stdout=sys.stdout, stderr=sys.stderr); "
+        "print('leader exiting', flush=True)"
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=5,
+            terminate_grace_seconds=0.1,
+        )
+    )
+    started = time.monotonic()
+    result = supervisor.run(_child(parent))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code in {
+        "PROCESS_TREE_RETAINED_STDOUT",
+        "PROCESS_TREE_CLEANUP_FAILED",
+    }
+    assert time.monotonic() - started < 4
+    time.sleep(2.2)
+    assert marker.exists() is False
+
+
+def test_same_state_file_rejects_concurrent_invocation_before_child_start(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=5,
+            heartbeat_interval_seconds=0.1,
+            heartbeat_stale_after_seconds=1.0,
+        )
+    )
+    marker = tmp_path / "second-child-started"
+    first_code = "import time; time.sleep(0.5); " + _envelope()
+    first_result = []
+    first = threading.Thread(
+        target=lambda: first_result.append(supervisor.run(_child(first_code))),
+        daemon=True,
+    )
+    first.start()
+
+    deadline = time.monotonic() + 3
+    health = read_worker_health(state, lane="offline-probe")
+    while time.monotonic() < deadline and not health.supervisor_alive:
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="offline-probe")
+    assert health.supervisor_alive is True
+
+    second_code = f"open({str(marker)!r}, 'w').write('started')"
+    second = supervisor.run(_child(second_code))
+    assert second.status is InvocationStatus.PROCESS_FAILURE
+    assert second.reason_code == "WORKER_ALREADY_RUNNING"
+
+    first.join(timeout=4)
+    assert not first.is_alive()
+    assert first_result[0].status is InvocationStatus.SUCCEEDED
+    assert marker.exists() is False
+
+
+def test_default_child_environment_excludes_python_path_and_home(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("PYTHONPATH", "do-not-inherit")
+    monkeypatch.setenv("PYTHONHOME", "do-not-inherit")
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
+    code = (
+        "import json,os; "
+        "from datetime import datetime,timezone; "
+        "print(json.dumps({"
+        "'status':'NO_WORK','operation_id':'probe',"
+        "'completed_at':datetime.now(timezone.utc).isoformat(),"
+        "'processed_count':0,"
+        "'reason_code':'LEAKED' if any(k in os.environ for k in ('PYTHONPATH','PYTHONHOME')) "
+        "else 'CLEAN'})); raise SystemExit(0)"
+    )
+    result = supervisor.run(_child(code))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "CLEAN"

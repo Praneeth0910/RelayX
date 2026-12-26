@@ -15,9 +15,24 @@ import os
 import signal
 import subprocess
 import tempfile
+import threading
 import time
+import sys
 from collections.abc import Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import BinaryIO
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+else:
+    import fcntl
+
+MAX_STDOUT_BYTES = 64 * 1024
+_READ_CHUNK_BYTES = 4096
+_POST_KILL_WAIT_SECONDS = 2.0
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from pathlib import Path
@@ -122,8 +137,6 @@ class SupervisorConfig:
         "LANG",
         "LC_ALL",
         "TZ",
-        "PYTHONPATH",
-        "PYTHONHOME",
         "PYTHONUTF8",
     )
     heartbeat_interval_seconds: float = 1.0
@@ -204,6 +217,41 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class WorkerAlreadyRunningError(RuntimeError):
+    """A different process already owns the lane's state-file lock."""
+
+
+@contextmanager
+def _exclusive_state_lock(path: Path):
+    """Hold a cross-process, non-blocking lock for the complete invocation."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(f"{path.name}.lock")
+    with lock_path.open("a+b") as handle:
+        if os.name == "nt":
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"x")
+                handle.flush()
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise WorkerAlreadyRunningError from exc
+        else:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise WorkerAlreadyRunningError from exc
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _json_timestamp(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat() if value is not None else None
 
@@ -227,6 +275,164 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
         except FileNotFoundError:
             pass
         raise
+
+
+def _capture_stdout(
+    stream: BinaryIO,
+    output: bytearray,
+    overflow: threading.Event,
+    finished: threading.Event,
+) -> None:
+    """Drain child output while retaining at most MAX_STDOUT_BYTES."""
+    try:
+        while True:
+            chunk = stream.read(_READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            available = MAX_STDOUT_BYTES - len(output)
+            if available > 0:
+                output.extend(chunk[:available])
+            if len(chunk) > available:
+                overflow.set()
+    except (OSError, ValueError):
+        pass
+    finally:
+        finished.set()
+
+
+def _process_group_exists(pgid: int, child: subprocess.Popen[bytes]) -> bool:
+    child.poll()
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _wait_for_process_group_exit(
+    pgid: int, timeout: float, child: subprocess.Popen[bytes]
+) -> bool:
+    deadline = time.monotonic() + max(0.0, timeout)
+    while time.monotonic() < deadline:
+        if not _process_group_exists(pgid, child):
+            return True
+        time.sleep(0.02)
+    return not _process_group_exists(pgid, child)
+
+
+_WINDOWS_BOOTSTRAP_CODE = """\
+import json
+import subprocess
+import sys
+
+command = json.loads(sys.argv[1])
+if sys.stdin.buffer.read(1) != b"G":
+    raise SystemExit(50)
+worker = subprocess.Popen(
+    command,
+    stdin=subprocess.DEVNULL,
+    stdout=sys.stdout.buffer,
+    stderr=subprocess.DEVNULL,
+    close_fds=True,
+    shell=False,
+)
+raise SystemExit(worker.wait())
+"""
+
+
+if os.name == "nt":
+    class _WindowsJob:
+        """Kill-on-close Job Object that contains a child and its descendants."""
+
+        def __init__(self, child: subprocess.Popen[bytes]) -> None:
+            class BasicLimitInformation(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                    ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class IoCounters(ctypes.Structure):
+                _fields_ = [
+                    ("ReadOperationCount", ctypes.c_ulonglong),
+                    ("WriteOperationCount", ctypes.c_ulonglong),
+                    ("OtherOperationCount", ctypes.c_ulonglong),
+                    ("ReadTransferCount", ctypes.c_ulonglong),
+                    ("WriteTransferCount", ctypes.c_ulonglong),
+                    ("OtherTransferCount", ctypes.c_ulonglong),
+                ]
+
+            class ExtendedLimitInformation(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", BasicLimitInformation),
+                    ("IoInfo", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+            kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+            kernel32.SetInformationJobObject.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD
+            ]
+            kernel32.SetInformationJobObject.restype = wintypes.BOOL
+            kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+            kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel32.TerminateJobObject.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+
+            handle = kernel32.CreateJobObjectW(None, None)
+            if not handle:
+                raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+            limits = ExtendedLimitInformation()
+            limits.BasicLimitInformation.LimitFlags = 0x00002000
+            if not kernel32.SetInformationJobObject(
+                handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)
+            ):
+                error = ctypes.get_last_error()
+                kernel32.CloseHandle(handle)
+                raise OSError(error, "SetInformationJobObject failed")
+            if not kernel32.AssignProcessToJobObject(
+                handle, wintypes.HANDLE(int(child._handle))
+            ):
+                error = ctypes.get_last_error()
+                kernel32.CloseHandle(handle)
+                raise OSError(error, "AssignProcessToJobObject failed")
+            self._handle = handle
+            self._kernel32 = kernel32
+
+        def terminate(self, child: subprocess.Popen[bytes]) -> bool:
+            return bool(self._kernel32.TerminateJobObject(self._handle, 1))
+
+        def close(self) -> None:
+            if self._handle:
+                self._kernel32.CloseHandle(self._handle)
+                self._handle = None
+else:
+    class _WindowsJob:
+        """POSIX placeholder; process groups provide descendant containment."""
+
+        def __init__(self, child: subprocess.Popen[bytes]) -> None:
+            self._handle = None
+
+        def terminate(self, child: subprocess.Popen[bytes]) -> bool:
+            return True
+
+        def close(self) -> None:
+            return None
 
 
 def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
@@ -327,12 +533,198 @@ class OneShotWorkerSupervisor:
         if not isinstance(correlation, str) or not correlation.strip() or len(correlation) > 160:
             raise ValueError("worker correlation id is invalid")
 
+        try:
+            with _exclusive_state_lock(self._config.state_file):
+                return self._run_locked(list(command), correlation)
+        except WorkerAlreadyRunningError:
+            now = _utc_now()
+            return SupervisorResult(
+                lane=self._config.lane,
+                run_id=str(uuid4()),
+                status=InvocationStatus.PROCESS_FAILURE,
+                exit_code=int(WorkerExitCode.PROCESS_FAILURE),
+                started_at=now,
+                finished_at=now,
+                duration_ms=0,
+                child_pid=None,
+                child_return_code=None,
+                correlation_id=correlation,
+                reason_code="WORKER_ALREADY_RUNNING",
+            )
+
+    def _run_locked(self, command: list[str], correlation: str) -> SupervisorResult:
         started_at = _utc_now()
         run_id = str(uuid4())
         start_monotonic = time.monotonic()
         previous = read_worker_health(self._config.state_file, lane=self._config.lane)
         pid = os.getpid()
         heartbeat_at = _utc_now()
+        self._write_running_state(pid, started_at, previous, run_id, heartbeat_at)
+
+        child: subprocess.Popen[bytes] | None = None
+        job: _WindowsJob | None = None
+        reader: threading.Thread | None = None
+        reader_finished = threading.Event()
+        overflow = threading.Event()
+        stdout_buffer = bytearray()
+        status: InvocationStatus | None = None
+        reason_code: str | None = None
+        child_return_code: int | None = None
+
+        try:
+            inherited_environment = {
+                key: value
+                for key, value in os.environ.items()
+                if key in self._config.environment_allowlist
+            }
+            launch_command = list(command)
+            launch_stdin = subprocess.DEVNULL
+            if os.name == "nt":
+                # The bootstrap waits until it is inside the kill-on-close Job Object.
+                # Only then does it spawn the requested worker, which inherits Job membership.
+                launch_command = [
+                    sys.executable,
+                    "-c",
+                    _WINDOWS_BOOTSTRAP_CODE,
+                    json.dumps(list(command)),
+                ]
+                launch_stdin = subprocess.PIPE
+            creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+            child = subprocess.Popen(
+                launch_command,
+                stdin=launch_stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=False,
+                bufsize=0,
+                close_fds=True,
+                shell=False,
+                env=inherited_environment,
+                start_new_session=(os.name != "nt"),
+                creationflags=creationflags,
+            )
+            job = _WindowsJob(child)
+            if os.name == "nt":
+                assert child.stdin is not None
+                child.stdin.write(b"G")
+                child.stdin.flush()
+                child.stdin.close()
+            assert child.stdout is not None
+            reader = threading.Thread(
+                target=_capture_stdout,
+                args=(child.stdout, stdout_buffer, overflow, reader_finished),
+                name=f"relayx-{self._config.lane}-stdout",
+                daemon=True,
+            )
+            reader.start()
+
+            deadline = start_monotonic + self._config.timeout_seconds
+            while child.poll() is None:
+                if overflow.is_set():
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "STDOUT_LIMIT_EXCEEDED"
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    status = InvocationStatus.TIMED_OUT
+                    reason_code = "INVOCATION_TIMEOUT"
+                    break
+                time.sleep(min(self._config.heartbeat_interval_seconds, remaining))
+                heartbeat_at = _utc_now()
+                self._write_running_state(pid, started_at, previous, run_id, heartbeat_at)
+
+            child_return_code = child.poll()
+
+            # A leader can exit while a descendant still owns the inherited stdout pipe.
+            if status is None:
+                reader.join(timeout=max(0.1, self._config.terminate_grace_seconds))
+                if not reader_finished.is_set():
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "PROCESS_TREE_RETAINED_STDOUT"
+
+            if status is not None:
+                cleanup_ok = self._terminate(child, job)
+                if not cleanup_ok:
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "PROCESS_TREE_CLEANUP_FAILED"
+                if reader is not None:
+                    reader.join(timeout=_POST_KILL_WAIT_SECONDS)
+                child_return_code = child.poll()
+            elif overflow.is_set():
+                status = InvocationStatus.PROCESS_FAILURE
+                reason_code = "STDOUT_LIMIT_EXCEEDED"
+                cleanup_ok = self._terminate(child, job)
+                if not cleanup_ok:
+                    reason_code = "PROCESS_TREE_CLEANUP_FAILED"
+                if reader is not None:
+                    reader.join(timeout=_POST_KILL_WAIT_SECONDS)
+            else:
+                status, reason_code = self._parse_result(bytes(stdout_buffer), child_return_code)
+
+        except KeyboardInterrupt:
+            cleanup_ok = self._terminate(child, job) if child is not None else True
+            child_return_code = child.poll() if child is not None else None
+            if cleanup_ok:
+                status = InvocationStatus.INTERRUPTED
+                reason_code = "OPERATOR_SHUTDOWN"
+            else:
+                status = InvocationStatus.PROCESS_FAILURE
+                reason_code = "PROCESS_TREE_CLEANUP_FAILED"
+        except OSError:
+            if child is not None and os.name == "nt" and job is None:
+                # The gated Windows bootstrap has not launched the target worker yet.
+                try:
+                    child.kill()
+                    child.wait(timeout=_POST_KILL_WAIT_SECONDS)
+                    cleanup_ok = True
+                except (OSError, subprocess.TimeoutExpired):
+                    cleanup_ok = False
+            else:
+                cleanup_ok = self._terminate(child, job) if child is not None else True
+            child_return_code = child.poll() if child is not None else None
+            status = InvocationStatus.PROCESS_FAILURE
+            reason_code = (
+                "CHILD_START_FAILED" if cleanup_ok else "PROCESS_TREE_CLEANUP_FAILED"
+            )
+        finally:
+            if job is not None:
+                job.close()
+            if reader is not None and not reader_finished.is_set():
+                if child is not None and child.stdout is not None:
+                    try:
+                        child.stdout.close()
+                    except OSError:
+                        pass
+                reader.join(timeout=0.5)
+
+        if status is None:
+            status = InvocationStatus.PROCESS_FAILURE
+            reason_code = "SUPERVISOR_DID_NOT_CLASSIFY_RESULT"
+        finished_at = _utc_now()
+        result = SupervisorResult(
+            lane=self._config.lane,
+            run_id=run_id,
+            status=status,
+            exit_code=int(_EXIT_CODES[status]),
+            started_at=started_at,
+            finished_at=finished_at,
+            duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
+            child_pid=child.pid if child else None,
+            child_return_code=child_return_code,
+            correlation_id=correlation,
+            reason_code=reason_code,
+        )
+        self._write_finished_state(result, previous)
+        return result
+
+    def _write_running_state(
+        self,
+        pid: int,
+        started_at: datetime,
+        previous: WorkerHealth,
+        run_id: str,
+        heartbeat_at: datetime,
+    ) -> None:
         _atomic_write_json(
             self._config.state_file,
             {
@@ -350,116 +742,8 @@ class OneShotWorkerSupervisor:
                 "last_run_id": run_id,
             },
         )
-        child: subprocess.Popen[str] | None = None
-        status = InvocationStatus.PROCESS_FAILURE
-        reason_code: str | None = None
-        child_return_code: int | None = None
 
-        try:
-            inherited_environment = {
-                key: value
-                for key, value in os.environ.items()
-                if key in self._config.environment_allowlist
-            }
-            child = subprocess.Popen(
-                list(command),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                close_fds=True,
-                shell=False,
-                env=inherited_environment,
-                start_new_session=(os.name != "nt"),
-            )
-            deadline = start_monotonic + self._config.timeout_seconds
-            stdout = ""
-            try:
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(command, self._config.timeout_seconds)
-                    try:
-                        stdout, _ = child.communicate(
-                            timeout=min(self._config.heartbeat_interval_seconds, remaining)
-                        )
-                        child_return_code = child.returncode
-                        break
-                    except subprocess.TimeoutExpired:
-                        heartbeat_at = _utc_now()
-                        _atomic_write_json(
-                            self._config.state_file,
-                            {
-                                "schema_version": 1,
-                                "lane": self._config.lane,
-                                "supervisor_alive": True,
-                                "supervisor_pid": pid,
-                                "heartbeat_at": _json_timestamp(heartbeat_at),
-                                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
-                                "last_started_at": _json_timestamp(started_at),
-                                "last_finished_at": _json_timestamp(previous.last_finished_at),
-                                "last_success_at": _json_timestamp(previous.last_success_at),
-                                "last_status": previous.last_status.value
-                                if previous.last_status
-                                else None,
-                                "last_exit_code": previous.last_exit_code,
-                                "last_run_id": run_id,
-                            },
-                        )
-            except subprocess.TimeoutExpired:
-                self._terminate(child)
-                child_return_code = child.returncode
-                status = InvocationStatus.TIMED_OUT
-                reason_code = "INVOCATION_TIMEOUT"
-            else:
-                if stdout.strip():
-                    try:
-                        envelope = json.loads(stdout.strip().splitlines()[-1])
-                        status = InvocationStatus(envelope["status"])
-                        reason_code = self._safe_reason(envelope.get("reason_code"))
-                        operation_id = str(envelope.get("operation_id", ""))
-                        completed_at = datetime.fromisoformat(envelope["completed_at"])
-                        processed_count = envelope.get("processed_count", 0)
-                        if child_return_code != _EXIT_CODES[status]:
-                            raise ValueError("child exit code does not match result envelope")
-                        InvocationResult(
-                            status=status,
-                            operation_id=operation_id,
-                            completed_at=completed_at,
-                            processed_count=processed_count,
-                            correlation_id=self._safe_reason(envelope.get("correlation_id")),
-                            reason_code=reason_code,
-                        )
-                    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
-                        status = InvocationStatus.PROCESS_FAILURE
-                        reason_code = "INVALID_RESULT_ENVELOPE"
-                else:
-                    status = InvocationStatus.PROCESS_FAILURE
-                    reason_code = "MISSING_RESULT_ENVELOPE"
-        except KeyboardInterrupt:
-            if child is not None:
-                self._terminate(child)
-                child_return_code = child.returncode
-            status = InvocationStatus.INTERRUPTED
-            reason_code = "OPERATOR_SHUTDOWN"
-        except OSError:
-            status = InvocationStatus.PROCESS_FAILURE
-            reason_code = "CHILD_START_FAILED"
-
-        finished_at = _utc_now()
-        result = SupervisorResult(
-            lane=self._config.lane,
-            run_id=run_id,
-            status=status,
-            exit_code=int(_EXIT_CODES[status]),
-            started_at=started_at,
-            finished_at=finished_at,
-            duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
-            child_pid=child.pid if child else None,
-            child_return_code=child_return_code,
-            correlation_id=correlation,
-            reason_code=reason_code,
-        )
+    def _write_finished_state(self, result: SupervisorResult, previous: WorkerHealth) -> None:
         _atomic_write_json(
             self._config.state_file,
             {
@@ -469,46 +753,92 @@ class OneShotWorkerSupervisor:
                 "supervisor_pid": None,
                 "heartbeat_at": None,
                 "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
-                "last_started_at": _json_timestamp(started_at),
-                "last_finished_at": _json_timestamp(finished_at),
+                "last_started_at": _json_timestamp(result.started_at),
+                "last_finished_at": _json_timestamp(result.finished_at),
                 "last_success_at": _json_timestamp(
-                    finished_at
-                    if status in {InvocationStatus.SUCCEEDED, InvocationStatus.NO_WORK}
+                    result.finished_at
+                    if result.status in {InvocationStatus.SUCCEEDED, InvocationStatus.NO_WORK}
                     else previous.last_success_at
                 ),
-                "last_status": status.value,
+                "last_status": result.status.value,
                 "last_exit_code": result.exit_code,
-                "last_run_id": run_id,
+                "last_run_id": result.run_id,
             },
         )
-        return result
+
+    def _parse_result(
+        self, output: bytes, child_return_code: int | None
+    ) -> tuple[InvocationStatus, str | None]:
+        if not output.strip():
+            return InvocationStatus.PROCESS_FAILURE, "MISSING_RESULT_ENVELOPE"
+        try:
+            envelope = json.loads(output.decode("utf-8").strip())
+            if not isinstance(envelope, dict):
+                raise ValueError("result envelope must be an object")
+            status = InvocationStatus(envelope["status"])
+            if child_return_code != int(_EXIT_CODES[status]):
+                raise ValueError("child exit code does not match result envelope")
+            InvocationResult(
+                status=status,
+                operation_id=envelope.get("operation_id", ""),
+                completed_at=datetime.fromisoformat(envelope["completed_at"]),
+                processed_count=envelope.get("processed_count", 0),
+                correlation_id=self._safe_reason(envelope.get("correlation_id")),
+                reason_code=self._safe_reason(envelope.get("reason_code")),
+            )
+            return status, self._safe_reason(envelope.get("reason_code"))
+        except (UnicodeDecodeError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return InvocationStatus.PROCESS_FAILURE, "INVALID_RESULT_ENVELOPE"
 
     def health(self) -> WorkerHealth:
         """Liveness/readiness facts are distinct from last successful work."""
         return read_worker_health(self._config.state_file, lane=self._config.lane)
 
-    def _terminate(self, child: subprocess.Popen[str]) -> None:
-        if child.poll() is not None:
-            return
-        try:
-            if os.name == "nt":
-                child.terminate()
-            else:
-                os.killpg(child.pid, signal.SIGTERM)
-            child.wait(timeout=self._config.terminate_grace_seconds)
-        except subprocess.TimeoutExpired:
+    def _terminate(
+        self, child: subprocess.Popen[bytes], job: _WindowsJob | None
+    ) -> bool:
+        """Terminate the complete isolated process group/job within a hard bound."""
+        if os.name == "nt":
+            if job is None:
+                return False
             try:
-                if os.name == "nt":
-                    child.kill()
-                else:
-                    os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
+                child.send_signal(signal.CTRL_BREAK_EVENT)
+            except (OSError, ValueError):
                 pass
-            child.wait()
+            try:
+                child.wait(timeout=self._config.terminate_grace_seconds)
+            except subprocess.TimeoutExpired:
+                pass
+            # Always kill the Job Object even if its bootstrap leader has exited.
+            if not job.terminate(child):
+                return False
+            try:
+                child.wait(timeout=_POST_KILL_WAIT_SECONDS)
+            except subprocess.TimeoutExpired:
+                return False
+            return True
+
+        pgid = child.pid
+        try:
+            os.killpg(pgid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-        finally:
-            child.communicate()
+        if _wait_for_process_group_exit(pgid, self._config.terminate_grace_seconds, child):
+            try:
+                child.wait(timeout=_POST_KILL_WAIT_SECONDS)
+            except subprocess.TimeoutExpired:
+                return False
+            return True
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        group_gone = _wait_for_process_group_exit(pgid, _POST_KILL_WAIT_SECONDS, child)
+        try:
+            child.wait(timeout=_POST_KILL_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return False
+        return group_gone
 
     @staticmethod
     def _safe_reason(value: object) -> str | None:
@@ -520,7 +850,7 @@ class OneShotWorkerSupervisor:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.workers")
+    parser = argparse.ArgumentParser(prog="python -m app.core.worker_supervisor")
     commands = parser.add_subparsers(dest="subcommand", required=True)
     health_parser = commands.add_parser("health")
     health_parser.add_argument("--lane", required=True)

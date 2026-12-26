@@ -25,6 +25,15 @@ class FakeProvider:
         return self.response
 
 
+class FailingProvider:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete_json(self, *, system_prompt: str, user_prompt: str, prompt_version: str) -> str:
+        self.calls += 1
+        raise RuntimeError("provider transport unavailable")
+
+
 VALID_TAMIL_REATTEMPT = json.dumps(
     {
         "language": "ta",
@@ -128,7 +137,42 @@ def test_turn_processor_fails_closed_when_provider_output_is_invalid() -> None:
         language_hint="en",
         now=NOW,
     )
-    assert result.interpreter_used is True
+    assert result.interpreter_used is False
+    assert result.prompt_version is None
+    assert result.extraction is None
+    assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
+    assert result.decision.action_ready is False
+
+
+def test_turn_processor_reports_no_use_when_provider_is_not_configured() -> None:
+    result = process_customer_turn(
+        _context(),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(),
+        language_hint="en",
+        now=NOW,
+    )
+
+    assert result.interpreter_used is False
+    assert result.prompt_version is None
+    assert result.extraction is None
+    assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
+    assert result.decision.action_ready is False
+
+
+def test_turn_processor_reports_no_use_when_provider_fails() -> None:
+    provider = FailingProvider()
+    result = process_customer_turn(
+        _context(),
+        "Please reschedule delivery.",
+        interpreter=ConversationInterpreter(provider),
+        language_hint="en",
+        now=NOW,
+    )
+
+    assert provider.calls == 1
+    assert result.interpreter_used is False
+    assert result.prompt_version is None
     assert result.extraction is None
     assert result.decision.kind is DecisionKind.ESCALATE_TO_HUMAN
     assert result.decision.action_ready is False
