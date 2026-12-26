@@ -1,0 +1,58 @@
+services:
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL must be set}
+    command: ["alembic", "upgrade", "head"]
+    # Does NOT depend on local db container
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET must be set}
+      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:-relayx}
+      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:-relayx-api}
+      AUTH_JWT_LEEWAY_SECONDS: ${AUTH_JWT_LEEWAY_SECONDS:-5}
+      OPERATOR_JWKS_URL: ${OPERATOR_JWKS_URL:-}
+      OPERATOR_JWT_ISSUER: ${OPERATOR_JWT_ISSUER:-}
+      OPERATOR_JWT_AUDIENCE: ${OPERATOR_JWT_AUDIENCE:-}
+      OPERATOR_JWT_ALGORITHMS: ${OPERATOR_JWT_ALGORITHMS:-RS256}
+      OPERATOR_IDEMPOTENCY_HMAC_SECRET: ${OPERATOR_IDEMPOTENCY_HMAC_SECRET:-}
+      ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+      CUSTOMER_CHAT_ACCEPTANCE_ENABLED: ${CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}
+      CUSTOMER_CHAT_ALLOWED_ORIGINS: ${CUSTOMER_CHAT_ALLOWED_ORIGINS:-[]}
+      RELAYX_CUSTOMER_CSRF_KEY: ${RELAYX_CUSTOMER_CSRF_KEY:-}
+      RELAYX_CUSTOMER_MESSAGE_HMAC_KEY: ${RELAYX_CUSTOMER_MESSAGE_HMAC_KEY:-}
+      RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY: ${RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY:-}
+      RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY: ${RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY:-}
+      RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY: ${RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY:-}
+      RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY: ${RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY:-}
+      TMS_BASE_URL: ${TMS_BASE_URL:-https://d2fx6o52qv8n2b.cloudfront.net}
+      TMS_RPM_LIMIT: ${TMS_RPM_LIMIT:-24}
+      TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
+      TMS_WRITES_ENABLED: false
+      TMS_DRY_RUN: true
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # API depends on successful migration completion
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+volumes: {}

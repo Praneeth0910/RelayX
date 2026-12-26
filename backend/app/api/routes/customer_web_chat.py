@@ -12,19 +12,19 @@ methods; it never constructs token bytes itself.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from uuid import UUID
-import re
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.customer_origin import CustomerOriginError
+from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
-    CustomerChatErrorResponse,
     CustomerChatErrorDetail,
+    CustomerChatErrorResponse,
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
     CustomerMessageSubmitRequest,
