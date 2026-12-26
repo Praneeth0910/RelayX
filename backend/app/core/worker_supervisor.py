@@ -827,10 +827,8 @@ class OneShotWorkerSupervisor:
         if os.name == "nt":
             if job is None:
                 return False
-            try:
-                child.send_signal(signal.CTRL_BREAK_EVENT)
-            except (OSError, ValueError):
-                pass
+            # Allow a bounded natural-exit grace window. Avoid CTRL_BREAK_EVENT:
+            # console control events can escape a nested hosted-runner console group.
             try:
                 child.wait(timeout=self._config.terminate_grace_seconds)
             except subprocess.TimeoutExpired:
