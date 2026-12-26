@@ -18,7 +18,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Sequence
 from uuid import uuid4
@@ -36,7 +36,7 @@ class InvocationStatus(StrEnum):
     PROCESS_FAILURE = "PROCESS_FAILURE"
 
 
-class WorkerExitCode(StrEnum):
+class WorkerExitCode(IntEnum):
     """Disjoint process results; UNKNOWN/HUMAN_REVIEW are non-zero operator states."""
 
     SUCCEEDED = 0
@@ -470,7 +470,7 @@ def _status_from_exit_code(value: int) -> InvocationStatus:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.workers")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="subcommand", required=True)
     health_parser = commands.add_parser("health")
     health_parser.add_argument("--lane", required=True)
     health_parser.add_argument("--state-file", type=Path, required=True)
@@ -480,10 +480,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_parser.add_argument("--timeout-seconds", type=float, default=60.0)
     run_parser.add_argument("--terminate-grace-seconds", type=float, default=5.0)
     run_parser.add_argument("--correlation-id", default=None)
-    run_parser.add_argument("command", nargs=argparse.REMAINDER)
+    run_parser.add_argument("child_command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
 
-    if args.command == "health":
+    if args.subcommand == "health":
         health = read_worker_health(args.state_file, lane=args.lane)
         print(
             json.dumps(
@@ -503,7 +503,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
-    command = args.command
+    command = args.child_command
     if not command:
         parser.error("run-once requires a command after --")
     if command[0] == "--":
