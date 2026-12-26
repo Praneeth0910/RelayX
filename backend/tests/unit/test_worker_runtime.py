@@ -1,0 +1,163 @@
+"""Tests for the bounded one-shot worker process supervisor."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from app.workers.runtime import (
+    InvocationStatus,
+    OneShotWorkerSupervisor,
+    SupervisorConfig,
+    WorkerExitCode,
+    read_worker_health,
+)
+
+
+def _child(code: str) -> list[str]:
+    return [sys.executable, "-c", code]
+
+
+def _envelope(status: str = "SUCCEEDED", exit_code: int = 0) -> str:
+    return (
+        "import json; "
+        "from datetime import datetime, timezone; "
+        "print(json.dumps({"
+        f"'status': {status!r}, "
+        "'operation_id': 'synthetic-op-1', "
+        "'completed_at': datetime.now(timezone.utc).isoformat(), "
+        "'processed_count': 1, "
+        "'correlation_id': 'corr-1', "
+        "'reason_code': None"
+        "})) ; "
+        f"raise SystemExit({exit_code})"
+    )
+
+
+def test_supervisor_runs_one_child_and_records_success_without_payload(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    result = supervisor.run(_child(_envelope()), correlation_id="corr-test")
+
+    assert result.status is InvocationStatus.SUCCEEDED
+    assert result.exit_code == int(WorkerExitCode.SUCCEEDED)
+    assert result.correlation_id == "corr-test"
+    health = supervisor.health()
+    assert health.supervisor_alive is True
+    assert health.last_status is InvocationStatus.SUCCEEDED
+    assert health.last_success_at is not None
+    text = state.read_text(encoding="utf-8")
+    assert "synthetic-op-1" not in text
+    assert "corr-1" not in text
+
+
+def test_no_work_is_success_but_not_a_processed_item(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    result = supervisor.run(_child(_envelope("NO_WORK", 0)))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.exit_code == 0
+    assert supervisor.health().last_success_at is not None
+
+
+@pytest.mark.parametrize(
+    ("status", "exit_code", "expected"),
+    [
+        ("RETRYABLE_FAILURE", 10, InvocationStatus.RETRYABLE_FAILURE),
+        ("PERMANENT_FAILURE", 20, InvocationStatus.PERMANENT_FAILURE),
+        ("HUMAN_REVIEW", 30, InvocationStatus.HUMAN_REVIEW),
+        ("UNKNOWN_OUTCOME", 31, InvocationStatus.UNKNOWN_OUTCOME),
+    ],
+)
+def test_business_failure_classifications_remain_distinct(
+    tmp_path: Path,
+    status: str,
+    exit_code: int,
+    expected: InvocationStatus,
+) -> None:
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    result = supervisor.run(_child(_envelope(status, exit_code)))
+    assert result.status is expected
+    assert result.exit_code == exit_code
+    if expected in {InvocationStatus.HUMAN_REVIEW, InvocationStatus.UNKNOWN_OUTCOME}:
+        assert result.exit_code != 0
+
+
+def test_result_envelope_exit_code_mismatch_fails_closed(tmp_path: Path) -> None:
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    result = supervisor.run(_child(_envelope("SUCCEEDED", 31)))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+
+
+def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    result = supervisor.run(_child("print('not a result')"))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+
+
+def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> None:
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    result = supervisor.run([str(tmp_path / "missing-executable")])
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code == "CHILD_START_FAILED"
+
+
+def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=0.1,
+            terminate_grace_seconds=0.1,
+        )
+    )
+    first = supervisor.run(_child(_envelope()))
+    assert first.status is InvocationStatus.SUCCEEDED
+    second = supervisor.run(_child("import time; time.sleep(5)"))
+    assert second.status is InvocationStatus.TIMED_OUT
+    assert second.exit_code == int(WorkerExitCode.TIMED_OUT)
+    health = supervisor.health()
+    assert health.last_status is InvocationStatus.TIMED_OUT
+    assert health.last_success_at == first.finished_at
+
+
+def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    assert read_worker_health(state, lane="offline-probe").supervisor_alive is False
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    supervisor.run(_child(_envelope()))
+    content = json.loads(state.read_text(encoding="utf-8"))
+    assert content["supervisor_alive"] is True
+    assert set(content) == {
+        "schema_version",
+        "lane",
+        "supervisor_alive",
+        "last_started_at",
+        "last_finished_at",
+        "last_success_at",
+        "last_status",
+        "last_exit_code",
+        "last_run_id",
+    }
+    state.write_text("{truncated", encoding="utf-8")
+    health = read_worker_health(state, lane="offline-probe")
+    assert health.supervisor_alive is False
+    assert health.last_success_at is None
+
+
+def test_health_does_not_claim_fresh_success_from_a_liveness_flag(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    result = supervisor.run(_child(_envelope()))
+    health = supervisor.health()
+    assert health.supervisor_alive is True
+    assert health.last_success_at == result.finished_at
+    assert health.last_finished_at == result.finished_at
