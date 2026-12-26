@@ -22,8 +22,8 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
-from datetime import UTC, date, datetime, timedelta
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -96,7 +96,7 @@ def _count(session: Session, model, tenant_id) -> int:
     )
 
 
-def _seed_active_grant(engine: Engine) -> tuple[object, str]:
+def _seed_active_grant(engine: Engine) -> tuple[UUID, str]:
     """Create one synthetic tenant/shipment/conversation and a real one-time grant."""
     now = datetime.now(UTC)
     tenant_id, brand_id, customer_ref_id = uuid4(), uuid4(), uuid4()
@@ -217,8 +217,9 @@ def test_real_customer_routes_to_pg16_action_outbox_and_fake_executor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Prove the true customer route → worker → confirmation → dispatcher journey."""
-    from app.main import create_app
     import app.main as main_module
+
+    create_app = main_module.create_app
 
     tenant_id, raw_token = _seed_active_grant(postgres_engine)
     settings = _settings(get_settings().database_url)
@@ -380,6 +381,7 @@ def test_real_customer_routes_to_pg16_action_outbox_and_fake_executor(
             assert action.action_type == ActionType.REATTEMPT.value
             assert action.status == ActionStatus.PENDING.value
             assert action.conversation_id is not None
+            action_conversation_id = action.conversation_id
             outboxes = list(
                 observer.scalars(
                     select(OutboxEvent).where(
@@ -459,7 +461,7 @@ def test_real_customer_routes_to_pg16_action_outbox_and_fake_executor(
             set_tenant_context(observer, tenant_id)
             final_action = observer.get(Action, action_id)
             final_outbox = observer.get(OutboxEvent, action_outbox_id)
-            final_conversation = observer.get(Conversation, turn_completion and action.conversation_id)
+            final_conversation = observer.get(Conversation, action_conversation_id)
             assert final_action is not None and final_action.status == ActionStatus.ACCEPTED.value
             assert final_outbox is not None and final_outbox.status == "PUBLISHED"
             assert _count(observer, ActionAttempt, tenant_id) == 1
