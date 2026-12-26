@@ -142,3 +142,24 @@ jobs:
       - name: Check patch whitespace
         shell: bash
         run: git diff --check origin/main...HEAD
+
+  worker-supervisor-windows:
+    name: Worker supervisor / Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend and test dependencies
+        working-directory: backend
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run SENTINEL worker supervisor platform tests
+        run: python -m pytest -c backend/pyproject.toml backend/tests/platform/test_worker_supervisor.py -q
