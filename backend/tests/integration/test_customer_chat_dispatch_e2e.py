@@ -232,11 +232,11 @@ def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
 
 def _next_allowed_reattempt_date(now: datetime) -> date:
     local_today = now.astimezone(ZoneInfo("Asia/Kolkata")).date()
-    for offset in range(1, 4):
+    for offset in range(2, 4):
         candidate = local_today + timedelta(days=offset)
         if candidate.weekday() != 6:
             return candidate
-    raise AssertionError("the next three days must contain a non-Sunday reattempt date")
+    raise AssertionError("the next two days must contain a non-Sunday reattempt date")
 
 
 def _tenant_count(session: Session, model, tenant_id: UUID) -> int:
@@ -291,9 +291,9 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         assert len(csrf_token) >= 32
 
         request_now = datetime.now(UTC)
-        # Pick a date at least two calendar days ahead so the request remains
-        # valid even if the local date rolls over between submission and claim.
-        reattempt_date = _next_allowed_reattempt_date(request_now + timedelta(days=1))
+        # Pick day +2 or +3: this leaves room for IST midnight rollover while
+        # staying inside the provider's today-through-+3-day date window.
+        reattempt_date = _next_allowed_reattempt_date(request_now)
         inbound_text = f"REATTEMPT {reattempt_date.isoformat()} afternoon"
         message_idempotency_key = f"m3-inbound-{uuid4().hex}-{uuid4().hex}"
         submit = client.post(
@@ -311,7 +311,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
 
         # The accepted outbox row is timestamped by the API; claim using a time
         # after acceptance so available_at is eligible for this one-shot worker.
-        worker_now = datetime.now(UTC) + timedelta(seconds=1)
+        worker_now = datetime.now(UTC)
 
         # Assert the exact durable claim preconditions before invoking the worker.
         # These checks make a missing/blocked candidate diagnosable from CI rather
