@@ -381,7 +381,7 @@ def main() -> int:
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nSanitized report written to: {args.output}")
+    print(f"\nSanitized report written to: {output_path}")
     print("No message text, API key, TMS requests, or customer data were written to the report.")
     return 0
 
