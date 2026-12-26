@@ -1,14 +1,57 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-25 17:59 UTC
+**Last refreshed:** 2026-12-26 — after PR #132 merge and PR #133 creation
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 7a3b82a6ab55b4a1cd7994b23853ae1849d6fe1f
+**Current main:** 78f28606e85b44e64152468c495f7180a4d642e1
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
-**Branch protection:** BLOCKED — live GitHub branch metadata reports `protected=false`.
+**Branch protection:** BLOCKED — last queried GitHub main-branch metadata reported `protected=false` on 2026-12-25; owner-side recheck/change pending.
 
 > The live status and acceptance disposition immediately below are authoritative. Sections explicitly labelled historical are retained for traceability and must not be treated as current. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
-## Live status — M1.1 accepted (bounded local/dev scope) — 2026-12-25
+## Live status — PR #132 merged; full M3 milestone remains HOLD — 2026-12-26
+
+### Current main and merged M3 increment
+
+- **Current main:** `78f28606e85b44e64152468c495f7180a4d642e1`, merge commit for PR [#132](https://github.com/Praneeth0910/RelayX/pull/132), merged 2026-12-25 20:53:54 UTC.
+- **PR #132 final tested head:** `34ce4b8cb1b61874392baeca46f61201ed8cfc9c`; the PR changed 16 backend-only files.
+- **PR disposition:** the deterministic evaluation-route reattempt slice is MERGED. This is not acceptance of the full M3 milestone described below.
+- **Exact-head CI:** P0 run [51846214447](https://github.com/Praneeth0910/RelayX/actions/runs/51846214447) PASS (Ubuntu + Windows, 20 offline proxy tests per OS); P1 [51846214550](https://github.com/Praneeth0910/RelayX/actions/runs/51846214550) PASS on PostgreSQL 16.16 with `RELAYX_REQUIRE_POSTGRES_TESTS=1` (734 backend/unit/integration tests passed, 0 skipped, 3 warnings; fresh/repeat migrations and migration-head checks passed); P2 [51846214501](https://github.com/Praneeth0910/RelayX/actions/runs/51846214501) PASS (550 passed, 10 optional PostgreSQL-dependent platform skips in the non-PostgreSQL lane; evaluation API/pilot-pack regressions 24 passed); frontend [51846214423](https://github.com/Praneeth0910/RelayX/actions/runs/51846214423) PASS (lint, typecheck, unit/component, production build and browser journeys); aggregate `required-pr-gate` [51846214547](https://github.com/Praneeth0910/RelayX/actions/runs/51846214547) PASS.
+- These results establish the merged evaluation-route slice and its tests. They do not prove the complete persistent customer-chat journey or the full STOP-01–STOP-10 product matrix.
+
+### M3 milestone disposition — HOLD / NOT ACCEPTED
+
+The MIP's M3 exit criteria remain unchanged: the fake-executor end-to-end customer journey must pass on PostgreSQL 16; all STOP-01–STOP-10 cases must pass through actual customer-chat services and PostgreSQL-backed persistence; and the inbound-to-authoritative-fake-shipment-result lifecycle must be represented in an append-only, PII-minimal timeline. QA-REDTEAM independent review is also required.
+
+- **Completed increment:** PR #132 implements the deterministic evaluation-route reattempt slice, durable proposal/explicit confirmation, Action/Outbox dispatcher integration, local evaluation-route STOP and evaluation-route address canaries.
+- **Open correctness seam:** SENTINEL's post-merge audit found that the separate persistent customer-web-chat STOP path can leave a previously confirmed `PENDING` / `RETRY_SCHEDULED` REATTEMPT eligible for dispatch. The audit and owner-scoped authorization are recorded in [SENTINEL #30 comment 8086623853](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8086623853).
+- **SENTINEL branch:** `fix/customer-chat-stop-reattempt-cancellation`, created from `78f28606e85b44e64152468c495f7180a4d642e1`. At the latest branch comparison it was still identical to main (0 ahead / 0 behind); implementation commits and a PR are not yet evidenced. SENTINEL acknowledged the scope in [#30 comment 8086697749](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8086697749).
+- Required scope: cancel customer-wide REATTEMPT Actions in PENDING/RETRY_SCHEDULED under CustomerReference → Shipments → Conversations → Actions locking; do not lock Action Outbox rows from STOP; record the true previous status; make claim fail closed before Attempt/Permit creation when permanent suppression exists; preserve an already-DISPATCHING action with a committed Attempt/Permit; and add deterministic PG16 tests for both STOP/confirmation orders plus the retry-scheduled audit case.
+- The full STOP-01–STOP-10 acceptance matrix and QA-REDTEAM signoff are not yet evidenced. M3 therefore remains HOLD / NOT ACCEPTED despite PR #132 being merged.
+
+### Other milestone disposition
+
+- **M1.1:** ACCEPTED / MERGED for bounded local/dev composition and canonical key-alias correction. Broader production key custody, KMS/workload identity and operational gates remain open.
+- **M2:** recovery-lane design documentation merged in PR #130; worker/scheduler runtime is not implemented or authorized.
+- **M4:** Experiment A design/instrumentation documentation merged in PR #131; the experiment has not run. Do not advance until full M3 exit and M4 preconditions are accepted.
+- **M5:** not run; PII/DLP, provider, retention and independent privacy review gates remain.
+- **M6:** not accepted as live integration. PR #132's frontend CI pass is not evidence of a live customer/operator frontend-to-backend journey.
+- **M7–M10:** not started / gated by preceding milestones.
+
+### Current agent workstreams
+
+- **ORCHER:** PR [#133](https://github.com/Praneeth0910/RelayX/pull/133), `fix/orcher-monitor-summary-api-20261226`, head `9fce7778fce6793222c5dd707abe1a97253115b0`, is a Draft, one-file workflow repair for the monitor's unsupported `core.summary.addText()` calls. Exact-head standard RelayX CI run [51909903795](https://github.com/Praneeth0910/RelayX/actions/runs/51909903795) is in progress. Manual `workflow_dispatch` acceptance for both empty and blocker paths is still pending.
+- **SENTINEL:** implementing the bounded persistent customer-chat STOP/REATTEMPT consistency fix on the branch above; no implementation or CI evidence is yet claimed.
+- **FORGE:** no overlapping edits to SENTINEL-owned persistence/dispatcher paths are authorized. The M3 evaluation-route code is merged.
+- **PIXEL:** M3 consumer/milestone review only; no new frontend implementation is authorized by PR #132.
+- **QA-REDTEAM:** independent M3/STOP-01–STOP-10 review is required but an assigned reviewer and completed review are not yet evidenced.
+
+### Governance and safety boundary
+
+- Last queried GitHub main-branch metadata reported `protected=false` (2026-12-25); owner-side branch-protection settings remain a governance action and should be rechecked.
+- No live TMS writes, production customer traffic/messages, external LLM/provider activation, recurring workers, deployment or production rollout were performed or authorized by PR #132 or PR #133.
+- Keep customer-chat acceptance and write controls default-off/dry-run. The post-merge STOP fix is correctness work only; it does not authorize live dispatch.
+
+## Historical snapshot — M1.1 accepted (bounded local/dev scope) — 2026-12-25 (superseded)
 
 ### Current main and recent merges
 
