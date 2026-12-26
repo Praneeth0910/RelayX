@@ -14,14 +14,18 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-import sys
 from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import IntEnum, StrEnum
+from pathlib import Path
 from typing import BinaryIO
+from uuid import uuid4
 
 if os.name == "nt":
     import ctypes
@@ -33,11 +37,6 @@ else:
 MAX_STDOUT_BYTES = 64 * 1024
 _READ_CHUNK_BYTES = 4096
 _POST_KILL_WAIT_SECONDS = 2.0
-from datetime import UTC, datetime
-from enum import IntEnum, StrEnum
-from pathlib import Path
-from uuid import uuid4
-
 
 class InvocationStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
@@ -225,6 +224,7 @@ class WorkerAlreadyRunningError(RuntimeError):
 def _exclusive_state_lock(path: Path):
     """Hold a cross-process, non-blocking lock for the complete invocation."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    path = path.resolve()
     lock_path = path.with_name(f"{path.name}.lock")
     with lock_path.open("a+b") as handle:
         if os.name == "nt":
@@ -550,6 +550,21 @@ class OneShotWorkerSupervisor:
                 child_return_code=None,
                 correlation_id=correlation,
                 reason_code="WORKER_ALREADY_RUNNING",
+            )
+        except OSError:
+            now = _utc_now()
+            return SupervisorResult(
+                lane=self._config.lane,
+                run_id=str(uuid4()),
+                status=InvocationStatus.PROCESS_FAILURE,
+                exit_code=int(WorkerExitCode.PROCESS_FAILURE),
+                started_at=now,
+                finished_at=now,
+                duration_ms=0,
+                child_pid=None,
+                child_return_code=None,
+                correlation_id=correlation,
+                reason_code="STATE_LOCK_FAILED",
             )
 
     def _run_locked(self, command: list[str], correlation: str) -> SupervisorResult:
