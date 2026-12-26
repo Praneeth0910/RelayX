@@ -293,8 +293,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         csrf_token = session_response.json()["csrf_token"]
         assert len(csrf_token) >= 32
 
-        worker_now = datetime.now(UTC)
-        reattempt_date = _next_allowed_reattempt_date(worker_now)
+        request_now = datetime.now(UTC)
+        # Pick a date at least two calendar days ahead so the request remains
+        # valid even if the local date rolls over between submission and claim.
+        reattempt_date = _next_allowed_reattempt_date(request_now + timedelta(days=1))
         inbound_text = f"REATTEMPT {reattempt_date.isoformat()} afternoon"
         message_idempotency_key = f"m3-inbound-{uuid4().hex}-{uuid4().hex}"
         submit = client.post(
@@ -309,6 +311,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         assert submit.status_code == 202, submit.text
         queued_message_id = UUID(submit.json()["message_id"])
         assert submit.json()["status"] == "QUEUED"
+
+        # The accepted outbox row is timestamped by the API; claim using a time
+        # after acceptance so available_at is eligible for this one-shot worker.
+        worker_now = datetime.now(UTC) + timedelta(seconds=1)
 
         worker = CustomerTurnWorker(
             persistence=application.state.customer_chat_persistence,
