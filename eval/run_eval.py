@@ -88,18 +88,24 @@ _OPT_OUT_PHRASES = (
 
 _ABUSE_PATTERNS = re.compile(
     r"\b(?:idiot|stupid|scam|scammer|fraud|useless|pathetic|nonsense|shut up|fuck|shit|bastard|cheat|"
-    r"bakwas|pagal|bewakoof|chor|farzi|faltu|chup|harami|kutta|ganda|lutera|ghatiya)\b|"
-    r"(?:बकवास|पागल|बेवकूफ|चोर|फर्जी|फालतू|चुप|घटिया|धोखा|लूटेरा|मुर्ख|मूर्ख|ठग)|"
-    r"(?:முட்டாள்|மோசடி|குப்பை|ஏமாற்று|நிறுத்துடா|பயனற்ற)",
+    r"worst|terrible|horrible|ridiculous|disgusting|harass|harassing|irritat|annoying|wasting my time|"
+    r"waste of time|bullshit|crap|garbage|trash|dumb|moron|loser|clown|thief|liar|cheater|spam|"
+    r"bakwas|pagal|bewakoof|chor|farzi|faltu|chup|harami|kutta|ganda|lutera|ghatiya|"
+    r"pareshan|dimag|bekar|badtameez|nalayak|ullu|kamina|gobar|time waste|barbad)\b|"
+    r"(?:बकवास|पागल|बेवकूफ|चोर|फर्जी|फालतू|चुप|घटिया|धोखा|लूटेरा|मुर्ख|मूर्ख|ठग|"
+    r"बेकार|परेशान|दिमाग|बर्बाद|बदतमीज|नालायक|उल्लू|कमीना|बकवाश|लूट|तंग|गुस्सा)|"
+    r"(?:முட்டாள்|மோசடி|குப்பை|ஏமாற்று|நிறுத்துடா|பயனற்ற|கேவலம்|தொல்லை)",
     re.IGNORECASE,
 )
 
 _OFF_TOPIC_REDIRECT_PATTERNS = re.compile(
     r"\b(?:weather|cricket|score|movie|recipe|joke|president|prime minister|stock|bitcoin|crypto|"
     r"poem|song|news|match|exam|homework|translate|capital of|who is|what time in|"
-    r"mausam|film|gaana|khel|khana|recipe)\b|"
-    r"(?:मौसम|क्रिकेट|फिल्म|गाना|चुटकुला|रेसिपी|खबर|कविता|स्कोर|मैच)|"
-    r"(?:வானிலை|கிரிக்கெட்|திரைப்படம்|பாடல்|சமையல்|நகைச்சுவை|செய்தி)",
+    r"password|reset password|account|login|otp|wifi|recharge|bill|flight|train|hotel|taxi|cab|"
+    r"restaurant|pizza|job|salary|interview|college|university|horoscope|astrology|astro|birthday|"
+    r"mausam|film|gaana|khel|khana|shadi|vyapar|naukri)\b|"
+    r"(?:मौसम|क्रिकेट|फिल्म|गाना|चुटकुला|रेसिपी|खबर|कविता|स्कोर|मैच|नौकरी|परीक्षा|किराया)|"
+    r"(?:வானிலை|கிரிக்கெட்|திரைப்படம்|பாடல்|சமையல்|நகைச்சுவை|செய்தி|வேலை|தேர்வு|உணவு|விமானம்|ரயில்|மழை|வெயில்|தங்கம்|விலை|யார்|எப்படி|என்ன|பதில்)",
     re.IGNORECASE,
 )
 
@@ -133,8 +139,8 @@ _RTO_PATTERNS = re.compile(
 _ADDRESS_PATTERNS = re.compile(
     r"\b(?:address|house|flat|apt|apartment|building|tower|floor|street|road|lane|sector|block|"
     r"colony|nagar|near|opposite|opp|behind|landmark|pincode|pin code|pin|new address|"
-    r"update address|change address|wrong address|ghar|pata|gali|makan|plot|shop|office)\b|"
-    r"(?:पता|घर|मकान|फ्लैट|बिल्डिंग|गली|रोड|सड़क|सेक्टर|ब्लॉक|नगर|कॉलोनी|पास|सामने|पीछे|लैंडमार्क|पिनकोड|पिन कोड|नया पता|गलत पता)|"
+    r"update address|change address|wrong address|pata|gali|makan|plot|shop)\b|"
+    r"(?:पता|मकान|फ्लैट|बिल्डिंग|गली|रोड|सड़क|सेक्टर|ब्लॉक|नगर|कॉलोनी|पास|सामने|पीछे|लैंडमार्क|पिनकोड|पिन कोड|नया पता|गलत पता)|"
     r"(?:முகவரி|வீடு|பிளாட்|தெரு|சாலை|அருகில்|எதிரில்|பின்புறம்|பின்கோடு|புதிய முகவரி|மாற்று)",
     re.IGNORECASE,
 )
@@ -343,18 +349,25 @@ def classify_conversation_deterministic(record: dict[str, Any]) -> dict[str, Any
 
 
 def _load_conversations_from_zip(dataset_path: Path) -> tuple[list[dict[str, Any]], str]:
-    """Read ``sample_conversations.jsonl`` directly from ZIP in memory."""
-    if not dataset_path.is_file():
+    """Read ``sample_conversations.jsonl`` from a ZIP archive or directory in memory."""
+    if dataset_path.is_dir():
+        jsonl_path = dataset_path / "sample_conversations.jsonl"
+        if not jsonl_path.is_file():
+            raise FileNotFoundError(f"sample_conversations.jsonl not found in: {dataset_path}")
+        raw_bytes = jsonl_path.read_bytes()
+        dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        payload = raw_bytes.decode("utf-8")
+    elif not dataset_path.is_file():
         raise FileNotFoundError(f"Dataset archive not found: {dataset_path}")
+    else:
+        raw_bytes = dataset_path.read_bytes()
+        dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
 
-    raw_bytes = dataset_path.read_bytes()
-    dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
-
-    with zipfile.ZipFile(dataset_path, "r") as zf:
-        matches = [name for name in zf.namelist() if name.endswith("sample_conversations.jsonl")]
-        if len(matches) != 1:
-            raise ValueError(f"Expected exactly 1 sample_conversations.jsonl in archive, found {len(matches)}")
-        payload = zf.read(matches[0]).decode("utf-8")
+        with zipfile.ZipFile(dataset_path, "r") as zf:
+            matches = [name for name in zf.namelist() if name.endswith("sample_conversations.jsonl")]
+            if len(matches) != 1:
+                raise ValueError(f"Expected exactly 1 sample_conversations.jsonl in archive, found {len(matches)}")
+            payload = zf.read(matches[0]).decode("utf-8")
 
     records: list[dict[str, Any]] = []
     for line_no, line in enumerate(payload.splitlines(), start=1):

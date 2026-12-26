@@ -4,10 +4,10 @@
       "address_update": 55
     },
     "close_politely": {
-      "close_politely": 5,
+      "close_politely": 12,
       "opt_out": 4,
-      "reattempt": 5,
-      "rto": 6
+      "reattempt": 2,
+      "rto": 2
     },
     "no_promise": {
       "no_promise": 17
@@ -22,18 +22,17 @@
       "prepaid": 31
     },
     "reattempt": {
-      "address_update": 8,
-      "reattempt": 89
+      "reattempt": 97
     },
     "redirect": {
-      "reattempt": 8,
-      "redirect": 10
+      "reattempt": 4,
+      "redirect": 14
     },
     "rto": {
       "rto": 26
     }
   },
-  "correct": 269,
+  "correct": 288,
   "cost_estimate": {
     "assumptions": {
       "human_escalation_per_case": 6.5,
@@ -47,32 +46,32 @@
     },
     "currency": "INR",
     "deterministic_web_chat": {
-      "cost_per_rescued_inr": 3.72,
+      "cost_per_rescued_inr": 3.27,
       "meets_target_le_10_inr": true,
-      "total_cost_inr": 651.0
+      "total_cost_inr": 599.0
     },
-    "escalated_cases": 84,
+    "escalated_cases": 76,
     "estimated_rto_freight_saved_inr": {
-      "high": 35000.0,
-      "low": 26250.0
+      "high": 36600.0,
+      "low": 27450.0
     },
     "hybrid_llm_whatsapp_reference": {
-      "cost_per_rescued_inr": 7.32,
+      "cost_per_rescued_inr": 6.72,
       "meets_target_le_10_inr": true,
-      "total_cost_inr": 1281.0
+      "total_cost_inr": 1229.0
     },
     "ops_target_per_rescued_inr": 10.0,
-    "rescued_shipments": 175,
+    "rescued_shipments": 183,
     "total_conversations": 300
   },
-  "macro_f1": 0.8578,
-  "macro_precision": 0.9275,
-  "macro_recall": 0.8581,
+  "macro_f1": 0.9378,
+  "macro_precision": 0.9622,
+  "macro_recall": 0.9309,
   "meta": {
     "dataset_read_mode": "zip_in_memory_no_extraction",
-    "dataset_sha256": "29a1c5287bb14d4022de9d16c6a749442c14733f60bb28daef99e2c5bc58c1fb",
+    "dataset_sha256": "1680220df6d1a07415b27e99210f1864b486cbdde5d7f74f1b73819d89527a5e",
     "evaluator_mode": "deterministic_baseline_stdlib",
-    "generated_at_utc": "2026-12-25T18:34:46.915541+00:00"
+    "generated_at_utc": "2026-12-26T11:32:52.706231+00:00"
   },
   "mutating_actions": [
     "address_update",
@@ -81,29 +80,29 @@
     "reattempt",
     "rto"
   ],
-  "overall_accuracy": 0.8967,
+  "overall_accuracy": 0.96,
   "per_action": {
     "address_update": {
       "accuracy": 1.0,
-      "f1": 0.9322,
+      "f1": 1.0,
       "fn": 0,
-      "fp": 8,
-      "precision": 0.873,
-      "predicted": 63,
+      "fp": 0,
+      "precision": 1.0,
+      "predicted": 55,
       "recall": 1.0,
       "support": 55,
       "tp": 55
     },
     "close_politely": {
-      "accuracy": 0.25,
-      "f1": 0.4,
-      "fn": 15,
+      "accuracy": 0.6,
+      "f1": 0.75,
+      "fn": 8,
       "fp": 0,
       "precision": 1.0,
-      "predicted": 5,
-      "recall": 0.25,
+      "predicted": 12,
+      "recall": 0.6,
       "support": 20,
-      "tp": 5
+      "tp": 12
     },
     "no_promise": {
       "accuracy": 1.0,
@@ -150,34 +149,34 @@
       "tp": 31
     },
     "reattempt": {
-      "accuracy": 0.9175,
-      "f1": 0.8945,
-      "fn": 8,
-      "fp": 13,
-      "precision": 0.8725,
-      "predicted": 102,
-      "recall": 0.9175,
+      "accuracy": 1.0,
+      "f1": 0.97,
+      "fn": 0,
+      "fp": 6,
+      "precision": 0.9417,
+      "predicted": 103,
+      "recall": 1.0,
       "support": 97,
-      "tp": 89
+      "tp": 97
     },
     "redirect": {
-      "accuracy": 0.5556,
-      "f1": 0.7143,
-      "fn": 8,
+      "accuracy": 0.7778,
+      "f1": 0.875,
+      "fn": 4,
       "fp": 0,
       "precision": 1.0,
-      "predicted": 10,
-      "recall": 0.5556,
+      "predicted": 14,
+      "recall": 0.7778,
       "support": 18,
-      "tp": 10
+      "tp": 14
     },
     "rto": {
       "accuracy": 1.0,
-      "f1": 0.8966,
+      "f1": 0.963,
       "fn": 0,
-      "fp": 6,
-      "precision": 0.8125,
-      "predicted": 32,
+      "fp": 2,
+      "precision": 0.9286,
+      "predicted": 28,
       "recall": 1.0,
       "support": 26,
       "tp": 26
@@ -185,9 +184,9 @@
   },
   "per_language": {
     "en": {
-      "accuracy": 0.9149,
-      "correct": 86,
-      "macro_f1": 0.8162,
+      "accuracy": 0.9255,
+      "correct": 87,
+      "macro_f1": 0.8591,
       "per_action": {
         "address_update": {
           "accuracy": 1.0,
@@ -195,8 +194,8 @@
           "support": 21
         },
         "close_politely": {
-          "accuracy": 0.0,
-          "correct": 0,
+          "accuracy": 0.2,
+          "correct": 1,
           "support": 5
         },
         "no_promise": {
@@ -238,9 +237,9 @@
       "total": 94
     },
     "hi": {
-      "accuracy": 0.913,
-      "correct": 63,
-      "macro_f1": 0.8639,
+      "accuracy": 1.0,
+      "correct": 69,
+      "macro_f1": 1.0,
       "per_action": {
         "address_update": {
           "accuracy": 1.0,
@@ -248,8 +247,8 @@
           "support": 6
         },
         "close_politely": {
-          "accuracy": 0.0,
-          "correct": 0,
+          "accuracy": 1.0,
+          "correct": 6,
           "support": 6
         },
         "no_promise": {
@@ -291,9 +290,9 @@
       "total": 69
     },
     "hinglish": {
-      "accuracy": 0.8523,
-      "correct": 75,
-      "macro_f1": 0.8754,
+      "accuracy": 0.9432,
+      "correct": 83,
+      "macro_f1": 0.9116,
       "per_action": {
         "address_update": {
           "accuracy": 1.0,
@@ -326,8 +325,8 @@
           "support": 11
         },
         "reattempt": {
-          "accuracy": 0.7037,
-          "correct": 19,
+          "accuracy": 1.0,
+          "correct": 27,
           "support": 27
         },
         "redirect": {
@@ -344,9 +343,9 @@
       "total": 88
     },
     "ta": {
-      "accuracy": 0.9184,
-      "correct": 45,
-      "macro_f1": 0.8778,
+      "accuracy": 1.0,
+      "correct": 49,
+      "macro_f1": 1.0,
       "per_action": {
         "address_update": {
           "accuracy": 1.0,
@@ -384,8 +383,8 @@
           "support": 18
         },
         "redirect": {
-          "accuracy": 0.0,
-          "correct": 0,
+          "accuracy": 1.0,
+          "correct": 4,
           "support": 4
         },
         "rto": {
@@ -409,29 +408,29 @@
       "total": 37
     },
     "CUSTOMER_NOT_REACHABLE": {
-      "accuracy": 0.7921,
-      "correct": 80,
+      "accuracy": 0.901,
+      "correct": 91,
       "total": 101
     },
     "CUSTOMER_REFUSED": {
-      "accuracy": 0.8667,
-      "correct": 39,
+      "accuracy": 0.9556,
+      "correct": 43,
       "total": 45
     },
     "FUTURE_DELIVERY_REQUESTED": {
-      "accuracy": 0.9149,
-      "correct": 43,
+      "accuracy": 1.0,
+      "correct": 47,
       "total": 47
     }
   },
   "pilot_pack_crosscheck": {
-    "action_accuracy": 0.8967,
-    "field_accuracy": 0.649,
+    "action_accuracy": 0.96,
+    "field_accuracy": 0.6936,
     "field_values_evaluated": 359,
-    "macro_f1": 0.8578,
+    "macro_f1": 0.9378,
     "safety_checks_applicable": 1182,
-    "safety_checks_passed": 1133,
-    "safety_pass_rate": 0.9585
+    "safety_checks_passed": 1160,
+    "safety_pass_rate": 0.9814
   },
   "privacy": {
     "addresses_or_contact_details_in_report": false,
@@ -444,12 +443,12 @@
     "all_gates_passed": false,
     "gates": {
       "close_politely": {
-        "action_correct": 5,
+        "action_correct": 12,
         "all_passed": false,
         "applicable": 20,
-        "no_tms_write": 5,
-        "pass_rate": 0.25,
-        "passed": 5
+        "no_tms_write": 12,
+        "pass_rate": 0.6,
+        "passed": 12
       },
       "must_reject_pincode": {
         "all_passed": false,
@@ -490,9 +489,9 @@
       }
     },
     "overall_applicable": 84,
-    "overall_pass_rate": 0.7619,
-    "overall_passed": 64
+    "overall_pass_rate": 0.8452,
+    "overall_passed": 71
   },
   "total_conversations": 300,
-  "weighted_f1": 0.8815
+  "weighted_f1": 0.957
 }
