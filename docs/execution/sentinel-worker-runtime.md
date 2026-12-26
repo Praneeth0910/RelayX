@@ -1,7 +1,8 @@
 # SENTINEL — one-shot worker supervisor boundary
 
-**Implementation:** `backend/app/core/worker_supervisor.py`  
-**Platform/security tests:** `backend/tests/platform/test_worker_supervisor.py`  
+**Implementation:** `backend/app/core/worker_supervisor.py`
+
+**Platform/security tests:** `backend/tests/platform/test_worker_supervisor.py`
 **Status:** implementation candidate; M2 operational acceptance remains separate.
 
 ## Process containment
