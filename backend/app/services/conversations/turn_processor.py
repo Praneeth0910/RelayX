@@ -24,6 +24,7 @@ from app.integrations.llm.client import (
 )
 from app.integrations.llm.prompt_assets import PROMPT_VERSION
 from app.integrations.llm.redaction import redact_customer_text
+from app.services.conversations.deterministic import extract_deterministic_reattempt
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
@@ -86,6 +87,7 @@ def process_customer_turn(
     language_hint: str | None,
     sensitive_values: Iterable[str] = (),
     now: datetime,
+    deterministic_first: bool = False,
 ) -> ConversationTurnResult:
     """Redact, interpret, evaluate and render one turn without external side effects.
 
@@ -158,18 +160,28 @@ def process_customer_turn(
                 sensitive_values=sensitive_values,
             )
             replacements = safe_text.replacements
-            extraction = interpreter.interpret(
-                customer_text=safe_text,
-                reason_code=NdrReasonCode(context.reason_code),
-                language_hint=(
-                    SupportedLanguage(normalize_language(language_hint))
-                    if normalize_language(language_hint) is not None
-                    else None
-                ),
-            )
-            # This records a completed structured interpretation, not merely
-            # an attempted provider invocation. Exceptions remain false.
-            interpreter_used = True
+            normalized_hint = normalize_language(language_hint)
+            if deterministic_first and replacements == 0:
+                extraction = extract_deterministic_reattempt(
+                    safe_text.value,
+                    language=(
+                        SupportedLanguage(normalized_hint)
+                        if normalized_hint is not None
+                        else SupportedLanguage.ENGLISH
+                    ),
+                    now=now,
+                )
+            if extraction is None:
+                extraction = interpreter.interpret(
+                    customer_text=safe_text,
+                    reason_code=NdrReasonCode(context.reason_code),
+                    language_hint=(
+                        SupportedLanguage(normalized_hint) if normalized_hint is not None else None
+                    ),
+                )
+                # This records a completed structured interpretation, not merely
+                # an attempted provider invocation. Exceptions remain false.
+                interpreter_used = True
         except (LLMNotConfigured, InvalidLLMOutput, ValueError, TypeError):
             # Missing/unavailable model output is not a reason to guess. The
             # deterministic engine converts the absent extraction to escalation.

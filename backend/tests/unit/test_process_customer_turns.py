@@ -133,6 +133,31 @@ def test_worker_claims_committed_work_then_processes_and_completes() -> None:
     assert persistence.complete_calls[0]["now"] == NOW
 
 
+def test_worker_deterministic_first_avoids_provider_for_canonical_command() -> None:
+    claim = _claim(customer_text_redacted="REATTEMPT 2026-12-26 afternoon")
+    persistence = _Persistence(claim)
+    provider = _Provider(persistence=persistence)
+    worker = CustomerTurnWorker(
+        persistence=persistence,
+        interpreter=ConversationInterpreter(provider),
+        deterministic_first=True,
+    )
+
+    completion = worker.run_once(
+        tenant_id=claim.tenant_id,
+        worker_id="turn-worker",
+        now=NOW,
+    )
+
+    assert completion is persistence.completion
+    assert provider.calls == 0
+    result = persistence.complete_calls[0]["result"]
+    assert result.interpreter_used is False
+    assert result.prompt_version is None
+    assert result.decision.kind.value == "AWAIT_CUSTOMER_CONFIRMATION"
+    assert result.decision.action_ready is False
+
+
 def test_worker_does_nothing_when_no_durable_claim_exists() -> None:
     provider = _Provider()
     persistence = _Persistence(None)
