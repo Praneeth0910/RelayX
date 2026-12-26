@@ -1,3 +1,17 @@
+## 2026-12-27 — PR #164 merged: PostgreSQL-backed customer chat to fake executor
+
+**Current main:** `c925793c4ced65dc5ac03deab35dd8b0f5f3b71d` (owner merge of PR #164). PR #164's tested head was `0569a35fd17424f38d01c8eab25fb171078aa32d`, based on `ebfc81ea6995cea6ae6861863bd9a3ef1632c973`. PR #166 (synthetic preview homepage) was previously merged at `ebfc81ea6995cea6ae6861863bd9a3ef1632c973`.
+
+**Exact-head CI:** P0 run [52004020527](https://github.com/Praneeth0910/RelayX/actions/runs/52004020527), P1/PostgreSQL 16 + Windows supervisor [52004020516](https://github.com/Praneeth0910/RelayX/actions/runs/52004020516), P2 [52004020528](https://github.com/Praneeth0910/RelayX/actions/runs/52004020528), Frontend [52004020498](https://github.com/Praneeth0910/RelayX/actions/runs/52004020498) and aggregate RelayX / `required-pr-gate` [52004020509](https://github.com/Praneeth0910/RelayX/actions/runs/52004020509) all passed. PG16 reported 786 passed.
+
+**Implemented/tested trace:** PG-backed customer grant/session and chat acceptance; worker creates a pending reattempt proposal; customer reads and acknowledges the displayed proposal; no Action/Attempt/Permit exists before explicit confirmation; confirmation and lost-response replay are idempotent; confirmation commits Action + dispatch Outbox; dispatcher commits Attempt + Permit before crossing the fake executor boundary; fake executor returns positive `REATTEMPT_SCHEDULED` acknowledgement; dispatcher records `RESPONSE_RECEIVED` and `TMS/REATTEMPT_ACCEPTED` timeline evidence. The final test leaves the shipment `NDR` and conversation `ACTION_PENDING`, correctly distinguishing accepted scheduling from delivery completion.
+
+**Boundaries / remaining acceptance:** no live provider, real TMS call, production customer traffic, production AWB, scheduler or deployment was enabled. This is an important M3 vertical-slice increment, not M3 GATE PASS. STOP-01…STOP-10 customer-chat API/PG16 matrix, authoritative fake-TMS GET/readback and projection freshness, full append-only PII-minimal timeline validation, and independent QA-REDTEAM review remain open. M0 remains HOLD: current main metadata reports `protected=false`, rulesets are empty, and post-PR-#140 manual monitor first-alert/unchanged-second-run dispatch evidence is NOT RUN.
+
+**Agent coordination:** owner introduced ATLAS as cross-domain support; ORCHER assigned a read-only M0/M3 acceptance-evidence audit. ATLAS does not take exclusive path ownership or replace named independent reviewers.
+
+---
+
 ## 2026-12-25 — Phase 5 core PostgreSQL gate accepted provisionally; vertical slice still open
 
 **Live refs:** Phase 5 branch 61376658edfde6f97b59ea29163921c6964b8f07; main 8ab74649b34c27448a071781882f9f34257149c3; 232 ahead / 4 behind; merge base 053504d590b8c13a1ae88c7d87a166ba0bd345e2.
