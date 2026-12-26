@@ -1,10 +1,12 @@
 # RelayX — Benchmarks and Measurement Register
 
-> **Current interpretation — 2026-12-25:** This register is evidence of measurements, not a delivery roadmap. Phase 5 PR #106 is merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; its correctness-test results must not be represented as application performance or model quality. The [Master Implementation Plan](master-implementation-plan.md) defines the benchmark protocol, privacy gates, frozen dataset rules and owner-approved thresholds.
+> **Live execution overlay — 2026-12-26:** Current `main` is `4606a30edd3739d6c96beb6f18233b7a8a8ca039` after PR #143 merged; the active Control Tower is [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142). PR #143's **pre-merge** exact-head correctness CI passed (P0: 20 offline tests on each of Ubuntu and Windows; P1: 744 passed/0 skipped on PostgreSQL 16; P2: 552 passed/10 optional PostgreSQL-only skips in its non-PG lane; Frontend: 103 unit/component + 54 Playwright; aggregate `required-pr-gate`: pass). After the merge, only Frontend Validation [51929292943](https://github.com/Praneeth0910/RelayX/actions/runs/51929292943) is separately recorded as passing; no new post-merge P1/P2 suite is inferred. These are correctness results for a two-file telemetry fix, **not** application performance, model quality, sandbox idempotency, customer outcomes or business impact. Through this refresh, throughput/latency, TMS Experiment A, provider quality/cost, 300-case benchmark and pilot business outcomes remain NOT MEASURED. MIP M7/M9/M10 defines the future methods and gates.
+
+> **Historical interpretation — 2026-12-25:** This register is evidence of measurements, not a delivery roadmap. Phase 5 PR #106 is merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; its correctness-test results must not be represented as application performance or model quality. The [Master Implementation Plan](master-implementation-plan.md) defines the benchmark protocol, privacy gates, frozen dataset rules and owner-approved thresholds.
 
 > This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
 
-> **Active baseline (2026-12-25):** Phase 5 vertical slice (**PR #106**) is merged (`2404a060e3dce25479074a6879e5f8a9983d0c3c`, tested head `e411ec124c8c7cbb5c20541e66373f9e59b63498`); see [Master Implementation Plan v1.0 (`RELAYX-MIP-001`)](master-implementation-plan.md) and [current-status.md](current-status.md).
+> **Historical Phase 5 baseline (2026-12-25):** Phase 5 vertical slice (**PR #106**) is merged (`2404a060e3dce25479074a6879e5f8a9983d0c3c`, tested head `e411ec124c8c7cbb5c20541e66373f9e59b63498`); see [Master Implementation Plan v1.0 (`RELAYX-MIP-001`)](master-implementation-plan.md) and [current-status.md](current-status.md).
 >
 > | Category | Current Status |
 > |---|---|
