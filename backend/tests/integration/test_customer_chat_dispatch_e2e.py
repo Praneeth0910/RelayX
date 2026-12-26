@@ -182,7 +182,7 @@ def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
                     f"synthetic-ndr-{ndr_event_id}".encode()
                 ).digest(),
                 fingerprint_key_version=1,
-                reason_code="CUSTOMER_UNAVAILABLE",
+                reason_code="CUSTOMER_NOT_REACHABLE",
                 courier_remark_redacted=None,
                 attempt_no=1,
                 attempted_at=now,
