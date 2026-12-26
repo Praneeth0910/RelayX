@@ -285,7 +285,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         csrf_token = session_response.json()["csrf_token"]
         assert len(csrf_token) >= 32
 
-        worker_now = datetime.now(UTC) + timedelta(seconds=2)
+        worker_now = datetime.now(UTC)
         reattempt_date = _next_allowed_reattempt_date(worker_now)
         inbound_text = f"REATTEMPT {reattempt_date.isoformat()} afternoon"
         message_idempotency_key = f"m3-inbound-{uuid4().hex}-{uuid4().hex}"
@@ -323,7 +323,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             application.state.customer_chat_worker_session_factory,
             scenario.tenant_id,
             worker_id="m3-e2e-outbound-publisher",
-            now=worker_now + timedelta(seconds=1),
+            now=datetime.now(UTC),
         )
         assert published == 1
 
@@ -480,7 +480,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 },
             )
 
-        dispatch_now = datetime.now(UTC) + timedelta(seconds=2)
+        dispatch_now = datetime.now(UTC)
         dispatch = dispatch_next_action(
             lambda: Session(engine, expire_on_commit=False),
             scenario.tenant_id,
