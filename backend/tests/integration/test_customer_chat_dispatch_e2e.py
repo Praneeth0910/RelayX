@@ -21,7 +21,6 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-
 from app.core.config import Settings, get_settings
 from app.db.models import (
     Action,
@@ -56,7 +55,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
-
 
 CUSTOMER_ORIGIN = "https://testserver"
 ACTIONABLE_DELIVERY_EVENTS = {
