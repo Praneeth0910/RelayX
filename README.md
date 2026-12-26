@@ -57,6 +57,8 @@ Recent evidence:
 - [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
 - [Draft PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — narrow FORGE fix making interpreter-use telemetry truthful; exact-head CI is green, but the PR is unmerged and does not accept M3.
+- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor primitive; frozen by ORCHER after a post-HOLD sequencing deviation and further commits after freeze. Its previously tested head failed Ruff; latest head is unvalidated. No runtime is activated.
+- [Draft PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — ORCHER M0 documentation reconciliation; exact-head P0/P1/P2/aggregate checks pass, but owner branch protection remains an M0 blocker.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
