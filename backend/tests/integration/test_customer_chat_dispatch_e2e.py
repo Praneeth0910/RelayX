@@ -375,7 +375,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         proposal_id = UUID(pending_proposal["proposal_id"])
         # A proposal is only a pending suggestion. It must not create an Action
         # or dispatch Outbox until the customer explicitly confirms it.
-        with Session(engine) as session, session.begin():
+        with Session(postgres_engine) as session, session.begin():
             set_tenant_context(session, scenario.tenant_id)
             pending = session.get(CustomerProposal, proposal_id)
             assert pending is not None and pending.status == "PENDING"
