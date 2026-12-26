@@ -1,10 +1,10 @@
 # RelayX — Current Project Status
 
-**Last refreshed:** 2026-12-26 — after PR #132 merge, PRs #133/#134 and ORCHER review
+**Last refreshed:** 2026-12-26 — after PR #135 merge and post-merge documentation reconciliation
 **Repository:** https://github.com/Praneeth0910/RelayX
-**Current main:** 78f28606e85b44e64152468c495f7180a4d642e1
+**Current main:** 7d55684ebb96774a1bd543b2008460212e1f7cc2
 **Planning authority:** Master Implementation Plan v1.0 (RELAYX-MIP-001)
-**Branch protection:** BLOCKED — last queried GitHub main-branch metadata reported `protected=false` on 2026-12-25; owner-side recheck/change pending.
+**Branch protection:** BLOCKED — GitHub main-branch metadata was rechecked on 2026-12-26 and still reports `protected=false`; owner-side ruleset change remains pending.
 
 > The live status and acceptance disposition immediately below are authoritative. Sections explicitly labelled historical are retained for traceability and must not be treated as current. Refresh live refs and exact-head workflows before every new assignment or release statement.
 
@@ -12,7 +12,9 @@
 
 ### Current main and merged M3 increment
 
-- **Current main:** `78f28606e85b44e64152468c495f7180a4d642e1`, merge commit for PR [#132](https://github.com/Praneeth0910/RelayX/pull/132), merged 2026-12-25 20:53:54 UTC.
+- **Current main:** `7d55684ebb96774a1bd543b2008460212e1f7cc2`, merge commit for PR [#135](https://github.com/Praneeth0910/RelayX/pull/135), merged 2026-12-26 07:00:41 UTC. PR #135's first parent was prior main `78f28606e85b44e64152468c495f7180a4d642e1`; its merged head was `2761ce94954ddd4958e4982a860bb7d7f332d327`.
+- PR [#132](https://github.com/Praneeth0910/RelayX/pull/132) remains the prior M3 evaluation-route merge at `78f28606e85b44e64152468c495f7180a4d642e1`, merged 2026-12-25 20:53:54 UTC.
+- **PR #135 scope:** one FORGE-owned documentation file describing existing M2 worker invocation contracts and non-implemented capabilities. It does not add worker runtime, scheduler, external sender, or live TMS behavior and does not accept M2.
 - **PR #132 final tested head:** `34ce4b8cb1b61874392baeca46f61201ed8cfc9c`; the PR changed 16 backend-only files.
 - **PR disposition:** the deterministic evaluation-route reattempt slice is MERGED. This is not acceptance of the full M3 milestone described below.
 - **Exact-head CI:** P0 run [51846214447](https://github.com/Praneeth0910/RelayX/actions/runs/51846214447) PASS (Ubuntu + Windows, 20 offline proxy tests per OS); P1 [51846214550](https://github.com/Praneeth0910/RelayX/actions/runs/51846214550) PASS on PostgreSQL 16.16 with `RELAYX_REQUIRE_POSTGRES_TESTS=1` (734 backend/unit/integration tests passed, 0 skipped, 3 warnings; fresh/repeat migrations and migration-head checks passed); P2 [51846214501](https://github.com/Praneeth0910/RelayX/actions/runs/51846214501) PASS (550 passed, 10 optional PostgreSQL-dependent platform skips in the non-PostgreSQL lane; evaluation API/pilot-pack regressions 24 passed); frontend [51846214423](https://github.com/Praneeth0910/RelayX/actions/runs/51846214423) PASS (lint, typecheck, unit/component, production build and browser journeys); aggregate `required-pr-gate` [51846214547](https://github.com/Praneeth0910/RelayX/actions/runs/51846214547) PASS.
@@ -33,7 +35,7 @@ The MIP's M3 exit criteria remain unchanged: the fake-executor end-to-end custom
 ### Other milestone disposition
 
 - **M1.1:** ACCEPTED / MERGED for bounded local/dev composition and canonical key-alias correction. Broader production key custody, KMS/workload identity and operational gates remain open.
-- **M2:** recovery-lane design documentation merged in PR #130; worker/scheduler runtime is not implemented or authorized.
+- **M2:** recovery-lane design documentation merged in PR #130 and FORGE's worker invocation contract documentation merged in PR #135. Worker/scheduler runtime, process wrapper, heartbeat and recurring cadence are still not implemented or authorized.
 - **M4:** Experiment A design/instrumentation documentation merged in PR #131; the experiment has not run. Do not advance until full M3 exit and M4 preconditions are accepted.
 - **M5:** not run; PII/DLP, provider, retention and independent privacy review gates remain.
 - **M6:** not accepted as live integration. PR #132's frontend CI pass is not evidence of a live customer/operator frontend-to-backend journey.
@@ -43,13 +45,13 @@ The MIP's M3 exit criteria remain unchanged: the fake-executor end-to-end custom
 
 - **ORCHER:** PR [#133](https://github.com/Praneeth0910/RelayX/pull/133), `fix/orcher-monitor-summary-api-20261226`, head `9fce7778fce6793222c5dd707abe1a97253115b0`, is a Draft, one-file workflow repair for the monitor's unsupported `core.summary.addText()` calls. Exact-head standard RelayX CI run [51909903795](https://github.com/Praneeth0910/RelayX/actions/runs/51909903795) completed successfully: P0 Ubuntu/Windows, P1 PostgreSQL/backend, P2 TMS/unit/contract, frontend, platform/Compose and aggregate `required-pr-gate` all passed. This is normal PR CI, not execution of the scheduled/manual monitor script. Manual `workflow_dispatch` acceptance for both empty and blocker paths remains pending. PR #133 remains Draft until those workflow-specific runtime cases and owner review are complete.
 - **SENTINEL:** Draft PR [#134](https://github.com/Praneeth0910/RelayX/pull/134) implements customer-chat STOP cancellation for pending/retry-scheduled REATTEMPT actions, with exact-head P0/P1/P2/frontend/aggregate checks green on `6f9ead88d6c542c6434afe1fce2d0dee30b599df`. It is **not merge-ready**: ORCHER still requires an independent dispatcher claim-time suppression guard and outcome-specific STOP/confirmation race assertions; see [review comment](https://github.com/Praneeth0910/RelayX/pull/134#issuecomment-8086803052). No live dispatch is authorized.
-- **FORGE:** no overlapping edits to SENTINEL-owned persistence/dispatcher paths are authorized. The M3 evaluation-route code is merged.
+- **FORGE:** no overlapping edits to SENTINEL-owned persistence/dispatcher paths are authorized. The M3 evaluation-route code is merged. A post-merge documentation-only clarification commit `a57532cac57d5030e864051fa2462a8db43658e4` remains on the closed PR #135 branch and is **not** in main: it tightens the proposed process exit-code distinction and explicitly states ADDR-01 redaction/classifier gaps. Only its P1 (`51912675280`) and P2 (`51912675259`) workflows are currently evidenced green; no P0/aggregate run or separate PR is evidenced. Treat this as unmerged follow-up, not as part of PR #135's accepted merge.
 - **PIXEL:** M3 consumer/milestone review only; no new frontend implementation is authorized by PR #132.
 - **QA-REDTEAM:** independent M3/STOP-01–STOP-10 review is required but an assigned reviewer and completed review are not yet evidenced.
 
 ### Governance and safety boundary
 
-- Last queried GitHub main-branch metadata reported `protected=false` (2026-12-25); owner-side branch-protection settings remain a governance action and should be rechecked.
+- GitHub main-branch metadata was rechecked on 2026-12-26 and reports `protected=false`; owner-side branch-protection settings remain a governance action.
 - No live TMS writes, production customer traffic/messages, external LLM/provider activation, recurring workers, deployment or production rollout were performed or authorized by PR #132 or PR #133.
 - Keep customer-chat acceptance and write controls default-off/dry-run. The post-merge STOP fix is correctness work only; it does not authorize live dispatch.
 
