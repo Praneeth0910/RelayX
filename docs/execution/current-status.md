@@ -1,9 +1,9 @@
 # RelayX — Current Project Status
 
-**Live refresh:** 2026-12-26, after PR #141 merge and the initial #142 agent audits  
-**Current main:** `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`  
-**Active coordination:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142)  
-**MIP authority:** [Master Implementation Plan v1.0](master-implementation-plan.md)  
+**Live refresh:** 2026-12-26, after PR #141 merge and the initial #142 agent audits
+**Current main:** `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`
+**Active coordination:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142)
+**MIP authority:** [Master Implementation Plan v1.0](master-implementation-plan.md)
 **M0 disposition:** **HOLD — NOT ACCEPTED**
 
 ### Current live gate state
