@@ -1321,4 +1321,3 @@ The owner confirmed that the five additional roles were already provisioned with
 - FORGE's stale-branch forensic pass confirms backend/tests/unit/test_api_contracts.py is already on main. The reused branch contains WIP Compose/benchmark commits rather than an API-contract increment. Commit 95502fb... exposed literal Neon DB credentials and an auth secret in reachable history; current branch-tip sanitization does not revoke them. Owner rotation/revocation and verification are pending; no secrets were reproduced, no branch history rewritten, and no benchmark/provider execution performed.
 - Windows CHILD_START_FAILED incident remains watch-only/non-reproduced; no speculative patch and no containment weakening.
 - No live TMS write, external LLM/provider call, real customer data use, recurring worker/scheduler, deployment or production traffic was performed or authorized by this update.
-
