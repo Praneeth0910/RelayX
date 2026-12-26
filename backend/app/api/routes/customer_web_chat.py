@@ -44,6 +44,7 @@ from app.services.customer_chat import (
 
 class PinServiceabilityResponse(BaseModel):
     """Serviceability status and human-readable message for a 6-digit pincode."""
+
     model_config = ConfigDict(frozen=True)
     serviceable: bool = Field(description="True when the pincode passes the policy validator")
     message: str = Field(description="Human-readable status message")
@@ -698,7 +699,12 @@ def pin_serviceability(
                     message="Pincode must be exactly six decimal digits",
                     retryable=False,
                     request_id=_request_id(request),
-                    field_errors=[{"code": "INVALID_PINCODE", "message": "Pincode must be exactly six decimal digits"}],
+                    field_errors=[
+                        {
+                            "code": "INVALID_PINCODE",
+                            "message": "Pincode must be exactly six decimal digits",
+                        }
+                    ],
                 ),
             ).model_dump(),
         )
