@@ -111,8 +111,20 @@ class SupervisorConfig:
     timeout_seconds: float = 60.0
     terminate_grace_seconds: float = 5.0
     environment_allowlist: tuple[str, ...] = (
-        "PATH", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC", "TEMP", "TMP", "TMPDIR",
-        "LANG", "LC_ALL", "TZ", "PYTHONPATH", "PYTHONHOME", "PYTHONUTF8",
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "PATHEXT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "PYTHONUTF8",
     )
     heartbeat_interval_seconds: float = 1.0
     heartbeat_stale_after_seconds: float = 5.0
@@ -137,7 +149,8 @@ class SupervisorConfig:
         if not isinstance(self.state_file, Path):
             raise ValueError("worker state_file must be a Path")
         if not isinstance(self.environment_allowlist, tuple) or any(
-            not isinstance(key, str) or not key or len(key) > 128 for key in self.environment_allowlist
+            not isinstance(key, str) or not key or len(key) > 128
+            for key in self.environment_allowlist
         ):
             raise ValueError("worker environment allowlist is invalid")
         if len(self.environment_allowlist) != len(set(self.environment_allowlist)):
@@ -153,7 +166,9 @@ class SupervisorConfig:
             or not isinstance(self.heartbeat_stale_after_seconds, (int, float))
             or not self.heartbeat_interval_seconds <= self.heartbeat_stale_after_seconds <= 30
         ):
-            raise ValueError("worker heartbeat stale window must be between the interval and 30 seconds")
+            raise ValueError(
+                "worker heartbeat stale window must be between the interval and 30 seconds"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,9 +252,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             raise ValueError
         if data.get("schema_version") != 1 or data.get("lane") != lane:
             raise ValueError
-        last_status = (
-            InvocationStatus(data["last_status"]) if data.get("last_status") else None
-        )
+        last_status = InvocationStatus(data["last_status"]) if data.get("last_status") else None
 
         def parse(key: str) -> datetime | None:
             value = data.get(key)
@@ -249,10 +262,15 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             if parsed.tzinfo is None or parsed.utcoffset() is None:
                 raise ValueError("worker health timestamps must be timezone-aware")
             return parsed.astimezone(UTC)
+
         heartbeat_at = parse("heartbeat_at")
         supervisor_pid = data.get("supervisor_pid")
         pid_alive = False
-        if isinstance(supervisor_pid, int) and not isinstance(supervisor_pid, bool) and supervisor_pid > 0:
+        if (
+            isinstance(supervisor_pid, int)
+            and not isinstance(supervisor_pid, bool)
+            and supervisor_pid > 0
+        ):
             try:
                 os.kill(supervisor_pid, 0)
                 pid_alive = True
@@ -381,7 +399,9 @@ class OneShotWorkerSupervisor:
                                 "last_started_at": _json_timestamp(started_at),
                                 "last_finished_at": _json_timestamp(previous.last_finished_at),
                                 "last_success_at": _json_timestamp(previous.last_success_at),
-                                "last_status": previous.last_status.value if previous.last_status else None,
+                                "last_status": previous.last_status.value
+                                if previous.last_status
+                                else None,
                                 "last_exit_code": previous.last_exit_code,
                                 "last_run_id": run_id,
                             },
@@ -550,6 +570,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     previous_handlers = {}
+
     def request_shutdown(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")
     for signum in (signal.SIGINT, signal.SIGTERM):
