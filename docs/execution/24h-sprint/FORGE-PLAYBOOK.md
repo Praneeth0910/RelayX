@@ -1,8 +1,8 @@
 # FORGE — 24-Hour RelayX Completion Playbook
 
-**Role:** Backend application, deterministic conversation runtime, worker callables, AI/evaluation harness, TMS adapter and reconciliation.  
-**Canonical coordination:** RelayX Control Tower issue **TBD-24H** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).  
-**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.  
+**Role:** Backend application, deterministic conversation runtime, worker callables, AI/evaluation harness, TMS adapter and reconciliation.
+**Canonical coordination:** RelayX Control Tower issue **#142** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).
+**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.
 **Execution baseline:** `main` at `e57e9c5fc3501bef3dbed6b07056176d18f69815` (includes PR #140 monitor-permission merge). Refresh main before branching; if it moved, rebase/recreate only with ORCHER's approval.
 
 > **Non-negotiable:** the 24-hour deadline is a timebox, not a waiver. Do not claim the whole product complete unless every accepted MIP exit criterion has evidence. No shortcuts through STOP, consent, tenant isolation, idempotency, PII minimization, authoritative TMS evidence or owner approval. At the deadline, report ACCEPTED / BLOCKED / NOT RUN accurately.
