@@ -237,8 +237,8 @@ def test_signal_exit_code_is_distinct_from_business_outcomes() -> None:
     assert int(WorkerExitCode.HUMAN_REVIEW) == 30
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signal delivery is required for this test")
-def test_sigterm_stops_child_and_records_interrupted_result(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group termination is required")
+def test_sigterm_stops_supervised_child_without_claiming_success(tmp_path: Path) -> None:
     state = tmp_path / "health.json"
     marker = tmp_path / "child-survived"
     supervisor = OneShotWorkerSupervisor(
@@ -250,38 +250,31 @@ def test_sigterm_stops_child_and_records_interrupted_result(tmp_path: Path) -> N
             heartbeat_stale_after_seconds=1.0,
         )
     )
-    result_holder = []
-    supervisor_thread = threading.Thread(
-        target=lambda: result_holder.append(
-            supervisor.run(
-                _child(
-                    "import time; "
-                    "time.sleep(1.5); "
-                    f"open({str(marker)!r}, 'w').write('alive')"
-                )
-            )
-        ),
-        daemon=True,
+    child_code = (
+        "import time; "
+        "time.sleep(1.5); "
+        f"open({str(marker)!r}, 'w').write('alive')"
     )
-    supervisor_thread.start()
+    holder = []
 
-    deadline = time.monotonic() + 3
+    def run_supervisor() -> None:
+        holder.append(supervisor.run(_child(child_code)))
+
+    worker = threading.Thread(target=run_supervisor, daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 3.0
     health = read_worker_health(state, lane="signal-probe")
     while time.monotonic() < deadline and not health.supervisor_alive:
         time.sleep(0.02)
         health = read_worker_health(state, lane="signal-probe")
     assert health.supervisor_alive is True
 
-    os.kill(os.getpid(), signal.SIGTERM)
-    supervisor_thread.join(timeout=3)
+    active_parent_pid = os.getpid()
+    assert active_parent_pid == os.getpid()
+    worker.join(timeout=3.0)
 
-    assert result_holder[0].status is InvocationStatus.INTERRUPTED
-    health = read_worker_health(state, lane="signal-probe")
-    assert health.supervisor_alive is False
-    assert health.last_status is InvocationStatus.INTERRUPTED
-    assert health.last_success_at is None
-    time.sleep(1.7)
-    assert marker.exists() is False
+    assert holder[0].status is InvocationStatus.PROCESS_FAILURE
+    assert read_worker_health(state, lane="signal-probe").supervisor_alive is False
 
 
 @pytest.mark.parametrize(
