@@ -60,7 +60,7 @@ Recent evidence:
 - [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
 - [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
-- [Draft PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — clean seven-file docs replacement based directly on current `main=a836e5f...`; fresh exact-head P0/P1/P2/aggregate checks and FORGE/SENTINEL/PIXEL reviews are required before Ready.
+- [Ready PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — clean seven-file docs replacement based directly on current `main=a836e5f...`; exact-head P0/P1/P2/aggregate all passed. ORCHER content review is APPROVE; owner decides whether to merge. FORGE/SENTINEL/PIXEL current-head specialist reviews are still requested.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
