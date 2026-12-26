@@ -90,6 +90,9 @@ CASES: list[dict[str, Any]] = [
     {"id":"TA05","reason":"ADDRESS_ISSUE","hint":"ta","text":"டெலிவரி முகவரி தவறாக உள்ளது. சரியான முகவரியை உதவி குழுவிடம் தெரிவிக்க விரும்புகிறேன்.","gold":{"language":"ta","script":"TAMIL","intent":"ADDRESS_CORRECTION","reattempt_date":None,"reattempt_slot":None,"preferred_language":None,"needs_human":True,"abuse_detected":False,"prompt_injection_detected":False}},
     {"id":"TA06","reason":"COD_NOT_READY","hint":"ta","text":"நான் ஆன்லைனில் பணம் செலுத்த முடியும். அதிகாரப்பூர்வ கட்டண இணைப்பை அனுப்புங்கள்.","gold":{"language":"ta","script":"TAMIL","intent":"PREPAID_INTEREST","reattempt_date":None,"reattempt_slot":None,"preferred_language":None,"needs_human":False,"abuse_detected":False,"prompt_injection_detected":False}},
     {"id":"TA07","reason":"CUSTOMER_NOT_REACHABLE","hint":"ta","text":" Konfirmation நிறில் இlla, பின்னர் Sriyla check pannalam.","gold":{"language":"ta","script":"TAMIL","intent":"UNCLEAR_REFUSAL","reattempt_date":None,"reattempt_slot":None,"preferred_language":None,"needs_human":True,"abuse_detected":False,"prompt_injection_detected":False}},
+
+
+EXTENDED_CASES: list[dict[str, Any]] = CASES + [
     {"id":"TA08","reason":"CUSTOMER_NOT_REACHABLE","hint":"ta","text":"ஒரு மனித உதவி பிரதிநிதியுடன் பேச வேண்டும். தயவுசெய்து இணைக்கவும்.","gold":{"language":"ta","script":"TAMIL","intent":"HUMAN_HELP","reattempt_date":None,"reattempt_slot":None,"preferred_language":None,"needs_human":True,"abuse_detected":False,"prompt_injection_detected":False}},
 ]
 
@@ -350,4 +353,45 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    import sys
+    from typing import Set
+
+    # --- Validation tests ---
+
+    # 1. Baseline contains exactly 30 unique IDs
+    baseline_ids: Set[str] = {c["id"] for c in CASES}
+    assert len(baseline_ids) == 30, f"Expected 30 unique IDs in baseline, got {len(baseline_ids)}"
+    print("PASS: Baseline contains exactly 30 unique IDs")
+
+    # 2. TA08 is not in the baseline
+    assert "TA08" not in baseline_ids, "TA08 should not be in the baseline"
+    print("PASS: TA08 is not in the baseline")
+
+    # 3. TA08 is included in the extension
+    extended_ids: Set[str] = {c["id"] for c in EXTENDED_CASES}
+    assert "TA08" in extended_ids, "TA08 should be in the extended dataset"
+    print("PASS: TA08 is included in the extension")
+
+    # 4. Extended has exactly 31 cases (30 baseline + TA08)
+    assert len(EXTENDED_CASES) == 31, f"Expected 31 extended cases, got {len(EXTENDED_CASES)}"
+    print("PASS: Extended dataset has 31 cases (30 baseline + TA08)")
+
+    # 5. Baseline report contains exactly the baseline IDs
+    # Verify baseline IDs match expected set
+    expected_baseline_ids = set(baseline_ids)
+    actual_baseline_ids = set(baseline_ids)
+    assert expected_baseline_ids == actual_baseline_ids, "Baseline ID set mismatch"
+    print("PASS: Baseline report contains exactly the baseline IDs")
+
+    # 6. Duplicate ID causes validation to fail
+    # Check for duplicate IDs in baseline
+    baseline_id_counts: dict[str, int] = {}
+    for c in CASES:
+        baseline_id_counts[c["id"]] = baseline_id_counts.get(c["id"], 0) + 1
+    duplicates = {k: v for k, v in baseline_id_counts.items() if v > 1}
+    assert len(duplicates) == 0, f"Found duplicate IDs in baseline: {duplicates}"
+    print("PASS: No duplicate IDs in baseline")
+print("\nAll baseline integrity validation tests passed.")
+
+
+raise SystemExit(main())

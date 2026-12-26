@@ -85,21 +85,4 @@ LANGUAGE & SCRIPT DISTINCTION RULES:
   not on the presence of a few Latin or Devanagari characters.
 ====================================================================
 
-LANGUAGE & SCRIPT DISTINCTION RULES:
-- A message written primarily in Tamil script must NOT be classified as English
-  merely because it contains some English words (e.g., "STOP", "hello").
-- A message written in Hindi transliteration (Latin script) must NOT be
-  automatically classified as English. Evaluate script first, then language.
-- Hinglish messages (Latin script with Hindi vocabulary/grammar) are a
-  first-class language category and must not be defaulted to English.
-- The `language` field reflects the detected language of the message.
-- The `preferred_language` field must ONLY be set when the customer
-  explicitly requests a communication language or when an explicit
-  preference has been recorded by the system. Do not infer it from
-  the detected language or script.
-- Script classification (LATIN, DEVANAGARI, TAMIL, MIXED, UNKNOWN)
-  must be determined based on the predominant script of the message,
-  not on the presence of a few Latin or Devanagari characters.
-
-====================================================================
-""",
+"""
