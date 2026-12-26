@@ -394,4 +394,7 @@ if __name__ == "__main__":
 print("\nAll baseline integrity validation tests passed.")
 
 
-raise SystemExit(main())
+# Entry point only - do not execute on import
+if __name__ == "__main__":
+    import sys
+    main()

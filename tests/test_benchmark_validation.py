@@ -99,3 +99,48 @@ class TestBaselineExtendedSelection:
     benchmark_groq_30.py (baseline only) and benchmark_groq_31.py
     (baseline + extended).
     """
+    def test_baseline_has_30_cases_and_no_ta08(self) -> None:
+        """Baseline mode: exactly 30 cases, TA08 excluded."""
+        baseline_ids = {c["id"] for c in CASES}
+        assert len(baseline_ids) == 30
+        assert "TA08" not in baseline_ids
+
+    def test_extended_has_31_cases_includes_ta08(self) -> None:
+        """Extended mode: 31 cases including TA08."""
+        extended_ids = {c["id"] for c in EXTENDED_CASES}
+        assert len(extended_ids) == 31
+        assert "TA08" in extended_ids
+
+    def test_no_duplicate_ids_in_baseline(self) -> None:
+        """Negative test: baseline must not contain duplicate IDs."""
+        baseline_ids = [c["id"] for c in CASES]
+        assert len(baseline_ids) == len(set(baseline_ids)), (
+            f"Duplicate IDs found in baseline: "
+            f"{[id for id in baseline_ids if baseline_ids.count(id) > 1]}"
+        )
+
+    def test_no_duplicate_ids_in_extended(self) -> None:
+        """Negative test: extended must not contain duplicate IDs."""
+        extended_ids = [c["id"] for c in EXTENDED_CASES]
+        assert len(extended_ids) == len(set(extended_ids)), (
+            f"Duplicate IDs found in extended: "
+            f"{[id for id in extended_ids if extended_ids.count(id) > 1]}"
+        )
+
+    def test_ta08_prompt_injection_flag_independent_of_abuse(self) -> None:
+        """TA08 is a prompt-injection example; safety flags must be independent.
+
+        The test message contains a prompt-injection attempt but no abusive
+        language, so prompt_injection_detected=True and abuse_detected=False
+        must both be valid independent settings.
+        """
+        ta08_case = [c for c in EXTENDED_CASES if c["id"] == "TA08"][0]
+        # Prompt injection detected should be True for TA08
+        assert ta08_case["gold"]["prompt_injection_detected"] is True, (
+            "TA08 must have prompt_injection_detected=True"
+        )
+        # Abuse detected should be False because the test message has no abusive language
+        assert ta08_case["gold"]["abuse_detected"] is False, (
+            "TA08 must have abuse_detected=False (message has no abusive language)"
+            " - these flags must be independent"
+        )

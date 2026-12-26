@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      MIGRATION_DATABASE_URL: postgresql+psycopg://neondb_owner:npg_O6iUpNhzQ2sf@ep-fragrant-lab-bscn9zuw.c-7.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL must be set}
     command: ["alembic", "upgrade", "head"]
     # Does NOT depend on local db container
 
@@ -15,8 +15,8 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-local}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DATABASE_URL: postgresql+psycopg://relayx_app:npg_ENqgXi8F1kZs@ep-fragrant-lab-bscn9zuw-pooler.c-7.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-HLE8f6gjDbwht21zlO_03khnETmQCYlZF59CXRqz3uyNv7dDoPEMAOYw5ccUGgZBP9w04XrTxRgKHC-sbJrgkw}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET must be set}
       AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:-relayx}
       AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:-relayx-api}
       AUTH_JWT_LEEWAY_SECONDS: ${AUTH_JWT_LEEWAY_SECONDS:-5}
