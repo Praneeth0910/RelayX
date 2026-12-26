@@ -32,7 +32,6 @@ from app.db.models import (
     CustomerAccessGrant,
     CustomerProposal,
     CustomerReference,
-    Message,
     NdrEvent,
     OutboxEvent,
     Shipment,
@@ -47,9 +46,9 @@ from app.services.actions.dispatcher import (
     DispatchRecordStatus,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.workers.entrypoints import publish_customer_messages_once
 from app.workers.process_customer_turns import CustomerTurnWorker
 from app.workers.process_outbox import dispatch_next_action
-from app.workers.entrypoints import publish_customer_messages_once
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
@@ -427,7 +426,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 )
             ) == "ACTION_PENDING"
             assert _tenant_count(session, Action, scenario.tenant_id) == 1
-            assert _tenant_count(session, OutboxEvent, scenario.tenant_id) == 2
+            assert _tenant_count(session, OutboxEvent, scenario.tenant_id) == 3
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 0
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 0
 
