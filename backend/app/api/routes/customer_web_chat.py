@@ -49,6 +49,7 @@ class PinServiceabilityResponse(BaseModel):
     serviceable: bool = Field(description="True when the pincode passes the policy validator")
     message: str = Field(description="Human-readable status message")
 
+
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
 CUSTOMER_ORIGIN_REJECTED_DETAIL = "Customer request Origin is not allowed."

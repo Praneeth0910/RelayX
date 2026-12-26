@@ -4,6 +4,7 @@ Uses Groq's fast inference models (e.g. llama-3.1-70b-versatile).
 Set `LLM_PROVIDER=groq` and provide a valid API key via `GROQ_API_KEY`
 environment variable to activate it.
 """
+
 from __future__ import annotations
 
 import os
