@@ -93,21 +93,27 @@ def test_business_failure_classifications_remain_distinct(
 
 
 def test_result_envelope_exit_code_mismatch_fails_closed(tmp_path: Path) -> None:
-    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
     result = supervisor.run(_child(_envelope("SUCCEEDED", 31)))
     assert result.status is InvocationStatus.PROCESS_FAILURE
     assert result.reason_code == "INVALID_RESULT_ENVELOPE"
 
 
 def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
-    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
     result = supervisor.run(_child("print('not a result')"))
     assert result.status is InvocationStatus.PROCESS_FAILURE
     assert result.reason_code == "INVALID_RESULT_ENVELOPE"
 
 
 def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> None:
-    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
     result = supervisor.run([str(tmp_path / "missing-executable")])
     assert result.status is InvocationStatus.PROCESS_FAILURE
     assert result.reason_code == "CHILD_START_FAILED"
@@ -133,7 +139,9 @@ def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -
     assert health.last_success_at == first.finished_at
 
 
-def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(tmp_path: Path) -> None:
+def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
+    tmp_path: Path,
+) -> None:
     state = tmp_path / "health.json"
     assert read_worker_health(state, lane="offline-probe").supervisor_alive is False
     supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
@@ -175,7 +183,9 @@ def test_health_does_not_claim_fresh_success_from_a_liveness_flag(tmp_path: Path
 
 def test_child_does_not_inherit_parent_secrets_by_default(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("RELAYX_TEST_PARENT_SECRET", "must-not-cross-process-boundary")
-    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", tmp_path / "health.json"))
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("offline-probe", tmp_path / "health.json")
+    )
     code = (
         "import json, os; "
         "from datetime import datetime, timezone; "
