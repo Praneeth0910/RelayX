@@ -144,7 +144,7 @@ def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
                     ActionType.OPT_OUT.value,
                 ],
                 supported_languages=["en", "hi", "hinglish", "ta"],
-                config={},
+                config={"minimum_confidence": 0.8},
             )
         )
         session.flush()
