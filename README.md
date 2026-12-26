@@ -58,7 +58,8 @@ Recent evidence:
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
 - [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
 - [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor; exact-head CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock, an unsafe default env allowlist and unresolved FORGE/SENTINEL path ownership. Keep Draft; frozen until owner resolves path ownership.
-- [Draft PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — ORCHER M0 documentation reconciliation; synced with `main=4606a30...` in a two-parent merge commit. Fresh exact-head CI and three-agent re-review are pending.
+- [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
+- [Draft PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — replacement ORCHER M0 docs PR against `main=4606a30...`, showing exactly seven documentation files; fresh PR-head review is pending.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
