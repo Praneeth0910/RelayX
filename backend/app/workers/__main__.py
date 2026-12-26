@@ -1,7 +1,7 @@
 """CLI dispatcher for explicit worker supervisor operations."""
 
-from app.workers.runtime import main
+import app.workers.runtime
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(app.workers.runtime.main())
