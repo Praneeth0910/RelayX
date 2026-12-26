@@ -1,8 +1,8 @@
 # SENTINEL — 24-Hour RelayX Completion Playbook
 
-**Role:** Database/persistence, tenant isolation, runtime security, secrets/configuration, CI/platform, deployment/observability and evaluation infrastructure.  
-**Canonical coordination:** RelayX Control Tower issue **TBD-24H** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).  
-**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.  
+**Role:** Database/persistence, tenant isolation, runtime security, secrets/configuration, CI/platform, deployment/observability and evaluation infrastructure.
+**Canonical coordination:** RelayX Control Tower issue **#142** (the new issue created for this sprint; all progress, questions, blockers and cross-agent coordination go there).
+**Sprint window:** 2026-12-26 14:12 IST → 2026-12-27 14:12 IST.
 **Execution baseline:** `main` at `e57e9c5fc3501bef3dbed6b07056176d18f69815` (includes PR #140's least-privilege monitor permission correction). Refresh main before every new branch.
 
 > **Non-negotiable:** the deadline is not a waiver of tenant isolation, STOP invariants, key separation, privacy, PostgreSQL evidence, rollback or owner approval. Distinguish local/dev acceptance from production security. No secret-manager/cloud choice may be invented.
