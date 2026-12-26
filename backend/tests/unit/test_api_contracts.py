@@ -35,6 +35,7 @@ CUSTOMER_ROUTES = {
     ("GET", "/api/v1/customer/session"),
     ("POST", "/api/v1/customer/session/csrf/rotate"),
     ("GET", "/api/v1/customer/conversation"),
+    ("GET", "/api/v1/customer/pincodes/{pin}"),
     ("POST", "/api/v1/customer/conversation/messages"),
     ("POST", "/api/v1/customer/conversation/messages/{message_id}/render-ack"),
     ("POST", "/api/v1/customer/conversation/proposals/{proposal_id}/confirm"),
