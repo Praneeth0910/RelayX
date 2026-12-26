@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     Action,
+    AuditEvent,
     Brand,
     ConsentRecord,
     Conversation,
@@ -598,6 +599,43 @@ class PostgresCustomerChatPersistence:
                         == context.customer_reference_id,
                     )
                 )
+                # Customer STOP is a customer-wide Action cancellation boundary.
+                # _scope(lock=True) already holds CustomerReference -> Shipments ->
+                # Conversations; acquire only Action rows next, in stable order.
+                # Never lock Action Outbox rows here: the dispatcher locks Outbox first.
+                pending_reattempt_actions = db.scalars(
+                    select(Action)
+                    .where(
+                        Action.tenant_id == context.tenant_id,
+                        Action.shipment_id.in_(
+                            select(Shipment.id).where(
+                                Shipment.tenant_id == context.tenant_id,
+                                Shipment.customer_reference_id == context.customer_reference_id,
+                            )
+                        ),
+                        Action.action_type == ActionType.REATTEMPT.value,
+                        Action.status.in_(("PENDING", "RETRY_SCHEDULED")),
+                    )
+                    .order_by(Action.shipment_id, Action.id)
+                    .with_for_update()
+                ).all()
+                for action in pending_reattempt_actions:
+                    previous_status = action.status
+                    action.status = "CANCELLED"
+                    action.last_error_class = "CUSTOMER_STOP_SUPPRESSION"
+                    db.add(
+                        AuditEvent(
+                            tenant_id=context.tenant_id,
+                            actor_type="SYSTEM",
+                            actor_id="CUSTOMER_CHAT_STOP",
+                            entity_type="ACTION",
+                            entity_id=action.id,
+                            event_type="ACTION_CANCELLED_BY_CUSTOMER_STOP",
+                            before_redacted={"status": previous_status},
+                            after_redacted={"status": "CANCELLED"},
+                        )
+                    )
+
                 if suppression is None:
                     suppression = CustomerCommunicationSuppression(
                         id=uuid4(),

@@ -812,6 +812,7 @@ class EvaluationPersistence:
             for action in action_rows:
                 # A leased action has moved out of PENDING/RETRY_SCHEDULED and is
                 # deliberately left to the already-permitted in-flight worker.
+                previous_status = action.status
                 action.status = ActionStatus.CANCELLED.value
                 action.last_error_class = "CUSTOMER_STOP_SUPPRESSION"
                 cancelled_actions.append(action.id)
@@ -823,7 +824,7 @@ class EvaluationPersistence:
                         entity_type="ACTION",
                         entity_id=action.id,
                         event_type="ACTION_CANCELLED_BY_CUSTOMER_STOP",
-                        before_redacted={"status": ActionStatus.PENDING.value},
+                        before_redacted={"status": previous_status},
                         after_redacted={"status": ActionStatus.CANCELLED.value},
                     )
                 )

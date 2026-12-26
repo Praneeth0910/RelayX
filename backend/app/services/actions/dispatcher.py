@@ -26,6 +26,7 @@ from app.db.models import (
     AuditEvent,
     Brand,
     Conversation,
+    CustomerCommunicationSuppression,
     OutboxEvent,
     Shipment,
     ShipmentTimelineEvent,
@@ -659,6 +660,50 @@ def claim_next_action(
             DispatchClaimStatus.ACTION_NOT_READY,
             reason=f"action status is {action.status}",
         )
+
+    # Customer STOP is a permanent customer-wide suppression boundary.
+    # Enforce it independently at claim time so legacy/partial states cannot
+    # obtain a fresh Attempt or Permit even when STOP-time cancellation was missed.
+    # Do not lock the append-only suppression row; the worker already owns the
+    # Outbox -> Shipment -> Conversation -> Action lock chain.
+    if (
+        action.action_type == ActionType.REATTEMPT.value
+        and shipment.customer_reference_id is not None
+    ):
+        suppression_id = session.scalar(
+            select(CustomerCommunicationSuppression.id).where(
+                CustomerCommunicationSuppression.tenant_id == tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == shipment.customer_reference_id,
+            )
+        )
+        if suppression_id is not None:
+            previous_status = action.status
+            action.status = ActionStatus.CANCELLED.value
+            action.last_error_class = "CUSTOMER_STOP_SUPPRESSION"
+            outbox.status = "CANCELLED"
+            outbox.lease_owner = None
+            outbox.lease_expires_at = None
+            session.add(
+                AuditEvent(
+                    tenant_id=tenant_id,
+                    actor_type="SYSTEM",
+                    actor_id=worker,
+                    entity_type="ACTION",
+                    entity_id=action.id,
+                    event_type="ACTION_CANCELLED_BY_CUSTOMER_STOP",
+                    before_redacted={"status": previous_status},
+                    after_redacted={
+                        "status": ActionStatus.CANCELLED.value,
+                        "reason_code": "CUSTOMER_STOP_SUPPRESSION",
+                    },
+                )
+            )
+            session.flush()
+            return ActionDispatchClaim(
+                DispatchClaimStatus.ACTION_NOT_READY,
+                reason="customer communication is permanently suppressed",
+            )
 
     action_type = ActionType(action.action_type)
     effective_controls = WriteControlSnapshot(

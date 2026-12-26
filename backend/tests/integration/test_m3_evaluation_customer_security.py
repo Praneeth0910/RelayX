@@ -28,6 +28,7 @@ from app.db.models import (
     Action,
     ActionAttempt,
     ActionDispatchPermit,
+    AuditEvent,
     Brand,
     Conversation,
     CustomerCommunicationSuppression,
@@ -524,6 +525,40 @@ def test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_o
         assert local_event_after is not None and local_event_after.status == "PUBLISHED"
         assert _count(db, ActionAttempt, scenario.tenant_id) == 0
         assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
+
+
+def test_stop_audit_preserves_retry_scheduled_previous_action_status(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
+) -> None:
+    proposal_id, _ = _record_proposal(scenario)
+    confirmation = _confirm(scenario, proposal_id)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        action = db.get(Action, confirmation.action_id)
+        assert action is not None and action.status == ActionStatus.PENDING.value
+        action.status = ActionStatus.RETRY_SCHEDULED.value
+
+    stop_receipt = scenario.runtime.evaluation_persistence.record_stop(
+        identity=_identity(scenario, index=1),
+        now=scenario.now + timedelta(seconds=2),
+    )
+    assert confirmation.action_id in stop_receipt.cancelled_action_ids
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        audit = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == scenario.tenant_id,
+                AuditEvent.entity_type == "ACTION",
+                AuditEvent.entity_id == confirmation.action_id,
+                AuditEvent.event_type == "ACTION_CANCELLED_BY_CUSTOMER_STOP",
+            )
+        )
+        assert audit is not None
+        assert audit.before_redacted == {"status": ActionStatus.RETRY_SCHEDULED.value}
+        assert audit.after_redacted == {"status": ActionStatus.CANCELLED.value}
 
 
 def test_stop_first_rejects_later_proposal_and_confirmation(
