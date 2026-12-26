@@ -454,3 +454,111 @@ def test_default_child_environment_excludes_python_path_and_home(
     result = supervisor.run(_child(code))
     assert result.status is InvocationStatus.NO_WORK
     assert result.reason_code == "CLEAN"
+
+
+def test_success_is_rejected_when_redirected_descendant_survives(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "detached-descendant-survived"
+    grandchild = (
+        "import time; "
+        "time.sleep(1.5); "
+        f"open({str(marker)!r}, 'w').write('alive')"
+    )
+    parent = (
+        "import subprocess,sys; "
+        "subprocess.Popen("
+        f"[sys.executable, '-c', {grandchild!r}], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+        "stderr=subprocess.DEVNULL, close_fds=True); "
+        f"exec({_envelope()!r})"
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=4.0,
+            terminate_grace_seconds=0.1,
+            heartbeat_interval_seconds=0.1,
+            heartbeat_stale_after_seconds=1.0,
+        )
+    )
+
+    result = supervisor.run(_child(parent))
+
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.reason_code in {
+        "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT",
+        "PROCESS_TREE_CLEANUP_FAILED",
+    }
+    time.sleep(1.7)
+    assert marker.exists() is False
+
+
+def test_cross_process_same_state_lock_rejects_second_child_before_start(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "cross-process-child-started"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "offline-probe",
+            state,
+            timeout_seconds=5.0,
+            heartbeat_interval_seconds=0.1,
+            heartbeat_stale_after_seconds=1.0,
+        )
+    )
+    first_results = []
+    first = threading.Thread(
+        target=lambda: first_results.append(
+            supervisor.run(_child("import time; time.sleep(1.2); " + _envelope()))
+        ),
+        daemon=True,
+    )
+    first.start()
+
+    deadline = time.monotonic() + 4.0
+    health = read_worker_health(state, lane="offline-probe")
+    while time.monotonic() < deadline and not health.supervisor_alive:
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="offline-probe")
+    assert health.supervisor_alive is True
+    in_flight_run_id = health.last_run_id
+    assert in_flight_run_id is not None
+
+    second_process_code = (
+        "import json,sys; "
+        "from pathlib import Path; "
+        "from app.core.worker_supervisor import OneShotWorkerSupervisor,SupervisorConfig; "
+        "state=Path(sys.argv[1]); marker=Path(sys.argv[2]); "
+        "supervisor=OneShotWorkerSupervisor(SupervisorConfig('offline-probe',state)); "
+        "command=[sys.executable,'-c',\"open(%r,'w').write('started')\" % str(marker)]; "
+        "result=supervisor.run(command); "
+        "print(json.dumps({'status':result.status.value,'reason_code':result.reason_code}))"
+    )
+    second = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            second_process_code,
+            str(state),
+            str(marker),
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=5.0,
+        check=False,
+    )
+    assert second.returncode == 0, second.stderr
+    payload = json.loads(second.stdout.strip().splitlines()[-1])
+    assert payload["status"] == InvocationStatus.PROCESS_FAILURE.value
+    assert payload["reason_code"] == "WORKER_ALREADY_RUNNING"
+    assert marker.exists() is False
+    assert read_worker_health(state, lane="offline-probe").last_run_id == in_flight_run_id
+
+    first.join(timeout=5.0)
+    assert not first.is_alive()
+    assert first_results[0].status is InvocationStatus.SUCCEEDED
+    assert read_worker_health(state, lane="offline-probe").last_run_id == first_results[0].run_id
+    assert marker.exists() is False
