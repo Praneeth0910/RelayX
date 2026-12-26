@@ -15,7 +15,7 @@ from uuid import UUID
 from app.db.customer_runtime import CustomerChatRuntime
 from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
-from app.integrations.llm.gemini_provider import GeminiProvider
+from app.integrations.llm.groq_provider import GroqProvider
 from app.services.actions.dispatcher import ActionDispatchRun
 from app.services.actions.write_controls import WriteControlSnapshot
 from app.workers.process_customer_turns import CustomerTurnWorker
@@ -50,10 +50,14 @@ def build_worker_session_factory(engine: Engine) -> SessionFactory:
 def build_interpreter() -> ConversationInterpreter:
     """Build a :class:`ConversationInterpreter` using the configured LLM provider.
 
-    Reads ``LLM_PROVIDER`` and ``GEMINI_API_KEY`` from the environment.
-    If ``LLM_PROVIDER=gemini`` and a valid key is present, a
-    ``GeminiProvider`` is created and wrapped in a
-    :class:`ConversationInterpreter`.  Otherwise a plain
+    Reads ``LLM_PROVIDER`` and the relevant API key from the environment.
+    Supported providers:
+
+    - ``LLM_PROVIDER=gemini`` + ``GEMINI_API_KEY`` → ``GeminiProvider``
+    - ``LLM_PROVIDER=groq``   + ``GROQ_API_KEY``   → ``GroqProvider``
+
+    If a valid provider is configured, a ``ConversationInterpreter`` wrapping
+    that provider is returned.  Otherwise a plain
     :class:`ConversationInterpreter` (which will raise
     ``LLMNotConfigured`` at call time) is returned – the caller can decide
     whether that is acceptable.
@@ -61,10 +65,18 @@ def build_interpreter() -> ConversationInterpreter:
     import os
 
     provider_name = os.getenv("LLM_PROVIDER", "").strip().lower()
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if provider_name == "gemini" and api_key:
-        provider = GeminiProvider(api_key=api_key)
-        return ConversationInterpreter(provider=provider)
+    if provider_name == "gemini":
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if api_key:
+            from app.integrations.llm.gemini_provider import GeminiProvider  # lazy import
+
+            provider = GeminiProvider(api_key=api_key)
+            return ConversationInterpreter(provider=provider)
+    elif provider_name == "groq":
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
+        if api_key:
+            provider = GroqProvider(api_key=api_key)
+            return ConversationInterpreter(provider=provider)
     return ConversationInterpreter()
 
 
