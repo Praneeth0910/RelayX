@@ -162,9 +162,7 @@ def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
                 brand_id=brand_id,
                 customer_reference_id=customer_reference_id,
                 awb_ciphertext=b"synthetic-awb-ciphertext-only",
-                awb_lookup_hmac=hashlib.sha512(
-                    f"synthetic-awb-{shipment_id}".encode()
-                ).digest(),
+                awb_lookup_hmac=hashlib.sha512(f"synthetic-awb-{shipment_id}".encode()).digest(),
                 tms_status="NDR",
                 currency="INR",
             )
@@ -239,9 +237,7 @@ def _next_allowed_reattempt_date(now: datetime) -> date:
 
 def _tenant_count(session: Session, model, tenant_id: UUID) -> int:
     return int(
-        session.scalar(
-            select(func.count()).select_from(model).where(model.tenant_id == tenant_id)
-        )
+        session.scalar(select(func.count()).select_from(model).where(model.tenant_id == tenant_id))
         or 0
     )
 
@@ -341,9 +337,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         assert customer_projection["conversation"]["status"] == "AWAITING_CONFIRMATION"
 
         outbound_messages = [
-            item
-            for item in customer_projection["messages"]
-            if item["direction"] == "OUTBOUND"
+            item for item in customer_projection["messages"] if item["direction"] == "OUTBOUND"
         ]
         assert len(outbound_messages) == 1
         outbound_message = outbound_messages[0]
@@ -434,12 +428,15 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             assert outbox is not None
             outbox_id = outbox.id
             assert outbox.status == "PENDING"
-            assert session.scalar(
-                select(Conversation.status).where(
-                    Conversation.tenant_id == scenario.tenant_id,
-                    Conversation.id == scenario.conversation_id,
+            assert (
+                session.scalar(
+                    select(Conversation.status).where(
+                        Conversation.tenant_id == scenario.tenant_id,
+                        Conversation.id == scenario.conversation_id,
+                    )
                 )
-            ) == "ACTION_PENDING"
+                == "ACTION_PENDING"
+            )
             assert _tenant_count(session, Action, scenario.tenant_id) == 1
             assert _tenant_count(session, OutboxEvent, scenario.tenant_id) == 3
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 0
@@ -563,10 +560,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 event.source == "TMS" and event.event_type == "REATTEMPT_ACCEPTED"
                 for event in timeline
             )
-            assert not any(
-                event.event_type in ACTIONABLE_DELIVERY_EVENTS
-                for event in timeline
-            )
+            assert not any(event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline)
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
             assert offline_interpreter.calls == 0
