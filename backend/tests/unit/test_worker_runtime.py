@@ -145,6 +145,9 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(tmp
         "schema_version",
         "lane",
         "supervisor_alive",
+        "supervisor_pid",
+        "heartbeat_at",
+        "heartbeat_stale_after_seconds",
         "last_started_at",
         "last_finished_at",
         "last_success_at",
@@ -267,3 +270,18 @@ def test_sigterm_stops_child_and_records_interrupted_result(tmp_path: Path) -> N
     assert health.last_success_at is None
     time.sleep(1.7)
     assert marker.exists() is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "[]",
+        '{"schema_version":1,"lane":"offline-probe","supervisor_alive":true,"heartbeat_at":"2026-12-26T08:00:00"}',
+    ],
+)
+def test_invalid_health_shapes_fail_closed(tmp_path: Path, payload: str) -> None:
+    state = tmp_path / "health.json"
+    state.write_text(payload, encoding="utf-8")
+    health = read_worker_health(state, lane="offline-probe")
+    assert health.supervisor_alive is False
+    assert health.last_success_at is None
