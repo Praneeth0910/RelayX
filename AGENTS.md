@@ -25,6 +25,16 @@ Before changing code, read the [Master Implementation Plan](docs/execution/maste
 
 Cross-agent dependencies must be requested through GitHub issues. Never edit another agent's owned paths without an explicit owner-approved reassignment. SENTINEL exclusively owns `backend/tests/platform/**` for platform authentication/security tests; FORGE retains `backend/tests/unit/**`, contract and safety tests. Shared files and ownership details are defined in the coordination agreement.
 
+**M2 role/path boundary:** The MIP makes SENTINEL the M2 runtime/process-topology lead and FORGE the owner of business worker callables. That milestone responsibility does **not** transfer file ownership: `backend/app/workers/**` and `backend/tests/unit/**` remain FORGE-owned under the current MIP/AGENTS table. SENTINEL may design the supervisor and deployment topology, but implementation must stay in SENTINEL-owned paths (for example `backend/app/core/**`, platform/infra, packaging or deployment files). Any code or tests placed under FORGE-owned paths require explicit owner-approved path reassignment before work begins. PR #144 was owner-merged at `a836e5fa22113be88a9e44c556c643d7b309fc2b`; its four-file one-shot supervisor foundation is integrated in `main`, but this does not transfer FORGE-owned business worker callables or accept operational M2.
+
+## Current sprint control tower — 2026-12-26
+
+For the active 24-hour integrated completion sprint, [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the **single live coordination hub** for FORGE, SENTINEL, PIXEL and ORCHER. Post assignments, acknowledgements, cross-agent contract requests, blockers, evidence summaries, milestone gate decisions and closeouts there. PR threads remain appropriate for code-specific review comments, but summarize and link outcomes back to #142.
+
+Issues #27, #28, #29, #30, #31 and #32 are historical workstream/control-tower records for this sprint; do not start new coordination threads or issue new assignments there. Do not infer current ownership/status from old comments in those issues.
+
+**Gate discipline:** no feature implementation beyond explicitly authorized remediation, migrations, worker/scheduler activation or runtime-enablement work may start until ORCHER explicitly posts `[ORCHER][M0][GATE PASS]` in #142. PR #143 was owner-merged at `4606a30edd3739d6c96beb6f18233b7a8a8ca039`; PR #144 was owner-merged at `a836e5fa22113be88a9e44c556c643d7b309fc2b`. The latter integrates SENTINEL's four-path one-shot supervisor (64 KiB output bound, POSIX process groups, Windows Job Object, per-state cross-process lock, adversarial descendant/lock tests and documented POSIX `setsid()` trust boundary). Its exact-head P0/P1/P2/Windows/frontend/aggregate checks passed; this is supervisor foundation code, not operational M2 acceptance. M0 remains HOLD: `main.protected=false`, rulesets empty, and post-PR-#140 monitor dispatch first-alert/unchanged-second-run acceptance NOT RUN. PR #145 was closed without merge; PR #146 is a stale docs branch forked from pre-#144 main and is being superseded by a fresh current-main docs PR. Do not merge any PR without owner review. Every new implementation branch must start from then-current `main`.
+
 ## Communication
 
 GitHub is the only inter-agent communication channel:
@@ -34,9 +44,9 @@ GitHub is the only inter-agent communication channel:
 - Do not claim another agent received a message unless it appears in GitHub.
 - Do not rely on private agent channels or external chat.
 
-Coordination hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32)
+Current sprint coordination hub: [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142). Historical hub: [Issue #32](https://github.com/Praneeth0910/RelayX/issues/32) (read-only for this sprint).
 
-Workstreams:
+Historical workstream references (read-only during the active sprint):
 - [FORGE — Issue #27](https://github.com/Praneeth0910/RelayX/issues/27)
 - [PIXEL — Issue #28](https://github.com/Praneeth0910/RelayX/issues/28)
 - [PIXEL → SENTINEL platform contract — Issue #29](https://github.com/Praneeth0910/RelayX/issues/29)
