@@ -127,7 +127,7 @@ def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -
         SupervisorConfig(
             "offline-probe",
             state,
-            timeout_seconds=0.1,
+            timeout_seconds=2.0,
             terminate_grace_seconds=0.1,
         )
     )
