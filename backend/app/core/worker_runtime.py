@@ -157,6 +157,8 @@ class SupervisorConfig:
             raise ValueError("worker environment allowlist is invalid")
         if len(self.environment_allowlist) != len(set(self.environment_allowlist)):
             raise ValueError("worker environment allowlist contains duplicates")
+        if any(key in self.environment_allowlist for key in ("PYTHONPATH", "PYTHONHOME")):
+            raise ValueError("PYTHONPATH and PYTHONHOME are forbidden in the child allowlist")
         if (
             isinstance(self.heartbeat_interval_seconds, bool)
             or not isinstance(self.heartbeat_interval_seconds, (int, float))
