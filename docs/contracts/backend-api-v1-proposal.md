@@ -139,8 +139,8 @@ The current router does **not** expose `GET /api/v1/ops/dashboard`, `GET /api/v1
 
 ### 3.2 Current conversation list / queue
 
-**Route:** `GET /api/v1/ops/conversations`  
-**Status:** PARTIAL.  
+**Route:** `GET /api/v1/ops/conversations`
+**Status:** PARTIAL.
 **Permission:** `conversation:read`.
 
 Supported query parameters:
@@ -159,9 +159,9 @@ The response item fields are exactly: `id`, `status`, `language`, `script`, `ndr
 
 ### 3.3 Current metrics
 
-**Route:** `GET /api/v1/ops/metrics`  
-**Status:** PARTIAL.  
-**Permission:** `conversation:read`.  
+**Route:** `GET /api/v1/ops/metrics`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`.
 **Window:** no `from`, `to` or `timezone` query parameters exist; this is not a date-windowed dashboard.
 
 The response DTO is `total_conversations`, `contacted`, `resolved`, `rescued`, `median_time_to_resolve_seconds`, `cost_per_rescued_inr`, `request_id`.
@@ -178,9 +178,9 @@ There is no p90 duration, numerator/denominator, cohort window, `as_of` metadata
 
 ### 3.4 Conversation detail
 
-**Route:** `GET /api/v1/ops/conversations/{conversation_id}`  
-**Status:** PARTIAL.  
-**Permission:** `conversation:read`.  
+**Route:** `GET /api/v1/ops/conversations/{conversation_id}`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`.
 **Pagination parameters:** `message_limit` (1–100, default 50) and `message_cursor`.
 
 Response fields: `conversation`, `shipment`, `ndr`, `messages`, `latest_outcome`, `actions`, `actions_truncated`, `request_id`.
@@ -195,9 +195,9 @@ A TMS snapshot shown here is not a live GET/readback and does not establish prov
 
 ### 3.5 Conversation timeline
 
-**Route:** `GET /api/v1/ops/conversations/{conversation_id}/timeline`  
-**Status:** PARTIAL.  
-**Permission:** `conversation:read`; AuditEvent rows are included only when the verified principal also has `audit:read`.  
+**Route:** `GET /api/v1/ops/conversations/{conversation_id}/timeline`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`; AuditEvent rows are included only when the verified principal also has `audit:read`.
 **Pagination:** `limit` 1–100, default 50; `cursor` maximum 512 characters.
 
 Current event-source discriminator is exactly `TMS`, `RELAYX` or `AUDIT`. Each event exposes `id`, `source`, `event_type`, `title`, `action_id`, `occurred_at`, `observed_at`, and allowlisted `details`. The response additionally contains `conversation_id`, `progress_status`, `progress_label`, `items`, pagination fields and `request_id`.
