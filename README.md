@@ -56,9 +56,9 @@ Recent evidence:
 - [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
 - [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
-- [Draft PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — narrow FORGE fix making interpreter-use telemetry truthful; exact-head CI is green, but the PR is unmerged and does not accept M3.
-- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor primitive; frozen by ORCHER after a post-HOLD sequencing deviation and further commits after freeze. Its previously tested head failed Ruff; latest head is unvalidated. No runtime is activated.
-- [Draft PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — ORCHER M0 documentation reconciliation; exact-head P0/P1/P2/aggregate checks pass, but owner branch protection remains an M0 blocker.
+- [Ready PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; all three agent reviews and ORCHER independent review found no blocker. Ready for owner review only; not M3 acceptance.
+- [Draft PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL one-shot supervisor primitive; exact-head P0/P1/P2/frontend/aggregate CI passes, but cross-reviews found unbounded stdout, incomplete process-tree termination, no same-state lock, and unresolved FORGE/SENTINEL path ownership. Keep Draft.
+- [Draft PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — ORCHER M0 documentation reconciliation; the previous exact head passed selected docs CI but needs a corrected live PR snapshot and explicit worker-path ownership note; this branch is being refreshed.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
