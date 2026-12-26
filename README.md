@@ -33,7 +33,7 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
-**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `ab5168a2132955d0a4998c27f422472ff966ac5a` after the owner merged PRs #149 and #148.
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `37a74624f6c5708e27a4bd0846ce11cde559a880` after owner merge of PR #151.
 
 | Workstream | Current disposition | What that means |
 |---|---|---|
@@ -60,7 +60,10 @@ Recent evidence:
 - [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
 - [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
 - [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
-- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-file source-of-truth documentation reconciliation; merge commit `ab5168a...`, tested head `c74b543...`. Exact-head P0/P1/P2 passed; the aggregate `required-pr-gate` run was still in progress at this documentation refresh.
+- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-file source-of-truth documentation reconciliation; merge commit `ab5168a...`, tested head `c74b543...`. Exact-head P0/P1/P2 and aggregate `required-pr-gate` all passed; the post-merge main Frontend Validation also passed.
+- [Merged PR #149](https://github.com/Praneeth0910/RelayX/pull/149) — SENTINEL's test-only Windows supervisor startup-budget fix; merge commit `57a987d...`, tested head `ba476844...`; P0/P1/P2/frontend/aggregate passed. Production supervisor implementation was unchanged.
+- [Merged PR #151](https://github.com/Praneeth0910/RelayX/pull/151) — ORCHER post-#148/#149 canonical-status reconciliation; merge commit `37a74624...`, tested head `f180a8c...`; exact-head P0/P1/P2/aggregate all passed.
+- [PR #152 — Ready for review](https://github.com/Praneeth0910/RelayX/pull/152) — SENTINEL's read-only M3 PostgreSQL/RLS/STOP evidence map. Its first exact-head P0/P1/P2/aggregate runs failed only at `git diff --check` due trailing whitespace on report lines 3–5; SENTINEL has been asked to sync to current main, remove those spaces and rerun. The report marks STOP-01..10 as partial/not proven and does not accept M3.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
