@@ -613,9 +613,11 @@ def test_new_customer_actions_persist_active_hmac_and_payload_versions(
     "pre_stop_status",
     [ActionStatus.PENDING.value, ActionStatus.RETRY_SCHEDULED.value],
 )
+@pytest.mark.parametrize("suppression_already_present", [False, True])
 def test_customer_stop_cancels_unclaimed_reattempt_before_dispatch(
     postgres_engine: Engine,
     pre_stop_status: str,
+    suppression_already_present: bool,
 ) -> None:
     scenario = _seed_customer_scenario(
         postgres_engine,
@@ -638,8 +640,24 @@ def test_customer_stop_cancels_unclaimed_reattempt_before_dispatch(
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, confirmed.action_id)
+        proposal = db.get(CustomerProposal, proposal_id)
         assert action is not None and action.status == ActionStatus.PENDING.value
+        assert proposal is not None
         action.status = pre_stop_status
+        if suppression_already_present:
+            # Simulate an older STOP transaction that persisted suppression
+            # but failed to cancel a previously confirmed Action.
+            db.add(
+                CustomerCommunicationSuppression(
+                    id=uuid4(),
+                    tenant_id=scenario.tenant_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    source_message_id=proposal.source_message_id,
+                    reason_code="CUSTOMER_STOP",
+                    channel="RELAYX_WEB_CHAT",
+                    created_at=scenario.now,
+                )
+            )
 
     _submit_message(
         scenario,
