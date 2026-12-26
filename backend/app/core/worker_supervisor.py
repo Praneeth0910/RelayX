@@ -393,6 +393,18 @@ if os.name == "nt":
                     ("PeakJobMemoryUsed", ctypes.c_size_t),
                 ]
 
+            class BasicAccountingInformation(ctypes.Structure):
+                _fields_ = [
+                    ("TotalUserTime", ctypes.c_longlong),
+                    ("TotalKernelTime", ctypes.c_longlong),
+                    ("ThisPeriodTotalUserTime", ctypes.c_longlong),
+                    ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                    ("TotalPageFaults", wintypes.DWORD),
+                    ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD),
+                    ("TotalTerminatedProcesses", wintypes.DWORD),
+                ]
+
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
             kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
             kernel32.CreateJobObjectW.restype = wintypes.HANDLE
@@ -407,6 +419,14 @@ if os.name == "nt":
             kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
             kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
             kernel32.TerminateJobObject.restype = wintypes.BOOL
+            kernel32.QueryInformationJobObject.argtypes = [
+                wintypes.HANDLE,
+                ctypes.c_int,
+                wintypes.LPVOID,
+                wintypes.DWORD,
+                ctypes.POINTER(wintypes.DWORD),
+            ]
+            kernel32.QueryInformationJobObject.restype = wintypes.BOOL
             kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
             kernel32.CloseHandle.restype = wintypes.BOOL
 
@@ -427,6 +447,20 @@ if os.name == "nt":
                 raise OSError(error, "AssignProcessToJobObject failed")
             self._handle = handle
             self._kernel32 = kernel32
+            self._accounting_type = BasicAccountingInformation
+
+        def active_processes(self) -> int:
+            """Return the active process count for this Job Object."""
+            information = self._accounting_type()
+            if not self._kernel32.QueryInformationJobObject(
+                self._handle,
+                1,  # JobObjectBasicAccountingInformation
+                ctypes.byref(information),
+                ctypes.sizeof(information),
+                None,
+            ):
+                raise OSError(ctypes.get_last_error(), "QueryInformationJobObject failed")
+            return int(information.ActiveProcesses)
 
         def terminate(self, child: subprocess.Popen[bytes]) -> bool:
             return bool(self._kernel32.TerminateJobObject(self._handle, 1))
@@ -442,6 +476,9 @@ else:
 
         def __init__(self, child: subprocess.Popen[bytes]) -> None:
             self._handle = None
+
+        def active_processes(self) -> int:
+            return 0
 
         def terminate(self, child: subprocess.Popen[bytes]) -> bool:
             return True
@@ -690,12 +727,19 @@ class OneShotWorkerSupervisor:
 
             child_return_code = child.poll()
 
-            # A leader can exit while a descendant still owns the inherited stdout pipe.
+            # Reader EOF is not sufficient: a child may have redirected a surviving
+            # descendant's stdout/stderr to DEVNULL before exiting successfully.
             if status is None:
                 reader.join(timeout=max(0.1, self._config.terminate_grace_seconds))
                 if not reader_finished.is_set():
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "PROCESS_TREE_RETAINED_STDOUT"
+                elif overflow.is_set():
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "STDOUT_LIMIT_EXCEEDED"
+                elif self._contained_processes_remain(child, job):
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT"
 
             if status is not None:
                 cleanup_ok = self._terminate(child, job)
@@ -705,14 +749,6 @@ class OneShotWorkerSupervisor:
                 if reader is not None:
                     reader.join(timeout=_POST_KILL_WAIT_SECONDS)
                 child_return_code = child.poll()
-            elif overflow.is_set():
-                status = InvocationStatus.PROCESS_FAILURE
-                reason_code = "STDOUT_LIMIT_EXCEEDED"
-                cleanup_ok = self._terminate(child, job)
-                if not cleanup_ok:
-                    reason_code = "PROCESS_TREE_CLEANUP_FAILED"
-                if reader is not None:
-                    reader.join(timeout=_POST_KILL_WAIT_SECONDS)
             else:
                 status, reason_code = self._parse_result(bytes(stdout_buffer), child_return_code)
 
@@ -847,6 +883,22 @@ class OneShotWorkerSupervisor:
         """Liveness/readiness facts are distinct from last successful work."""
         return read_worker_health(self._config.state_file, lane=self._config.lane)
 
+    def _contained_processes_remain(
+        self,
+        child: subprocess.Popen[bytes],
+        job: _WindowsJob | None,
+    ) -> bool:
+        """Check the full containment unit before accepting the leader's result."""
+        if os.name == "nt":
+            if job is None:
+                return True
+            try:
+                return job.active_processes() > 0
+            except OSError:
+                # An unreadable Job Object count is not proof that descendants exited.
+                return True
+        return _process_group_exists(child.pid, child)
+
     def _terminate(self, child: subprocess.Popen[bytes], job: _WindowsJob | None) -> bool:
         """Terminate the complete isolated process group/job within a hard bound."""
         if os.name == "nt":
@@ -858,14 +910,22 @@ class OneShotWorkerSupervisor:
                 child.wait(timeout=self._config.terminate_grace_seconds)
             except subprocess.TimeoutExpired:
                 pass
-            # Always kill the Job Object even if its bootstrap leader has exited.
+            # Always kill the Job Object even if its leader has already exited.
             if not job.terminate(child):
                 return False
             try:
                 child.wait(timeout=_POST_KILL_WAIT_SECONDS)
             except subprocess.TimeoutExpired:
                 return False
-            return True
+            deadline = time.monotonic() + _POST_KILL_WAIT_SECONDS
+            while time.monotonic() < deadline:
+                try:
+                    if job.active_processes() == 0:
+                        return True
+                except OSError:
+                    return False
+                time.sleep(0.02)
+            return False
 
         pgid = child.pid
         try:
