@@ -1,7 +1,1 @@
-"""CLI dispatcher for explicit worker supervisor operations."""
-
-import runpy
-
-
-if __name__ == "__main__":
-    runpy.run_module("app.workers.runtime", run_name="__main__", alter_sys=True)
+"""No implicit worker runtime is started by package import."""
