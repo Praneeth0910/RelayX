@@ -573,6 +573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def request_shutdown(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")
+
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous_handlers[signum] = signal.getsignal(signum)
         signal.signal(signum, request_shutdown)
