@@ -92,9 +92,7 @@ def process_one_customer_turn(
     """Process one turn using a caller-supplied interpreter; never constructs one implicitly."""
 
     if interpreter is None:
-        raise ValueError(
-            "process_one_customer_turn requires an explicitly injected interpreter"
-        )
+        raise ValueError("process_one_customer_turn requires an explicitly injected interpreter")
     worker = CustomerTurnWorker(
         persistence=runtime.persistence,
         interpreter=interpreter,
