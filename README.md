@@ -33,6 +33,8 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** while canonical status reconciliation and owner-side main branch protection are outstanding; the live GitHub branch metadata still reports `protected=false`. Current `main` at this refresh is `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`.
+
 | Workstream | Current disposition | What that means |
 |---|---|---|
 | **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
@@ -51,6 +53,10 @@ Recent evidence:
 - [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
 - [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
 - [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
+- [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
+- [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
+- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
+- [Draft PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — narrow FORGE fix making interpreter-use telemetry truthful; exact-head CI is green, but the PR is unmerged and does not accept M3.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
