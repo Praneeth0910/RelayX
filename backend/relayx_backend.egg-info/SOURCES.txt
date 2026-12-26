@@ -46,6 +46,7 @@ app/db/migrations/versions/0012_customer_chat_privileges.py
 app/db/migrations/versions/0013_customer_turn_durability.py
 app/db/migrations/versions/0014_outbox_customer_message_claim_uniqueness.py
 app/db/migrations/versions/0015_customer_action_key_versions.py
+app/db/migrations/versions/0016_customer_proposal_confirmation_request_id.py
 app/domain/__init__.py
 app/domain/conversation.py
 app/domain/customer_chat_contracts.py
