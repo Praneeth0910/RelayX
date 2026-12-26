@@ -19,6 +19,23 @@
 
 > Append an entry for each meaningful implementation, experiment, review, merge, schema change or accepted decision. Keep this log factual: identify what was changed, what was actually run, and what remains unverified.
 
+## 2026-12-26 — M0–M10 completion execution plan and eight-role agent model (documentation only)
+
+**Base / branch:** drafted from `origin/main` @ `a836e5fa22113be88a9e44c556c643d7b309fc2b` (PR #144 merge); rebased onto current `origin/main` @ `ab5168a2132955d0a4998c27f422472ff966ac5a` (PR #148 merge, with PR #149 and #151 integrated) on authorized docs branch `docs/orcher-completion-plan-20261226`. No production code, migration, workflow, frontend or deployment path changed. No commit or PR opened at the time of this entry; owner review required before merge.
+
+**Owner-approved execution model:** milestone-gated waves for M0–M10; eight named roles (ORCHER, FORGE, SENTINEL, PIXEL, QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW, ML-EVAL); owner decisions available / to be provided so M4 Experiment A and M8 staging are executable gates, not auto-authorized side effects.
+
+**Documentation produced:**
+- `docs/execution/completion-plan-m0-m10.md` (`RELAYX-COMPLETION-001`): verified starting state, Wave 0–7 task/dependency map, exact ownership, gate evidence rules and independent review requirements.
+- `docs/execution/agent-roster-and-ownership.md` (`RELAYX-ROSTER-001`): eight-role roster, exclusive path table, #142 coordination, branch/PR protocol, M2 FORGE/SENTINEL path boundary and independence rules.
+- `docs/execution/owner-decision-register.md` (`RELAYX-ODR-001`): preserved OD-01..OD-05 and OD-12, plus OD-13..OD-26 milestone gates and non-waivable boundaries.
+- `.cursor/agents/{orcher,forge,pixel,sentinel,qa-redteam,sre-review,privacy-review,ml-eval}.md`: role prompts aligned with existing `.cursor/agents/*.md` frontmatter convention.
+- `docs/execution/current-status.md`: linked the new active execution plan without altering historical gate facts.
+
+**Verified state recorded:** M0 HOLD (`main.protected=false`, rulesets empty, post-PR-#140 monitor first-alert/unchanged-second-run dispatch NOT RUN); PR #148 (`ab5168a...`) and #149 (`57a987d...`) owner-merged after exact-head checks passed; PR #144 supervisor foundation integrated but not operational M2; M3 HOLD/NOT ACCEPTED; M5 deterministic offline baseline 300 cases (Overall Accuracy 0.8967, Macro-F1 0.8578, Safety Gates 64/84). Uncommitted `backend/relayx_backend.egg-info/*` modifications and untracked `"1797841775583-dellivery_pack_v1.1 (2).zip"` are local noise / raw dataset and must not be staged.
+
+**Remains unverified:** independent reviewer assignments in #142 (MIP §4.2), OD-12..OD-26 owner evidence, M3 PostgreSQL 16 fake-executor E2E, M4 bounded replay evidence, M5 privacy/threshold signoff, M7 adversarial/load matrix, M8 staging deployment, M9 GO/HOLD and any pilot/production authorization.
+
 ## Repository snapshot
 
 - Repository: `Praneeth0910/RelayX`
