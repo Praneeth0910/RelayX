@@ -240,6 +240,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
         last_status = (
             InvocationStatus(data["last_status"]) if data.get("last_status") else None
         )
+
         def parse(key: str) -> datetime | None:
             value = data.get(key)
             if value is None:
@@ -262,7 +263,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             isinstance(stale_after, (int, float))
             and not isinstance(stale_after, bool)
             and heartbeat_at is not None
-            and (_utc_now() - heartbeat_at).total_seconds() <= stale_after
+            and 0 <= (_utc_now() - heartbeat_at).total_seconds() <= stale_after
         )
         return WorkerHealth(
             lane=lane,
@@ -288,6 +289,8 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             last_status=None,
             last_exit_code=None,
             last_run_id=None,
+            supervisor_pid=None,
+            heartbeat_at=None,
         )
 
 
