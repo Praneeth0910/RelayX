@@ -4,6 +4,7 @@ Uses Google's Gemini flash-lite model via the `google-generativeai` package.
 Set `LLM_PROVIDER=gemini` and provide a valid API key via `GEMINI_API_KEY`
 environment variable to activate it.
 """
+
 from __future__ import annotations
 
 import os

@@ -71,8 +71,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Compile offline tools, validators and gate logic
-        run: python -m compileall -q experiments/fault-proxy scripts
+      - name: Compile offline tools, benchmark and gate logic
+        run: python -m compileall -q experiments scripts tests relayx_groq_30case_benchmark_rate_limited.py
+
+      - name: Install backend dependencies and pytest
+        run: python -m pip install -e backend pytest
+
+      - name: Run benchmark and Compose security regression tests
+        run: python -m pytest tests/test_benchmark_validation.py -q
 
       - name: Test documentation and gate path contracts
         run: python -m unittest discover -s scripts/tests -v

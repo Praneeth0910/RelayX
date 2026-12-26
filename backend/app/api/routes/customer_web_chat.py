@@ -12,19 +12,19 @@ methods; it never constructs token bytes itself.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from uuid import UUID
-import re
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.customer_origin import CustomerOriginError
+from app.domain.customer_chat_contracts import CustomerSessionProvider
 from app.schemas.customer_chat import (
-    CustomerChatErrorResponse,
     CustomerChatErrorDetail,
+    CustomerChatErrorResponse,
     CustomerConversationResponse,
     CustomerMessageQueuedResponse,
     CustomerMessageSubmitRequest,
@@ -41,11 +41,14 @@ from app.services.customer_chat import (
     CustomerSessionContext,
 )
 
+
 class PinServiceabilityResponse(BaseModel):
     """Serviceability status and human-readable message for a 6-digit pincode."""
+
     model_config = ConfigDict(frozen=True)
     serviceable: bool = Field(description="True when the pincode passes the policy validator")
     message: str = Field(description="Human-readable status message")
+
 
 router = APIRouter(prefix="/api/v1/customer", tags=["customer-chat"])
 CUSTOMER_SESSION_COOKIE = "relayx_customer_session"
@@ -697,7 +700,12 @@ def pin_serviceability(
                     message="Pincode must be exactly six decimal digits",
                     retryable=False,
                     request_id=_request_id(request),
-                    field_errors=[{"code": "INVALID_PINCODE", "message": "Pincode must be exactly six decimal digits"}],
+                    field_errors=[
+                        {
+                            "code": "INVALID_PINCODE",
+                            "message": "Pincode must be exactly six decimal digits",
+                        }
+                    ],
                 ),
             ).model_dump(),
         )

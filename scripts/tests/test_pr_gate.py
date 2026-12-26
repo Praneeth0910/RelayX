@@ -175,6 +175,27 @@ class TestRequiredPrGatePathMap(unittest.TestCase):
             classify_paths(["../unmapped.txt"])
 
 
+    def test_benchmark_paths_require_p0(self) -> None:
+        for path in (
+            "experiments/provider_benchmark/benchmark_groq_30.py",
+            "experiments/provider-benchmark/benchmark_groq_30.py",
+            "relayx_groq_30case_benchmark_rate_limited.py",
+            "tests/test_benchmark_validation.py",
+        ):
+            with self.subTest(path=path):
+                flags = classify_paths([path])
+                self.assertTrue(flags["p0"])
+                self.assertFalse(flags["p1"])
+                self.assertFalse(flags["p2"])
+                self.assertFalse(flags["frontend"])
+                self.assertFalse(flags["platform"])
+
+    def test_neon_compose_requires_postgres_and_platform(self) -> None:
+        flags = classify_paths(["docker-compose.neon.yml"])
+        self.assertTrue(flags["p1"])
+        self.assertTrue(flags["platform"])
+        self.assertFalse(flags["frontend"])
+
 
 class TestRequiredPrGateAggregation(unittest.TestCase):
     @staticmethod

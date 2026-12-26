@@ -99,6 +99,22 @@ def classify_paths(paths: Iterable[str]) -> dict[str, bool]:
                 flags = {suite: True for suite in SUITES}
             continue
 
+        if path.startswith("experiments/provider_benchmark/") or path.startswith("experiments/provider-benchmark/"):
+            flags["p0"] = True
+            continue
+
+        if path in {
+            "relayx_groq_30case_benchmark_rate_limited.py",
+            "tests/test_benchmark_validation.py",
+        }:
+            flags["p0"] = True
+            continue
+
+        if path == "docker-compose.neon.yml":
+            flags["p1"] = True
+            flags["platform"] = True
+            continue
+
         if path.startswith("experiments/fault-proxy/"):
             flags["p0"] = True
             continue
