@@ -92,6 +92,9 @@ def postgres_engine() -> Engine:
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+            server_version_num = int(
+                connection.execute(text("SHOW server_version_num")).scalar_one()
+            )
     except Exception as exc:
         engine.dispose()
         if (
@@ -100,6 +103,9 @@ def postgres_engine() -> Engine:
         ):
             pytest.fail(f"PostgreSQL customer-chat E2E database is required but unavailable: {exc}")
         pytest.skip(f"PostgreSQL customer-chat E2E database unavailable: {exc}")
+    if server_version_num < 160000:
+        engine.dispose()
+        pytest.fail(f"Customer-chat E2E requires PostgreSQL 16+, found {server_version_num}")
     yield engine
     engine.dispose()
 
@@ -369,6 +375,16 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         assert displayed_message["displayed_at"] is not None
 
         proposal_id = UUID(pending_proposal["proposal_id"])
+        # A proposal is only a pending suggestion. It must not create an Action
+        # or dispatch Outbox until the customer explicitly confirms it.
+        with Session(engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            pending = session.get(CustomerProposal, proposal_id)
+            assert pending is not None and pending.status == "PENDING"
+            assert _tenant_count(session, Action, scenario.tenant_id) == 0
+            assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 0
+            assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 0
+
         confirmation_key = f"m3-proposal-confirm-{uuid4().hex}-{uuid4().hex}"
         confirm_path = f"/api/v1/customer/conversation/proposals/{proposal_id}/confirm"
         confirmation = client.post(
