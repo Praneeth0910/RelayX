@@ -459,10 +459,7 @@ def test_default_child_environment_excludes_python_path_and_home(
 def test_success_is_rejected_when_redirected_descendant_survives(tmp_path: Path) -> None:
     state = tmp_path / "health.json"
     marker = tmp_path / "detached-descendant-survived"
-    grandchild = (
-        "import time; time.sleep(1.5); "
-        f"open({str(marker)!r}, 'w').write('alive')"
-    )
+    grandchild = f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')"
     parent = (
         "import subprocess,sys; "
         "subprocess.Popen("
