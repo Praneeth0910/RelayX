@@ -33,10 +33,12 @@ RelayX brings those responsibilities into one workflow:
 
 <sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
 
+**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `a836e5fa22113be88a9e44c556c643d7b309fc2b` (PR #144 merge).
+
 | Workstream | Current disposition | What that means |
 |---|---|---|
 | **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
-| **M2 — worker runtime** | **Design / contract documented** | Recovery-lane and one-shot invocation contracts are documented. A scheduler, process supervisor, heartbeat, recurring cadence, external channel sender and authoritative TMS GET reconciliation worker are not accepted as running capabilities. |
+| **M2 — worker runtime** | **One-shot supervisor foundation merged; operational M2 not accepted** | A bounded one-shot supervisor primitive and platform tests are merged. No business worker callable is bound; no scheduler, queue poller, worker service, recurring cadence, external channel sender or authoritative TMS GET reconciliation worker is running or accepted. |
 | **M3 — deterministic customer journey** | **HOLD · not accepted** | The evaluation-route increment and persistent STOP/dispatcher safeguard are merged. The full PostgreSQL fake-executor customer journey, STOP-01–STOP-10 matrix, append-only PII-minimal timeline and independent QA-REDTEAM signoff are still required. |
 | **ADDR-01 — address privacy gate** | **Open** | Current regex redaction is not complete NER/DLP. A deterministic address-bearing classifier/bypass and PostgreSQL zero-interpreter / zero-provider-call proof are still required. External model/provider use remains blocked. |
 | **M4 — sandbox Experiment A** | **Designed · not run** | The instrumentation design exists. The narrowly scoped experiment must wait for full M3 acceptance and its own preconditions. |
@@ -51,6 +53,14 @@ Recent evidence:
 - [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
 - [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
 - [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
+- [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
+- [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
+- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
+- [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
+- [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
+- [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
+- [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
+- [Ready PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — clean seven-file docs replacement based directly on current `main=a836e5f...`; exact-head P0/P1/P2/aggregate all passed. ORCHER content review is APPROVE; owner decides whether to merge. FORGE/SENTINEL/PIXEL current-head specialist reviews are still requested.
 
 For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
 
