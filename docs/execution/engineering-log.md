@@ -1077,3 +1077,40 @@ The owner confirmed that the five additional roles were already provisioned with
 - Current main advanced from `7d55684ebb96774a1bd543b2008460212e1f7cc2` to `1bb80db046cfa72f5daad23e47a95c3511f623cb` after #134 and #137 merged. PR #136's previous exact head `0d3b8923aaf0b1a3afd436f97d0397a8594652d8` is now behind the new main and its content snapshot is stale.
 - ORCHER is refreshing `current-status.md` and `engineering-log.md` to record both merge receipts, the merged STOP/dispatcher correctness correction, the M2 documentation follow-up and the remaining full M3/ADDR-01/monitor gates. The merged worker-contract document from main is being inherited, not reintroduced in the PR diff.
 - The old #136 exact-head checks on `42ae4bb9...` and `0d3b8923...` do not validate the new synchronized content. Fresh P0/P1/P2/aggregate checks are required before Ready for Review. Full M3 remains HOLD / NOT ACCEPTED.
+
+
+## 2026-12-26 — PR #140/#141 merged; M0 Control Tower activated; PR #143 exact-head validation
+
+**Live repository state at this refresh**
+- Repository: `Praneeth0910/RelayX`.
+- Current `main`: `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`, merge commit for PR #141.
+- Single active integrated sprint/control channel: [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142). The MIP v1.0 remains authoritative.
+- Main branch metadata still reports `protected=false`; owner-side ruleset/branch-protection configuration and verification is outstanding. M0 remains HOLD / NOT ACCEPTED.
+
+**Merged governance and monitoring increments**
+- PR [#140](https://github.com/Praneeth0910/RelayX/pull/140) merged at `e57e9c5fc3501bef3dbed6b07056176d18f69815`. It corrects the monitor workflow's alert-publication token scope with least-privilege `pull-requests: write`; it does not grant unrelated issue write permission. Post-merge manual `workflow_dispatch` acceptance (effective token scope, first alert, unchanged second-run dedup) remains NOT RUN. PR #139 is closed/unmerged; no replacement fixture was created.
+- PR [#141](https://github.com/Praneeth0910/RelayX/pull/141) merged at current main `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`; its tested head was `b21f94a7faaf649f7d0f3ed8a290661ed71c4054`. The three FORGE/SENTINEL/PIXEL sprint playbooks now reside in `docs/execution/24h-sprint/`. Exact-head P0/P1/P2 and aggregate `required-pr-gate` run [51925062416](https://github.com/Praneeth0910/RelayX/actions/runs/51925062416) passed. Platform and frontend checks were path-filtered/skipped on this docs-only PR; this is not product-runtime acceptance.
+- Issue [#142](https://github.com/Praneeth0910/RelayX/issues/142) is the single Control Tower. Historical agent issues #27/#28/#29/#30/#31/#32 are read-only coordination context for this sprint.
+
+**M0 specialist evidence received (source-only unless stated)**
+- FORGE posted an M0 customer-chat/operations route inventory and route/DTO crosswalk; no tests were run during that initial audit. The telemetry fix below is a separate narrow code increment.
+- PIXEL posted the frontend screen-to-endpoint inventory and verified FORGE's route facts against source. It identified actual contract/UI gaps: queue search/filter scope and misleading AWB placeholder; incomplete metric DTO/provenance and current RESOLVED counting behavior; backend/frontend timeline source discriminator mismatch; takeover reason/idempotency UX mismatch; and no verified operator browser session state.
+- SENTINEL posted DB/RLS/key/session/runtime inventory and a source-backed PG persistence transaction/lock-order contract. It explicitly reported no current-main migration execution or PG16 test run in its audit and no complete customer-chat-to-authoritative-fake-shipment E2E trace. It mapped existing candidate database tests but the full STOP-01..STOP-10 service/API+PG16 matrix remains unaccepted.
+- The reports are inputs to M0 reconciliation, not GATE PASS. Queue/metrics/timeline/operator identity contracts remain under cross-agent reconciliation. No new M1/M2/M3 implementation branch is authorized until ORCHER records M0 GATE PASS; PR #143 was already opened as a narrowly scoped, two-file increment before the later sequencing clarification and remains Draft.
+
+**FORGE PR #143 — exact tested head**
+- Draft [PR #143](https://github.com/Praneeth0910/RelayX/pull/143), branch `agent/forge-m3-customer-chat-vertical-slice-20261226`, base `b3f2808f8b9ba94f62cff4ed5c7e09487127e044`, head `a300b8762c07081e631a190a178a52442f0c2c66`. It changes only `backend/app/services/conversations/turn_processor.py` and `backend/tests/unit/test_conversation_turn_processor.py`.
+- The change sets `interpreter_used=True` only after validated structured interpretation returns; provider-not-configured, exception and invalid output remain false with no prompt version. Tests cover failure, invalid output, successful extraction and STOP short-circuit behavior.
+- P0 offline run [51926545981](https://github.com/Praneeth0910/RelayX/actions/runs/51926545981): 20 tests passed on Ubuntu and 20 on Windows.
+- P1 exact-head PostgreSQL 16 run [51926546039](https://github.com/Praneeth0910/RelayX/actions/runs/51926546039): 744 passed, 0 skipped, 3 warnings; fresh/repeat migration, migration head and complete backend suite succeeded.
+- P2 lane in aggregate [51926545990](https://github.com/Praneeth0910/RelayX/actions/runs/51926545990): 552 passed, 10 optional PostgreSQL-only skips, 1 warning; the 10 skips are for DB-dependent platform tests in the non-PostgreSQL P2 lane, not the dedicated P1 PostgreSQL lane.
+- Frontend run [51926545984](https://github.com/Praneeth0910/RelayX/actions/runs/51926545984): 103 unit/component tests and 54 Playwright browser checks passed.
+- Aggregate `required-pr-gate` [51926545990](https://github.com/Praneeth0910/RelayX/actions/runs/51926545990) passed. PR remains Draft/unmerged; no owner review/merge or M3 acceptance is claimed. The PR fixes one telemetry defect only; deterministic local address-safe behavior, full M3 E2E, authoritative fake shipment GET/timeline, STOP-01..STOP-10 and independent review remain open.
+- No production/customer/provider/TMS/network write, migration on a live target, scheduler activation, deployment or sandbox experiment was performed by this documentation/status work.
+
+**Current live product disposition remains**
+- M1.1 bounded local/dev composition accepted; broader M1 partial.
+- M2 worker/scheduler runtime not accepted.
+- M3 hold/not accepted; fake-executor E2E, STOP matrix and independent QA-REDTEAM remain.
+- ADDR-01 open; external model/provider calls blocked.
+- M4 Experiment A designed/not run; M5 not started; M6 live integration blocked; M7–M10 gated.
