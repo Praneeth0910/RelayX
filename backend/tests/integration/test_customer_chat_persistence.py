@@ -1033,8 +1033,7 @@ def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
         .select_from(OutboxEvent)
         .join(
             Action,
-            (Action.tenant_id == OutboxEvent.tenant_id)
-            & (Action.id == OutboxEvent.action_id),
+            (Action.tenant_id == OutboxEvent.tenant_id) & (Action.id == OutboxEvent.action_id),
         )
         .where(
             Action.tenant_id == scenario.tenant_id,
@@ -1167,7 +1166,6 @@ def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
             )
             == 0
         )
-
 
 
 def test_customer_chat_tables_fail_closed_without_tenant_context(
