@@ -41,6 +41,7 @@ from app.services.customer_chat import (
     CustomerSessionContext,
 )
 
+
 class PinServiceabilityResponse(BaseModel):
     """Serviceability status and human-readable message for a 6-digit pincode."""
     model_config = ConfigDict(frozen=True)

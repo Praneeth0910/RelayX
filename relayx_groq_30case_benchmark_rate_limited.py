@@ -348,7 +348,7 @@ def main() -> int:
         for model_key in args.models:
             print(f"\n=== {MODELS[model_key]['id']} ===")
             results: list[CaseResult] = []
-            for index, case in enumerate(selected_cases, start=1:
+            for index, case in enumerate(selected_cases, start=1):
                 result = run_case(client, api_key, model_key, case)
                 results.append(result)
                 latency = f"{result.latency_seconds:.2f}s" if result.latency_seconds is not None else "n/a"

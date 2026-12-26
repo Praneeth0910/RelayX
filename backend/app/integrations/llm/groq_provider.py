@@ -7,7 +7,6 @@ environment variable to activate it.
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 from groq import Groq
 
@@ -15,7 +14,7 @@ from groq import Groq
 class GroqProvider:
     """StructuredCompletionProvider backed by Groq models."""
 
-    def __init__(self, api_key: Optional[str] = None) -> None:
+    def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key or os.environ.get("GROQ_API_KEY")
         if not self._api_key:
             raise RuntimeError("GROQ_API_KEY not configured")

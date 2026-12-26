@@ -109,5 +109,5 @@ def test_neon_compose_uses_required_environment_variables() -> None:
 def test_neon_compose_has_no_literal_secrets_or_defaults() -> None:
     import re
     text = (ROOT / "docker-compose.neon.yml").read_text(encoding="utf-8")
-    assert re.search(r"postgres(?:ql)?\\+psycopg://[^:\\s]+:[^@\\s]+@", text) is None
+    assert re.search(r"postgres(?:ql)?\+psycopg://[^:\s]+:[^@\s]+@", text) is None
     assert "AUTH_JWT_SECRET:-" not in text
