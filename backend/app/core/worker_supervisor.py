@@ -698,9 +698,7 @@ class OneShotWorkerSupervisor:
                 cleanup_ok = self._terminate(child, job) if child is not None else True
             child_return_code = child.poll() if child is not None else None
             status = InvocationStatus.PROCESS_FAILURE
-            reason_code = (
-                "CHILD_START_FAILED" if cleanup_ok else "PROCESS_TREE_CLEANUP_FAILED"
-            )
+            reason_code = "CHILD_START_FAILED" if cleanup_ok else "PROCESS_TREE_CLEANUP_FAILED"
         finally:
             if job is not None:
                 job.close()
@@ -809,9 +807,7 @@ class OneShotWorkerSupervisor:
         """Liveness/readiness facts are distinct from last successful work."""
         return read_worker_health(self._config.state_file, lane=self._config.lane)
 
-    def _terminate(
-        self, child: subprocess.Popen[bytes], job: _WindowsJob | None
-    ) -> bool:
+    def _terminate(self, child: subprocess.Popen[bytes], job: _WindowsJob | None) -> bool:
         """Terminate the complete isolated process group/job within a hard bound."""
         if os.name == "nt":
             if job is None:

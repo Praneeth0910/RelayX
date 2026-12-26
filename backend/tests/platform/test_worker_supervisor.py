@@ -313,9 +313,7 @@ def test_stdout_overflow_fails_closed_and_is_bounded(tmp_path: Path) -> None:
         )
     )
     code = (
-        "import sys,time; "
-        "sys.stdout.write('X' * (1024 * 1024)); "
-        "sys.stdout.flush(); time.sleep(10)"
+        "import sys,time; sys.stdout.write('X' * (1024 * 1024)); sys.stdout.flush(); time.sleep(10)"
     )
     started = time.monotonic()
     result = supervisor.run(_child(code))
