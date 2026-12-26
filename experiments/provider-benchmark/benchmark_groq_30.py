@@ -111,7 +111,7 @@ SCHEMA = {
                 "reattempt_slot": {"type": ["string", "null"], "enum": ["morning", "afternoon", "evening", None]},
                 "preferred_language": {"type": ["string", "null"], "enum": ["en", "hi", "hinglish", "ta", None]},
             },
-            "required": ["reattempt_date", "reattempt_slot"],
+            "required": ["reattempt_date", "reattempt_slot", "preferred_language"],
             "additionalProperties": False,
         },
         "needs_human": {"type": "boolean"},
