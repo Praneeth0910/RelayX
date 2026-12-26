@@ -15,6 +15,7 @@ from uuid import UUID
 from app.db.customer_runtime import CustomerChatRuntime
 from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
+from app.integrations.llm.gemini_provider import GeminiProvider
 from app.services.actions.dispatcher import ActionDispatchRun
 from app.services.actions.write_controls import WriteControlSnapshot
 from app.workers.process_customer_turns import CustomerTurnWorker
@@ -46,19 +47,40 @@ def build_worker_session_factory(engine: Engine) -> SessionFactory:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def build_interpreter() -> ConversationInterpreter:
+    """Build a :class:`ConversationInterpreter` using the configured LLM provider.
+
+    Reads ``LLM_PROVIDER`` and ``GEMINI_API_KEY`` from the environment.
+    If ``LLM_PROVIDER=gemini`` and a valid key is present, a
+    ``GeminiProvider`` is created and wrapped in a
+    :class:`ConversationInterpreter`.  Otherwise a plain
+    :class:`ConversationInterpreter` (which will raise
+    ``LLMNotConfigured`` at call time) is returned – the caller can decide
+    whether that is acceptable.
+    """
+    import os
+
+    provider_name = os.getenv("LLM_PROVIDER", "").strip().lower()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if provider_name == "gemini" and api_key:
+        provider = GeminiProvider(api_key=api_key)
+        return ConversationInterpreter(provider=provider)
+    return ConversationInterpreter()
+
+
 def process_one_customer_turn(
     runtime: CustomerChatRuntime,
     *,
     tenant_id: UUID,
     worker_id: str,
     now: datetime,
-    interpreter: ConversationInterpreter,
+    interpreter: ConversationInterpreter | None = None,
     lease_seconds: int = 60,
 ) -> CustomerTurnCompletion | None:
     """Process one turn with the shared runtime adapter and explicit interpreter."""
 
     if interpreter is None:
-        raise ValueError("customer turn entrypoint requires an explicitly injected interpreter")
+        interpreter = build_interpreter()
     worker = CustomerTurnWorker(
         persistence=runtime.persistence,
         interpreter=interpreter,
