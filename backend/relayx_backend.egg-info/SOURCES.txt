@@ -11,6 +11,7 @@ app/api/routes/evaluation.py
 app/api/routes/health.py
 app/api/routes/operations.py
 app/api/routes/tenants.py
+app/api/routes/voice.py
 app/api/routes/webhooks.py
 app/core/__init__.py
 app/core/config.py
@@ -21,11 +22,13 @@ app/core/operator_auth.py
 app/core/operator_idempotency.py
 app/core/rate_limit.py
 app/core/security.py
+app/core/worker_supervisor.py
 app/db/__init__.py
 app/db/base.py
 app/db/customer_chat_persistence.py
 app/db/customer_runtime.py
 app/db/customer_sessions.py
+app/db/evaluation_persistence.py
 app/db/models.py
 app/db/session.py
 app/db/migrations/__init__.py
@@ -54,6 +57,7 @@ app/domain/enums.py
 app/evaluation/__init__.py
 app/evaluation/pilot_pack.py
 app/integrations/llm/client.py
+app/integrations/llm/gemini_provider.py
 app/integrations/llm/prompt_assets.py
 app/integrations/llm/redaction.py
 app/integrations/tms/__init__.py
@@ -65,6 +69,7 @@ app/integrations/tms/reconciliation.py
 app/integrations/tms/retry.py
 app/integrations/tms/schemas.py
 app/integrations/tms/write_client.py
+app/integrations/voice/__init__.py
 app/schemas/__init__.py
 app/schemas/customer_chat.py
 app/services/__init__.py
@@ -81,6 +86,7 @@ app/services/actions/recovery.py
 app/services/actions/state_machine.py
 app/services/actions/write_controls.py
 app/services/conversations/__init__.py
+app/services/conversations/deterministic.py
 app/services/conversations/engine.py
 app/services/conversations/human_ownership.py
 app/services/conversations/policy.py
@@ -99,6 +105,7 @@ app/workers/process_outbox.py
 app/workers/publish_customer_chat.py
 app/workers/reconcile_actions.py
 app/workers/reminders.py
+app/workers/scheduler.py
 relayx_backend.egg-info/PKG-INFO
 relayx_backend.egg-info/SOURCES.txt
 relayx_backend.egg-info/dependency_links.txt
