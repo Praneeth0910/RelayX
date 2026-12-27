@@ -156,6 +156,7 @@ def test_deterministic_extraction_does_not_authorize_disallowed_action() -> None
     assert result.decision.action_ready is False
     assert result.decision.proposed_action is None
 
+
 def test_deterministic_first_supports_strict_multilingual_reattempt_commands() -> None:
     cases = (
         ("REATTEMPT 2026-12-26 morning", "en", "LATIN", "en", ReattemptSlot.MORNING),
