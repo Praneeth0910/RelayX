@@ -2,7 +2,7 @@
 
 from alembic import op
 
-revision = "0019_revoke_public_maintenance_exec"
+revision = "0019_revoke_public_exec"
 down_revision = "0018_unverified_exec_event"
 branch_labels = None
 depends_on = None
