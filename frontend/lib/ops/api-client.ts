@@ -545,7 +545,11 @@ export class OperatorApiClient {
     );
   }
 
-  private async mutate<T>(path: string, body: unknown, idempotencyKey: string): Promise<T> {
+  private async mutate(
+    path: string,
+    body: unknown,
+    idempotencyKey: string,
+  ): Promise<OperatorConversationOwnershipResponse> {
     if (!idempotencyKey.trim()) {
       throw new OperatorApiError({
         status: 400,
@@ -553,11 +557,15 @@ export class OperatorApiClient {
         message: "An idempotency key is required.",
       });
     }
-    return this.request(path, {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Idempotency-Key": idempotencyKey },
-    }, isOwnershipResponse);
+    return this.request<OperatorConversationOwnershipResponse>(
+      path,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Idempotency-Key": idempotencyKey },
+      },
+      isOwnershipResponse,
+    );
   }
 
   private async request<T>(
