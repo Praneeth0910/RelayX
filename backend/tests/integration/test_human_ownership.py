@@ -2770,7 +2770,13 @@ def test_stop_04_stop_first_blocks_later_outbound_send_claim(
 def test_stop_05_send_claim_first_remains_in_flight_after_stop(
     postgres_engine: Engine,
 ) -> None:
-    scenario = _seed_scenario(postgres_engine)
+    # This race test exercises a send claim acquired before STOP in an ordinary
+    # customer conversation. HUMAN_QUEUE is covered separately by the final
+    # transactional outbound-claim authorization tests.
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.AWAITING_CONFIRMATION.value,
+    )
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
     context = provider.resolve_session(
         exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False

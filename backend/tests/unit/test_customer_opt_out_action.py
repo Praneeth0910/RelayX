@@ -157,7 +157,7 @@ def test_factory_builds_customer_scoped_encrypted_opt_out_action() -> None:
     assert action.payload_key_version == 3
     assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
     assert action.authorized_at == NOW
-    assert action.confirmed_at == NOW
+    assert action.confirmed_at is None
     assert action.policy_version == "customer-chat-stop-v1"
     assert action.authorization_evidence_redacted == {
         "confirmation_source": "CUSTOMER_WEB_CHAT_STOP",

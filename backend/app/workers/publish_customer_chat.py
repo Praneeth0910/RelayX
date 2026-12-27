@@ -20,7 +20,11 @@ from app.db.models import (
     Shipment,
 )
 from app.db.session import set_tenant_context
-from sqlalchemy import exists, select
+from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
+)
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
 SessionFactory = Callable[[], Session]
@@ -67,6 +71,13 @@ def publish_customer_outbound_messages(
             == Shipment.customer_reference_id,
         )
     )
+    safe_address_handoff = and_(
+        Message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT,
+        Message.body_redacted.in_(ADDRESS_BLOCKED_HANDOFF_REPLIES),
+        Message.body_ciphertext.is_(None),
+        Message.pii_scrubbed.is_(True),
+        Message.body_redacted.is_not(None),
+    )
     candidate_statement = (
         select(OutboxEvent.message_id, Shipment.customer_reference_id)
         .select_from(OutboxEvent)
@@ -92,8 +103,9 @@ def publish_customer_outbound_messages(
             OutboxEvent.message_id.is_not(None),
             Message.direction == "OUTBOUND",
             Message.display_state == "QUEUED",
-            Conversation.status.notin_((_OPTED_OUT, *_HUMAN_CONTROLLED)),
-            Conversation.human_owner_id.is_(None),
+            Conversation.status != _OPTED_OUT,
+            or_(Conversation.status.notin_(_HUMAN_CONTROLLED), safe_address_handoff),
+            or_(Conversation.human_owner_id.is_(None), safe_address_handoff),
             Shipment.customer_reference_id.is_not(None),
             ~suppressed_customer,
         )

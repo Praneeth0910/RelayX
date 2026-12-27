@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from app.db.models import Action
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
@@ -28,6 +29,7 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -134,11 +136,18 @@ def dispatch_next_action(
                 tenant_id,
                 lease,
                 result,
+                trusted_executor=executor,
                 now=now,
+            )
+            action_status_value = session.scalar(
+                select(Action.status).where(
+                    Action.tenant_id == tenant_id,
+                    Action.id == lease.action_id,
+                )
             )
 
     return ActionDispatchRun(
         status=record_status.value,
         action_id=lease.action_id,
-        action_status=result.status,
+        action_status=ActionStatus(action_status_value) if action_status_value else None,
     )

@@ -529,6 +529,8 @@ class Action(Base, UUIDPrimaryKey, UpdatedAt):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     last_error_class: Mapped[str | None] = mapped_column(String(80))
     tms_response_redacted: Mapped[dict | None] = mapped_column(JSONB)
+    # Provider confirmation only; customer consent is CustomerProposal.confirmed_at
+    # and is copied to Action.authorized_at / Action.authorized_by.
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 

@@ -425,6 +425,119 @@ def test_customer_turn_claim_reclaim_and_stale_fence_rejection(
     assert replay.source_message_id == completed.source_message_id
 
 
+@pytest.mark.parametrize(
+    "customer_text",
+    [
+        "You can come to 12 Krishna, Arakkonam.",
+        "I'll be at 12 Krishna, Arakkonam after 6.",
+        "The gate is green. Please deliver to 12 Krishna, Arakkonam. I will wait there.",
+        "I'm at 12 Krishna, Arakkonam.",
+        "We are located at 12 Krishna, Arakkonam.",
+        "You can visit 12 Krishna, Arakkonam.",
+        "You can come to 12 Krishna Arakkonam.",
+        "I'll be there at 12 Krishna, Arakkonam.",
+    ],
+)
+def test_claim_time_rescreens_wrapped_address_clause_before_interpreter(
+    postgres_engine: Engine,
+    customer_text: str,
+) -> None:
+    scenario = _seed_customer_scenario(postgres_engine)
+    accepted = _submit_message(
+        scenario,
+        "I can discuss my delivery status.",
+        now=scenario.now,
+    )
+
+    # Model a legacy/pre-screen CLEAR row whose stored body now contains an
+    # address-bearing conversational clause. The committed claim must re-screen
+    # it before any worker/interpreter handoff.
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, accepted.message_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        assert message is not None
+        assert conversation is not None
+        ndr_event = db.get(NdrEvent, conversation.ndr_event_id)
+        assert ndr_event is not None
+        ndr_event.reason_code = "CUSTOMER_NOT_REACHABLE"
+        message.body_redacted = customer_text
+        message.body_ciphertext = b"legacy-address-ciphertext"
+        message.intent = None
+        message.pii_scrubbed = True
+
+    class FailFastInterpreter:
+        calls = 0
+
+        def interpret(self, **_kwargs):
+            self.calls += 1
+            raise AssertionError("address-bearing text must not reach the interpreter")
+
+    interpreter = FailFastInterpreter()
+    worker = CustomerTurnWorker(
+        persistence=scenario.runtime.chat_service._persistence,
+        interpreter=interpreter,
+        deterministic_first=True,
+    )
+    completion = worker.run_once(
+        tenant_id=scenario.tenant_id,
+        worker_id="address-claim-screen-worker",
+        now=scenario.now + timedelta(seconds=1),
+    )
+
+    assert completion is not None
+    assert completion.source_message_id == accepted.message_id
+    assert completion.proposal_id is None
+    assert completion.decision_kind == "ESCALATE_TO_HUMAN"
+    assert completion.conversation_status == ConversationStatus.HUMAN_QUEUE.value
+    assert interpreter.calls == 0
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, accepted.message_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        assert message is not None
+        assert message.body_redacted == "[ADDRESS_CONTENT_WITHHELD]"
+        assert message.body_ciphertext is None
+        assert message.intent == "ADDRESS_BLOCKED"
+        assert customer_text not in message.body_redacted
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.HUMAN_QUEUE.value
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(Action)
+                .where(Action.tenant_id == scenario.tenant_id),
+            )
+            == 0
+        )
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(CustomerProposal)
+                .where(CustomerProposal.tenant_id == scenario.tenant_id),
+            )
+            == 0
+        )
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                ),
+            )
+            == 0
+        )
+
+
 def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
     postgres_engine: Engine,
 ) -> None:
