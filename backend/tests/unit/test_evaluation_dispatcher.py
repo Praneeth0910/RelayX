@@ -213,6 +213,7 @@ def test_record_proposal_preserves_action_type_and_delegates_to_persistence() ->
     assert persistence.recorded is not None
     assert persistence.recorded["action_type"] is ActionType.ADDRESS_CORRECTION
 
+
 def test_read_only_simulation_rejects_address_correction_before_database_access() -> None:
     identity = TrustedEvaluationIdentity(
         tenant_id=uuid4(),
