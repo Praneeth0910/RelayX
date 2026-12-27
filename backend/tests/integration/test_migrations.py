@@ -850,9 +850,7 @@ def test_unverified_attempt_event_insert_and_downgrade_fail_closed(engine: Engin
         "HUMAN_DISPOSITION",
         "EXECUTOR_RESULT_UNVERIFIED",
     )
-    migration = importlib.import_module(
-        "app.db.migrations.versions.0018_unverified_exec_event"
-    )
+    migration = importlib.import_module("app.db.migrations.versions.0018_unverified_exec_event")
     constraint_name = "ck_action_attempt_events_event_type_valid"
     model_constraint = next(
         item
@@ -1026,16 +1024,13 @@ def test_unverified_attempt_event_insert_and_downgrade_fail_closed(engine: Engin
             )
             assert constraint_sql is not None
             assert "EXECUTOR_RESULT_UNVERIFIED" in constraint_sql
-            assert (
-                connection.scalar(
-                    text(
-                        "SELECT COUNT(*) FROM action_attempt_events "
-                        "WHERE tenant_id = :tenant_id AND attempt_id = :attempt_id"
-                    ),
-                    {"tenant_id": tenant_id, "attempt_id": attempt_id},
-                )
-                == len(event_types)
-            )
+            assert connection.scalar(
+                text(
+                    "SELECT COUNT(*) FROM action_attempt_events "
+                    "WHERE tenant_id = :tenant_id AND attempt_id = :attempt_id"
+                ),
+                {"tenant_id": tenant_id, "attempt_id": attempt_id},
+            ) == len(event_types)
         finally:
             if outer_transaction.is_active:
                 outer_transaction.rollback()
