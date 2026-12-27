@@ -1320,9 +1320,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
 
             assert all(row[2] == synthetic_payload["line1"] for row in rows)
             valid_reattempt = connection.execute(
-                text(
-                    "SELECT status, payload_redacted FROM customer_proposals WHERE id = :id"
-                ),
+                text("SELECT status, payload_redacted FROM customer_proposals WHERE id = :id"),
                 {"id": valid_reattempt_id},
             ).one()
             assert valid_reattempt.status == "PENDING"
