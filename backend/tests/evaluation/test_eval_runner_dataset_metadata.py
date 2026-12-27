@@ -79,6 +79,7 @@ def test_main_writes_explicit_hash_scopes_and_selected_read_mode(
         hashlib.sha256(archive_path.read_bytes()).hexdigest() if input_kind == "zip" else None
     )
     expected_member_sha = hashlib.sha256(member_bytes).hexdigest()
+    expected_dataset_sha = expected_archive_sha or expected_member_sha
 
     def fake_metrics(
         records: list[dict[str, Any]],
@@ -147,6 +148,6 @@ def test_main_writes_explicit_hash_scopes_and_selected_read_mode(
     metadata = json.loads(json_out.read_text(encoding="utf-8"))["meta"]
     assert metadata["archive_sha256"] == expected_archive_sha
     assert metadata["conversation_member_sha256"] == expected_member_sha
-    assert metadata["dataset_sha256"] == expected_member_sha
+    assert metadata["dataset_sha256"] == expected_dataset_sha
     assert metadata["dataset_read_mode"] == expected_mode
     assert md_out.read_text(encoding="utf-8") == "# Test summary\n"
