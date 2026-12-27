@@ -7,9 +7,10 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
+import app.workers.publish_customer_chat as customer_chat_publisher
 import pytest
 from app.core.config import get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
@@ -17,6 +18,7 @@ from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_run
 from app.db.models import (
     Action,
     ActionAttempt,
+    ActionAttemptEvent,
     ActionDispatchPermit,
     AuditEvent,
     Brand,
@@ -89,6 +91,7 @@ def _seed_customer_scenario(
     engine: Engine,
     *,
     conversation_status: str = "ACTIVE",
+    identity_hmac: bytes | None = None,
 ) -> CustomerScenario:
     now = datetime.now(UTC).replace(microsecond=0)
     tenant_id, brand_id, customer_reference_id = uuid4(), uuid4(), uuid4()
@@ -123,7 +126,7 @@ def _seed_customer_scenario(
             CustomerReference(
                 id=customer_reference_id,
                 tenant_id=tenant_id,
-                identity_hmac=uuid4().bytes * 4,
+                identity_hmac=identity_hmac or uuid4().bytes * 4,
                 encrypted_contact_ref="synthetic://customer-chat-test",
             )
         )
@@ -349,6 +352,466 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
             now=scenario.now + timedelta(seconds=2),
         )
     assert blocked.value.code == "CUSTOMER_OPTED_OUT"
+
+
+def test_published_customer_message_is_not_recalled_by_later_stop(
+    postgres_engine: Engine,
+) -> None:
+    """Publisher-first ordering preserves the committed QUEUED->AVAILABLE publication."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    outbox_id = uuid4()
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A synthetic delivery update.",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_CHAT_REPLY",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"sentinel-publisher-first:{message_id}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+
+    publication_time = scenario.now + timedelta(seconds=1)
+    published = customer_chat_publisher.publish_customer_outbound_messages(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="sentinel-publisher-first",
+        now=publication_time,
+        batch_size=10,
+    )
+    assert published == 1
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        assert message is not None and message.display_state == "AVAILABLE"
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert outbox.published_at == publication_time
+
+    # The publisher's transaction committed first. A later STOP cannot claim
+    # this AVAILABLE message was never published or convert PUBLISHED back to
+    # CANCELLED. This is the inverse ordering of the STOP-wins test below.
+    stop = _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=2),
+    )
+    assert stop.status == "QUEUED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression.id).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert suppression is not None
+        assert message is not None and message.display_state == "AVAILABLE"
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert outbox.published_at == publication_time
+
+
+def test_stop_first_serializes_against_customer_web_chat_publisher_claim(
+    postgres_engine: Engine,
+    monkeypatch,
+) -> None:
+    """A candidate discovered before STOP must be revalidated after the customer lock."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    outbox_id = uuid4()
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A synthetic delivery update.",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_CHAT_REPLY",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"sentinel-stop-publisher:{message_id}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+
+    candidate_discovered = Event()
+    continue_to_claim = Event()
+    real_claim = customer_chat_publisher.claim_customer_outbound_message
+
+    def pause_before_customer_reference_claim(session, **kwargs):
+        candidate_discovered.set()
+        assert continue_to_claim.wait(timeout=10), "test did not release publisher claim"
+        return real_claim(session, **kwargs)
+
+    monkeypatch.setattr(
+        customer_chat_publisher,
+        "claim_customer_outbound_message",
+        pause_before_customer_reference_claim,
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publish_future = pool.submit(
+            customer_chat_publisher.publish_customer_outbound_messages,
+            lambda: Session(postgres_engine, expire_on_commit=False),
+            scenario.tenant_id,
+            worker_id="sentinel-stop-race-publisher",
+            now=scenario.now + timedelta(seconds=2),
+            batch_size=10,
+        )
+        assert candidate_discovered.wait(timeout=10), "publisher did not discover queued candidate"
+
+        # The publisher has discovered the candidate but has not acquired the
+        # CustomerReference lock. STOP wins this ordering and commits suppression.
+        stop = _submit_message(
+            scenario,
+            "STOP",
+            now=scenario.now + timedelta(seconds=1),
+        )
+        assert stop.status == "QUEUED"
+        continue_to_claim.set()
+        published = publish_future.result(timeout=20)
+
+    assert published == 0
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert suppression is not None
+        assert message is not None and message.display_state == "SUPPRESSED"
+        assert outbox is not None and outbox.status == "CANCELLED"
+        assert outbox.published_at is None
+
+
+def test_publish_revalidates_human_ownership_after_candidate_discovery(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A takeover committed after candidate discovery blocks the locked publish claim."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    outbox_id = uuid4()
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A synthetic delivery update.",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_CHAT_REPLY",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"sentinel-human-takeover-race:{message_id}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+
+    candidate_discovered = Event()
+    continue_to_claim = Event()
+    real_claim = customer_chat_publisher.claim_customer_outbound_message
+
+    def pause_before_locked_claim(session, **kwargs):
+        candidate_discovered.set()
+        assert continue_to_claim.wait(timeout=10), "test did not release publisher claim"
+        return real_claim(session, **kwargs)
+
+    monkeypatch.setattr(
+        customer_chat_publisher,
+        "claim_customer_outbound_message",
+        pause_before_locked_claim,
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publish_future = pool.submit(
+            customer_chat_publisher.publish_customer_outbound_messages,
+            lambda: Session(postgres_engine, expire_on_commit=False),
+            scenario.tenant_id,
+            worker_id="sentinel-human-takeover-publisher",
+            now=scenario.now + timedelta(seconds=2),
+            batch_size=10,
+        )
+        assert candidate_discovered.wait(timeout=10), "publisher did not discover queued candidate"
+
+        # Model the operator queue transition and authenticated takeover after
+        # non-locking candidate discovery but before the final locked claim.
+        principal = OperatorPrincipal(
+            tenant_id=scenario.tenant_id,
+            subject="sentinel-human-takeover-operator",
+            permissions=frozenset({OperatorPermission.CONVERSATION_TAKEOVER}),
+            expires_at=scenario.now + timedelta(hours=1),
+            issuer="https://identity.example.test",
+        )
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            conversation = db.get(Conversation, scenario.conversation_id)
+            assert conversation is not None
+            assert conversation.status == ConversationStatus.ACTIVE.value
+            conversation.status = ConversationStatus.HUMAN_QUEUE.value
+            db.flush()
+            takeover_conversation(
+                db,
+                principal,
+                scenario.conversation_id,
+                HumanTakeoverReason.CUSTOMER_REQUEST,
+            )
+
+        continue_to_claim.set()
+        published = publish_future.result(timeout=20)
+
+    assert published == 0
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.HUMAN_ACTIVE.value
+        assert conversation.human_owner_id == "sentinel-human-takeover-operator"
+        assert message is not None and message.display_state == "QUEUED"
+        assert outbox is not None and outbox.status == "PENDING"
+        assert outbox.lease_owner is None
+        assert outbox.lease_expires_at is None
+        assert outbox.published_at is None
+
+
+def test_same_customer_identity_hmac_is_tenant_scoped_for_stop_suppression(
+    postgres_engine: Engine,
+) -> None:
+    """A colliding identity digest in another tenant must not inherit STOP suppression."""
+    shared_identity_hmac = hashlib.sha512(b"synthetic-cross-tenant-customer-collision").digest()
+    stopped = _seed_customer_scenario(
+        postgres_engine,
+        identity_hmac=shared_identity_hmac,
+    )
+    independent = _seed_customer_scenario(
+        postgres_engine,
+        identity_hmac=shared_identity_hmac,
+    )
+
+    _submit_message(stopped, "STOP", now=stopped.now)
+    response = _submit_message(
+        independent,
+        "Please help me with my delivery.",
+        now=independent.now,
+    )
+    assert response.status == "QUEUED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, stopped.tenant_id)
+        stopped_suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == stopped.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == stopped.customer_reference_id,
+            )
+        )
+        assert stopped_suppression is not None
+        assert db.get(Message, response.message_id) is None
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, independent.tenant_id)
+        independent_suppression = db.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == independent.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == independent.customer_reference_id,
+            )
+        )
+        accepted_message = db.get(Message, response.message_id)
+        conversation = db.get(Conversation, independent.conversation_id)
+        assert independent_suppression is None
+        assert accepted_message is not None
+        assert accepted_message.body_redacted == "Please help me with my delivery."
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.ACTIVE.value
+
+
+def test_postgres_rejects_timeline_and_action_attempt_event_mutations(
+    postgres_engine: Engine,
+) -> None:
+    """Both append-only evidence tables reject UPDATE and DELETE on PostgreSQL."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    action_id, attempt_id, attempt_event_id, timeline_event_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    payload_hash = hashlib.sha512(b"sentinel-append-only-synthetic-action").digest()
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Action(
+                id=action_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                conversation_id=scenario.conversation_id,
+                action_type=ActionType.REATTEMPT.value,
+                idempotency_key=f"sentinel-append-only:{action_id}",
+                idempotency_key_version=1,
+                payload_hash=payload_hash,
+                payload_ciphertext=b"synthetic-ciphertext-only",
+                payload_key_ref="test-only:append-only-key",
+                payload_key_version=1,
+                authorization_evidence_redacted={"source": "SYNTHETIC_TEST"},
+                authorized_by="CUSTOMER_EXPLICIT_CONFIRMATION",
+                authorized_at=scenario.now,
+                policy_version="sentinel-append-only-test-v1",
+                status=ActionStatus.PENDING.value,
+            )
+        )
+        db.flush()
+        db.add(
+            ActionAttempt(
+                id=attempt_id,
+                tenant_id=scenario.tenant_id,
+                action_id=action_id,
+                attempt_no=1,
+                worker_id="sentinel-append-only-test",
+                fencing_token=1,
+                payload_hash=payload_hash,
+                started_at=scenario.now,
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            ActionAttemptEvent(
+                id=attempt_event_id,
+                tenant_id=scenario.tenant_id,
+                attempt_id=attempt_id,
+                event_type="TRANSPORT_ERROR",
+                error_class="SYNTHETIC_TEST",
+                evidence_redacted={"reason_code": "SYNTHETIC_TEST"},
+                created_at=scenario.now,
+            )
+        )
+        db.add(
+            ShipmentTimelineEvent(
+                id=timeline_event_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                conversation_id=scenario.conversation_id,
+                source="RELAYX",
+                event_type="SYNTHETIC_APPEND_ONLY_TEST",
+                detail_redacted={"reason_code": "SYNTHETIC_TEST"},
+                occurred_at=scenario.now,
+                created_at=scenario.now,
+            )
+        )
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            event_row = db.get(ShipmentTimelineEvent, timeline_event_id)
+            assert event_row is not None
+            event_row.event_type = "TAMPERED"
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            event_row = db.get(ShipmentTimelineEvent, timeline_event_id)
+            assert event_row is not None
+            db.delete(event_row)
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            event_row = db.get(ActionAttemptEvent, attempt_event_id)
+            assert event_row is not None
+            event_row.error_class = "TAMPERED"
+
+    with pytest.raises(DBAPIError):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            event_row = db.get(ActionAttemptEvent, attempt_event_id)
+            assert event_row is not None
+            db.delete(event_row)
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        timeline = db.get(ShipmentTimelineEvent, timeline_event_id)
+        attempt_event = db.get(ActionAttemptEvent, attempt_event_id)
+        assert timeline is not None
+        assert timeline.event_type == "SYNTHETIC_APPEND_ONLY_TEST"
+        assert attempt_event is not None
+        assert attempt_event.error_class == "SYNTHETIC_TEST"
 
 
 def test_customer_turn_claim_reclaim_and_stale_fence_rejection(
@@ -958,6 +1421,82 @@ def test_claim_next_action_cancels_reattempt_with_preexisting_customer_suppressi
     )
     assert dispatch_result.status == DispatchClaimStatus.EMPTY.value
     assert executor_calls == []
+
+
+def test_concurrent_duplicate_proposal_confirmation_replays_one_durable_action(
+    postgres_engine: Engine,
+) -> None:
+    """Concurrent same-key/same-request confirmation commits one logical Action."""
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    idempotency_key = f"customer-confirm-duplicate-key-{uuid4()}"
+    request_id = f"customer-confirm-duplicate-request-{uuid4()}"
+    barrier = Barrier(2)
+
+    def confirm():
+        barrier.wait(timeout=10)
+        return scenario.runtime.chat_service.confirm_proposal(
+            context=scenario.context,
+            proposal_id=proposal_id,
+            idempotency_key=idempotency_key,
+            request_id=request_id,
+            now=scenario.now,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(confirm)
+        second = pool.submit(confirm)
+        responses = [first.result(timeout=30), second.result(timeout=30)]
+
+    assert all(response.status == "CONFIRMED" for response in responses)
+    assert {response.replayed for response in responses} == {False, True}
+    assert len({response.proposal_id for response in responses}) == 1
+    assert len({response.action_id for response in responses}) == 1
+    assert len({response.outbox_id for response in responses}) == 1
+    assert {response.request_id for response in responses} == {request_id}
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        actions = list(
+            db.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.conversation_id == scenario.conversation_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                )
+            ).all()
+        )
+        outboxes = list(
+            db.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.action_id == responses[0].action_id,
+                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                )
+            ).all()
+        )
+        timeline_events = list(
+            db.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                    ShipmentTimelineEvent.event_type == "CUSTOMER_PROPOSAL_CONFIRMED",
+                )
+            ).all()
+        )
+        assert proposal is not None and proposal.status == "CONFIRMED"
+        assert proposal.confirmation_request_id == request_id
+        assert len(actions) == 1 and actions[0].id == responses[0].action_id
+        assert len(outboxes) == 1 and outboxes[0].id == responses[0].outbox_id
+        assert len(timeline_events) == 1
 
 
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
