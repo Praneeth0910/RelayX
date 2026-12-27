@@ -808,3 +808,53 @@ textarea {
     transition-duration: .01ms !important;
   }
 }
+
+/* Keep secondary copy readable even where older component rules set small labels. */
+p,
+li,
+small,
+dt,
+dd,
+label,
+legend,
+figcaption {
+  font-size: max(12px, 1em) !important;
+  font-weight: 500 !important;
+}
+
+.eyebrow,
+.sidebar-label,
+.topbar-context,
+.sidebar-version,
+.foundation-card__meta,
+.metric-card__label,
+.badge,
+.previewBadge,
+.customer-topbar__preview,
+.cardTag,
+.field__label,
+.queue-filter-label {
+  font-size: max(11px, 1em) !important;
+  font-weight: 650 !important;
+}
+
+.button,
+.primaryAction,
+.secondaryAction,
+button,
+input[type="button"],
+input[type="submit"],
+[role="button"] {
+  font-size: max(12px, 1em) !important;
+  font-weight: 650 !important;
+  white-space: nowrap !important;
+}
+
+.button svg,
+.primaryAction svg,
+.secondaryAction svg,
+.nav-link svg,
+.queue-case__open svg,
+.cardAction svg {
+  flex: 0 0 auto;
+}
