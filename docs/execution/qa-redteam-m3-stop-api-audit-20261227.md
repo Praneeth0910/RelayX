@@ -222,3 +222,13 @@ This section supplements rather than rewrites the source snapshot above.
 - ORCHER's latest repair sequence also identified the earlier `a75073a...` run's positive PENDING→SUPERSEDED assertion and format fix, then instructed synchronization to current main. No current-main sync is yet evidenced by the compare result above.
 - This moving-head delta does not change the substantive STOP/API/dispatch findings in Sections 3–4. Those findings are based on the reviewed #181 source snapshot `72a41866...`; re-check the changed paths on the next synchronized candidate before final sign-off.
 
+
+
+### 9.1 Focused dispatcher suppression-boundary check
+
+I separately traced the current #181 dispatcher claim code to challenge whether the permanent suppression inserted by STOP would block the OPT_OUT Action itself.
+
+**No defect found in this specific branch:** `enqueue_action_intent` explicitly treats `ActionType.OPT_OUT` as bypassing the ordinary human-ownership and brand enqueue gates, while the claim-time customer-suppression guard is restricted to `REATTEMPT` and `ADDRESS_CORRECTION`. Therefore the suppression guard does not itself cancel an OPT_OUT Action. See [dispatcher enqueue exception](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L279-L286) and [claim-time suppression condition](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L664-L680).
+
+This source-level positive finding does not close QA-M3-02: a customer STOP → OPT_OUT Action → dispatcher → fake executor → internal timeline regression is still absent. The action remains subject to global/tenant/dry-run and applicable live-write controls; this audit did not enable or invoke them.
+
