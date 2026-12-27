@@ -6,6 +6,7 @@ const previewRoutes = [
   { path: "/queue", title: /NDR case queue · RelayX/, socialTitle: "NDR case queue · RelayX" },
   { path: "/settings/brands", title: /Brand settings · RelayX/, socialTitle: "Brand settings · RelayX" },
   { path: "/chat", title: /Customer delivery support · RelayX/, socialTitle: "Customer delivery support · RelayX" },
+  { path: "/conversations/demo-conversation-1042", title: /Conversation workspace · RelayX/, socialTitle: "Conversation workspace · RelayX" },
 ];
 
 test.describe("PIXEL responsive and metadata acceptance", () => {
