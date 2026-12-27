@@ -1306,9 +1306,7 @@ def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated
 
     # Deliberately model the same external customer identity in two separate
     # tenant namespaces. The identity digest is synthetic and non-reversible.
-    shared_identity_hmac = hashlib.sha512(
-        b"relayx-cross-tenant-shared-synthetic-customer"
-    ).digest()
+    shared_identity_hmac = hashlib.sha512(b"relayx-cross-tenant-shared-synthetic-customer").digest()
     for scenario in (tenant_a, tenant_b):
         with Session(postgres_engine) as db, db.begin():
             set_tenant_context(db, scenario.tenant_id)
