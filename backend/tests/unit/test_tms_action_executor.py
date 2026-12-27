@@ -263,9 +263,13 @@ def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> Non
     def fake_executor(_lease):
         return None
 
-    assert fake_writer_adapter.last_execution_used_tms_write_client is False
-    assert _is_trusted_tms_adapter_execution(fake_writer_adapter) is False
-    assert _is_trusted_tms_adapter_execution(fake_executor) is False
+    fake_lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    fake_result = ActionExecutionResult(status=ActionStatus.ACCEPTED)
+    assert (
+        _is_trusted_tms_adapter_execution(fake_writer_adapter, fake_lease, fake_result)
+        is False
+    )
+    assert _is_trusted_tms_adapter_execution(fake_executor, fake_lease, fake_result) is False
 
 
 def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
@@ -291,13 +295,15 @@ def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
         rate_limiter=SlidingWindowRateLimiter(100, 60, sleeper=lambda _: None),
         transport=httpx.MockTransport(handler),
     )
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
     try:
         executor = make_executor(writer)
-        result = executor(make_lease(ActionType.REATTEMPT, PAYLOAD))
+        result = executor(lease)
     finally:
         writer.close()
 
     assert calls == 1
     assert result.status is ActionStatus.ACCEPTED
-    assert executor.last_execution_used_tms_write_client is False
-    assert _is_trusted_tms_adapter_execution(executor) is False
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+    # The provenance marker is one-shot and cannot be replayed for this result.
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
