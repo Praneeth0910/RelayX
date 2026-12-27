@@ -1,14 +1,14 @@
 # PIXEL — Frontend & Product Experience Workstream
 
 - **Current status:** M1 frontend foundation and M2 synthetic operations preview are merged. The current frontend is not wholly disconnected: conditional operator API paths and an opt-in customer live-mode path exist in source. Their integration and activation remain **M6 HOLD / NOT AUTHORIZED** pending M0–M5 prerequisites and explicit ORCHER/owner approval.
-- **Last checked:** 2026-12-27 (live GitHub source revalidation).
-- **Current accepted main:** `c23a54b207f113e03f9eef33f6a94ca36df4d330`.
+- **Last checked:** 2026-12-27 (post-PR #174 merge, live GitHub source revalidation).
+- **Current accepted main:** `0d2c727a8bfe9595aab3aa97a88f1e68e5b2c4aa`.
 - **PIXEL-owned paths:** `frontend/**` and this workstream record only. ORCHER retains canonical project status, engineering log, master plan, and control-tower ownership.
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28).
 - **Control Tower:** [#142 — RelayX coordination](https://github.com/Praneeth0910/RelayX/issues/142).
-- **Latest PIXEL evidence before this record update:** [#8110690908](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110690908) — post-PR-#170/#171 source revalidation and M6 gaps.
-- **Current ORCHER-owned status follow-up:** [Draft PR #172](https://github.com/Praneeth0910/RelayX/pull/172), head `c95b124d1a0a89b6f675b3e1448133565a6af816`, two canonical ORCHER documentation paths only. Exact-head P0/P1/P2/aggregate checks are SUCCESS; frontend/platform workflows are path-skipped, not passed. It remains open/Draft and is not modified by this PIXEL branch.
-- **This PIXEL refresh:** `docs/pixel-m6-current-consumer-map-20261227`, based on main `c23a54b...`; documentation-only changes to the frontend README and this PIXEL-owned record.
+- **Latest PIXEL evidence:** [#8111714575](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8111714575) — post-merge M6 consumer map; this refresh adds the PR #174 address-correction UI boundary.
+- **Recent owner merges:** ORCHER PR #172 merged at `897d9c22f3ac4d500cc908e1cefd855cb56fba23`; PIXEL PR #173 merged at `06372e9547594aaa91d547fc3edb457768ea5103`; FORGE PR #174 merged at current main `0d2c727a8bfe9595aab3aa97a88f1e68e5b2c4aa`. PR #174 is backend/evaluation-only and changed no frontend paths.
+- **This PIXEL refresh:** `docs/pixel-address-correction-ui-boundary-20261227`, based on main `0d2c727...`; documentation-only changes to the frontend README and this PIXEL-owned record.
 
 This file is PIXEL's implementation and consumer-readiness record. It does not supersede ORCHER's canonical status ledger or grant permission to activate live customer/operator behavior.
 
@@ -19,7 +19,7 @@ This file is PIXEL's implementation and consumer-readiness record. It does not s
 - PIXEL's frontend foundation PR #53 is merged.
 - The synthetic operator conversation workspace and its follow-up selector fix (PRs #89 and #91) are merged.
 - Phase 5 final acceptance PR #106 is merged. The existing frontend implementation remains the last accepted UI baseline; the current task does not change React components, routing logic, API clients, CSS, or tests.
-- Current main is `c23a54b...` after owner merges #170 and #171. Those merges were documentation-only. PR #171 reconciled `docs/contracts/backend-api-v1-proposal.md`; the API proposal is no longer part of the stale-documentation finding.
+- Current main is `0d2c727...` after owner merges #170–#174. PRs #170–#173 were documentation-only; PR #174 added the gated evaluation ADDRESS_CORRECTION proposal path and migration, without changing frontend files or enabling live TMS write-back. PR #171 reconciled `docs/contracts/backend-api-v1-proposal.md`; the API proposal is no longer part of the stale-documentation finding.
 - Main currently reports `protected=false`, required-status enforcement off, and no repository rulesets. OD-12/M0 remains HOLD. M3 remains FAIL/HOLD; M4 Experiment A is NOT RUN; M5 privacy/owner approval remains outstanding.
 
 ### Actual frontend mode and route behavior
@@ -46,7 +46,20 @@ The following were rechecked against the exact current-main file blobs:
 | API routing/auth | `frontend/lib/ops/api-client.ts`, blob `a34000c5f39ad118e5958a8319366538a3462e1f` | API calls use relative `/api/v1/...` URLs, a Bearer header, and `credentials: "omit"`. A same-origin proxy/route contract or an explicit API-origin/CORS design is required. Each backend request still validates bearer auth and permissions; this UI-state flaw is not evidence of an auth bypass. |
 | Customer route selection | `frontend/app/(customer)/chat/page.tsx`, blob `b1b9c71ced493f0f4d5e7c821178479bb51849b4`; `frontend/lib/customer-chat/live-mode.ts`, blob `6a208e857c4c64b9206f332557bcc6bfbbc0c5be` | Mock is the default. Live mode is selected only when `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live`; backend customer route composition is independently feature-flagged. |
 | Backend app composition | `backend/app/main.py`, blob `b8499c7fa793d3d0a55ca4378771f04d8170a4c3` | Persistent customer router is included only when `customer_chat_acceptance_enabled` is true; otherwise only the test environment mounts the in-memory customer router. Lifespan requires trusted non-production key-provider composition. Test actual `create_app` mount behavior in both flag states before activation. |
+| Evaluation address correction vs customer chat | `backend/app/api/routes/evaluation.py`, blob `040278c13361cdcef07a14092e87f79869813557`; `frontend/lib/customer-chat/contracts.ts`, blob `91a1e16796ad6723e69703be8fdea2322337118b`; `frontend/components/customer-chat/customer-proposal-card.tsx`, blob `4c0e0919aa3d27232fc3d4e38221c0fbc09d15d4` | PR #174 adds `ADDRESS_CORRECTION` proposal support in the separately gated `/api/eval` router. The customer-web `CustomerPendingProposal` remains only `proposal_id/status/expires_at`, and its card is reattempt-specific. No customer-web address-correction flow is implemented or implied. |
 | Documentation | `frontend/README.md`, prior blob `b1a00d74332aa8045dd76beda8db6131699ee373` | It claimed the whole app did not authenticate/fetch/call backend APIs and that operator dashboard/queue/detail/timeline were not connected. That description is materially stale; this PIXEL docs branch corrects it. |
+
+### Evaluation ADDRESS_CORRECTION is not a customer-web feature yet
+
+PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate evaluation surface. The frontend contract review on current main confirms:
+
+- The evaluation router is prefixed `/api/eval` and mounted only when `enable_eval_endpoints` is true. Its trusted evaluation runtime requires the configured adapters and preserves the existing writes-disabled/dry-run startup and confirmation controls.
+- The evaluation dispatcher accepts REATTEMPT and ADDRESS_CORRECTION proposal/action types, but the merge does not grant non-test confirmation/write-back or represent a TMS acceptance.
+- The customer web-chat API remains under `/api/v1/customer/...`. Its `CustomerPendingProposal` type carries only opaque `proposal_id`, `PENDING` status and `expires_at`; it has no typed action kind or address fields.
+- `CustomerProposalCard` is hard-coded as “Confirm delivery reattempt”. The live customer chat renders this card for the opaque pending proposal. It must not be reused to render an ADDRESS_CORRECTION proposal.
+- Any future customer-facing address-correction work needs an approved customer API contract with a typed proposal discriminator, safely redacted display projection, localized address confirmation/correction copy, expiry/conflict/idempotency behavior and dedicated accessibility/browser tests.
+
+**Disposition:** evaluation proposal persistence is implemented and merged; customer-web address correction is **NOT IMPLEMENTED / NOT AUTHORIZED**. Keep the two surfaces separate.
 
 ### M6 acceptance checklist
 
@@ -64,7 +77,8 @@ The following were rechecked against the exact current-main file blobs:
 **P2 — documentation and exact-head acceptance**
 
 6. Keep `frontend/README.md` and this workstream record aligned with the implementation. The API proposal drift is resolved by PR #171; canonical current-status/engineering-log refresh is ORCHER-owned and tracked separately in PR #172.
-7. After prerequisites are accepted and ORCHER/owner authorizes the bounded frontend slice, run exact-head frontend lint, typecheck, unit/component/accessibility tests, production build, and desktop/tablet/mobile Playwright. Path-skipped jobs are not passes.
+7. Do not wire the evaluation ADDRESS_CORRECTION proposal into customer web chat without a separately approved customer-facing contract and action-specific display/confirmation tests.
+8. After prerequisites are accepted and ORCHER/owner authorizes the bounded frontend slice, run exact-head frontend lint, typecheck, unit/component/accessibility tests, production build, and desktop/tablet/mobile Playwright. Path-skipped jobs are not passes.
 
 ### Backend and platform gates
 
@@ -95,7 +109,9 @@ The following were rechecked against the exact current-main file blobs:
 - [Six-point M6 acceptance checklist](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8102940846).
 - [Post-merge source revalidation](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8103159005).
 - [Current-main revalidation after PR #170/#171](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110690908).
-- The exact-current-main findings above extend these prior reports; the API proposal portion is resolved by PR #171. The remaining canonical status/log updates remain ORCHER-owned.
+- [Post-merge PIXEL consumer report and PR #173](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8111714575); PR #173 is merged.
+- [ORCHER post-merge verification of PR #174](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8112377849).
+- The API proposal portion is resolved by PR #171. PR #174 adds evaluation API proposal persistence, not customer web-chat address correction. Canonical status/log updates remain ORCHER-owned.
 
 ## 3. PIXEL execution boundary
 
@@ -107,7 +123,7 @@ PIXEL owns `frontend/**` and this workstream record. No backend routes, migratio
 4. Do not enable workers, schedulers, workflow dispatches, deployment or external LLM activity.
 5. Open one consolidated PR for the current documentation-only consumer-map correction; owner reviews and merges. PIXEL does not self-approve or self-merge.
 
-**Current disposition:** the source-backed M6 consumer audit is current at main `c23a54b...`. This documentation branch corrects the README and workstream record only. It does not implement the P0/P1 behavior changes, close M0–M5, or authorize live activation.
+**Current disposition:** the source-backed M6 consumer audit is current at main `0d2c727...`. This documentation branch corrects the README and workstream record only, including the distinct evaluation ADDRESS_CORRECTION vs customer-web proposal boundary. It does not implement frontend behavior, close M0–M5, or authorize live activation.
 
 ---
 
