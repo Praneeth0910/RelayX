@@ -610,7 +610,7 @@ def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
     tmp_path: Path,
 ) -> None:
     state = tmp_path / "health.json"
-    command = "\\n".join(
+    command = chr(10).join(
         [
             "import json, os",
             "from datetime import datetime, timezone",
