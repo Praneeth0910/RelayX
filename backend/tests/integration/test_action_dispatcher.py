@@ -360,7 +360,9 @@ def test_fake_executor_ack_is_excluded_from_authoritative_progress_and_metrics(
 
         # Mirror the recovery-progress metric's authoritative source filter.
         authoritative_recovery_count = session.scalar(
-            select(func.count()).select_from(ShipmentTimelineEvent).where(
+            select(func.count())
+            .select_from(ShipmentTimelineEvent)
+            .where(
                 ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
                 ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
                 ShipmentTimelineEvent.source == "TMS",
