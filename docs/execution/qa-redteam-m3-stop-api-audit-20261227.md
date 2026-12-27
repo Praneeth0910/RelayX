@@ -428,3 +428,85 @@ I refreshed the three integration files at this exact branch head:
 **No change to the M3 verdict:** the required authenticated persistent customer-chat STOP API matrix, customer STOP → OPT_OUT fake-dispatch journey, held in-flight customer-channel send case, and trusted synthetic readback/timeline trace are still missing at this candidate. STOP-02's two-shipment test remains on the evaluation-persistence seam, not CustomerChatService. STOP-05 still lacks a customer-STOP-created OPT_OUT Action being processed by the accepted dispatcher. Therefore PR #181's substantial backend/PG progress does not close the red-team blockers.
 
 **Exact #181 validation snapshot:** the latest full dedicated receipts provided by SENTINEL are P0 #52074437194 PASS, P1 PG16 #52074437183 PASS (822 passed, 0 failed), P2 #52074437148 PASS (610 passed, 10 PostgreSQL-only skips; separate evaluation/pilot 24 passed). Frontend #52074437053 failed (60 passed / 6 failed stale title assertions), and aggregate #52074437104 failed closed because of the frontend leg. PIXEL's newer PR #188 may address title/viewport issues, but #181 must be revalidated on a fresh synchronized candidate after the owner accepts that change. No exact-head frontend/aggregate green is claimed for #181.
+
+## 17. Current-main sync, M3 baseline correction, and ADDR-01 second-pass replay (2026-12-27)
+
+This section supersedes older candidate status snapshots where later exact-head evidence is now available. Earlier results remain historical for their recorded SHAs only.
+
+### 17.1 QA report branch synchronized to current main
+
+- Current main after owner-merged PR #188: `70c641646e3a30c241206a8f4304ea8a56167062`.
+- QA report branch before sync: `19252ab180c3e041061deba96500c3ad6014e996`.
+- I synchronized the QA branch with a non-force two-parent merge commit `5f3fdc11e409d2c04a62d6735b86d151b4ed04ce` (parents: previous QA report head and current main). The resulting tree preserves main's accepted PR #188 work and the QA-owned report file; no application paths were changed by this sync.
+- The PR remains documentation-only and Draft. All prior CI receipts are SHA-specific and do not transfer to the synchronized report head or later report edits.
+
+### 17.2 QA-M3-10 — inherited read-only evaluation test failure now has a green correction candidate
+
+The previous exact-head QA run on report commit `19252ab180c3e041061deba96500c3ad6014e996` confirmed the inherited mainline mismatch:
+- Phase 0 #52076542320: PASS.
+- Phase 2 #52076542262: PASS.
+- Phase 1 PostgreSQL 16 #52076542235: FAIL, 808 passed / 4 failed / 3 warnings. The four failures were English, Hinglish, Hindi, and Tamil variants of `test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor`; the test expected HTTP 200 after injecting a fake executor, while the deliberately read-only evaluation route safely returned HTTP 503.
+- Aggregate #52076542241: FAIL only because P1 was red. P0 Windows supervisor and P2 were green; frontend/platform suites were path-skipped for this documentation-only diff.
+
+FORGE opened fresh-main PR #191 with a one-path test-contract correction:
+- Exact head: `767c940f13de09ee96d455bff49a2d7e89b92900`.
+- It removes the forbidden fake-executor injection from the evaluation route test and asserts the actual read-only contract: PostgreSQL `SET TRANSACTION READ ONLY`, closed `SIMULATED_ONLY` receipt, `provider_request_sent=False`, no Action/dispatch Outbox/Attempt/Permit, PENDING proposal, and no TMS-success timeline claim.
+- Exact-head Phase 1 #52077212949: SUCCESS, 812 passed / 0 failed / 0 skipped / 3 warnings; Windows supervisor also passed.
+- Phase 2 #52077212899: SUCCESS, 610 passed / 10 skipped; evaluation/pilot pack 24 passed.
+- Phase 0 #52077213024: SUCCESS.
+- Frontend #52077212931: SUCCESS.
+- Aggregate #52077212898: SUCCESS; required-pr-gate job #161025868981 passed.
+
+**Disposition:** QA-M3-10's known test-contract defect has a passing correction candidate. PR #191 does not change runtime behavior and is not M3 acceptance. At the time of this review it remained Draft and had not been merged into main. Until the correction is part of the canonical mainline, the old test remains on main and PR #187's prior failing P1 receipt remains valid for its exact old baseline only. Do not weaken READ ONLY or re-enable evaluation fake dispatch.
+
+### 17.3 ADDR-01 positive changes independently observed on PR #190
+
+I reviewed PR #190 at exact head `e048ae796eaf3dea28435900e7a0eec530204a5f`, detector blob `f344ae6001aa96b32a911365bd009ef7c3decb00`, and unit-test blob `004ede8d273c819b966fc3cba60333bf44316a8b`.
+
+The following changes are present in source and should be retained:
+1. The original seven Latin address-shaped examples from the previous review are now detector-positive unit canaries.
+2. `CustomerChatService._request_hash()` uses the purpose-separated `customer-message-request-hash` key namespace and versioned tenant/customer key digester; the command carries retained-version request-fingerprint candidates and replay selects the candidate matching the stored idempotency row's key version before constant-time comparison. The former unkeyed SHA-256 of raw request text is no longer the current source implementation.
+3. `CustomerMessageCommand.text` is excluded from dataclass repr.
+4. Address screening still occurs before redaction/persistence; detector exceptions fail closed to the fixed `[ADDRESS_CONTENT_WITHHELD]` placeholder and server-derived `ADDRESS_BLOCKED` intent. The committed claim re-screens persisted content, carries typed safety classification, and revalidates the placeholder/ciphertext conditions.
+5. The worker checks the persisted classification and takes its fixed handoff branch before `process_customer_turn()` / interpreter. Completion produces no extraction and only allowlisted static handoff content.
+6. The source includes Telugu script and recognized Romanized-Telugu handoff language, plus a fixed Telugu response.
+7. The outbound publisher/claim permits only an exact allowlisted static address-handoff message in human-controlled status; permanent customer suppression remains a hard stop.
+
+These are source-level positive controls only. They are not yet a substitute for SENTINEL's authenticated API → PostgreSQL 16 → committed claim → worker → completion integration matrix and PRIVACY-REVIEW's independent data-lifecycle approval.
+
+### 17.4 HIGH — QA-ADDR-04: natural-language address descriptions still bypass detector
+
+I independently replayed the exact detector patterns from PR #190 head `e048ae796eaf3dea28435900e7a0eec530204a5f`. In addition to the now-covered original canaries, these natural address/location descriptions still return CLEAR:
+- `Near temple in Arakkonam`
+- `Behind the government school in Chennai`
+- `Beside Green Heights apartment`
+- `I live in Green Heights, Chennai`
+- `My building is Green Heights in Chennai`
+- `Opposite Government School Chennai`
+- `At Krishna Enclave, Arakkonam`
+- `Block B Green Heights Chennai`
+- `Lake View apartment, Arakkonam`
+- `Second floor in Green Enclave`
+
+The current landmark regex requires comma-delimited locality structure; the unit/building regexes also constrain the unit token and comma-delimited locality. Ordinary natural-language and missing-comma variants therefore bypass the fixed-placeholder path and may continue through standard redaction to the worker/interpreter.
+
+**Required before ADDR-01 acceptance:** add these exact cases plus reviewer-authored boundary/false-positive controls, or adopt a separately approved conservative escalation rule for uncertain location descriptions. SENTINEL's persistent PG16 API-path suite must exercise these variants, verify raw canary absence across Message/idempotency/Outcome/Proposal/Outbox/Action/Timeline/Audit/diagnostics, assert interpreter and `complete_json` call counts remain zero, and verify the intended fixed multilingual handoff. Detector unit tests alone are insufficient.
+
+### 17.5 Exact PR #190 CI status at e048ae7
+
+All statuses below belong only to `e048ae796eaf3dea28435900e7a0eec530204a5f`:
+- Phase 0 #52077498590: IN PROGRESS at last poll.
+- Phase 1 PostgreSQL 16 #52077498594: IN PROGRESS at last poll.
+- Phase 2 #52077498592: FAIL before test execution. Ruff lint passed; Ruff format reported one remaining unformatted file, `backend/tests/unit/test_address_safety.py:142:12`.
+- Frontend #52077498597: PENDING.
+- Aggregate #52077498788: PENDING.
+
+The previous four-file Ruff formatting failure on PR #190 head `ff9d85c7588243819c52fba42d80d7e6a569b3d8` is superseded by the newer head, but the exact e048ae7 P2 run still has the one-file formatter failure above. No P1 pass, full aggregate pass, or ADDR-01 acceptance is claimed. FORGE must format the remaining test file and rerun every relevant workflow on the resulting new SHA. SENTINEL must bind integration tests to the exact current candidate; the earlier task note naming the candidate head as `undefined` is not a valid test baseline.
+
+### 17.6 Updated disposition and owner guidance
+
+- **M3 remains BLOCKED.** PR #191 corrects the read-only evaluation-test contract, but authenticated persistent customer STOP → OPT_OUT → dispatcher evidence, held in-flight customer send coverage, and trusted readback/freshness/provenance remain open.
+- **ADDR-01 remains PARTIALLY IMPLEMENTED / NOT ACCEPTED.** The HMAC request fingerprint and Telugu fixed handoff are substantive improvements, but QA-ADDR-04 natural-language detector misses and the missing authenticated PostgreSQL API/worker integration proof remain high blockers. M5 remains HIGH PRIVACY HOLD pending SENTINEL and PRIVACY-REVIEW.
+- **PR #187 owner action:** keep Draft while the candidate is brought to the current main baseline and the known P1 evaluation-test correction is incorporated into canonical main. Then rerun PR #187's exact-head P0/P1 PostgreSQL 16/P2/aggregate workflows. Once the report is current and required exact-head checks are green, the owner may mark this documentation-only audit Ready and merge it as an evidence record. Merging PR #187 would not imply M3/M5 approval, runtime readiness, or deployment permission.
+
+No application implementation, tests, migrations, runtime, scheduler, external provider/TMS operation, customer data, or production configuration was changed by QA-REDTEAM in this work.
