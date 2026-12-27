@@ -15,7 +15,6 @@ from uuid import UUID
 from app.db.customer_runtime import CustomerChatRuntime
 from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
-from app.integrations.llm.groq_provider import GroqProvider
 from app.services.actions.dispatcher import ActionDispatchRun
 from app.services.actions.write_controls import WriteControlSnapshot
 from app.workers.process_customer_turns import CustomerTurnWorker
@@ -68,14 +67,20 @@ def build_interpreter() -> ConversationInterpreter:
     if provider_name == "gemini":
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if api_key:
-            from app.integrations.llm.gemini_provider import GeminiProvider  # lazy import
+            from importlib import import_module
 
-            provider = GeminiProvider(api_key=api_key)
+            provider_module = import_module("app.integrations.llm.gemini_provider")
+            provider_class = getattr(provider_module, "GeminiProvider")
+            provider = provider_class(api_key=api_key)
             return ConversationInterpreter(provider=provider)
     elif provider_name == "groq":
         api_key = os.getenv("GROQ_API_KEY", "").strip()
         if api_key:
-            provider = GroqProvider(api_key=api_key)
+            from importlib import import_module
+
+            provider_module = import_module("app.integrations.llm.groq_provider")
+            provider_class = getattr(provider_module, "GroqProvider")
+            provider = provider_class(api_key=api_key)
             return ConversationInterpreter(provider=provider)
     return ConversationInterpreter()
 
