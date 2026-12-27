@@ -640,9 +640,7 @@ def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
     assert result.reason_code == "PROCESS_GROUP_SYSCALLS_DENIED"
 
 
-@pytest.mark.skipif(
-    sys.platform != "linux", reason="Linux seccomp ABI validation required"
-)
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp ABI validation required")
 def test_linux_seccomp_filter_checks_audit_arch_and_x32_syscall_bit() -> None:
     from app.core.worker_supervisor import _POSIX_BOOTSTRAP_CODE
 
