@@ -130,13 +130,14 @@ class TmsActionExecutor:
         """Consume a one-shot provenance marker bound to this exact lease and result."""
         marker = self._trusted_execution_result.get()
         self._trusted_execution_result.set(None)
-        return marker == (
-            lease.tenant_id,
-            lease.action_id,
-            lease.attempt_id,
-            lease.fencing_token,
-            result,
-        ) and marker is not None and marker[4] is result
+        return (
+            marker is not None
+            and marker[0] == lease.tenant_id
+            and marker[1] == lease.action_id
+            and marker[2] == lease.attempt_id
+            and marker[3] == lease.fencing_token
+            and marker[4] is result
+        )
 
     def _mark_trusted_tms_result(
         self,
