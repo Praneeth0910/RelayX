@@ -5,9 +5,9 @@ Revises: 0017_prop_addr_corr
 
 The current proposal JSONB is not an approved encrypted address envelope.
 This trigger blocks new address-correction rows and every update to an existing
-address-correction row except a status-only transition. This preserves STOP/expiry
-state changes without permitting payload, ownership, linkage or retention edits. It does not
-claim to erase or remediate data already stored by the older migration.
+address-correction row except one-way terminalization from PENDING to CANCELLED,
+EXPIRED or SUPERSEDED. Payload, ownership, linkage and retention fields stay frozen.
+It does not claim to erase or remediate data already stored by the older migration.
 """
 
 from alembic import op
@@ -36,12 +36,23 @@ def upgrade() -> None:
                AND (
                    NEW.action_type = 'ADDRESS_CORRECTION'
                    OR OLD.action_type = 'ADDRESS_CORRECTION'
-               )
-               AND (to_jsonb(NEW) - 'status') IS DISTINCT FROM
+               ) THEN
+                IF (to_jsonb(NEW) - 'status') IS DISTINCT FROM
                    (to_jsonb(OLD) - 'status') THEN
-                RAISE EXCEPTION
-                    'ADDRESS_CORRECTION proposal contents are immutable while protected storage is unavailable'
-                    USING ERRCODE = '55000';
+                    RAISE EXCEPTION
+                        'ADDRESS_CORRECTION proposal contents are immutable while protected storage is unavailable'
+                        USING ERRCODE = '55000';
+                END IF;
+
+                IF OLD.action_type = 'ADDRESS_CORRECTION'
+                   AND NOT (
+                       OLD.status = 'PENDING'
+                       AND NEW.status IN ('CANCELLED', 'EXPIRED', 'SUPERSEDED')
+                   ) THEN
+                    RAISE EXCEPTION
+                        'legacy ADDRESS_CORRECTION proposals may only transition once from PENDING to a terminal state'
+                        USING ERRCODE = '55000';
+                END IF;
             END IF;
 
             RETURN NEW;
