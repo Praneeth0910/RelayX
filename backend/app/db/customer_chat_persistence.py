@@ -72,7 +72,6 @@ from app.services.actions.customer_proposal import (
 )
 from app.services.actions.dispatcher import enqueue_action_intent
 from app.services.conversations.address_safety import (
-    ADDRESS_BLOCKED_HANDOFF_REPLIES,
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
@@ -1199,12 +1198,7 @@ class PostgresCustomerChatPersistence:
             )
             is not None
         )
-        human_owned = (
-            conversation.human_owner_id is not None
-            or active_intervention
-            or conversation.status
-            in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
-        )
+        human_owned = conversation.human_owner_id is not None or active_intervention
         return customer_suppressed, shipment_opted_out, human_owned
 
     def claim_next_customer_turn(
@@ -2294,27 +2288,6 @@ def claim_customer_outbound_message(
     if scope is None:
         return None
     conversation, shipment = scope
-
-    safe_address_handoff = (
-        session.scalar(
-            select(Message.id).where(
-                Message.tenant_id == tenant_id,
-                Message.id == message_id,
-                Message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT,
-                Message.body_redacted.in_(ADDRESS_BLOCKED_HANDOFF_REPLIES),
-                Message.body_ciphertext.is_(None),
-                Message.pii_scrubbed.is_(True),
-                Message.body_redacted.is_not(None),
-            )
-        )
-        is not None
-    )
-    if (
-        conversation.status
-        in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
-        or conversation.human_owner_id is not None
-    ) and not safe_address_handoff:
-        return None
 
     outbox = session.scalar(
         select(OutboxEvent)
