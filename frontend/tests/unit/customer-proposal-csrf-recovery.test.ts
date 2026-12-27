@@ -53,7 +53,7 @@ describe("proposal confirmation CSRF recovery", () => {
       csrfToken: "csrf-old",
     });
     expect(client.confirmProposal).toHaveBeenNthCalledWith(2, "proposal-1", {
-      idempotencyKey: "proposal-key-stable",
+      idempotencyKey: "proposal-key-1",
       csrfToken: "csrf-new",
     });
     expect(client.getSession).toHaveBeenCalledOnce();
@@ -84,7 +84,7 @@ describe("proposal confirmation CSRF recovery", () => {
     expect(client.confirmProposal).toHaveBeenCalledOnce();
     expect(client.getSession).not.toHaveBeenCalled();
     expect(session.requireCsrfToken()).toBe("csrf-old");
-    expect(coordinator.getPendingIdempotencyKey("proposal-1")).toBe("proposal-key-stable");
+    expect(coordinator.getPendingIdempotencyKey("proposal-1")).toBeNull();
   });
 
   it("clears the session after an authorization-expired 401", async () => {
