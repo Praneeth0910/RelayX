@@ -45,6 +45,7 @@ from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.services.actions.dispatcher import (
     ActionExecutionResult,
+    ActionIntentError,
     DispatchClaimStatus,
     claim_next_action,
 )
@@ -1198,6 +1199,113 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
         assert matching_outbox[0].status == "CANCELLED"
         assert _count(observer, ActionAttempt, scenario.tenant_id, action_id=action_id) == 0
         assert _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id) == 0
+
+
+def test_read_only_reattempt_simulation_creates_no_provider_artifacts(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
+) -> None:
+    proposal_id, receipt = _record_proposal(scenario)
+    assert receipt.status == "PENDING"
+
+    dispatcher = DurableEvaluationActionDispatcher(
+        persistence=scenario.runtime.evaluation_persistence,
+        session_factory=_session_factory(postgres_engine),
+        payload_decryptor=lambda *_args: pytest.fail(
+            "read-only simulation must not decrypt an Action payload"
+        ),
+        awb_resolver=lambda *_args: pytest.fail(
+            "read-only simulation must not resolve a provider AWB"
+        ),
+        writer_factory=lambda *_args, **_kwargs: pytest.fail(
+            "read-only simulation must never construct a TMS writer"
+        ),
+        controls_resolver=lambda *_args: pytest.fail(
+            "read-only simulation must not resolve live write controls"
+        ),
+        global_writes_enabled=False,
+        dry_run=True,
+        worker_id="evaluation-api-simulation",
+    )
+
+    simulated = dispatcher.simulate_pending_confirmation(
+        action_type=ActionType.REATTEMPT,
+        trusted_context=_identity(scenario),
+        proposal_id=proposal_id,
+        now=scenario.now + timedelta(seconds=1),
+    )
+    assert simulated.proposal_id == proposal_id
+    assert simulated.action_type is ActionType.REATTEMPT
+    assert simulated.outcome == "SIMULATED_ONLY"
+    assert simulated.provider_request_sent is False
+    assert not hasattr(simulated, "status")
+    assert not hasattr(simulated, "acknowledged")
+    assert not hasattr(simulated, "action_id")
+    assert dispatcher.test_fake_executor_enabled is False
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        conversation = db.get(Conversation, scenario.conversation_ids[0])
+        assert proposal is not None
+        assert proposal.status == "PENDING"
+        assert proposal.action_id is None
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.AWAITING_CONFIRMATION.value
+        assert _count(db, Action, scenario.tenant_id) == 0
+        assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
+        assert _count(db, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
+        timeline = list(
+            db.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.shipment_id == scenario.shipment_ids[0],
+                )
+            ).all()
+        )
+        assert all(event.source != "TMS" for event in timeline)
+        assert all(event.event_type != "REATTEMPT_ACCEPTED" for event in timeline)
+
+
+def test_stopped_reattempt_proposal_cannot_be_simulated(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
+) -> None:
+    proposal_id, _receipt = _record_proposal(scenario)
+    stop = scenario.runtime.evaluation_persistence.record_stop(
+        identity=_identity(scenario),
+        now=scenario.now + timedelta(seconds=1),
+    )
+    assert stop.suppressed is True
+
+    dispatcher = DurableEvaluationActionDispatcher(
+        persistence=scenario.runtime.evaluation_persistence,
+        session_factory=_session_factory(postgres_engine),
+        payload_decryptor=lambda *_args: pytest.fail("simulation must not decrypt payloads"),
+        awb_resolver=lambda *_args: pytest.fail("simulation must not resolve AWBs"),
+        writer_factory=lambda *_args, **_kwargs: pytest.fail("simulation must not construct writers"),
+        controls_resolver=lambda *_args: pytest.fail("simulation must not resolve write controls"),
+        global_writes_enabled=False,
+        dry_run=True,
+        worker_id="evaluation-api-simulation",
+    )
+    with pytest.raises(ActionIntentError, match="no longer eligible"):
+        dispatcher.simulate_pending_confirmation(
+            action_type=ActionType.REATTEMPT,
+            trusted_context=_identity(scenario),
+            proposal_id=proposal_id,
+            now=scenario.now + timedelta(seconds=2),
+        )
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None and proposal.status == "CANCELLED"
+        assert _count(db, Action, scenario.tenant_id) == 1
+        assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
+        assert _count(db, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
 
 
 def _enable_address_correction_brand_policy(
