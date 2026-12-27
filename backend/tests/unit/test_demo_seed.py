@@ -1,6 +1,6 @@
 """Deterministic helper tests for the local synthetic demo seed."""
 
-from datetime import UTC, datetime, date
+from datetime import UTC, date, datetime
 
 from app.cli.seed_demo_data import next_demo_reattempt_date
 
