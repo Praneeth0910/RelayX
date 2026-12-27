@@ -17,41 +17,6 @@ services:
       timeout: 3s
       retries: 20
 
-  demo-worker:
-    profiles: ["demo"]
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-    environment:
-      APP_ENV: ${APP_ENV:-local}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DATABASE_URL: postgresql+psycopg://relayx_app:${RELAYX_APP_PASSWORD}@db:5432/${POSTGRES_DB:-relayx}
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET}
-      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:-relayx}
-      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:-relayx-api}
-      AUTH_JWT_LEEWAY_SECONDS: ${AUTH_JWT_LEEWAY_SECONDS:-5}
-      OPERATOR_IDEMPOTENCY_HMAC_SECRET: ${OPERATOR_IDEMPOTENCY_HMAC_SECRET:-}
-      DEMO_MODE: ${DEMO_MODE:-false}
-      DEMO_OPERATOR_TOKEN_SECRET: ${DEMO_OPERATOR_TOKEN_SECRET:-}
-      DEMO_TENANT_ID: ${DEMO_TENANT_ID:-}
-      ENABLE_EVAL_ENDPOINTS: "false"
-      CUSTOMER_CHAT_ACCEPTANCE_ENABLED: ${CUSTOMER_CHAT_ACCEPTANCE_ENABLED:-false}
-      CUSTOMER_CHAT_ALLOWED_ORIGINS: ${CUSTOMER_CHAT_ALLOWED_ORIGINS:-[]}
-      RELAYX_CUSTOMER_CSRF_KEY: ${RELAYX_CUSTOMER_CSRF_KEY:-}
-      RELAYX_CUSTOMER_MESSAGE_HMAC_KEY: ${RELAYX_CUSTOMER_MESSAGE_HMAC_KEY:-}
-      RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY: ${RELAYX_CUSTOMER_OPT_OUT_HMAC_KEY:-}
-      RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY: ${RELAYX_CUSTOMER_OPT_OUT_ENCRYPTION_KEY:-}
-      RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY: ${RELAYX_CUSTOMER_PROPOSAL_HMAC_KEY:-}
-      RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY: ${RELAYX_CUSTOMER_PROPOSAL_ENCRYPTION_KEY:-}
-      TMS_WRITES_ENABLED: "false"
-      TMS_DRY_RUN: "true"
-      TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
-    command: ["python", "-m", "app.workers.demo_runner"]
-    restart: unless-stopped
-    depends_on:
-      api:
-        condition: service_healthy
-
   migrate:
     build:
       context: .
