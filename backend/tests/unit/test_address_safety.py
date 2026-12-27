@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
-import pytest
 import app.db.customer_chat_persistence as customer_persistence
+import pytest
 from app.domain.conversation import SupportedLanguage
 from app.services.customer_chat import CustomerMessageCommand
 from app.services.conversations.address_safety import (
