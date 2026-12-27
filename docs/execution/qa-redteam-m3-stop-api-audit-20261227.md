@@ -573,3 +573,57 @@ PR #187 remains Draft/open, documentation-only, one changed path, exact report h
 - M5 remains HIGH PRIVACY HOLD until the refreshed authenticated API matrix passes on PG16 and independent PRIVACY-REVIEW approves the privacy lifecycle / retention / erasure boundary.
 
 No application implementation, tests, migrations, runtime, scheduler, provider/TMS operation, customer data or production configuration was changed by QA-REDTEAM.
+
+## 19. Current final refresh — PR #187 exact result and PR #193 expanded API evidence (2026-12-27)
+
+This section supersedes prior Section 18 status snapshots for the exact SHAs below.
+
+### 19.1 PR #187 — latest report-head checks have completed; do not merge yet
+
+PR #187 remains Draft/open and report-only. Current report head is `2a7811aba13c00b42314a1440757edab63a077ec`, base main `70c641646e3a30c241206a8f4304ea8a56167062`, compare 13 ahead / 0 behind, one changed path.
+
+Exact-head workflow results:
+- Phase 0 #52079054834: PASS.
+- Phase 2 #52079054775: PASS.
+- Phase 1 PostgreSQL 16 #52079054826: FAIL, **808 passed / 4 failed / 3 warnings**.
+- Aggregate #52079054800: FAIL; required-pr-gate job `161031952327` fails because the P1 PostgreSQL 16 leg is red. Aggregate P2 job `161031369448`, P0 Ubuntu `161031369463`, P0 Windows `161031369505`, and suite detection `161031189592` passed. Frontend and platform configuration are correctly skipped for this docs-only diff.
+
+All four P1 failures are the four language variants of `test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor` (English, Hinglish, Hindi, Tamil). They expect HTTP 200 after a test fake executor has been injected; the intentionally read-only evaluation path returns HTTP 503 and no fake dispatch. This is the same known test-contract defect corrected in green PR #192. The result is not a new regression in the QA report, and must not be “fixed” by restoring fake Action/TMS acceptance.
+
+**Owner action unchanged:** keep #187 Draft, do not close or merge. Review and merge #192 first if accepted; then sync #187 to canonical main and rerun its own exact-head checks. Only mark Ready and merge #187 after P0/P1 PG16/P2/aggregate are all green and the report is accurate for the canonical candidate. A merged QA report only records independent audit evidence; it does not grant M3/M5 acceptance or activation authority.
+
+### 19.2 PR #193 — expanded authenticated API evidence is now present, but the new SHA is not yet tested
+
+SENTINEL advanced PR #193 to exact head `de3e33f8d853856d1a00b48f6ad947d7fbf6d177`, base `3ebc035fdb3068c545d466628d9941e14e4d415d` (FORGE PR #190). The PR still changes only `backend/tests/integration/test_customer_chat_dispatch_e2e.py` and remains Draft.
+
+I independently checked the current file blob `ed69715ba8d75d48e96b276714cfb15271e08678`; it now contains:
+1. The 24-positive authenticated API→PG16→turn-worker address matrix, including all ten QA-ADDR-04 natural forms.
+2. Exact safe timeline pair and RELAYX source/action isolation assertions; zero interpreter/process/provider calls; persisted model and log canary scans; cross-tenant RLS invisibility.
+3. The direct final transactional claim matrix and STOP suppression claim-denial case.
+4. Same-key/same-payload replay and authenticated same-key/different-payload HTTP 409, asserting one inbound Message and one Outbox remain.
+5. Purpose-separated request/idempotency HMAC recomputation and key-version/digest-size/receipt-expiry checks.
+6. An authenticated TestClient literal STOP flow proving `CUSTOMER_CHAT_STOP_RECEIVED`, durable suppression, `OPTED_OUT` conversation, authorized OPT_OUT Action and TMS dispatch Outbox, then exactly one in-process fake executor with no TMS/provider client or network call. The result is synthetic only; no external acknowledgement is claimed.
+
+Current exact-head workflow receipts for `de3e33f...`:
+- Phase 1 PostgreSQL 16 #52079246021: the backend job `161031810987` failed before tests due Ruff formatting in the same integration-test file at line 901 (`select(func.count()).select_from(Message).where(...)`). The Windows supervisor job was still in progress at last poll. No PG16 test result is claimed for this head.
+- Phase 2 #52079246054: fails before tests on the same single Ruff formatting issue at line 901. Ruff reports 1 file would be reformatted and 170 files already formatted.
+- SENTINEL should run the configured formatter on this one owned test file, inspect that it changes formatting only, push a new SHA, and rerun exact-head P1 PostgreSQL 16, P2, Windows supervisor and aggregate. Do not transfer previous SHA receipts.
+
+This is a meaningful coverage improvement, but not privacy or M3 sign-off until the persistent API suite and STOP dispatch branch execute successfully on PostgreSQL 16, all sink/canary assertions pass, and PRIVACY-REVIEW separately closes lifecycle/retention/erasure findings.
+
+### 19.3 PR #190 — source guard remains present; fixture/baseline dependencies still block green acceptance
+
+No newer FORGE source head was observed after `3ebc035fdb3068c545d466628d9941e14e4d415d`. The final transactional claim policy remains correct by source review and must not be weakened. ORCHER #8115492074 correctly directs FORGE to fix only the lease-first test fixture: `test_stop_05_send_claim_first_remains_in_flight_after_stop` uses default `HUMAN_QUEUE` while trying to claim generic outbound; use an ordinary eligible non-human-controlled state for this race test and retain distinct HUMAN_QUEUE allow/deny cases.
+
+The remaining four PG16 failures on #190 are the same stale evaluation test expectations as above. PR #192 is still the green fresh-main candidate that replaces those expectations with the safe read-only simulation contract. #190 must sync to canonical main after the owner accepts #192, fix the lease-first fixture, and rerun its own exact-head full gates.
+
+### 19.4 Overall disposition
+
+- **PR #187: keep Draft; do not close or merge now.** Merge/rebase dependency is PR #192, followed by a clean exact-head rerun of #187.
+- **PR #192: owner review/merge candidate.** All five exact-head checks are green, but it remains Draft/unmerged. Its scope is bounded and it does not prove authoritative provider causality.
+- **PR #190: source-level claim boundary present, not accepted.** Fix STOP-05 fixture and sync after #192; keep the human-control guard intact.
+- **PR #193: test coverage materially expanded, not accepted.** Format the one file and obtain a fresh PG16 pass; only then can the new API evidence be weighed.
+- **M3 remains BLOCKED** on provider-acknowledgement provenance, authoritative readback/freshness and remaining customer-chat STOP/dispatcher acceptance.
+- **M5 remains HIGH PRIVACY HOLD** pending executed PG16 API evidence and independent data-lifecycle/retention/erasure approval.
+
+QA-REDTEAM changed only this report. No implementation/test source, runtime, migrations, scheduler, deployment, production/customer data, or external provider/TMS operations were changed or performed.
