@@ -773,6 +773,7 @@ ADDR01_ADDRESS_CANARIES = [
     ("en", "en", "You can come to 12 Krishna, Arakkonam."),
     ("en", "en", "I'll be at 12 Krishna, Arakkonam after 6."),
     ("en", "en", "The drop-off is tomorrow. You can come to 12 Krishna, Arakkonam."),
+    # Authenticated API→PostgreSQL claim-time positives for natural-language self-location.
     ("en", "en", "I'm at 12 Krishna, Arakkonam."),
     ("en", "en", "We are located at 12 Krishna, Arakkonam."),
     ("en", "en", "You can visit 12 Krishna, Arakkonam."),
