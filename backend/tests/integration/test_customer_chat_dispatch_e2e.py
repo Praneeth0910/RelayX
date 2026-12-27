@@ -700,7 +700,18 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             )
             assert {event.event_type for event in timeline} == {
                 "ACTION_ENQUEUED",
+                "CUSTOMER_PROPOSAL_CONFIRMED",
                 "REATTEMPT_HUMAN_REVIEW",
+            }
+            confirmation_events = [
+                event for event in timeline if event.event_type == "CUSTOMER_PROPOSAL_CONFIRMED"
+            ]
+            assert len(confirmation_events) == 1
+            assert confirmation_events[0].source == "RELAYX"
+            assert confirmation_events[0].detail_redacted == {
+                "proposal_id": str(proposal_id),
+                "action_id": str(action_id),
+                "confirmation_source": "CUSTOMER_WEB_CHAT_CONFIRM_BUTTON",
             }
             assert all(event.source == "RELAYX" for event in timeline)
             assert not any(event.source == "TMS" for event in timeline)
