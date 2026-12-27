@@ -1,89 +1,119 @@
 # PIXEL — Frontend & Product Experience Workstream
 
-- **Current status:** M1 frontend foundation and the M2 synthetic operations preview are merged. The live customer/operator integration remains **BLOCKED pending M1 runtime/security and M3 backend/API prerequisites**.
-- **Last checked:** 2026-12-25 (UTC)
-- **Current accepted main:** `abf46ce1cc33267a7544b56d90656db59fa19d75` (includes Phase 5 PR #106, MIP PR #107 and M0 status-ledger correction PR #108).
-- **Active planning authority:** [Master Implementation Plan](master-implementation-plan.md), v1.0, accepted through [PR #107](https://github.com/Praneeth0910/RelayX/pull/107) at `dcaa135028851c10535ea379f667a1e41fdd11dd`.
-- **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28)
-- **Coordination:** [#32 — RelayX control tower](https://github.com/Praneeth0910/RelayX/issues/32)
-- **This record refresh:** `agent/pixel-28-current-readiness-2026-12-25`, based on `abf46ce1cc33267a7544b56d90656db59fa19d75`; scope is this PIXEL-owned workstream record only.
-- **Frontend design standard:** `anthropics/skills` `frontend-design` was installed and reviewed at `.agents/skills/frontend-design/SKILL.md`.
+- **Current status:** M1 frontend foundation and M2 synthetic operations preview are merged. The current frontend is not wholly disconnected: conditional operator API paths and an opt-in customer live-mode path exist in source. Their integration and activation remain **M6 HOLD / NOT AUTHORIZED** pending M0–M5 prerequisites and explicit ORCHER/owner approval.
+- **Last checked:** 2026-12-27 (live GitHub source revalidation).
+- **Current accepted main:** `c23a54b207f113e03f9eef33f6a94ca36df4d330`.
+- **PIXEL-owned paths:** `frontend/**` and this workstream record only. ORCHER retains canonical project status, engineering log, master plan, and control-tower ownership.
+- **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28).
+- **Control Tower:** [#142 — RelayX coordination](https://github.com/Praneeth0910/RelayX/issues/142).
+- **Latest PIXEL evidence before this record update:** [#8110690908](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110690908) — post-PR-#170/#171 source revalidation and M6 gaps.
+- **Current ORCHER-owned status follow-up:** [Draft PR #172](https://github.com/Praneeth0910/RelayX/pull/172), head `c95b124d1a0a89b6f675b3e1448133565a6af816`, two canonical ORCHER documentation paths only. Exact-head P0/P1/P2/aggregate checks are SUCCESS; frontend/platform workflows are path-skipped, not passed. It remains open/Draft and is not modified by this PIXEL branch.
+- **This PIXEL refresh:** `docs/pixel-m6-current-consumer-map-20261227`, based on main `c23a54b...`; documentation-only changes to the frontend README and this PIXEL-owned record.
 
-This file is PIXEL's workstream record. ORCHER retains ownership of the canonical project status, engineering log and master plan. GitHub issues and PRs are the agent coordination channel.
+This file is PIXEL's implementation and consumer-readiness record. It does not supersede ORCHER's canonical status ledger or grant permission to activate live customer/operator behavior.
 
-## 1. Current readiness checkpoint — 2026-12-25
+## 1. Current readiness checkpoint — 2026-12-27
 
 ### Accepted frontend baseline
 
 - PIXEL's frontend foundation PR #53 is merged.
-- The synthetic operator conversation workspace PR #89 and its Playwright selector correction PR #91 are merged.
-- Phase 5 final acceptance PR #106 is merged at `2404a060e3dce25479074a6879e5f8a9983d0c3c`; the frontend tree included in that acceptance was tested at `e411ec124c8c7cbb5c20541e66373f9e59b63498`.
-- Frontend validation run [#51792136938](https://github.com/Praneeth0910/RelayX/actions/runs/51792136938) passed ESLint, TypeScript, production build, 24 test files / 103 unit-component tests, 54 desktop/tablet/mobile Playwright journeys and `npm audit` with zero vulnerabilities.
-- The merge-triggered frontend run [#51805412195](https://github.com/Praneeth0910/RelayX/actions/runs/51805412195) also passed on the merged frontend baseline.
-- PRs #107 and #108 change planning/status documentation, not `frontend/**`; the frontend implementation remains the accepted Phase 5-tested tree.
+- The synthetic operator conversation workspace and its follow-up selector fix (PRs #89 and #91) are merged.
+- Phase 5 final acceptance PR #106 is merged. The existing frontend implementation remains the last accepted UI baseline; the current task does not change React components, routing logic, API clients, CSS, or tests.
+- Current main is `c23a54b...` after owner merges #170 and #171. Those merges were documentation-only. PR #171 reconciled `docs/contracts/backend-api-v1-proposal.md`; the API proposal is no longer part of the stale-documentation finding.
+- Main currently reports `protected=false`, required-status enforcement off, and no repository rulesets. OD-12/M0 remains HOLD. M3 remains FAIL/HOLD; M4 Experiment A is NOT RUN; M5 privacy/owner approval remains outstanding.
 
-### Current user-visible frontend behavior
+### Actual frontend mode and route behavior
 
-The preview remains deliberately disconnected; do not treat the existence of a client class or component as a live integration.
+The source must be described as **default preview plus gated conditional API paths**, not as a wholly non-connected application.
 
-- Customer `/chat` still mounts `MockCustomerChatPage`. `LiveCustomerChatPage` and `CustomerApiClient` exist but are not mounted by the route.
-- Dashboard and queue remain explicitly synthetic/fixture-backed. No live queue-list or dashboard-metrics endpoint was found in the current operations router; operational metrics remain `Not yet known`.
-- Conversation detail and transcript remain fixture-backed in the page. `CaseTimeline` defaults to the mock timeline loader.
-- `OperatorApiClient` already exposes the current implemented brand-read, conversation-detail, timeline, takeover and release calls. It requires an injected short-lived access-token provider and intentionally does not mint or persist credentials.
-- No customer/operations UI is allowed to silently fall back to fixtures after a failed live request. A future live mode must have explicit configuration and visibly truthful disconnected, loading, stale, error and unknown states.
+- **Dashboard:** without an operator token it uses synthetic preview behavior. When `OperatorSessionProvider.isConnected` is true, the dashboard calls the operator brand and metrics API clients.
+- **Queue:** without an operator token it renders local queue fixtures. When `isConnected` is true, it calls `GET /api/v1/ops/conversations` and renders API results; live lookup by conversation UUID is also exposed. Queue-list functionality is therefore not always fixture-only.
+- **Conversation detail and timeline:** the route selects `LiveConversationWorkspace` when `isConnected` is true. That workspace requests conversation detail and timeline from the operator API.
+- **Ownership controls:** the live workspace sends takeover/release POST requests. These are consequential backend mutations, not preview-only controls, when the live workspace is mounted.
+- **Customer chat:** the page defaults to the mock component. `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` selects `LiveCustomerChatPage`; this opt-in does not by itself make the backend customer router available or prove that customer session/provider prerequisites are met.
+- No source change in this documentation refresh changes any of those mode-selection rules or activates a live path.
 
-### Backend and platform integration gates
+### Source-backed M6 findings
+
+The following were rechecked against the exact current-main file blobs:
+
+| Area | Current source evidence | Finding / required resolution |
+|---|---|---|
+| Operator client state | `frontend/components/ops/operator-session-provider.tsx`, blob `8c566393b9d1b4c2b7d4bd30d410d96ab4e476f6` | `setAccessToken` sets `isConnected` from `Boolean(trimmed)`. It does not wait for a successful backend verification request. |
+| UI labels | `frontend/app/(ops)/queue/page.tsx`, blob `45b24a2e199895e05e90fdc431e054ef7f379e91`; `frontend/components/ops/live-conversation-workspace.tsx`, blob `04377a5d426df2268c03fef5b033109765962164` | “Live session” / “Live API session” can be shown from token presence alone. Change to truthful token-present / verification-pending / verified / rejected / unavailable states before acceptance. |
+| Queue search | `backend/app/api/routes/operations.py`, blob `f865b36e7d58550d4cd8c0def11a59558b898473` | List query searches conversation UUID, NDR reason code, synced TMS status, and payment mode. It does not search AWB, customer name, or phone. UI placeholder “Case ID, masked AWB or NDR reason” is inaccurate. |
+| Ownership idempotency | `frontend/components/ops/live-conversation-workspace.tsx`, blob `04377a5d426df2268c03fef5b033109765962164` | `runOwnership` creates a new random idempotency key on each invocation. Reinvoking after an ambiguous response sends a different key, not a replay of the same logical mutation. |
+| API routing/auth | `frontend/lib/ops/api-client.ts`, blob `a34000c5f39ad118e5958a8319366538a3462e1f` | API calls use relative `/api/v1/...` URLs, a Bearer header, and `credentials: "omit"`. A same-origin proxy/route contract or an explicit API-origin/CORS design is required. Each backend request still validates bearer auth and permissions; this UI-state flaw is not evidence of an auth bypass. |
+| Customer route selection | `frontend/app/(customer)/chat/page.tsx`, blob `b1b9c71ced493f0f4d5e7c821178479bb51849b4`; `frontend/lib/customer-chat/live-mode.ts`, blob `6a208e857c4c64b9206f332557bcc6bfbbc0c5be` | Mock is the default. Live mode is selected only when `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live`; backend customer route composition is independently feature-flagged. |
+| Backend app composition | `backend/app/main.py`, blob `b8499c7fa793d3d0a55ca4378771f04d8170a4c3` | Persistent customer router is included only when `customer_chat_acceptance_enabled` is true; otherwise only the test environment mounts the in-memory customer router. Lifespan requires trusted non-production key-provider composition. Test actual `create_app` mount behavior in both flag states before activation. |
+| Documentation | `frontend/README.md`, prior blob `b1a00d74332aa8045dd76beda8db6131699ee373` | It claimed the whole app did not authenticate/fetch/call backend APIs and that operator dashboard/queue/detail/timeline were not connected. That description is materially stale; this PIXEL docs branch corrects it. |
+
+### M6 acceptance checklist
+
+**P0 — must close before any live operator mutation path is accepted**
+
+1. Replace token-presence connection state with a truthful server-verified operator identity lifecycle; no “Live session” label before verification.
+2. Decide and document the deployment routing contract for relative API URLs (same-origin reverse proxy, or explicit API origin + CORS), including permitted origins.
+3. Preserve one idempotency key and identical payload across ambiguous retries of the same takeover/release intent; do not mint a new key on each retry.
+
+**P1 — runtime composition and query semantics**
+
+4. Test the actual `create_app` factory/router mount with the customer flag disabled and enabled using approved non-production providers/settings. A router-only OpenAPI/schema test is not sufficient.
+5. Correct the queue search placeholder and consumer contract to match the supported fields: conversation ID, NDR reason, synced TMS status, and payment mode. Do not promise AWB/name/phone lookup.
+
+**P2 — documentation and exact-head acceptance**
+
+6. Keep `frontend/README.md` and this workstream record aligned with the implementation. The API proposal drift is resolved by PR #171; canonical current-status/engineering-log refresh is ORCHER-owned and tracked separately in PR #172.
+7. After prerequisites are accepted and ORCHER/owner authorizes the bounded frontend slice, run exact-head frontend lint, typecheck, unit/component/accessibility tests, production build, and desktop/tablet/mobile Playwright. Path-skipped jobs are not passes.
+
+### Backend and platform gates
 
 **Customer runtime — BLOCKED / FAIL-CLOSED**
 
-- Customer route handlers are present in `backend/app/api/routes/customer_web_chat.py`, but the router is mounted only when `customer_chat_acceptance_enabled` is explicitly enabled.
-- The application lifespan requires a complete injected `CustomerChatKeyProviders` graph. The normal module-level `app = create_app()` composition does not supply it; setting the flag alone fails startup safely.
-- Do not mount the live page, change the flag, invent key providers, add default/plaintext secrets, or send requests to the endpoint until SENTINEL publishes the accepted non-production composition and FORGE confirms the frozen consumer contract.
-- Customer grant delivery, session/cookie lifecycle, CSRF, message idempotency, delivery evidence and proposal-read projection must be accepted before the browser can rely on them.
+- Backend customer route handlers are present, but the persistent router is mounted only with `customer_chat_acceptance_enabled`.
+- The application lifespan requires a complete injected/loaded `CustomerChatKeyProviders` graph and safe non-production settings. Setting the flag alone is not sufficient proof of a valid runtime.
+- Customer grant/session, CSRF, origin, message idempotency, delivery, proposal-read and explicit confirmation semantics must be independently accepted before browser reliance.
+- Keep `NEXT_PUBLIC_CUSTOMER_CHAT_MODE` at its default mock value until the backend and owner gates are satisfied. No production/customer traffic is authorized.
 
-**Operator runtime — PARTIAL**
+**Operator runtime — PARTIAL / NOT ACCEPTED FOR M6**
 
-- Current implemented route families in `backend/app/api/routes/operations.py` include brand reads, conversation detail, takeover/release and conversation timeline.
-- The operator frontend client is deliberately dependency-injected with a short-lived token provider. No approved browser-side issuer/token acquisition or BFF handoff is present in the current PIXEL app.
-- The current operations router does not expose queue-list or dashboard aggregate endpoints. Keep those screens visibly preview-only; do not derive queue counts or performance metrics from fixtures.
-- The existing API proposal is not proof of route implementation. Consumer-facing request/response, permission, cursor, error and retry contracts must be confirmed against the current tested backend/OpenAPI revision before integration.
+- Backend operator routes exist and validate permissions, but frontend browser identity acquisition, token lifecycle, UI verification state, routing, and same-key retry behavior are not complete.
+- The live operations paths are conditional and currently selectable from a non-empty in-memory token. Do not confuse this source capability with a production-supported login flow or an owner-approved activation.
+- No BFF/IdP handoff or token renewal contract is accepted in the current frontend.
 
-**Other milestone prerequisites**
+**Release prerequisites**
 
-- M1: owner decision on deployment target, workload identity, secret manager/KMS, key custody, trusted operator token issuer and permitted origins/cookie settings; SENTINEL owns the resulting platform/runtime composition.
-- M2: separately permissioned bounded worker/scheduler topology and operational health/recovery evidence from SENTINEL + FORGE.
-- M3: FORGE + SENTINEL must complete the PostgreSQL-backed deterministic reattempt slice and publish/freeze the customer/operator session, CSRF, idempotency and route contracts. PIXEL's M3 pre-work is limited to consumer review until those contracts are stable.
-- M4/M5: sandbox Experiment A and privacy/DLP/model-benchmark gates remain independent release prerequisites in the MIP; PIXEL must not imply they passed.
+- M0/OD-12: branch governance and required-pr-gate enforcement must be configured and independently verified.
+- M3: integrated STOP/readback/timeline/PII evidence must pass exact-head review.
+- M4: Experiment A remains NOT RUN and independently gated.
+- M5: provider/privacy/DLP/retention and ADDR-01 approval remain outstanding.
+- M6 live customer/operator expansion remains blocked behind those prerequisites and explicit ORCHER/owner authorization.
 
 ## 2. PIXEL coordination record
 
-The following updates were posted in the canonical GitHub workstream threads:
+- [Original PIXEL route/endpoint/auth/CSRF/idempotency crosswalk](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8102773823).
+- [Six-point M6 acceptance checklist](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8102940846).
+- [Post-merge source revalidation](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8103159005).
+- [Current-main revalidation after PR #170/#171](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110690908).
+- The exact-current-main findings above extend these prior reports; the API proposal portion is resolved by PR #171. The remaining canonical status/log updates remain ORCHER-owned.
 
-- [PIXEL readiness audit in #28](https://github.com/Praneeth0910/RelayX/issues/28#issuecomment-8070003752) — current frontend behavior, backend route inventory and M6 blockers.
-- [Consumer-contract request to FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8070004369) — exact OpenAPI/path, payload, permissions, cursor and current queue/metrics route status.
-- [Runtime and identity request to SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8070004958) — customer provider composition, cookie/CSRF/origin rules and externally issued operator token handoff.
-- [Readiness and assignment request to ORCHER #32](https://github.com/Praneeth0910/RelayX/issues/32#issuecomment-8070005584) — asked for a bounded PIXEL assignment after dependencies are accepted.
-- ORCHER recorded acceptance of the MIP in [#32 comment #8070049638](https://github.com/Praneeth0910/RelayX/issues/32#issuecomment-8070049638). The active roadmap is now M0–M10; the earlier draft hold is superseded.
+## 3. PIXEL execution boundary
 
-These requests do not assume that another agent has accepted or completed the requested work. Replies, tested SHAs and contracts must be refreshed before implementation.
+PIXEL owns `frontend/**` and this workstream record. No backend routes, migrations, workflow definitions, shared runtime secrets, canonical ORCHER status/engineering-log files, or provider/TMS runtime behavior are changed by PIXEL.
 
-## 3. Next PIXEL execution boundary
+1. Keep customer live mode disabled and do not expand operator API mode until M0–M5 dependencies pass and ORCHER/owner gives explicit activation authorization.
+2. Make only bounded frontend-owned corrections that are explicitly assigned and do not bypass those gates.
+3. Do not call real customer, provider, sandbox or TMS endpoints; do not use production AWBs or customer data.
+4. Do not enable workers, schedulers, workflow dispatches, deployment or external LLM activity.
+5. Open one consolidated PR for the current documentation-only consumer-map correction; owner reviews and merges. PIXEL does not self-approve or self-merge.
 
-PIXEL owns `frontend/**` and this agent-specific workstream record only. No backend, migration, workflow, shared runtime-secret or canonical ORCHER status files may be edited from this workstream.
-
-1. Keep `/chat`, dashboard, queue, detail and timeline explicitly in preview/mock mode until the respective backend and session prerequisites are accepted.
-2. Review FORGE's frozen API/OpenAPI and SENTINEL's accepted token/session/runtime handoff against the current frontend client types. Record exact consumer-visible mismatches before changing UI behavior.
-3. Once the MIP dependency gates are satisfied and ORCHER/owner assigns the bounded M3/M6 frontend integration increment, add runtime response validation and typed API adapters for the accepted endpoints.
-4. Mount live customer/operations journeys only when their dependencies are available. Preserve HttpOnly/Secure/SameSite session handling as specified by the accepted contract; do not store bearer/session secrets in localStorage or sessionStorage.
-5. Keep mock mode an explicit development/test choice. A live network error must never become a fixture success.
-6. Run exact-head frontend lint, strict typecheck, unit/component/accessibility checks, production build and desktop/tablet/mobile Playwright against real backend test services for integration acceptance. Report NOT RUN/BLOCKED separately from PASS.
-7. Open one consolidated PIXEL PR on the exact accepted base SHA. The owner reviews and merges; PIXEL does not self-merge.
-
-**Current disposition:** the read-only readiness audit and cross-agent handoffs are complete. No new live API integration or UI activation is claimed. This documentation branch records the verified boundary and does not close or bypass M1–M5 prerequisites.
+**Current disposition:** the source-backed M6 consumer audit is current at main `c23a54b...`. This documentation branch corrects the README and workstream record only. It does not implement the P0/P1 behavior changes, close M0–M5, or authorize live activation.
 
 ---
 
 ## Historical M1/M2 foundation record
+
+
 
 > The following sections preserve the original M1/M2 proposal, foundation implementation history and earlier contract notes. They are historical context; the current status, exact baseline and dependency boundary are defined above.
 

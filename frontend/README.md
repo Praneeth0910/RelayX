@@ -20,19 +20,11 @@ npm run dev
 
 The operations shell is available at /dashboard; the customer-facing foundation is at /chat.
 
-This milestone is intentionally a **non-connected preview**. It does not authenticate operators or customers, fetch operational records, or call backend APIs. The preview notice is deliberate and must remain until the separately approved runtime contracts are implemented.
+The default experience is a **synthetic preview**, but the current source also contains opt-in API paths. Do not describe the whole application as disconnected: operator dashboard/queue and conversation detail can call backend APIs when the in-memory operator session is marked connected, and the customer page can mount its live client when `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live`. These conditional paths are not evidence of production-ready authentication or permission to enable live traffic; see [Contract and connection status](#contract-and-connection-status) below.
 
 Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The package requires npm `>=11.21.3 <12`; `packageManager` pins the exact npm release to 11.21.3.
 
-The `Frontend validation` workflow is now on `main` after SENTINEL PR #40 and PR #43 (npm 11.21.3 fix). Candidate generation succeeded in [run #51641516247](https://github.com/Praneeth0910/RelayX/actions/runs/51641516247); artifact `relayx-frontend-package-lock-candidate` #17790417006 expires 2026-12-27 18:13:35 UTC. The run checked out PIXEL source `4ead2ee123bea76d816dc37f96584ab6675b78b3`, used Node 22.16.0/npm 11.21.3 and produced a lockfile v3 whose root manifest metadata matches `frontend/package.json`. The initial npm 10.9.2 attempt [#51639906683](https://github.com/Praneeth0910/RelayX/actions/runs/51639906683) failed before upload. Do not use `--legacy-peer-deps`.
-
-Download and stage the candidate from the repository root:
-```bash
-gh run download 51641516247 --repo Praneeth0910/RelayX --name relayx-frontend-package-lock-candidate --dir .artifacts/relayx-lock-candidate
-cp .artifacts/relayx-lock-candidate/package-lock.json frontend/package-lock.json
-```
-
-Commit only the reviewed lockfile on the PIXEL branch. The candidate workflow did not run validation; after committing, dispatch the same workflow with `generate_lockfile=false` to run the full frontend matrix. Do not hand-create or hand-edit the lockfile.
+The committed `frontend/package-lock.json` is the install source of truth. Use `npm ci` locally and in CI. Do not hand-edit resolved versions or integrity hashes. When `package.json` changes, regenerate the lockfile through the repository's controlled lockfile workflow and validate the resulting exact commit.
 
 ## Quality checks
 
@@ -68,11 +60,39 @@ Tamil, Devanagari, and Latin text use platform/system font fallback stacks. Do n
 
 ## Contract and connection status
 
-The owner-approved API v1 shape proposal is documented in [the backend API v1 proposal](../docs/contracts/backend-api-v1-proposal.md) and was merged through PR #38. That is an approved starting contract, **not evidence that the endpoints, persistence semantics or authentication transports are implemented**.
+The current API proposal is documented in [the backend API v1 proposal](../docs/contracts/backend-api-v1-proposal.md), reconciled with the implemented backend through PR #171. Treat the proposal as a consumer contract reference; confirm implementation and deployment prerequisites against the current source and acceptance evidence.
 
-Customer conversation grants and browser transport remain separately gated. Operator route integration must wait for SENTINEL's principal contract and tests to be reviewed and accepted. As a result, M1 remains disconnected.
+### Operator experience
 
-The following are not connected in M1: customer conversation APIs, operations dashboard/queue/detail/timeline APIs, brand settings APIs, authentication/session handling, SSE/polling and consequential operations. No button or visual state in this foundation implies that those capabilities exist.
+- Without an in-memory operator token, the dashboard, queue and conversation detail use the synthetic preview.
+- When a non-empty externally issued Bearer token is held by `OperatorSessionProvider`, `isConnected` becomes true immediately. The dashboard then requests brand/metrics data, the queue requests `GET /api/v1/ops/conversations`, and the detail workspace requests conversation detail/timeline and exposes takeover/release POST operations.
+- The current `isConnected` flag proves only that a token string is present in browser memory; it is **not** evidence that the backend has verified the token. The backend independently validates each Bearer-authenticated request and permissions. The UI's “Live session” / “Live API session” labels currently overstate that client-side state and must be corrected before M6 acceptance.
+- The API client uses relative `/api/v1/...` URLs, sends a Bearer header and sets `credentials: "omit"`. A deployment therefore needs an explicitly approved same-origin reverse-proxy/routing contract, or a deliberately implemented API-origin/CORS strategy. No integrated IdP login, BFF handoff, token refresh flow or approved browser token acquisition is provided by this frontend.
+- Takeover/release currently mint a fresh idempotency key each time the handler is invoked. After an ambiguous transport failure, invoking the action again creates a different key; the frontend does not yet preserve and replay the same logical mutation key.
+
+### Customer experience
+
+- `/chat` defaults to the mock preview. `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` selects `LiveCustomerChatPage`; this is an opt-in build/runtime mode, not proof of an approved customer deployment.
+- The backend persistent customer router is mounted only when `customer_chat_acceptance_enabled` is enabled. Application startup also requires the complete trusted customer key-provider composition and safe non-production settings. Enabling only the frontend mode does not satisfy these backend prerequisites.
+- Keep customer live mode disabled until the accepted customer grant/session, CSRF, origin, idempotency, persistence and delivery contracts are independently verified. A live API error must not fall back to a synthetic success.
+
+### Queue search and preview boundaries
+
+- The live queue endpoint's `query` filter searches conversation UUID, NDR reason code, synced TMS status and payment mode. It does not search AWB, customer name or phone. The current placeholder “Case ID, masked AWB or NDR reason” is inaccurate and must be narrowed before M6 activation.
+- Dashboard/queue preview data must remain visibly synthetic when no accepted live session is available. Do not mix fixture rows into a failed live response.
+- No UI status may equate Action acceptance with delivery, shipment resolution or rescue.
+
+### M6 blockers
+
+Before live expansion, close and independently verify:
+1. Truthful operator identity state: distinguish token-present, verification-pending, verified, rejected and unavailable; do not label token presence “Live session”.
+2. Same-origin/API-origin routing and CORS contract for the deployment.
+3. Stable same-key/same-payload retry for ambiguous takeover/release outcomes.
+4. Accurate queue search copy and filter semantics.
+5. Tests against the actual `create_app` composition showing customer routes absent with the feature disabled and safely mounted only with approved non-production providers/configuration when enabled.
+6. A corrected frontend README/workstream consumer map and exact-head frontend/browser acceptance.
+
+M0/OD-12 branch governance remains HOLD and M3 remains FAIL/HOLD; M4 is NOT RUN and M5 privacy approval remains outstanding. No live feature activation or production use is authorized by this documentation.
 
 ## Workstream record
 
