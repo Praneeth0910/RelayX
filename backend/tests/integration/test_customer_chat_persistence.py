@@ -541,6 +541,118 @@ def test_stop_first_serializes_against_customer_web_chat_publisher_claim(
         assert outbox.published_at is None
 
 
+
+def test_publish_revalidates_human_ownership_after_candidate_discovery(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A takeover committed after candidate discovery blocks the locked publish claim."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    outbox_id = uuid4()
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A synthetic delivery update.",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_CHAT_REPLY",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+                available_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"sentinel-human-takeover-race:{message_id}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+
+    candidate_discovered = Event()
+    continue_to_claim = Event()
+    real_claim = customer_chat_publisher.claim_customer_outbound_message
+
+    def pause_before_locked_claim(session, **kwargs):
+        candidate_discovered.set()
+        assert continue_to_claim.wait(timeout=10), "test did not release publisher claim"
+        return real_claim(session, **kwargs)
+
+    monkeypatch.setattr(
+        customer_chat_publisher,
+        "claim_customer_outbound_message",
+        pause_before_locked_claim,
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publish_future = pool.submit(
+            customer_chat_publisher.publish_customer_outbound_messages,
+            lambda: Session(postgres_engine, expire_on_commit=False),
+            scenario.tenant_id,
+            worker_id="sentinel-human-takeover-publisher",
+            now=scenario.now + timedelta(seconds=2),
+            batch_size=10,
+        )
+        assert candidate_discovered.wait(timeout=10), "publisher did not discover queued candidate"
+
+        # Model the operator queue transition and authenticated takeover after
+        # non-locking candidate discovery but before the final locked claim.
+        principal = OperatorPrincipal(
+            tenant_id=scenario.tenant_id,
+            subject="sentinel-human-takeover-operator",
+            permissions=frozenset({OperatorPermission.CONVERSATION_TAKEOVER}),
+            expires_at=scenario.now + timedelta(hours=1),
+            issuer="https://identity.example.test",
+        )
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            conversation = db.get(Conversation, scenario.conversation_id)
+            assert conversation is not None
+            assert conversation.status == ConversationStatus.ACTIVE.value
+            conversation.status = ConversationStatus.HUMAN_QUEUE.value
+            db.flush()
+            takeover_conversation(
+                db,
+                principal,
+                scenario.conversation_id,
+                HumanTakeoverReason.CUSTOMER_REQUEST,
+            )
+
+        continue_to_claim.set()
+        published = publish_future.result(timeout=20)
+
+    assert published == 0
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        assert conversation is not None
+        assert conversation.status == ConversationStatus.HUMAN_ACTIVE.value
+        assert conversation.human_owner_id == "sentinel-human-takeover-operator"
+        assert message is not None and message.display_state == "QUEUED"
+        assert outbox is not None and outbox.status == "PENDING"
+        assert outbox.lease_owner is None
+        assert outbox.lease_expires_at is None
+        assert outbox.published_at is None
+
+
 def test_same_customer_identity_hmac_is_tenant_scoped_for_stop_suppression(
     postgres_engine: Engine,
 ) -> None:
