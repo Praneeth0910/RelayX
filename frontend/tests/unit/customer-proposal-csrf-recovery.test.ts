@@ -37,7 +37,9 @@ describe("proposal confirmation CSRF recovery", () => {
     } as unknown as CustomerApiClient;
     const session = new CustomerSessionMemory();
     session.setFromSessionResponse(sessionResponse("csrf-old"));
-    const coordinator = new CustomerProposalConfirmationCoordinator(() => "proposal-key-stable");
+    let generatedKeys = 0;
+    const createKey = vi.fn(() => "proposal-key-" + ++generatedKeys);
+    const coordinator = new CustomerProposalConfirmationCoordinator(createKey);
 
     await expect(confirmCustomerProposalWithCsrfRecovery({
       client,
@@ -47,7 +49,7 @@ describe("proposal confirmation CSRF recovery", () => {
     })).resolves.toEqual(confirmed);
 
     expect(client.confirmProposal).toHaveBeenNthCalledWith(1, "proposal-1", {
-      idempotencyKey: "proposal-key-stable",
+      idempotencyKey: "proposal-key-1",
       csrfToken: "csrf-old",
     });
     expect(client.confirmProposal).toHaveBeenNthCalledWith(2, "proposal-1", {
@@ -55,6 +57,7 @@ describe("proposal confirmation CSRF recovery", () => {
       csrfToken: "csrf-new",
     });
     expect(client.getSession).toHaveBeenCalledOnce();
+    expect(createKey).toHaveBeenCalledOnce();
   });
 
   it("preserves the session and does not refresh on a non-CSRF 403", async () => {
