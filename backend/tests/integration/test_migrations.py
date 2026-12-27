@@ -1,7 +1,9 @@
 """Database schema and migration invariants."""
 
 import importlib.util
+import json
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from app.core.config import get_settings
@@ -105,7 +107,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
 ) -> None:
     """Exercise the production trigger function with a synthetic legacy row, not customer data."""
     tenant_id, customer_id, conversation_id, shipment_id, message_id, proposal_id = (
-        __import__("uuid").uuid4() for _ in range(6)
+        uuid4() for _ in range(6)
     )
     synthetic_payload = {
         "line1": "SYNTHETIC-ADDRESS-CANARY-ONLY",
@@ -149,7 +151,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
                 "conversation": conversation_id,
                 "shipment": shipment_id,
                 "message": message_id,
-                "payload": __import__("json").dumps(synthetic_payload),
+                "payload": json.dumps(synthetic_payload),
             },
         )
         connection.execute(
