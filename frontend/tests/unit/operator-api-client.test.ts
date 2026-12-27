@@ -204,4 +204,39 @@ describe("OperatorApiClient", () => {
     await expect(client.listBrands()).rejects.toMatchObject({ status: 503, retryable: true });
   });
 
+  it("rejects malformed 200 DTOs for every operator read surface", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ request_id: "brands", brands: [{ id: "incomplete" }] }))
+      .mockResolvedValueOnce(jsonResponse({ request_id: "brand", brand: { id: "incomplete" } }))
+      .mockResolvedValueOnce(jsonResponse({ request_id: "queue", items: [{ id: "incomplete" }], limit: 25, next_cursor: null, has_more: false }))
+      .mockResolvedValueOnce(jsonResponse({ request_id: "metrics", total_conversations: "0" }))
+      .mockResolvedValueOnce(jsonResponse({ request_id: "detail", conversation: { id: "incomplete" } }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.listBrands()).rejects.toMatchObject({ code: "INVALID_API_RESPONSE", retryable: true });
+    await expect(client.getBrand("brand-1")).rejects.toMatchObject({ code: "INVALID_API_RESPONSE", retryable: true });
+    await expect(client.listConversations()).rejects.toMatchObject({ code: "INVALID_API_RESPONSE", retryable: true });
+    await expect(client.getMetrics()).rejects.toMatchObject({ code: "INVALID_API_RESPONSE", retryable: true });
+    await expect(client.getConversationDetail("conversation-1")).rejects.toMatchObject({ code: "INVALID_API_RESPONSE", retryable: true });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("rejects malformed successful ownership receipts and retains retryable operation outcome", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({
+      conversation: { id: "conversation-1", status: "HUMAN_ACTIVE" },
+      intervention: { id: "intervention-1", status: "ACTIVE" },
+      request_id: "incomplete-receipt",
+    }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.takeover("conversation-1", "COMPLEX_CASE", "same-key")).rejects.toMatchObject({
+      code: "INVALID_API_RESPONSE",
+      retryable: true,
+    });
+  });
+
 });
