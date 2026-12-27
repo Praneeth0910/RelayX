@@ -1,8 +1,14 @@
 from __future__ import annotations
 
-import pytest
+from datetime import UTC, datetime
+from uuid import uuid4
 
+import pytest
+import app.db.customer_chat_persistence as customer_persistence
+from app.domain.conversation import SupportedLanguage
+from app.services.customer_chat import CustomerMessageCommand
 from app.services.conversations.address_safety import (
+    ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     contains_address_content,
 )
@@ -55,3 +61,63 @@ def test_unknown_script_fails_closed_without_exposing_input() -> None:
 def test_fixed_placeholder_is_non_sensitive() -> None:
     assert ADDRESS_CONTENT_PLACEHOLDER == "[ADDRESS_CONTENT_WITHHELD]"
     assert contains_address_content(ADDRESS_CONTENT_PLACEHOLDER) is False
+
+
+def _command(text: str) -> CustomerMessageCommand:
+    return CustomerMessageCommand(
+        text=text,
+        language_hint=SupportedLanguage.ENGLISH,
+        operation_namespace="customer-message",
+        key_version=1,
+        key_digest=b"k" * 32,
+        request_hash=b"h" * 32,
+        request_id="addr01-unit-request",
+        now=datetime(2026, 12, 27, 12, 0, tzinfo=UTC),
+    )
+
+
+@pytest.mark.parametrize(
+    "canary",
+    [
+        "Delivery address: 12 Krishna Street, Arakkonam",
+        "Mera ghar no 12, Krishna Veedhi, Arakkonam",
+        "ડિલિવરી સરનામું ઘર 12",
+        "டெலிவரி முகவரி: கிருஷ்ணா தெரு, அரக்கோணம்",
+        "డెలివరీ చిరునామా: ఇల్లు 12, కృష్ణ వీధి, అరక్కోణం",
+        "Maa illu 12, Krishna Veedhi, Arakkonam",
+    ],
+)
+def test_inbound_message_constructor_persists_only_placeholder_and_classification(
+    canary: str,
+) -> None:
+    message = customer_persistence._new_inbound_message(
+        tenant_id=uuid4(),
+        conversation_id=uuid4(),
+        command=_command(canary),
+        body=canary,
+    )
+
+    assert message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+    assert message.body_ciphertext is None
+    assert message.intent == ADDRESS_CONTENT_CLASSIFICATION
+    assert message.pii_scrubbed is True
+    assert canary not in str(message.body_redacted)
+    assert canary not in str(message.intent)
+
+
+def test_inbound_message_constructor_fails_closed_when_detector_raises(monkeypatch) -> None:
+    def detector_failure(_value: object) -> bool:
+        raise RuntimeError("detector unavailable")
+
+    monkeypatch.setattr(customer_persistence, "contains_address_content", detector_failure)
+    canary = "12 Krishna Veedhi, Arakkonam"
+    message = customer_persistence._new_inbound_message(
+        tenant_id=uuid4(),
+        conversation_id=uuid4(),
+        command=_command(canary),
+        body=canary,
+    )
+
+    assert message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+    assert message.body_ciphertext is None
+    assert message.intent == ADDRESS_CONTENT_CLASSIFICATION
