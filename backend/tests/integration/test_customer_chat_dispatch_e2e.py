@@ -57,7 +57,6 @@ from app.services.actions.dispatcher import (
     DispatchRecordStatus,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.services.customer_chat import VersionedCustomerMessageKeyDigester
 from app.services.conversations.address_safety import (
     ADDRESS_BLOCKED_HANDOFF_MESSAGES,
     ADDRESS_BLOCKED_HANDOFF_REPLIES,
@@ -65,6 +64,7 @@ from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
 )
+from app.services.customer_chat import VersionedCustomerMessageKeyDigester
 from app.workers import process_customer_turns as customer_turn_worker_module
 from app.workers.entrypoints import publish_customer_messages_once
 from app.workers.process_customer_turns import CustomerTurnWorker
@@ -883,6 +883,39 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
         assert replay.status_code == 202, replay.text
         assert UUID(replay.json()["message_id"]) == message_id
 
+        # Same idempotency key with a different body is a hard conflict; it
+        # must not create a second inbound Message or acceptance Outbox row.
+        conflict = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers=submit_headers,
+            json={
+                "text": f"{canary} changed",
+                "language_hint": language_hint,
+            },
+        )
+        assert conflict.status_code == 409, conflict.text
+        with Session(postgres_engine) as conflict_session, conflict_session.begin():
+            set_tenant_context(conflict_session, scenario.tenant_id)
+            assert (
+                conflict_session.scalar(
+                    select(func.count()).select_from(Message).where(
+                        Message.tenant_id == scenario.tenant_id,
+                        Message.conversation_id == scenario.conversation_id,
+                        Message.direction == "INBOUND",
+                    )
+                )
+                == 1
+            )
+            assert (
+                conflict_session.scalar(
+                    select(func.count()).select_from(OutboxEvent).where(
+                        OutboxEvent.tenant_id == scenario.tenant_id,
+                        OutboxEvent.message_id == message_id,
+                    )
+                )
+                == 1
+            )
+
         with Session(postgres_engine) as session, session.begin():
             set_tenant_context(session, scenario.tenant_id)
             inbound = session.get(Message, message_id)
@@ -1374,3 +1407,217 @@ def test_addr01_permanent_stop_suppression_precedes_safe_handoff_claim(
         handoff = session.get(Message, handoff_message_id)
         assert outbox is not None and outbox.status == "PENDING"
         assert handoff is not None and handoff.display_state == "QUEUED"
+
+
+def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake_executor(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise literal STOP over the authenticated API and a test-only executor."""
+    scenario = _seed_active_customer_grant(postgres_engine)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=get_settings().database_url,
+        auth_jwt_secret=SecretStr("synthetic-m5-stop-api-auth-secret-00000000001"),
+        customer_chat_acceptance_enabled=True,
+        customer_chat_allowed_origins=[CUSTOMER_ORIGIN],
+        enable_eval_endpoints=False,
+        tms_writes_enabled=False,
+        tms_dry_run=True,
+    )
+    monkeypatch.setattr(
+        "app.main.build_engine",
+        lambda _database_url: postgres_engine,
+    )
+    application = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+    )
+    idempotency_key = f"addr01-stop-{uuid4().hex}-{uuid4().hex}"
+
+    with TestClient(application, base_url=CUSTOMER_ORIGIN) as client:
+        origin_headers = {"Origin": CUSTOMER_ORIGIN}
+        exchange = client.post(
+            "/api/v1/customer/session/exchange",
+            headers=origin_headers,
+            json={"token": scenario.grant_token},
+        )
+        assert exchange.status_code == 200, exchange.text
+        session_response = client.get("/api/v1/customer/session")
+        assert session_response.status_code == 200, session_response.text
+        csrf_token = session_response.json()["csrf_token"]
+        stop_headers = {
+            **origin_headers,
+            "X-CSRF-Token": csrf_token,
+            "Idempotency-Key": idempotency_key,
+        }
+        submitted = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers=stop_headers,
+            json={"text": "STOP", "language_hint": "en"},
+        )
+        assert submitted.status_code == 202, submitted.text
+        stop_message_id = UUID(submitted.json()["message_id"])
+        assert submitted.json()["status"] == "QUEUED"
+
+        replay = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers=stop_headers,
+            json={"text": "STOP", "language_hint": "en"},
+        )
+        assert replay.status_code == 202, replay.text
+        assert UUID(replay.json()["message_id"]) == stop_message_id
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        stop_message = session.get(Message, stop_message_id)
+        assert stop_message is not None
+        assert stop_message.direction == "INBOUND"
+        assert stop_message.body_redacted == "STOP"
+        assert stop_message.body_ciphertext is None
+        assert stop_message.intent == "CUSTOMER_STOP"
+        assert stop_message.pii_scrubbed is True
+
+        receipt = session.scalar(
+            select(CustomerMessageIdempotency).where(
+                CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
+                CustomerMessageIdempotency.operation_namespace == "customer-message",
+            )
+        )
+        assert receipt is not None
+        assert receipt.status == "COMPLETED"
+        assert receipt.response_status_code == 202
+
+        suppression = session.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert suppression is not None
+        assert suppression.source_message_id == stop_message_id
+        assert suppression.reason_code == "CUSTOMER_STOP"
+
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        assert conversation.status == "OPTED_OUT"
+        assert conversation.closed_at is not None
+
+        stop_outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.message_id == stop_message_id,
+                OutboxEvent.event_type == "CUSTOMER_CHAT_STOP_RECEIVED",
+            )
+        )
+        assert stop_outbox is not None
+        assert stop_outbox.status == "PENDING"
+
+        action = session.scalar(
+            select(Action).where(
+                Action.tenant_id == scenario.tenant_id,
+                Action.conversation_id == scenario.conversation_id,
+                Action.action_type == ActionType.OPT_OUT.value,
+            )
+        )
+        assert action is not None
+        assert action.status == ActionStatus.PENDING.value
+        assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
+        assert action.authorization_evidence_redacted["explicit_stop"] is True
+        assert action.authorization_evidence_redacted["confirmation_source"] == (
+            "CUSTOMER_WEB_CHAT_STOP"
+        )
+        assert action.payload_key_version == 1
+        assert action.payload_key_ref == "test-only:key-reference:v1"
+
+        dispatch_outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == action.id,
+                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+            )
+        )
+        assert dispatch_outbox is not None
+        assert dispatch_outbox.status == "PENDING"
+        dispatch_outbox_id = dispatch_outbox.id
+        action_id = action.id
+
+        timeline = list(
+            session.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                )
+            ).all()
+        )
+        suppression_events = [
+            event for event in timeline
+            if event.event_type == "CUSTOMER_COMMUNICATION_SUPPRESSED"
+        ]
+        assert len(suppression_events) == 1
+        assert suppression_events[0].source == "RELAYX"
+        assert suppression_events[0].detail_redacted["reason_code"] == "CUSTOMER_STOP"
+        assert _tenant_model_rows(session, ActionAttempt, scenario.tenant_id) == []
+        assert _tenant_model_rows(session, ActionDispatchPermit, scenario.tenant_id) == []
+
+    # Only this explicit test double is passed to the dispatcher. No TMS client,
+    # credential, provider adapter, or network call is constructed.
+    executor_calls: list[UUID] = []
+
+    def fake_opt_out_executor(lease):
+        executor_calls.append(lease.action_id)
+        assert lease.action_id == action_id
+        return ActionExecutionResult(
+            status=ActionStatus.ACCEPTED,
+            provider_acknowledged=True,
+            response_hash=hashlib.sha256(b"synthetic-stop-ack").hexdigest().encode("ascii"),
+            evidence_redacted={
+                "provider_status": "OPT_OUT_RECORDED",
+                "source": "SENTINEL_FAKE_EXECUTOR",
+            },
+        )
+
+    dispatch = dispatch_next_action(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="m5-addr01-fake-opt-out-dispatcher",
+        controls=WriteControlSnapshot(
+            global_enabled=True,
+            dry_run=False,
+            tenant_enabled=True,
+            allowed_action_types=frozenset({ActionType.OPT_OUT}),
+        ),
+        executor=fake_opt_out_executor,
+        global_writes_enabled=True,
+        dry_run=False,
+        outbox_id=dispatch_outbox_id,
+        now=datetime.now(UTC),
+    )
+    assert dispatch.status == DispatchRecordStatus.RECORDED.value
+    assert dispatch.action_id == action_id
+    assert dispatch.action_status is ActionStatus.ACCEPTED
+    assert executor_calls == [action_id]
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, action_id)
+        dispatch_outbox = session.get(OutboxEvent, dispatch_outbox_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert action is not None and action.status == ActionStatus.ACCEPTED.value
+        assert dispatch_outbox is not None and dispatch_outbox.status == "PUBLISHED"
+        assert conversation is not None and conversation.status == "OPTED_OUT"
+        assert session.scalar(
+            select(func.count()).select_from(ActionAttempt).where(
+                ActionAttempt.tenant_id == scenario.tenant_id,
+                ActionAttempt.action_id == action_id,
+            )
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(ActionDispatchPermit).where(
+                ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                ActionDispatchPermit.action_id == action_id,
+            )
+        ) == 1
+        assert executor_calls == [action_id]
