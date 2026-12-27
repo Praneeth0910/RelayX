@@ -94,7 +94,7 @@ def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_rea
             text(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                 "WHERE conrelid = 'customer_proposals'::regclass "
-                "AND conname = 'action_type_proposal_allowlisted'"
+                "AND conname LIKE '%action_type_proposal_allowlisted'"
             )
         )
     assert database_constraint is not None
