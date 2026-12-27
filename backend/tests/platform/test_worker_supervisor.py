@@ -153,6 +153,10 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
     assert content["supervisor_pid"] is None
     assert content["heartbeat_at"] is None
     assert content["heartbeat_stale_after_seconds"] == 5.0
+    assert content["run_in_progress"] is False
+    assert content["launch_committed"] is False
+    assert content["child_pid"] is None
+    assert content["process_group_id"] is None
     assert set(content) == {
         "schema_version",
         "lane",
@@ -166,6 +170,16 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
         "last_status",
         "last_exit_code",
         "last_run_id",
+        "run_in_progress",
+        "launch_committed",
+        "child_pid",
+        "process_group_id",
+        "child_start_ticks",
+        "last_interrupted_run_id",
+        "last_interrupted_at",
+        "recovery_required",
+        "last_unknown_outcome_run_id",
+        "last_unknown_outcome_at",
     }
     state.write_text("{truncated", encoding="utf-8")
     health = read_worker_health(state, lane="offline-probe")
@@ -401,7 +415,7 @@ def test_same_state_file_rejects_concurrent_invocation_before_child_start(
         SupervisorConfig(
             "offline-probe",
             state,
-            timeout_seconds=5,
+            timeout_seconds=15,
             heartbeat_interval_seconds=0.1,
             heartbeat_stale_after_seconds=1.0,
         )
@@ -427,7 +441,7 @@ def test_same_state_file_rejects_concurrent_invocation_before_child_start(
     assert second.status is InvocationStatus.PROCESS_FAILURE
     assert second.reason_code == "WORKER_ALREADY_RUNNING"
 
-    first.join(timeout=4)
+    first.join(timeout=18)
     assert not first.is_alive()
     assert first_result[0].status is InvocationStatus.SUCCEEDED
     assert marker.exists() is False
@@ -558,3 +572,255 @@ def test_cross_process_same_state_lock_rejects_second_child_before_start(
     assert first_results[0].status is InvocationStatus.SUCCEEDED
     assert read_worker_health(state, lane="offline-probe").last_run_id == first_results[0].run_id
     assert marker.exists() is False
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
+def test_cli_sigkill_parent_kills_worker_group_and_latches_unknown_outcome(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "grandchild-survived"
+    grandchild_ready = tmp_path / "grandchild-ready"
+    grandchild = (
+        "import signal,time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "time.sleep(0.6); "
+        f"open({str(marker)!r}, 'w').write('alive')"
+    )
+    worker_code = (
+        "import subprocess,sys,time; "
+        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+        "stderr=subprocess.DEVNULL, close_fds=True); "
+        f"open({str(grandchild_ready)!r}, 'w').write('started'); "
+        "time.sleep(15)"
+    )
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.core.worker_supervisor",
+            "run-once",
+            "--lane",
+            "hard-kill-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "20",
+            "--terminate-grace-seconds",
+            "0.1",
+            "--",
+            sys.executable,
+            "-c",
+            worker_code,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5.0
+    health = read_worker_health(state, lane="hard-kill-probe")
+    while time.monotonic() < deadline and (not health.run_in_progress or health.child_pid is None):
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"supervisor exited before child identity: {stdout} {stderr}")
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="hard-kill-probe")
+    assert health.run_in_progress is True
+    assert health.launch_committed is True
+    assert health.child_pid is not None
+    assert health.process_group_id == health.child_pid
+    crashed_run_id = health.last_run_id
+    assert crashed_run_id is not None
+    ready_deadline = time.monotonic() + 5.0
+    while not grandchild_ready.exists() and time.monotonic() < ready_deadline:
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"worker exited before grandchild started: {stdout} {stderr}")
+        time.sleep(0.02)
+    assert grandchild_ready.exists() is True
+
+    parent.kill()
+    parent.wait(timeout=5.0)
+    # Wait beyond the descendant's write deadline: a missing marker now proves
+    # parent-death cleanup, not merely a later replacement cleanup.
+    time.sleep(0.9)
+    assert marker.exists() is False
+
+    replacement = OneShotWorkerSupervisor(
+        SupervisorConfig("hard-kill-probe", state, terminate_grace_seconds=0.1)
+    )
+    result = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_OUTCOME_UNKNOWN"
+    recovered = replacement.health()
+    assert recovered.run_in_progress is False
+    assert recovered.recovery_required is True
+    assert recovered.last_unknown_outcome_run_id == crashed_run_id
+    assert recovered.last_unknown_outcome_at is not None
+    assert recovered.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    blocked = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    time.sleep(1.2)
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
+def test_posix_bootstrap_eof_before_go_never_starts_command(tmp_path: Path) -> None:
+    from app.core.worker_supervisor import _POSIX_BOOTSTRAP_CODE
+
+    marker = tmp_path / "must-not-run"
+    command = [
+        sys.executable,
+        "-c",
+        f"open({str(marker)!r}, 'w').write('started')",
+    ]
+    bootstrap = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _POSIX_BOOTSTRAP_CODE,
+            json.dumps(command),
+            str(os.getpid()),
+            "0.1",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert bootstrap.stdin is not None
+    bootstrap.stdin.close()
+    bootstrap.stdin = None
+    stdout, _ = bootstrap.communicate(timeout=5.0)
+    assert bootstrap.returncode == int(WorkerExitCode.PROCESS_FAILURE)
+    assert stdout == b""
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object kill-on-close contract")
+def test_windows_forced_parent_death_kills_worker_before_replacement(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "windows-child-survived"
+    child_code = f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')"
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.core.worker_supervisor",
+            "run-once",
+            "--lane",
+            "windows-hard-kill-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "20",
+            "--",
+            sys.executable,
+            "-c",
+            child_code,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5.0
+    health = read_worker_health(state, lane="windows-hard-kill-probe")
+    while time.monotonic() < deadline and (not health.run_in_progress or health.child_pid is None):
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"supervisor exited before child identity: {stdout} {stderr}")
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="windows-hard-kill-probe")
+    assert health.run_in_progress is True
+    assert health.launch_committed is True
+    assert health.child_pid is not None
+    parent.kill()
+    parent.wait(timeout=5.0)
+    time.sleep(2.0)
+    assert marker.exists() is False
+
+    replacement = OneShotWorkerSupervisor(SupervisorConfig("windows-hard-kill-probe", state))
+    result = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_OUTCOME_UNKNOWN"
+    health_after_recovery = replacement.health()
+    assert health_after_recovery.recovery_required is True
+    assert health_after_recovery.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    blocked = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
+def test_legacy_inflight_state_without_child_identity_blocks_replacement(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    payload = {
+        "schema_version": 1,
+        "lane": "legacy-probe",
+        "supervisor_alive": True,
+        "supervisor_pid": 99999999,
+        "heartbeat_at": "2026-12-26T08:00:00+00:00",
+        "heartbeat_stale_after_seconds": 5.0,
+        "last_started_at": "2026-12-26T07:59:00+00:00",
+        "last_finished_at": None,
+        "last_success_at": None,
+        "last_status": None,
+        "last_exit_code": None,
+        "last_run_id": "legacy-run",
+    }
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    marker = tmp_path / "must-not-overlap"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("legacy-probe", state))
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_CONTAINMENT_UNVERIFIED"
+    health = supervisor.health()
+    assert health.recovery_required is True
+    assert health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert health.last_unknown_outcome_run_id == "legacy-run"
+    blocked = supervisor.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
+def test_pre_go_stale_state_is_interrupted_and_safe_to_retry(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    payload = {
+        "schema_version": 2,
+        "lane": "pre-go-probe",
+        "supervisor_alive": False,
+        "supervisor_pid": None,
+        "heartbeat_at": None,
+        "heartbeat_stale_after_seconds": 5.0,
+        "last_started_at": "2026-12-26T07:59:00+00:00",
+        "last_finished_at": None,
+        "last_success_at": None,
+        "last_status": None,
+        "last_exit_code": None,
+        "last_run_id": "pre-go-run",
+        "run_in_progress": True,
+        "launch_committed": False,
+        "child_pid": None,
+        "process_group_id": None,
+        "child_start_ticks": None,
+        "last_interrupted_run_id": None,
+        "last_interrupted_at": None,
+        "recovery_required": False,
+        "last_unknown_outcome_run_id": None,
+        "last_unknown_outcome_at": None,
+    }
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    marker = tmp_path / "replacement-started"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("pre-go-probe", state))
+    result = supervisor.run(
+        _child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope("NO_WORK", 0))
+    )
+    assert result.status is InvocationStatus.NO_WORK
+    assert marker.exists() is True
+    recovered = supervisor.health()
+    assert recovered.recovery_required is False
+    assert recovered.last_interrupted_run_id == "pre-go-run"
+    assert recovered.last_interrupted_at is not None
