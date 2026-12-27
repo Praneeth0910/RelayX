@@ -11,8 +11,8 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from contextvars import ContextVar
 from contextlib import AbstractContextManager
+from contextvars import ContextVar
 from typing import Protocol
 from uuid import UUID
 
