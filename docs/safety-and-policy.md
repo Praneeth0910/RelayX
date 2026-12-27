@@ -23,6 +23,18 @@ flowchart TD
     COMMIT --> TMS["TMS Adapter executes write"]
 ```
 
+## Address privacy boundary — before interpretation
+
+Address-shaped customer content is untrusted PII and must be withheld before any conversation interpreter or model call. The detector is a deterministic, local safety gate; an LLM redactor is not a fallback authorization to pass uncertain text onward.
+
+- Screen inbound customer text before redaction, encryption or persistence. The screen includes known address markers and bounded address-shaped clauses embedded in otherwise ordinary sentences (for example, a location-intent phrase followed by a house number, street/locality and city). A message does not need to consist only of an address to be sensitive.
+- When address content is detected, persist only the fixed `[ADDRESS_CONTENT_WITHHELD]` placeholder, set the server-derived `ADDRESS_BLOCKED` classification, and retain no body ciphertext for that message.
+- Re-screen the persisted text at the committed worker claim boundary. This protects against older rows that were stored before a detector improvement or arrived through an alternate ingestion path. An address-blocked claim must not reach `process_customer_turn`, an interpreter, `complete_json`, a provider adapter or TMS.
+- Route the turn to `HUMAN_QUEUE` using the fixed multilingual privacy handoff. It creates no automated proposal, operational Action, TMS dispatch, Attempt or Permit. The outbound claim guard permits only the exact fixed address handoff for an unassigned `HUMAN_QUEUE` conversation; generic automation, assigned/HUMAN_ACTIVE conversations and customer STOP suppression remain blocked.
+- Detector exceptions and unknown/unclassified scripts fail closed. Landmark or institution mentions without an address-shaped numeric locality are not sufficient by themselves; retain negative controls to limit false positives. A false positive is handled by a human, not by weakening the privacy gate.
+
+The detector is deliberately a finite, testable pattern set, not general-purpose geocoding or a proof that every possible address form can be recognized. Maintain unit canaries for natural-language prefix/suffix/multi-sentence wrappers and multilingual/transliterated forms, plus authenticated PostgreSQL API/claim tests proving placeholder-only persistence, zero interpreter/provider calls, no Action/dispatch creation, and STOP priority. M5 privacy approval remains separate from passing these implementation tests.
+
 ## 2. Consent scope decision flow
 
 Communication consent applies to outbound customer messages, not operational TMS authorization. Every outbound send (including scheduled reminders) performs a real-time consent check immediately before dispatch:
