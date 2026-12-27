@@ -832,4 +832,21 @@ def test_unverified_executor_event_is_in_model_and_postgres_allowlist(engine: En
 
     assert constraint_name in model_checks
     assert constraint_name in database_checks
-    assert "EXECUTOR_RESULT_UNVERIFIED" in database_checks[constraint_name]
+
+    model_constraint = next(
+        item
+        for item in ActionAttemptEvent.__table__.constraints
+        if item.name == constraint_name
+    )
+    allowed_event_types = (
+        "RESPONSE_RECEIVED",
+        "TRANSPORT_ERROR",
+        "RECONCILIATION_STARTED",
+        "RECONCILIATION_RESULT",
+        "HUMAN_DISPOSITION",
+        "EXECUTOR_RESULT_UNVERIFIED",
+    )
+    model_sql = str(model_constraint.sqltext)
+    database_sql = database_checks[constraint_name]
+    assert all(f"'{event_type}'" in model_sql for event_type in allowed_event_types)
+    assert all(f"'{event_type}'" in database_sql for event_type in allowed_event_types)
