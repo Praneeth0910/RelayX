@@ -74,7 +74,11 @@ export class CustomerMessageSubmissionCoordinator {
     } catch (cause) {
       // A definitive non-retryable HTTP response proves this message was not
       // accepted. Network, 429 and 5xx outcomes retain the key for safe replay.
-      if (cause instanceof CustomerApiError && !cause.retryable) {
+      if (
+        cause instanceof CustomerApiError &&
+        !cause.retryable &&
+        cause.code !== "CSRF_TOKEN_INVALID"
+      ) {
         this.resolve(idempotencyKey);
       }
       throw cause;
