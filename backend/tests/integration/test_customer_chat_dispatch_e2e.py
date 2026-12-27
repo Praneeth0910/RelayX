@@ -898,7 +898,9 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             set_tenant_context(conflict_session, scenario.tenant_id)
             assert (
                 conflict_session.scalar(
-                    select(func.count()).select_from(Message).where(
+                    select(func.count())
+                    .select_from(Message)
+                    .where(
                         Message.tenant_id == scenario.tenant_id,
                         Message.conversation_id == scenario.conversation_id,
                         Message.direction == "INBOUND",
@@ -908,7 +910,9 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             )
             assert (
                 conflict_session.scalar(
-                    select(func.count()).select_from(OutboxEvent).where(
+                    select(func.count())
+                    .select_from(OutboxEvent)
+                    .where(
                         OutboxEvent.tenant_id == scenario.tenant_id,
                         OutboxEvent.message_id == message_id,
                     )
@@ -1222,11 +1226,25 @@ def test_addr01_canary_rows_are_not_visible_under_another_tenant_rls(
     ("conversation_status", "human_owner_id", "is_safe_handoff", "expected_claimed"),
     [
         pytest.param("HUMAN_QUEUE", None, True, True, id="queue-unassigned-static-handoff-allowed"),
-        pytest.param("HUMAN_QUEUE", None, False, False, id="queue-unassigned-generic-outbound-blocked"),
+        pytest.param(
+            "HUMAN_QUEUE", None, False, False, id="queue-unassigned-generic-outbound-blocked"
+        ),
         pytest.param("HUMAN_ACTIVE", None, True, False, id="active-static-handoff-blocked"),
         pytest.param("HUMAN_ACTIVE", None, False, False, id="active-generic-outbound-blocked"),
-        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", True, False, id="queue-assigned-owner-static-handoff-blocked"),
-        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", False, False, id="queue-assigned-owner-generic-outbound-blocked"),
+        pytest.param(
+            "HUMAN_QUEUE",
+            "synthetic-human-owner",
+            True,
+            False,
+            id="queue-assigned-owner-static-handoff-blocked",
+        ),
+        pytest.param(
+            "HUMAN_QUEUE",
+            "synthetic-human-owner",
+            False,
+            False,
+            id="queue-assigned-owner-generic-outbound-blocked",
+        ),
     ],
 )
 def test_addr01_outbound_claim_rechecks_human_ownership_under_transaction(
@@ -1246,11 +1264,7 @@ def test_addr01_outbound_claim_rechecks_human_ownership_under_transaction(
         if is_safe_handoff
         else "A generic outbound must never bypass active human ownership."
     )
-    intent = (
-        ADDRESS_HANDOFF_MESSAGE_INTENT
-        if is_safe_handoff
-        else "CUSTOMER_CHAT_REPLY"
-    )
+    intent = ADDRESS_HANDOFF_MESSAGE_INTENT if is_safe_handoff else "CUSTOMER_CHAT_REPLY"
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
@@ -1553,8 +1567,7 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
             ).all()
         )
         suppression_events = [
-            event for event in timeline
-            if event.event_type == "CUSTOMER_COMMUNICATION_SUPPRESSED"
+            event for event in timeline if event.event_type == "CUSTOMER_COMMUNICATION_SUPPRESSED"
         ]
         assert len(suppression_events) == 1
         assert suppression_events[0].source == "RELAYX"
@@ -1608,16 +1621,26 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert action is not None and action.status == ActionStatus.ACCEPTED.value
         assert dispatch_outbox is not None and dispatch_outbox.status == "PUBLISHED"
         assert conversation is not None and conversation.status == "OPTED_OUT"
-        assert session.scalar(
-            select(func.count()).select_from(ActionAttempt).where(
-                ActionAttempt.tenant_id == scenario.tenant_id,
-                ActionAttempt.action_id == action_id,
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ActionAttempt)
+                .where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == action_id,
+                )
             )
-        ) == 1
-        assert session.scalar(
-            select(func.count()).select_from(ActionDispatchPermit).where(
-                ActionDispatchPermit.tenant_id == scenario.tenant_id,
-                ActionDispatchPermit.action_id == action_id,
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ActionDispatchPermit)
+                .where(
+                    ActionDispatchPermit.tenant_id == scenario.tenant_id,
+                    ActionDispatchPermit.action_id == action_id,
+                )
             )
-        ) == 1
+            == 1
+        )
         assert executor_calls == [action_id]
