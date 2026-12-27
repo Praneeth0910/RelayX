@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from app.db.models import Action
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
@@ -28,6 +29,7 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -36,6 +38,15 @@ class ActionExecutor(Protocol):
 
 
 SessionFactory = Callable[[], Session]
+
+
+def _is_verified_tms_executor(executor: ActionExecutor) -> bool:
+    """Accept provider provenance only from the concrete, reviewed TMS adapter."""
+    from app.services.actions.executor import TmsActionExecutor
+
+    # Exact type comparison intentionally fails closed for mocks, wrappers and
+    # alternate callables until they have their own reviewed receipt contract.
+    return type(executor) is TmsActionExecutor
 
 
 def dispatch_next_action(
@@ -74,6 +85,7 @@ def dispatch_next_action(
         )
 
     lease = claim.lease
+    provider_receipt_verified = _is_verified_tms_executor(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
@@ -134,11 +146,18 @@ def dispatch_next_action(
                 tenant_id,
                 lease,
                 result,
+                provider_receipt_verified=provider_receipt_verified,
                 now=now,
+            )
+            action_status_value = session.scalar(
+                select(Action.status).where(
+                    Action.tenant_id == tenant_id,
+                    Action.id == lease.action_id,
+                )
             )
 
     return ActionDispatchRun(
         status=record_status.value,
         action_id=lease.action_id,
-        action_status=result.status,
+        action_status=ActionStatus(action_status_value) if action_status_value else None,
     )
