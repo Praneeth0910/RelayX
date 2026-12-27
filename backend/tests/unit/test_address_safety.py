@@ -10,6 +10,7 @@ from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     contains_address_content,
+    detect_address_handoff_language,
 )
 from app.services.customer_chat import CustomerMessageCommand
 
@@ -129,3 +130,11 @@ def test_inbound_message_constructor_fails_closed_when_detector_raises(monkeypat
     assert message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
     assert message.body_ciphertext is None
     assert message.intent == ADDRESS_CONTENT_CLASSIFICATION
+
+
+def test_address_handoff_language_recognizes_telugu_and_other_scripts() -> None:
+    assert detect_address_handoff_language("డెలివరీ చిరునామా: ఇల్లు 12", "en") == "te"
+    assert detect_address_handoff_language("வீட்டு எண் 12, தெரு", "en") == "ta"
+    assert detect_address_handoff_language("मेरा घर नंबर 12", "en") == "hi"
+    assert detect_address_handoff_language("Maa illu 12, Krishna Veedhi", None) == "te"
+    assert detect_address_handoff_language("Mera ghar no 12, Krishna Gali", "hinglish") == "hinglish"
