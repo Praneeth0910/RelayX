@@ -1069,16 +1069,16 @@ def record_action_outcome(
     lease: ActionDispatchLease,
     result: ActionExecutionResult,
     *,
-    provider_receipt_verified: bool = False,
+    trusted_tms_adapter_result: bool = False,
     now: datetime | None = None,
 ) -> DispatchRecordStatus:
-    """Append an executor result; only a verified TMS adapter result is authoritative."""
+    """Append an executor result; only a trusted TMS adapter result is authoritative."""
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
     if lease.tenant_id != tenant_id:
         raise PermissionError("dispatch lease tenant mismatch")
-    if type(provider_receipt_verified) is not bool:
-        raise ValueError("provider_receipt_verified must be a boolean")
+    if type(trusted_tms_adapter_result) is not bool:
+        raise ValueError("trusted_tms_adapter_result must be a boolean")
     if result.status.value not in FINAL_RESULT_STATUSES:
         raise ValueError("executor result must be a terminal or review action status")
     if result.http_status is not None and not 100 <= result.http_status <= 599:
@@ -1086,7 +1086,7 @@ def record_action_outcome(
     if result.response_hash is not None and len(result.response_hash) != 64:
         raise ValueError("response_hash must be a 64-byte SHA-256 hex digest")
 
-    if provider_receipt_verified:
+    if trusted_tms_adapter_result:
         if result.status is ActionStatus.ACCEPTED and result.response_hash is None:
             raise ValueError("accepted action requires a provider response hash")
         if result.status is ActionStatus.ACCEPTED and not result.provider_acknowledged:
@@ -1100,7 +1100,7 @@ def record_action_outcome(
         effective_error_class = result.error_class
         effective_response_hash = result.response_hash
         evidence = _sanitize_evidence(result.evidence_redacted)
-        evidence["evidence_source"] = "VERIFIED_TMS_ADAPTER"
+        evidence["evidence_source"] = "TMS_WRITE_ADAPTER"
         evidence["result_status"] = effective_status.value
         evidence["provider_acknowledged"] = effective_provider_acknowledged
         evidence["definitive_rejection"] = effective_definitive_rejection
@@ -1221,7 +1221,7 @@ def record_action_outcome(
     next_status = transition_action(action.status, effective_status, evidence=proof)
     action.status = next_status.value
     action.last_error_class = (effective_error_class or "")[:80] or None
-    action.tms_response_redacted = evidence if provider_receipt_verified else None
+    action.tms_response_redacted = evidence if trusted_tms_adapter_result else None
     if next_status is ActionStatus.ACCEPTED:
         action.confirmed_at = current_time
 
