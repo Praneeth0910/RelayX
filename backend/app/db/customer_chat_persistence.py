@@ -45,12 +45,18 @@ from app.db.session import set_tenant_context
 from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
 from app.domain.customer_chat_contracts import (
     CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+    CustomerMessageSafetyClassification,
     CustomerProposalConfirmation,
     CustomerTurnCompletion,
     CustomerTurnWorkClaim,
 )
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
+from app.services.conversations.address_safety import (
+    ADDRESS_CONTENT_CLASSIFICATION,
+    ADDRESS_CONTENT_PLACEHOLDER,
+    contains_address_content,
+)
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerConversationView,
@@ -307,17 +313,30 @@ def _new_inbound_message(
     command: CustomerMessageCommand,
     body: str,
 ) -> Message:
-    redacted = redact_customer_text(body)
+    # Screen before redaction or persistence. The classifier emits no source
+    # spans or matched content; address-bearing input is replaced wholesale.
+    try:
+        address_blocked = contains_address_content(body)
+    except Exception:
+        # A detector failure is uncertainty, not permission to store/send text.
+        address_blocked = True
+    if address_blocked:
+        safe_body = ADDRESS_CONTENT_PLACEHOLDER
+        intent = ADDRESS_CONTENT_CLASSIFICATION
+    else:
+        redacted = redact_customer_text(body)
+        safe_body = redacted.value
+        intent = "CUSTOMER_STOP" if body.strip().upper() == "STOP" else None
     return Message(
         id=uuid4(),
         tenant_id=tenant_id,
         conversation_id=conversation_id,
         direction="INBOUND",
         channel="RELAYX_WEB_CHAT",
-        body_redacted=redacted.value,
+        body_redacted=safe_body,
         body_ciphertext=None,
         language=command.language_hint.value if command.language_hint is not None else None,
-        intent="CUSTOMER_STOP" if body.strip().upper() == "STOP" else None,
+        intent=intent,
         pii_scrubbed=True,
         display_state="NOT_APPLICABLE",
     )
