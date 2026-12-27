@@ -40,7 +40,7 @@ class ActionExecutor(Protocol):
 SessionFactory = Callable[[], Session]
 
 
-def _is_verified_tms_executor(executor: ActionExecutor) -> bool:
+def _is_trusted_tms_adapter(executor: ActionExecutor) -> bool:
     """Accept provider provenance only from the concrete, reviewed TMS adapter."""
     from app.services.actions.executor import TmsActionExecutor
 
@@ -85,7 +85,7 @@ def dispatch_next_action(
         )
 
     lease = claim.lease
-    provider_receipt_verified = _is_verified_tms_executor(executor)
+    trusted_tms_adapter_result = _is_trusted_tms_adapter(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
@@ -146,7 +146,7 @@ def dispatch_next_action(
                 tenant_id,
                 lease,
                 result,
-                provider_receipt_verified=provider_receipt_verified,
+                trusted_tms_adapter_result=trusted_tms_adapter_result,
                 now=now,
             )
             action_status_value = session.scalar(
