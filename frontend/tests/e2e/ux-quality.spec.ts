@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 const previewRoutes = [
-  { path: "/", title: /Delivery recovery workspace/ },
-  { path: "/dashboard", title: /Operations overview · RelayX/ },
-  { path: "/queue", title: /NDR case queue · RelayX/ },
-  { path: "/settings/brands", title: /Brand settings · RelayX/ },
-  { path: "/chat", title: /Customer delivery support · RelayX/ },
+  { path: "/", title: /Delivery recovery workspace/, socialTitle: "Delivery recovery workspace" },
+  { path: "/dashboard", title: /Operations overview · RelayX/, socialTitle: "Operations overview · RelayX" },
+  { path: "/queue", title: /NDR case queue · RelayX/, socialTitle: "NDR case queue · RelayX" },
+  { path: "/settings/brands", title: /Brand settings · RelayX/, socialTitle: "Brand settings · RelayX" },
+  { path: "/chat", title: /Customer delivery support · RelayX/, socialTitle: "Customer delivery support · RelayX" },
 ];
 
 test.describe("PIXEL responsive and metadata acceptance", () => {
@@ -13,6 +13,10 @@ test.describe("PIXEL responsive and metadata acceptance", () => {
     for (const route of previewRoutes) {
       await page.goto(route.path);
       await expect(page).toHaveTitle(route.title);
+      await expect(page.locator("meta[property='og:title']")).toHaveAttribute(
+        "content",
+        route.socialTitle,
+      );
       await expect(page.locator("meta[property='og:image']")).toHaveAttribute(
         "content",
         /opengraph-image/,
