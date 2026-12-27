@@ -400,3 +400,16 @@ For branch head `162e9d5156824ea7817f8f422818cc8d8459ac1e`:
 The P2 result is a lint gate failure before the tests, not a test failure. The branch has no PR at this review. No exact-head PG16/API/worker acceptance pass is claimed.
 
 **Handoff:** FORGE owns detector/request-fingerprint/runtime corrections; SENTINEL owns PostgreSQL/API/worker integration tests and database/retention controls; PRIVACY-REVIEW retains M5 data-flow and lifecycle signoff. QA-REDTEAM independently reproduced the detector boundary and residual fingerprint concern. ADDR-01 remains **PARTIALLY IMPLEMENTED / NOT ACCEPTED**; M5 remains **HIGH PRIVACY HOLD**.
+
+
+## 15. M3 readback cross-check — PR #189 AWB binding is necessary, not causal proof
+
+I independently inspected ATLAS Draft PR [#189](https://github.com/Praneeth0910/RelayX/pull/189), branch `atlas/tms-readback-awb-binding-20261227`, exact head `43c53d683f4e4f80aa8d11b3e46cdf0e34bfa766`, base current main `2172b8b564865d9591697c6b36cdb80ccc36a773`.
+
+**Positive result:** `TmsClient.get_shipment(awb)` normalizes the requested AWB once, URL-encodes that exact identifier, validates the returned `TmsShipmentSnapshot`, and raises a sanitized `TmsProtocolError` if `snapshot.awb != requested_awb`. The offline MockTransport regression `test_shipment_response_awb_must_match_requested_awb` rejects a response for another synthetic AWB. This closes a concrete request/response identity mismatch in the GET adapter.
+
+**Remaining M3 evidence gap:** the current `TmsShipmentSnapshot` schema contains only AWB, brand, status, next_attempt, opted_out, payment_mode and cod_amount. It exposes no documented provider event/request ID, per-shipment revision, source timestamp/freshness watermark, ETag or Last-Modified, nor a field that can bind the returned snapshot to Action, Attempt, Permit or the dispatch fencing token. The adapter's AWB match proves which shipment the GET describes; it does **not** prove that a particular Action caused the observed state, that the state is fresh, or that the response is authoritative for a specific attempt.
+
+**QA interpretation:** PR #189 is a useful fail-closed prerequisite and should be retained, but it cannot close the trusted synthetic readback requirement in QA-M3-03 by itself. Keep `UNKNOWN_OUTCOME` / `HUMAN_REVIEW` until the provider supplies an account-specific causal correlation/freshness contract or the accepted M3 scope is explicitly limited to a clearly synthetic, internal-only readback that cannot be represented as carrier success. Do not invent correlation IDs, infer success from status equality, or label a synthetic result TMS-sourced.
+
+**Exact candidate validation at the last supplied PR #189 checkpoint:** P0 #52075511655 PASS; Phase 2 #52075511656 PASS (aggregate P2 611 passed / 10 skipped; evaluation/pilot 24 passed); P1 #52075511676 failed with the same four inherited multilingual evaluation-test HTTP 503 vs stale 200 failures; Frontend #52075511718 and aggregate #52075511764 also failed. The new AWB mismatch contract test itself passed in P2 job #161019865646. No external TMS/provider request was made by this review.
