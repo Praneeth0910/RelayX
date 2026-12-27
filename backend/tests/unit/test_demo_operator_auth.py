@@ -161,3 +161,18 @@ def test_demo_mode_cannot_mix_with_external_oidc_configuration() -> None:
             operator_jwt_issuer="https://identity.example.test/",
             operator_jwt_audience="relayx-api",
         )
+
+def test_demo_disabled_normalizes_empty_compose_optional_values() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="local",
+        auth_jwt_secret=AUTH_SECRET,
+        demo_mode=False,
+        demo_operator_token_secret="",
+        demo_tenant_id="",
+    )
+
+    assert settings.demo_operator_token_secret is None
+    assert settings.demo_tenant_id is None
+    assert settings.operator_auth_enabled is False
+\n
