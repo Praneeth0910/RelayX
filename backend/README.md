@@ -69,6 +69,28 @@ Leave the JWKS URL, issuer and audience blank to keep operator verification disa
 
 The app's JWT verification establishes the tenant id, then each request transaction sets relayx.tenant_id using transaction-local set_config(..., true). The value resets when the transaction ends, including when a connection is returned to the pool.
 
+## Vercel deployment configuration
+
+The hosted FastAPI project requires its own environment configuration. Keep these values in the Vercel backend project's encrypted/plain environment settings, never in source control:
+
+- `AUTH_JWT_SECRET` — required, at least 32 characters; use a dedicated randomly generated secret.
+- `DATABASE_URL` — required for readiness and application data; use the rotated Neon pooled connection as a SQLAlchemy-compatible `postgresql+psycopg://` URL.
+- `APP_ENV=production-like` — use the hosted production profile.
+
+Keep the safety gates explicit in Production and Preview until each capability has separate acceptance:
+
+- `TMS_WRITES_ENABLED=false`
+- `TMS_DRY_RUN=true`
+- `CUSTOMER_CHAT_ACCEPTANCE_ENABLED=false`
+- `ENABLE_EVAL_ENDPOINTS=false`
+- `EVALUATION_GLOBAL_WRITES_ENABLED=false`
+
+The liveness endpoint (`GET /health/live`) only confirms that the process can answer. The readiness endpoint (`GET /health/ready`) must return HTTP 200 before a deployment is treated as database-ready; HTTP 503 means PostgreSQL could not answer the readiness query. A successful Vercel build or liveness response is not proof of a working Neon connection.
+
+Provider adapters are optional at process startup. The worker entrypoints defer importing the selected Groq or Gemini provider until `LLM_PROVIDER` and its corresponding key are configured. Do not enable a provider until its SDK is included in the deployed dependency lock and a real, non-customer test confirms the provider request/response path. Never put provider keys in `NEXT_PUBLIC_*` variables.
+
+Operator OIDC settings remain disabled until a trusted issuer and the browser BFF/session flow have been approved. Configuring the verifier alone does not create a login system or safely issue browser sessions.
+
 ## Phase 1 exclusions
 
 The foundation does not dispatch TMS actions, run outbox workers, call Delhivery, send customer messages, call an LLM, or expose competition evaluation hooks. ADR-002 and ADR-004 are accepted; provider experiments P0-TMS-A/B/C remain explicitly deferred and UNVERIFIED. Do not interpret creation of Action/Outbox tables as permission to execute writes.
