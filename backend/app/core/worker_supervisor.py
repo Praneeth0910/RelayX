@@ -852,6 +852,15 @@ class OneShotWorkerSupervisor:
         start_monotonic = time.monotonic()
         previous = read_worker_health(self._config.state_file, lane=self._config.lane)
         if previous.recovery_required:
+            # A prior containment cleanup may itself have failed. Retry that
+            # cleanup while holding the lane lock, but never clear the business
+            # outcome latch or launch replacement work automatically.
+            if previous.run_in_progress and previous.launch_committed:
+                containment_gone = self._recover_stale_run(previous)
+                self._write_unknown_outcome_state(
+                    previous,
+                    containment_gone=containment_gone,
+                )
             finished_at = _utc_now()
             return SupervisorResult(
                 lane=self._config.lane,
@@ -923,6 +932,11 @@ class OneShotWorkerSupervisor:
         status: InvocationStatus | None = None
         reason_code: str | None = None
         child_return_code: int | None = None
+        launch_committed = False
+        containment_gone = True
+        child_pid: int | None = None
+        process_group_id: int | None = None
+        child_start_ticks: int | None = None
         failure_stage = "PREPARE_ENVIRONMENT"
 
         try:
@@ -967,6 +981,7 @@ class OneShotWorkerSupervisor:
             )
             failure_stage = "PROCESS_TREE_CONTAINMENT_SETUP"
             job = _WindowsJob(child)
+            containment_gone = False
             child_pid = child.pid
             process_group_id = None if os.name == "nt" else child.pid
             child_start_ticks = None
@@ -976,6 +991,10 @@ class OneShotWorkerSupervisor:
                     raise OSError("unable to persist Linux worker process identity")
                 child_start_ticks = identity[1]
             failure_stage = "CONTAINMENT_STATE_PERSIST"
+            # Be conservative across an interrupted atomic state write: the GO
+            # token is not sent until identity is durable, but a failed write
+            # must never make a launched operation look safely retryable.
+            launch_committed = True
             self._write_running_state(
                 pid,
                 started_at,
@@ -1044,9 +1063,12 @@ class OneShotWorkerSupervisor:
                 elif self._contained_processes_remain(child, job):
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT"
+                else:
+                    containment_gone = True
 
             if status is not None:
                 cleanup_ok = self._terminate(child, job)
+                containment_gone = cleanup_ok
                 if not cleanup_ok:
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "PROCESS_TREE_CLEANUP_FAILED"
@@ -1058,6 +1080,7 @@ class OneShotWorkerSupervisor:
 
         except KeyboardInterrupt:
             cleanup_ok = self._terminate(child, job) if child is not None else True
+            containment_gone = cleanup_ok
             child_return_code = child.poll() if child is not None else None
             if cleanup_ok:
                 status = InvocationStatus.INTERRUPTED
@@ -1076,6 +1099,7 @@ class OneShotWorkerSupervisor:
                     cleanup_ok = False
             else:
                 cleanup_ok = self._terminate(child, job) if child is not None else True
+            containment_gone = cleanup_ok
             child_return_code = child.poll() if child is not None else None
             status = InvocationStatus.PROCESS_FAILURE
             reason_code = (
@@ -1100,6 +1124,28 @@ class OneShotWorkerSupervisor:
             status = InvocationStatus.PROCESS_FAILURE
             reason_code = "SUPERVISOR_DID_NOT_CLASSIFY_RESULT"
         finished_at = _utc_now()
+        # A launched command without a valid, definitive outcome is never
+        # automatically retryable. Process cleanup is containment, not proof
+        # that a business transaction did or did not commit.
+        if launch_committed and (
+            not containment_gone
+            or status
+            in {
+                InvocationStatus.TIMED_OUT,
+                InvocationStatus.INTERRUPTED,
+                InvocationStatus.UNKNOWN_OUTCOME,
+            }
+            or (
+                status is InvocationStatus.PROCESS_FAILURE
+                and reason_code != "CHILD_START_FAILED"
+            )
+        ):
+            if status is not InvocationStatus.UNKNOWN_OUTCOME:
+                prior_reason = reason_code or status.value
+                reason_code = f"OUTCOME_UNKNOWN_AFTER_{prior_reason}"[:160]
+            elif reason_code is None:
+                reason_code = "CHILD_REPORTED_UNKNOWN_OUTCOME"
+            status = InvocationStatus.UNKNOWN_OUTCOME
         result = SupervisorResult(
             lane=self._config.lane,
             run_id=run_id,
@@ -1113,7 +1159,15 @@ class OneShotWorkerSupervisor:
             correlation_id=correlation,
             reason_code=reason_code,
         )
-        self._write_finished_state(result, previous)
+        self._write_finished_state(
+            result,
+            previous,
+            containment_gone=containment_gone,
+            launch_committed=launch_committed,
+            child_pid=child_pid,
+            process_group_id=process_group_id,
+            child_start_ticks=child_start_ticks,
+        )
         return result
 
     def _recover_stale_run(self, previous: WorkerHealth) -> bool:
@@ -1266,7 +1320,18 @@ class OneShotWorkerSupervisor:
             },
         )
 
-    def _write_finished_state(self, result: SupervisorResult, previous: WorkerHealth) -> None:
+    def _write_finished_state(
+        self,
+        result: SupervisorResult,
+        previous: WorkerHealth,
+        *,
+        containment_gone: bool,
+        launch_committed: bool,
+        child_pid: int | None,
+        process_group_id: int | None,
+        child_start_ticks: int | None,
+    ) -> None:
+        recovery_required = result.status is InvocationStatus.UNKNOWN_OUTCOME
         _atomic_write_json(
             self._config.state_file,
             {
@@ -1286,16 +1351,24 @@ class OneShotWorkerSupervisor:
                 "last_status": result.status.value,
                 "last_exit_code": result.exit_code,
                 "last_run_id": result.run_id,
-                "run_in_progress": False,
-                "launch_committed": False,
-                "child_pid": None,
-                "process_group_id": None,
-                "child_start_ticks": None,
+                "run_in_progress": not containment_gone,
+                "launch_committed": launch_committed or recovery_required,
+                "child_pid": child_pid if not containment_gone else None,
+                "process_group_id": process_group_id if not containment_gone else None,
+                "child_start_ticks": child_start_ticks if not containment_gone else None,
                 "last_interrupted_run_id": previous.last_interrupted_run_id,
                 "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
-                "recovery_required": False,
-                "last_unknown_outcome_run_id": previous.last_unknown_outcome_run_id,
-                "last_unknown_outcome_at": _json_timestamp(previous.last_unknown_outcome_at),
+                "recovery_required": recovery_required,
+                "last_unknown_outcome_run_id": (
+                    result.run_id
+                    if recovery_required
+                    else previous.last_unknown_outcome_run_id
+                ),
+                "last_unknown_outcome_at": (
+                    _json_timestamp(result.finished_at)
+                    if recovery_required
+                    else _json_timestamp(previous.last_unknown_outcome_at)
+                ),
             },
         )
 
