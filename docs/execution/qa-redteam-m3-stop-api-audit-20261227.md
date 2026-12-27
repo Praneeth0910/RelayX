@@ -627,3 +627,82 @@ The remaining four PG16 failures on #190 are the same stale evaluation test expe
 - **M5 remains HIGH PRIVACY HOLD** pending executed PG16 API evidence and independent data-lifecycle/retention/erasure approval.
 
 QA-REDTEAM changed only this report. No implementation/test source, runtime, migrations, scheduler, deployment, production/customer data, or external provider/TMS operations were changed or performed.
+
+## 20. Latest owner fixes, consolidated baseline, and fake-ACK trust boundary (2026-12-27)
+
+This section supersedes Sections 18–19 for exact heads listed here. Earlier workflow receipts remain SHA-specific.
+
+### 20.1 PR #190 — STOP-05 fixture correction is now present; four baseline failures remain
+
+FORGE/ORCHER advanced PR #190 to `6743b26414f24ab1edfe7f8e478cda30fdcf5c76`. Source still preserves the final locked claim guard; ORCHER changed only the lease-first STOP test fixture to seed `ConversationStatus.AWAITING_CONFIRMATION`, an ordinary eligible non-human-controlled state. The test still verifies the pre-STOP lease remains in-flight. Separate HUMAN_QUEUE authorization tests continue to deny generic outbound while allowing only the exact fixed privacy handoff. This resolves the earlier fifth failure without weakening the safety boundary.
+
+Exact-head receipts on `6743b26...`:
+- Phase 0 #52079775734: PASS.
+- Phase 2 #52079775567: PASS.
+- Frontend #52079775623: PASS.
+- Phase 1 PostgreSQL 16 #52079775584: **866 passed / 4 failed / 3 warnings**. The STOP-05 lease-first fixture now passes. All four remaining failures are the stale multilingual `test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor` variants expecting HTTP 200 after fake dispatch; actual safe read-only route returns HTTP 503.
+- Aggregate #52079775569: required-pr-gate FAIL because P1 remains red.
+
+PR #190 remains Draft. Once the consolidated safe baseline below is canonical, FORGE should sync #190 to main and rerun exact-head P0/P1/P2/frontend/aggregate, then resolve any further independent failures before acceptance.
+
+### 20.2 PR #192 — stronger #191 test contract is consolidated; fresh exact-head validation mostly green
+
+ORCHER consolidated PR #191's stronger read-only evaluation assertions into PR #192 while retaining the requested-AWB response identity guard. Current exact head: `f78213d27031932e1c1c35787d90269a6dbefb67`, base main `70c641646e3a30c241206a8f4304ea8a56167062`, Draft/open.
+
+The consolidated test contract includes direct observation of SQL `SET TRANSACTION READ ONLY`, proves the dispatcher fake executor is disabled/not called, captures the closed `SIMULATED_ONLY` receipt, asserts `provider_request_sent=False`, and checks localized no-dispatch messaging. The AWB GET response identity guard and its offline mismatch test remain.
+
+Exact-head workflow status at last poll:
+- Phase 0 #52079832623: PASS.
+- Phase 2 #52079832596: PASS.
+- Phase 1 PostgreSQL 16 #52079832657: PASS; backend and Windows supervisor jobs both completed successfully.
+- Frontend #52079832605: PASS.
+- Aggregate #52079832624: still in progress; required-pr-gate job `161034395847` was in progress at the last refresh.
+
+This new SHA is the correct single candidate for owner review, subject to aggregate completion. Do not merge #191 and #192 unchanged in sequence; preserve #191's stronger assertions in the consolidated #192. Once the aggregate gate passes, owner may review/merge #192. It still proves only requested-AWB response identity plus read-only evaluation behavior; it does not establish causal provider receipt/authenticity/freshness or M3 dispatch.
+
+### 20.3 PR #193 — authenticated STOP and changed-payload idempotency evidence executes, but shared P1 blockers remain
+
+Current SENTINEL test head at this review: `97ecf27f61572f80685b219ccfd77dff97cdc51c`, based on prior #190 head `3ebc035...`, Draft, test-only one-file scope. The exact-head P1 result #52079575015 / job `161032873278` is **898 passed / 5 failed / 3 warnings**; P2 #52079575006 passed; Windows supervisor job `161032873535` passed.
+
+All tests in SENTINEL's changed integration file passed on PostgreSQL 16, including:
+- 24 authenticated API address-positive cases (14 pre-existing + all ten QA-ADDR-04 natural-form examples), RLS isolation and persisted/log sink canary scans.
+- Six final transactional outbound claim authorization cases.
+- Same-key/same-payload replay and authenticated same-key/different-payload HTTP 409 with no second Message/Outbox.
+- Purpose-separated HMAC namespace/key-version/expiry checks.
+- Authenticated literal STOP → durable suppression → OPT_OUT Action/Outbox evidence, plus a post-STOP direct handoff claim returning None while the handoff Message stays QUEUED and Outbox stays PENDING.
+
+The five suite failures are outside SENTINEL's changed file: four stale read-only evaluation fake-executor tests, plus STOP-05 in the old #190 base, which seeds HUMAN_QUEUE before trying to claim generic outbound. The latter is now fixed in #190 head `6743b26...`; #193 must rebase/retarget to that corrected source, and subsequently to canonical main after #192 is accepted. Do not treat the older #193 P1 receipt as current acceptance for a rebased candidate.
+
+### 20.4 HIGH — QA-M3-11: synthetic fake-executor acknowledgement becomes TMS-authoritative
+
+I independently reviewed the new STOP test on #193 head `97ecf27...`, test blob `9d551584965a797ae63c33ee33068b349c23bbd7`, against current-main dispatcher blob `9853b3a4a9083510f5c92c493fb89ed6369f256a`.
+
+The STOP test's in-process `fake_opt_out_executor()` at lines 1637–1648 returns `ActionStatus.ACCEPTED`, `provider_acknowledged=True`, a synthetic response hash and evidence tagged `SENTINEL_FAKE_EXECUTOR`. It then calls the dispatcher with `global_enabled=True` and `dry_run=False`, expects ACCEPTED, and verifies the persisted Action is ACCEPTED with one Attempt and one Permit. No external provider client or network is constructed, but the result still flows through the production result-projection contract.
+
+Current `backend/app/services/actions/dispatcher.py`:
+- Lines 1085–1095 require `provider_acknowledged=True` for ACCEPTED and write that boolean into the result evidence.
+- Lines 1184–1192 use that boolean as positive provider evidence, transition the Action and set `confirmed_at`.
+- Lines 1236–1238 assign `timeline_source = "TMS"` for non-reattempt actions whenever that boolean is true.
+- Lines 1414–1428 repeat the same trust assumption in expired-permit result recovery.
+
+Therefore a test fake can create an ACCEPTED Action, provider-confirmed timestamp and TMS-sourced `ACTION_ACCEPTED` timeline event despite no provider request. A redacted evidence label `SENTINEL_FAKE_EXECUTOR` does not change the projection. This is a shared source trust-boundary problem, not merely a bad test assertion.
+
+**Required before M3 acceptance:** FORGE must separate executor/simulation outcome from authenticated provider receipt evidence. A fake or simulation must not set authoritative provider acknowledgement, Action.confirmed_at, TMS-sourced timeline, or provider-success/recovery metrics. Use an explicit internal `SIMULATED_ONLY`/RELAYX outcome or other approved non-authoritative state; do not merely rewrite the evidence-source string. Add regression `test_fake_executor_ack_is_excluded_from_authoritative_progress_and_metrics`. SENTINEL should update its STOP path test to verify no TMS source, no authoritative success metric and no external provider request while retaining the durable STOP and claim-denial checks.
+
+This was handed to ORCHER/FORGE/SENTINEL in Control Tower comment #8115621251 and acknowledged as a high-severity hold in ORCHER comment #8115627418. QA-REDTEAM remains read-only for source implementation.
+
+### 20.5 PR #187 owner action — final recommendation
+
+PR #187 remains Draft/open, one report-only path, current report head `d895c3967991db4ccd11f6ed5a01631071e158d1`, base main `70c641646e3a30c241206a8f4304ea8a56167062`, 14 ahead / 0 behind after this section is added. Its exact-head P0 #52079476218 and P2 #52079476158 pass. P1 #52079476262 fails **808 passed / 4 failed / 3 warnings**, all four stale evaluation fake-executor variants. Aggregate #52079476155 fails / required-pr-gate red because P1 is red.
+
+**Owner action: keep PR #187 Draft. Do not close it and do not merge it now.** First let consolidated PR #192 `f78213d...` finish its aggregate gate and owner-review/merge it if accepted. Then sync the QA report branch to the resulting canonical main, retain exactly the one QA report path, and rerun PR #187's own exact-head P0/P1 PostgreSQL 16/P2/aggregate. Only after those checks are green and the report matches the resulting M3/M5 candidate should the owner mark #187 Ready and merge it as an independent evidence record. That merge will not approve M3/M5, deployment or external provider operations.
+
+### 20.6 Gate summary
+
+- M3 remains BLOCKED, now with QA-M3-11 fake-ACK provenance as a high-severity source trust boundary in addition to causally authoritative readback/freshness requirements.
+- M5 remains HIGH PRIVACY HOLD pending current-head exact PG16 API acceptance, source-level fake-ACK correction, and independent privacy lifecycle/retention/erasure approval.
+- #190 fixture correction is positive but its PG16 suite still fails four inherited evaluation tests.
+- #193's new API STOP/idempotency tests pass within its PG16 run, but need rebasing onto the corrected #190 source and the shared source trust-boundary fix.
+- #192 consolidated tests are the current baseline candidate; aggregate check was still running at last poll.
+
+No implementation or test source was modified by QA-REDTEAM. Only this QA report was updated; no runtime, scheduler, deployment, customer traffic, provider or TMS operation was performed.
