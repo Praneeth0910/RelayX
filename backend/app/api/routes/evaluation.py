@@ -1239,9 +1239,7 @@ def evaluate_customer_message(
             # confirmation of that exact action or STOP can advance the session.
             # Never classify a second action while an earlier proposal is pending.
             if saved.simulation_completed:
-                response = _safe_text_response(
-                    _SIMULATION_ALREADY_COMPLETED_REPLIES[turn_language]
-                )
+                response = _safe_text_response(_SIMULATION_ALREADY_COMPLETED_REPLIES[turn_language])
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
 
