@@ -1284,7 +1284,9 @@ def test_stopped_reattempt_proposal_cannot_be_simulated(
         session_factory=_session_factory(postgres_engine),
         payload_decryptor=lambda *_args: pytest.fail("simulation must not decrypt payloads"),
         awb_resolver=lambda *_args: pytest.fail("simulation must not resolve AWBs"),
-        writer_factory=lambda *_args, **_kwargs: pytest.fail("simulation must not construct writers"),
+        writer_factory=lambda *_args, **_kwargs: pytest.fail(
+            "simulation must not construct writers"
+        ),
         controls_resolver=lambda *_args: pytest.fail("simulation must not resolve write controls"),
         global_writes_enabled=False,
         dry_run=True,
