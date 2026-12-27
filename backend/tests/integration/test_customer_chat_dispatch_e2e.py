@@ -586,14 +586,15 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 assert permits[0].outbox_id == outbox_id
                 assert permits[0].fencing_token == lease.fencing_token
 
+            # This is a local fake executor, not a carrier. Its result must
+            # remain synthetic and must never be projected as provider success.
             return ActionExecutionResult(
-                status=ActionStatus.ACCEPTED,
-                provider_acknowledged=True,
-                response_hash=hashlib.sha256(b"synthetic-positive-ack").hexdigest().encode("ascii"),
+                status=ActionStatus.HUMAN_REVIEW,
+                provider_acknowledged=False,
+                error_class="TEST_FAKE_EXECUTOR_NO_PROVIDER_PROOF",
                 evidence_redacted={
-                    "provider_status": "REATTEMPT_SCHEDULED",
-                    "next_attempt_date": reattempt_date.isoformat(),
-                    "next_attempt_slot": "afternoon",
+                    "evidence_source": "TEST_FAKE_EXECUTOR",
+                    "reason_code": "SYNTHETIC_RESULT_NOT_PROVIDER_EVIDENCE",
                 },
             )
 
@@ -616,7 +617,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         )
         assert dispatch.status == DispatchRecordStatus.RECORDED.value
         assert dispatch.action_id == action_id
-        assert dispatch.action_status is ActionStatus.ACCEPTED
+        assert dispatch.action_status is ActionStatus.HUMAN_REVIEW
         assert executor_calls == [action_id]
 
         with Session(engine) as session, session.begin():
@@ -625,8 +626,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             outbox = session.get(OutboxEvent, outbox_id)
             conversation = session.get(Conversation, scenario.conversation_id)
             shipment = session.get(Shipment, scenario.shipment_id)
-            assert action is not None and action.status == ActionStatus.ACCEPTED.value
+            assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
             assert action.tms_response_redacted is not None
+            assert action.tms_response_redacted["evidence_source"] == "TEST_FAKE_EXECUTOR"
+            assert action.tms_response_redacted["provider_acknowledged"] is False
             assert outbox is not None and outbox.status == "PUBLISHED"
             assert conversation is not None
             # Reattempt acceptance is RECOVERY_SECURED, not delivery completion.
@@ -651,7 +654,7 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 ).all()
             )
             assert len(attempt_events) == 1
-            assert attempt_events[0].event_type == "RESPONSE_RECEIVED"
+            assert attempt_events[0].event_type == "RECONCILIATION_RESULT"
             timeline = list(
                 session.scalars(
                     select(ShipmentTimelineEvent).where(
@@ -662,9 +665,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 ).all()
             )
             assert any(
-                event.source == "TMS" and event.event_type == "REATTEMPT_ACCEPTED"
+                event.source == "RELAYX" and event.event_type == "REATTEMPT_HUMAN_REVIEW"
                 for event in timeline
             )
+            assert not any(event.source == "TMS" for event in timeline)
             assert not any(event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline)
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
