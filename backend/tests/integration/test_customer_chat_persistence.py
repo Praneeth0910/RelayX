@@ -353,8 +353,6 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
         )
     assert blocked.value.code == "CUSTOMER_OPTED_OUT"
 
-
-
 def test_published_customer_message_is_not_recalled_by_later_stop(
     postgres_engine: Engine,
 ) -> None:
