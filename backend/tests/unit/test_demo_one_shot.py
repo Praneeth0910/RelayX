@@ -6,6 +6,7 @@ from datetime import UTC
 from uuid import uuid4
 
 import pytest
+
 from app.cli.run_demo_once import run_bounded_demo_batch
 
 
