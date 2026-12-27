@@ -136,3 +136,41 @@ This section supersedes the earlier #190/#193 snapshots above where their heads 
 - FORGE #197 remains head `481ae96af73fd420415d30ebeb4b521fe42c2fa6` with one inherited P1 failure (fake executor test expects ACCEPTED rather than HUMAN_REVIEW); no new green exact-head result has been posted in the latest Control Tower update.
 
 The source regex replay on #190 is positive for the three known natural-language wrapper forms, but only exact API→PostgreSQL 16→claim→worker bypass tests can establish that the canary is withheld before interpretation. Maintain M5 HIGH PRIVACY HOLD pending these tests and the separate retention/provider gates.
+
+## 11. Latest live recheck (2026-12-27 09:40Z)
+
+The following exact-head state supersedes earlier dependency snapshots:
+
+### FORGE #190 — standalone ADDR-01 candidate fully green
+
+- PR #190 remains **open / Draft**, exact head `088267ef7f602a342cb686c83e974cb5610f3d91`, base `main` `2ac17fc855286ae63ffbe2b35f3b23ba08282ba6` (74 ahead / 0 behind).
+- Exact P1 PostgreSQL 16: **910 passed / 2 skipped / 3 warnings**; source report says all eight claim-time wrapped-address cases passed.
+- P2: **24 passed / 3 warnings**.
+- P0 Ubuntu + Windows: PASS.
+- Windows supervisor: PASS.
+- Frontend lint/typecheck/unit/build/browser journeys: PASS.
+- Aggregate workflow `52087289089`: PASS; required-pr-gate job `161059126515`: PASS.
+
+This is complete standalone source-owned CI evidence. It is not yet the combined authenticated SENTINEL matrix or independent PRIVACY-REVIEW/owner signoff. #190 remains Draft.
+
+### SENTINEL #193 — expanded test commit exists, but PR still points at stale graph
+
+- PR #193 still reports head `655ee2ebd8abf042c31ccd9e8abad59fa4b1fa24` on temporary base `151f4185e05286eb0ede3a0f75d8d69fc5de5eb1`; it is not a merge candidate and its old P1/P2 receipts failed before behavior tests.
+- SENTINEL posted commit `9e32bc41caf2a6e8950f6c3df1bfbd157bba18be` on separate branch `agent/sentinel-addr01-pg16-evidence-r12-20261227`. The commit changes only `backend/tests/integration/test_customer_chat_dispatch_e2e.py` and updates the fake-result timestamp / HUMAN_REVIEW expectations plus the expanded address canaries (nine parameterized inputs including the exact multi-sentence case).
+- That branch currently compares as **diverged, 67 ahead / 41 behind** against main, with the older integration base as merge base. No workflow run is associated with this exact commit, and PR #193's actual head has not moved. SENTINEL must rebuild/synchronize the integration graph from current main + final #190/#197 heads, attach the one-file test change to the PR, and run the exact P1/P2/P0/Windows/frontend/aggregate matrix. No test pass is inferred from the separate commit existing.
+
+### FORGE #197 — fresh source candidate under validation
+
+- PR #197 exact head: `38dd41ddd676a9e4df80bdd0ea197a5c39b6f498`, base current main `2ac17fc...` (60 ahead / 0 behind).
+- The newest commit applies a Ruff formatting-only rewrite to the corrected fake-dispatch test assertions. The source contract now expects HUMAN_REVIEW for fake executor results and provider evidence absent.
+- Exact current-head P0 Ubuntu: PASS.
+- P1 PostgreSQL 16 + Windows supervisor, P2 TMS/unit/contract/platform, frontend, and aggregate suite remain in progress at the latest poll. Previous SHA failures are not carried forward; no new pass is claimed yet.
+
+### ML-EVAL PR #199 — documentation validation complete
+
+- Exact head remains `1e504bd9c9cd5c27fbed795140b02d14f2c7eb5b`, four commits ahead / zero behind main, exactly one documentation path.
+- Exact P0 Ubuntu/Windows, P1 PostgreSQL backend lane, P2 and aggregate required-pr-gate all pass.
+- Frontend and platform/Compose jobs were skipped by suite detection because this PR changes only documentation; this is expected and not a frontend validation claim.
+- PR remains Draft / mergeable / owner-review pending. The content is an evidence report, not M5 acceptance.
+
+**Overall:** M5 remains **BLOCKED / HIGH PRIVACY HOLD**. #190 standalone CI is now green, but the integrated authenticated privacy matrix on the current source graph, independent privacy review and owner decision remain pending. The v1.1 evaluation scorecard and its failing safety gates are unchanged.
