@@ -304,80 +304,225 @@ Every entry must be append-only, PII-minimal, tenant-scoped, ordered and attribu
 
 FORGE, SENTINEL and PIXEL report exact tested SHAs and paths. QA-REDTEAM independently attempts duplicate, race, STOP, timeout, stale-read, tenant-isolation and false-success scenarios. ORCHER issues GATE PASS or HOLD.
 
-## Wave 2 — Product UX and visual system
+## Wave 2 — RelayX-specific product experience and visual identity
 
-**Lead:** PIXEL
-**Supporting:** ORCHER (story/brand), FORGE (API contracts), accessibility reviewer.
+**Lead:** PIXEL  
+**Supporting:** ORCHER (story/brand), FORGE (API contracts), SENTINEL (provenance/state semantics), accessibility reviewer.
 
-### 2A. Product information architecture
+### 2A. Design thesis: the Last-Mile Exception Control Room
 
-Build a coherent product, not a sequence of unrelated mock pages.
+The current frontend is functional but visually generic. The homepage uses a conventional SaaS hero, workflow card and destination-card grid. The Ops shell uses a familiar sidebar/topbar pattern. The global visual language is dominated by pale sage backgrounds, rounded white panels, generic status badges and metric modules. The RelayX content is specific, but the visual grammar could be reused by almost any workflow product.
 
-**Judge overview**
-- One sentence explaining the value proposition.
-- Current demo environment indicator: LOCAL SYNTHETIC / SIMULATOR.
-- A short "what you are about to see" sequence.
-- Three or four evidence-backed metrics, each with source and date.
-- Clear links into Customer Chat, Operations, Research and System Trust.
+The redesign must not solve this by simply switching to a dark theme, adding gradients, or putting more cards on the screen.
 
-**Customer experience**
-- Language-aware greeting and clear NDR reason.
-- Simple explanation of the customer's available options.
-- Clear proposal summary and explicit confirmation.
-- Distinct states for waiting, processing, confirmation, pending provider action and verified outcome.
-- Clear STOP/opt-out behaviour and human help path.
-- Accessible mobile-first layout.
+**New design concept: RelayX — Last-Mile Exception Control Room.**
 
-**Operations workspace**
-- Queue with eligibility, age, reason, language and ownership.
-- Case detail with shipment context, customer intent, proposal and Action status.
-- Timeline with source/provenance labels.
-- Human takeover and release with reasons and idempotent mutation handling.
-- Recovery funnel metrics with visible definitions and denominators.
-- Clear separation of simulator events, sandbox observations and production data (production is not in scope for this demo).
+RelayX should look like a purpose-built operational instrument for recovering delivery exceptions. Its visual identity should emerge from five product-native ideas:
 
-**Evidence centre**
-- Dataset profile.
-- Model and policy evaluation.
-- Confusion matrix and per-class results.
-- Language breakdown.
-- Safety and reliability coverage.
-- Experiment configuration, source SHA and report download.
+1. **The parcel manifest:** each case has a structured identity strip with a redacted shipment reference, brand, NDR reason, language, COD context (only if supplied), local-time receipt and current owner.
+2. **The route spine:** the customer-to-carrier journey is a connected sequence of events, not a row of unrelated cards. A route segment can be interrupted, awaiting a decision, accepted, under reconciliation or confirmed.
+3. **The scan mark:** important state transitions look like operational scan records—time, source, event code and evidence status. This becomes a distinct RelayX graphic motif.
+4. **The recovery ledger:** customer intent, consent, policy result, durable Action, dispatch receipt and authoritative readback are represented as linked proof records.
+5. **The exception desk:** the operator UI prioritises cases by age, blocker, required decision and safe next action—not vanity KPIs.
 
-### 2B. Visual design direction
+The design should combine the clarity of an editorial research publication with the precision of a high-stakes logistics console. It should feel like an operations product built around delivery exceptions, not a reskinned admin template.
 
-Preserve the existing RelayX navy/mint identity as the base, then formalise it into a tokenised design system.
+### 2B. Product-native visual language
 
-- Navy/ink: trust, depth and operational focus.
-- Mint/teal: valid progress and verified evidence.
-- Warm coral: warning, uncertainty and attention; never use it to imply success.
-- Neutral slate: supporting text, tables and unselected states.
-- Use typography with clear hierarchy and generous whitespace.
-- Use consistent number formatting, units, timezone labels and source captions.
-- Use restrained motion only to explain state transitions; no decorative animation that hides loading or uncertainty.
-- Avoid excessive gradients, glowing cards, generic AI illustrations, fake map pins, fake live counters and stock photos that do not explain the product.
-- Use real product screenshots and authored diagrams wherever possible.
+Build a named design system around **Manifest / Route / Scan / Proof**.
 
-### 2C. Visual requirements
+#### Colour and material
 
-- Desktop judge overview at 1440px width.
-- Responsive tablet and mobile layouts.
-- Keyboard-operable navigation and forms.
-- Visible focus states, semantic landmarks, correct labels and understandable errors.
-- WCAG 2.2 AA as the accessibility target; record any exceptions.
-- Every chart exposes title, axes, units, sample count and a short interpretation.
-- Every metric card exposes numerator, denominator, time window, data source and as-of date.
-- No chart starts at a misleading truncated axis unless explicitly labelled.
-- Avoid colour-only status encoding; provide labels/icons/text.
-- Distinguish real measured values from scenario controls and demo fixtures.
+Use a restrained, recognisable palette instead of generic green-on-white SaaS styling:
 
-### 2D. UX acceptance
+| Token | Direction | Use |
+|---|---|---|
+| Asphalt | Deep blue-black / graphite | Main control-room canvas, navigation and high-focus operational surfaces |
+| Parcel paper | Warm off-white / slightly mineral paper | Reading surfaces, customer-facing content and research pages |
+| Route teal | High-clarity teal/cyan | Active route, selected state and in-progress workflow—not proof of success |
+| Scan orange | Burnt orange / vermilion | Exception, human attention, interrupted route and high-priority operator action |
+| Proof green | Restrained green | Only evidence-backed positive state, never generic decoration |
+| Caution amber | Warm ochre | Pending, stale, incomplete or awaiting external evidence |
+| Archive slate | Cool grey | Historical, neutral and unverified records |
 
-A first-time judge must be able to follow the main workflow without terminal commands or verbal coaching. A trained operator must be able to locate a case, understand its state, identify why an action is pending, perform takeover, and see the timeline. A usability rehearsal must record task completion, time-on-task, errors and participant feedback rather than merely saying the screen looks good.
+Use colour semantically and consistently. Accepted by simulator, accepted by TMS, delivered, and rescued must not share a status treatment unless their provenance is visible in the label. Do not communicate status through colour alone.
+
+#### Typography
+
+- Use a distinctive, highly legible sans-serif for interface text and a restrained display face for major editorial headings.
+- Use tabular numerals and a monospaced face for timestamps, case IDs, event codes, response digests and measurement values.
+- Shipment identifiers should be visually scannable, but always masked/redacted in screenshots and public material.
+- Support English, Devanagari, Tamil and Hinglish without baseline clipping, broken wrapping or inconsistent line height.
+- Use only fonts available locally or safely bundled in the project; the judge demo must not depend on a third-party font network request.
+
+#### Shape, grid and texture
+
+- Use a disciplined 12-column desktop grid, asymmetric compositions and clear alignment lines.
+- Prefer square or modest 6–10px radii for operational surfaces. Reserve larger radii for customer-friendly conversational surfaces.
+- Use hairline dividers, manifest rules, timeline rails, scan stamps and restrained route-line geometry.
+- Avoid blanket rounded-card grids, floating glass panels, oversized shadows, random orbits, generic glowing blobs and decorative stock imagery.
+- Use route schematics only when grounded in actual event or location data. Do not invent a live map, courier location, ETA or geographic route for a synthetic case.
+
+#### Brand mark and graphic signature
+
+Redesign the RelayX mark as a compact route/relay symbol: a path interrupted by an exception node and continued through a deliberate recovery decision. It must remain legible at favicon size and in a monochrome document header. Build a consistent family of marks for inbound signal, customer intent, policy validation, action, external evidence, human review and final outcome.
+
+A barcode/label motif may be used as a subtle visual texture, but never as a fake scannable shipment identifier or decorative substitute for data.
+
+### 2C. Screen-by-screen art direction
+
+#### 1. Judge landing page — the recovery story
+
+Replace the generic two-column SaaS hero plus three equal destination cards.
+
+New composition:
+
+- A high-impact editorial headline: **"A failed delivery is not the end of the journey."**
+- A concise supporting statement explaining that RelayX connects customer intent, policy, action and shipment evidence.
+- A large, authored **Recovery Spine** visual showing the sequence: NDR signal → Customer reached → Intent understood → Consent recorded → Action submitted → Outcome verified.
+- Each node must have a distinct visual state and a clear "what proves this?" caption.
+- The main CTA enters the actual judge demo. A secondary CTA opens the scientific evidence. Avoid a set of interchangeable feature cards.
+- A visible environment plaque identifies LOCAL SYNTHETIC, SIMULATOR, SANDBOX or PILOT; never use "Live" unless it is truly live and server-verified.
+- A narrow proof strip displays only a small number of properly sourced pilot-pack facts, with source/date footnotes and BASELINE / TARGET / MEASURED labels.
+
+The landing page should have one memorable hero composition, one product screenshot and one evidence anchor. It should not attempt to summarise the whole company in twelve boxes.
+
+#### 2. Operations overview — a control room, not KPI tiles
+
+Use a composition built around the operator's next decision:
+
+- **Top command strip:** reporting window, environment/provenance, last successful API read and current tenant/session validation.
+- **Exception pressure rail:** age buckets and queue distribution only when returned by the API or generated by explicitly labelled synthetic data.
+- **Recovery funnel:** Contacted → Recovery secured → Resolved → Rescued. Each step shows numerator, denominator, time window, source, as-of timestamp and a click-through to supporting cases.
+- **Primary work surface:** a prioritised exception list or action-required lane with the top blockers.
+- **Evidence panel:** pending/unknown external outcomes, stale reads, human-review cases and data freshness.
+- **Economic view:** cost per verified rescue or estimated avoidable RTO only when the input values are measured and attributable. Otherwise show "Not yet measured" with the required data fields.
+
+Do not present all metrics with equal visual weight. The four operational stages must make it immediately obvious that a contact is not a secured recovery, an accepted action is not a resolved shipment, and a resolved case is not necessarily a rescue.
+
+#### 3. NDR queue — an exception manifest
+
+Replace generic tables floating inside stacked panels with a dense but readable manifest view:
+
+- A narrow queue rail for priority, age and state.
+- A structured row with case reference, NDR reason, language, case age, current owner, customer state, Action state and next safe action.
+- Status markers such as NEEDS CUSTOMER, NEEDS OPERATOR, ACTION PENDING, UNKNOWN OUTCOME, HUMAN REVIEW and VERIFIED.
+- Filters that correspond to supported API fields only. Do not imply masked-AWB search or any other filter if the backend does not expose it.
+- Row expansion should reveal the reason for priority and the evidence currently available.
+- Use relative age only alongside the absolute local timestamp and timezone.
+
+The visual target is a dispatch/exception manifest, not a generic CRM contact table. Preserve scanability and responsive access; do not overload the table with non-actionable fields.
+
+#### 4. Case detail — the incident dossier
+
+Make the case view the most distinctive screen in RelayX.
+
+Use a three-zone desktop composition:
+
+- **Left: Customer and shipment context.** Synthetic/redacted parcel manifest, reason code, supported language, consent and customer transcript.
+- **Centre: Recovery decision.** Interpreted intent, required fields, deterministic policy result, proposal summary, explicit confirmation state and durable Action/Outbox status.
+- **Right: Proof and ownership.** Append-only event spine with source tags, operator owner, simulator/TMS provenance, last read freshness and next safe action.
+
+At the top, use a compact case identity band with case ID, age, NDR reason, current state and evidence provenance. Use a visible route spine across the top or central column to show the lifecycle. The route must be interruptible: an unknown outcome or stale read must visually stop progress instead of being decorated as a completed step.
+
+The user should see why an Action is pending and what evidence would be required to move it forward. Do not make the judge infer this from raw event codes.
+
+#### 5. Customer chat — a parcel conversation, not a mini dashboard
+
+The customer UI should be warmer, quieter and mobile-first, with a different visual tone from the Ops console while retaining the same RelayX identity.
+
+- Show a compact parcel context slip with a synthetic/redacted reference and the actual NDR reason available to the session.
+- Use plain-language messages and natural phrasing in English, Hindi, Hinglish or Tamil.
+- Present proposed date/slot and other consequential changes in a structured confirmation sheet.
+- Distinguish "we received your response", "your request is awaiting confirmation", "request recorded", "action pending", "carrier accepted" and "delivery confirmed".
+- Never show a delivery-success illustration, delivered checkmark or rescue celebration before authoritative evidence.
+- STOP should have a clear, calm confirmation and a clear explanation that further outbound communication is suppressed.
+- Use script-correct line height, font fallback and input sizing for Devanagari and Tamil.
+
+#### 6. Evidence and research lab — scientific, not marketing analytics
+
+Create a separate research environment with a more editorial visual style:
+
+- dataset profile and cohort composition;
+- baseline versus candidate scorecard;
+- confusion matrix with count and normalised modes;
+- per-action precision/recall/F1 and support;
+- per-language metrics with confidence intervals;
+- selective prediction / abstention curve;
+- reliability fault-injection matrix;
+- safety checks and exact denominator;
+- latency and cost distribution where actually measured;
+- benchmark manifest with dataset digest, exact SHA, evaluator version and run timestamp.
+
+Use chart forms appropriate to the data. Do not use a pie chart for every distribution, do not use decorative gauges, and do not truncate axes to exaggerate uplift. Each visual should answer one research question and include a one-sentence interpretation and limitations.
+
+### 2D. Signature interactions and micro-details
+
+- The Recovery Spine animates only when a persisted state changes; no fake progress animations or "live" pulse for static data.
+- A Scan Mark is revealed when an event is recorded: event code, source, occurred-at and observed-at timestamps.
+- Evidence provenance is always one click away: RelayX record, simulator, TMS, benchmark or pilot.
+- An unknown outcome interrupts the route and opens a proof-needed state, not a success toast.
+- Human takeover changes the ownership rail and records an auditable event; it is not just a button colour change.
+- The customer confirmation sheet shows the exact requested action before the confirm interaction.
+- Use meaningful empty states with the next valid action, not generic "Nothing here" graphics.
+- Use inline skeletons only where data is loading; stale data must be labelled with its last successful read.
+- Do not add unnecessary animation, sound, map movement, animated counters or attention-grabbing effects to simulate activity.
+
+### 2E. Data and state integrity in the UI
+
+The visual redesign must not create features unsupported by the current backend.
+
+- Render Contacted, Recovery secured, Resolved and Rescued according to the canonical evidence definitions in the accepted contracts.
+- A customer message being queued, accepted by the local API, published to a local read model or render-acknowledged must not automatically count as a real-world customer contact unless the metric definition explicitly says so.
+- An Action/Outbox row is not a TMS acceptance.
+- A simulator receipt is not a TMS receipt.
+- A TMS acknowledgement is not a delivered shipment.
+- A delivery scan is only a rescue when the authoritative contract and evidence support that classification.
+- A supplied target must display as TARGET, not as an achieved metric.
+- A missing metric must display "Not yet measured" or "Not available", never zero.
+- A credential pasted into the browser is not a verified operator session. The connected state must appear only after a successful server-side validation/readback.
+- If a queue search, filter or metric is not supported by the live API, do not make it appear to be a live capability. Label fixture-only controls as synthetic preview.
+- Do not show simulator-specific states in a live TMS state namespace or real pilot KPI.
+
+### 2F. Visual requirements and implementation constraints
+
+- Desktop design target: 1440px wide, with useful information density and no overscrolling for the primary decision.
+- Tablet: 768–1024px, preserving queue identity and case state.
+- Mobile: 360–430px; customer chat first-class, Ops case detail becomes a prioritised vertical sequence.
+- Accessibility target: WCAG 2.2 AA, keyboard operability, visible focus, semantic headings, labelled controls, screen-reader status announcements, reduced-motion support and contrast verification.
+- Use existing Next.js/React and CSS architecture unless the implementation team demonstrates a concrete reason to introduce a design dependency.
+- Prefer CSS/SVG graphic primitives and real product captures over stock illustrations or generated screenshots of fake functionality.
+- Keep charts accessible and exportable, with values available to assistive technology or an accompanying table.
+- Ensure every visual asset has an owner, source and licence record.
+- Do not rely on externally fetched images or fonts for the offline local demo.
+
+### 2G. Redesign sequence
+
+1. PIXEL inventories the current routes, shared components, style tokens, preview/live modes and all visual claims.
+2. ORCHER and PIXEL agree on a one-page visual constitution and high-fidelity desktop/mobile frames before component rewrites.
+3. Build a component inventory around the Recovery Spine, Manifest Row, Scan Mark, Proof State, Provenance Label, Action Sheet and Evidence Chart.
+4. Rebuild the judge landing page first, then Ops overview, NDR queue, case dossier, customer chat and evidence lab.
+5. Apply design tokens and typography at the global layer only after route-level frames are agreed.
+6. Preserve API contracts, accessibility semantics, honest empty/error states and current demo boundary.
+7. Capture screenshots from the actual running candidate at fixed viewport sizes and reference data seed.
+8. Run visual regression, browser journeys, keyboard review, responsive testing and usability rehearsal.
+
+### 2H. UX acceptance
+
+- A judge identifies the product as a delivery-exception recovery control system without reading a long description.
+- The Recovery Spine clearly separates contact, consent, Action, external acceptance, resolution and rescue.
+- An operator can identify the next safe action and the evidence still missing within seconds.
+- A customer can understand the proposed change and confirm or opt out without operational jargon.
+- The case dossier makes source and freshness of each event apparent.
+- Research charts expose sample sizes, denominators, units and uncertainty.
+- No unverified token is represented as a connected session.
+- No unsupported filter or live metric is presented as operational functionality.
+- First-time participants can complete key tasks without coaching; task completion, time-on-task, mistakes and qualitative feedback are recorded.
+- Accessibility and visual regression checks pass on the exact release candidate.
 
 ### Gate W2
 
-All high-priority browser journeys pass on the exact submission candidate; accessibility audit and three-role usability rehearsal are recorded; no UI fallback silently turns a failed API call into success.
+The new visual constitution and page frames are owner-reviewed before implementation. All primary routes use the RelayX-specific Manifest / Route / Scan / Proof system. Exact-head browser tests pass; a first-time judge and operator usability rehearsal is recorded; no API failure, simulator result, preview fixture or unverified session can be mistaken for a live operational success.
 
 ## Wave 3 — Scientific evaluation and reproducible research
 
