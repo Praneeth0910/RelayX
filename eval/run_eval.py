@@ -1,8 +1,8 @@
 """Reproducible, PII-safe offline evaluation harness for RelayX pilot pack v1.1.
 
-Reads ``sample_conversations.jsonl`` directly from the supplied ZIP archive in
-memory — NEVER extracts or commits raw dataset files, customer text, addresses,
-AWBs, or source conversation IDs.
+Reads ``sample_conversations.jsonl`` from a supplied ZIP archive in memory or
+from an extracted directory — NEVER extracts or commits raw dataset files,
+customer text, addresses, AWBs, or source conversation IDs.
 
 Usage:
     python eval/run_eval.py --dataset "d:\\RelayX\\1797841775583-dellivery_pack_v1.1 (2).zip"
@@ -38,6 +38,7 @@ from eval.metrics import compute_metrics, format_markdown_summary  # noqa: E402
 DEFAULT_DATASET_PATH = r"d:\RelayX\1797841775583-dellivery_pack_v1.1 (2).zip"
 DEFAULT_JSON_OUT = Path("eval/reports/latest_summary.json")
 DEFAULT_MD_OUT = Path("eval/reports/latest_summary.md")
+
 
 @dataclass(frozen=True)
 class LoadedConversationDataset:
@@ -420,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         "--dataset",
         type=Path,
         default=Path(DEFAULT_DATASET_PATH),
-        help="Path to pilot pack v1.1 ZIP archive (read in memory only)",
+        help="Path to pilot pack v1.1 ZIP archive or extracted directory",
     )
     parser.add_argument(
         "--predictions",
