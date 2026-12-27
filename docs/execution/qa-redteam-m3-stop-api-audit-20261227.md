@@ -231,3 +231,51 @@ I separately traced the current #181 dispatcher claim code to challenge whether 
 **No defect found in this specific branch:** `enqueue_action_intent` explicitly treats `ActionType.OPT_OUT` as bypassing the ordinary human-ownership and brand enqueue gates, while the claim-time customer-suppression guard is restricted to `REATTEMPT` and `ADDRESS_CORRECTION`. Therefore the suppression guard does not itself cancel an OPT_OUT Action. See [dispatcher enqueue exception](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L279-L286) and [claim-time suppression condition](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L664-L680).
 
 This source-level positive finding does not close QA-M3-02: a customer STOP → OPT_OUT Action → dispatcher → fake executor → internal timeline regression is still absent. The action remains subject to global/tenant/dry-run and applicable live-write controls; this audit did not enable or invoke them.
+
+
+## 10. Additional HIGH finding — fake executor can self-assert provider provenance (QA-M3-09)
+
+**Reviewed source baseline:** current main `2172b8b564865d9591697c6b36cdb80ccc36a773`; current SENTINEL candidate PR #181 head `171b075e5da8e943206622636263d8e6eb8ffe95`.
+
+### Observed source behavior
+
+1. `ActionExecutionResult` contains a caller-populated `provider_acknowledged: bool`; it carries no typed adapter receipt, executor identity or verifiable provenance capability. See [result contract on main](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/services/actions/dispatcher.py#L155-L166).
+
+2. `record_action_outcome()` accepts `ACCEPTED` when that boolean is true and a 64-byte response hash is present. It forwards the same boolean into `ActionTransitionEvidence(positive_provider_evidence=...)`; for an accepted REATTEMPT it writes `source="TMS"` and `event_type="REATTEMPT_ACCEPTED"`. It does not verify that the result was created by the guarded `TmsActionExecutor` or backed by a TMS-client acknowledgement. See [acceptance checks and timeline projection](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/services/actions/dispatcher.py#L1080-L1260).
+
+3. The dispatcher accepts an injected `ActionExecutor` callable. The current mainline integration test `test_real_customer_chat_to_fake_dispatcher_vertical_slice` supplies an in-process fake executor returning `ActionStatus.ACCEPTED`, `provider_acknowledged=True`, a hash of `synthetic-positive-ack`, and a synthetic `REATTEMPT_SCHEDULED` status. It then asserts a TMS-sourced `REATTEMPT_ACCEPTED` event. This is a test-only fixture; it is not proof of a real external write. See [mainline test fixture](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/tests/integration/test_customer_chat_dispatch_e2e.py#L580-L675).
+
+4. The guarded `TmsActionExecutor` also returns `ACCEPTED` + `provider_acknowledged=True` after its writer returns a typed acknowledgement. However, the shared dispatcher result contract does not distinguish that return from the identical values a fake or other injected executor can construct. See [TMS adapter result construction](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/services/actions/executor.py#L255-L285).
+
+5. The SENTINEL PR #181 candidate changes the fake customer-chat E2E to return `HUMAN_REVIEW`, `provider_acknowledged=False`, and `evidence_source=TEST_FAKE_EXECUTOR`, with a RELAYX `REATTEMPT_HUMAN_REVIEW` outcome. This correctly fixes that acceptance fixture and prevents that one test from asserting provider-shaped success. The generic `ActionExecutionResult` / `record_action_outcome()` contract described above remains unchanged in this candidate.
+
+6. The current convenience entrypoint `dispatch_one_action_outbox_item()` hard-codes `global_writes_enabled=False` and `dry_run=True`, and no enabled production dispatcher wiring was evidenced in this review. See [one-shot entrypoint](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/workers/entrypoints.py#L105-L132). This is therefore an **internal pre-activation trust-boundary defect**, not a claim of an externally reachable live-write exploit in the current disabled runtime.
+
+### Required implementation and regression evidence
+
+**FORGE / dispatcher owner:**
+- Replace the caller-controlled boolean as the authoritative source discriminator with a typed provider-acknowledgement attestation or an equivalently strong trusted executor capability that only the guarded TMS adapter can produce and the dispatcher can validate.
+- Keep fake-executor output explicitly synthetic and non-authoritative. A fake executor must not be able to create `ACCEPTED`, provider-acknowledged state, `source=TMS`, `REATTEMPT_ACCEPTED`, provider-authored rejection or a carrier receipt merely by constructing `ActionExecutionResult`.
+- Derive timeline source/event from validated attestation, never from a caller-supplied evidence string or boolean.
+- Preserve commit-before-executor, lease/fencing, idempotency, control snapshot and sole-dispatcher invariants.
+
+**Required PostgreSQL 16 adversarial tests:**
+1. Fake executor returns `ACCEPTED` + `provider_acknowledged=True` + a 64-byte synthetic hash: reject or convert to explicitly synthetic/HUMAN_REVIEW; no TMS source/event and no provider acceptance projection.
+2. Fake executor includes `evidence_source="TMS"` or a fabricated provider-status field: caller-supplied labels must not grant provenance.
+3. A test-only fake executor returns HUMAN_REVIEW/UNKNOWN_OUTCOME: preserve RELAYX source and non-authoritative semantics.
+4. A guarded TMS-adapter-shaped acknowledgement succeeds only after the adapter's typed evidence is validated; verify exact response hash/action/payload binding and append-only timeline.
+5. Confirm the disabled one-shot runtime remains unable to dispatch live writes while the provenance tests execute with local fakes.
+
+**Severity:** HIGH for release/activation acceptance; no live external exploit is claimed while the only provided worker entrypoint remains globally disabled and dry-run. This finding is separate from QA-M3-01..08 and remains open until the result boundary itself is hardened and tested.
+
+## 11. QA-owned report cleanup and exact-head check status
+
+This audit branch contains documentation only. Markdown trailing whitespace was stripped in commit `03d31b85f5b8c86ef6c6e3422a864537fb1d56d3`; no implementation or test source was changed.
+
+Exact PR #187 runs for that cleaned SHA:
+- [P0 #52075471889](https://github.com/Praneeth0910/RelayX/actions/runs/52075471889): PASS (Windows + Ubuntu offline proxy checks).
+- [P1 #52075471727](https://github.com/Praneeth0910/RelayX/actions/runs/52075471727): IN PROGRESS at last poll.
+- [P2 #52075471818](https://github.com/Praneeth0910/RelayX/actions/runs/52075471818): IN PROGRESS at last poll.
+- [Aggregate #52075471736](https://github.com/Praneeth0910/RelayX/actions/runs/52075471736): IN PROGRESS; frontend and deployment/platform suites are correctly skipped for the docs-only diff.
+
+The final report verdict remains M3 **BLOCKED / NOT ACCEPTED**. A documentation PR and green docs-only workflow do not supply the missing product-path evidence.
