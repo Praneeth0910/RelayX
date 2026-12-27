@@ -179,10 +179,51 @@ test("workspace pages keep their own title and stay usable without sideways scro
   await assertNoHorizontalScroll();
 });
 
-test("main, operations and customer pages expose a branded share preview image", async ({ page }) => {
-  for (const path of ["/", "/dashboard", "/chat"]) {
-    await page.goto(path);
+test("every page has its own server title and a matching branded share preview", async ({ page }) => {
+  const routes = [
+    {
+      path: "/",
+      title: "Delivery recovery overview · RelayX",
+      socialTitle: "RelayX — Delivery recovery overview",
+      imageAlt: "RelayX delivery recovery workspace preview",
+    },
+    {
+      path: "/dashboard",
+      title: "Operations overview · RelayX",
+      socialTitle: "RelayX — Operations overview",
+      imageAlt: "RelayX operations overview page preview",
+    },
+    {
+      path: "/queue",
+      title: "NDR queue · RelayX",
+      socialTitle: "RelayX — NDR queue",
+      imageAlt: "RelayX NDR queue page preview",
+    },
+    {
+      path: "/conversations/demo-conversation-1042",
+      title: "Conversation workspace · RelayX",
+      socialTitle: "RelayX — Conversation workspace",
+      imageAlt: "RelayX conversation workspace page preview",
+    },
+    {
+      path: "/settings/brands",
+      title: "Brand settings · RelayX",
+      socialTitle: "RelayX — Brand settings",
+      imageAlt: "RelayX brand settings page preview",
+    },
+    {
+      path: "/chat",
+      title: "Delivery support chat · RelayX",
+      socialTitle: "RelayX — Delivery support chat",
+      imageAlt: "RelayX delivery support chat page preview",
+    },
+  ];
+
+  for (const route of routes) {
+    await page.goto(route.path);
+    await expect(page).toHaveTitle(route.title);
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", route.socialTitle);
     await expect(page.locator('meta[property="og:image"]')).toHaveCount(1);
-    await expect(page.locator('meta[property="og:title"]')).toHaveCount(1);
+    await expect(page.locator('meta[property="og:image:alt"]')).toHaveAttribute("content", route.imageAlt);
   }
 });
