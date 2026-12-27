@@ -605,6 +605,31 @@ def test_cross_process_same_state_lock_rejects_second_child_before_start(
     assert marker.exists() is False
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp process-group containment required")
+def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    command = (
+        "import json,os; from datetime import datetime,timezone; "
+        "denied=0; "
+        "try: os.setpgid(0,0); "
+        "except PermissionError: denied+=1; "
+        "try: os.setsid(); "
+        "except PermissionError: denied+=1; "
+        "print(json.dumps({'status':'NO_WORK','operation_id':'seccomp-probe',"
+        "'completed_at':datetime.now(timezone.utc).isoformat(),"
+        "'processed_count':denied,'reason_code':'PROCESS_GROUP_SYSCALLS_DENIED'}));"
+        "raise SystemExit(0 if denied==2 else 50)"
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("seccomp-probe", state, timeout_seconds=5)
+    )
+    result = supervisor.run(_child(command))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "PROCESS_GROUP_SYSCALLS_DENIED"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
 def test_cli_sigkill_parent_kills_worker_group_and_latches_unknown_outcome(
     tmp_path: Path,
@@ -613,10 +638,13 @@ def test_cli_sigkill_parent_kills_worker_group_and_latches_unknown_outcome(
     marker = tmp_path / "grandchild-survived"
     grandchild_ready = tmp_path / "grandchild-ready"
     grandchild = (
-        "import signal,time; "
+        "import os,signal,time; "
         "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "escape_denied=False; "
+        "try: os.setpgid(0,0); "
+        "except PermissionError: escape_denied=True; "
         "time.sleep(0.6); "
-        f"open({str(marker)!r}, 'w').write('alive')"
+        f"open({str(marker)!r}, 'w').write('alive:' + str(escape_denied))"
     )
     worker_code = (
         "import subprocess,sys,time; "

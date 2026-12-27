@@ -391,6 +391,7 @@ raise SystemExit(worker.wait())
 
 _POSIX_BOOTSTRAP_CODE = """\
 import ctypes
+import errno
 import json
 import os
 import signal
@@ -410,6 +411,54 @@ if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
     raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG) failed")
 if os.getppid() != expected_parent_pid:
     os._exit(128 + signal.SIGTERM)
+
+# Keep all descendants in the supervisor's recorded process group. A process
+# can call setpgid(0, 0) without setsid(), which is enough to escape killpg on
+# the original group. Install an inherited seccomp filter before GO is released.
+machine = os.uname().machine.lower()
+if machine in ("x86_64", "amd64"):
+    blocked_syscalls = (109, 112, 272, 308)  # setpgid, setsid, unshare, setns
+elif machine in ("aarch64", "arm64"):
+    blocked_syscalls = (154, 157, 97, 268)
+else:
+    raise RuntimeError("unsupported Linux architecture for process containment")
+
+class SockFilter(ctypes.Structure):
+    _fields_ = [
+        ("code", ctypes.c_ushort),
+        ("jt", ctypes.c_ubyte),
+        ("jf", ctypes.c_ubyte),
+        ("k", ctypes.c_uint),
+    ]
+
+class SockFprog(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_ushort),
+        ("filters", ctypes.POINTER(SockFilter)),
+    ]
+
+instructions = [SockFilter(0x20, 0, 0, 0)]  # BPF_LD | BPF_W | BPF_ABS: syscall number
+for syscall_number in blocked_syscalls:
+    instructions.append(SockFilter(0x15, 0, 1, syscall_number))  # JEQ; skip ERRNO if not equal
+    instructions.append(SockFilter(0x06, 0, 0, 0x00050000 | errno.EPERM))  # SECCOMP_RET_ERRNO
+instructions.append(SockFilter(0x06, 0, 0, 0x7FFF0000))  # SECCOMP_RET_ALLOW
+filter_array = (SockFilter * len(instructions))(*instructions)
+program = SockFprog(
+    len(instructions),
+    ctypes.cast(filter_array, ctypes.POINTER(SockFilter)),
+)
+libc.prctl.argtypes = [
+    ctypes.c_int,
+    ctypes.c_ulong,
+    ctypes.c_void_p,
+    ctypes.c_ulong,
+    ctypes.c_ulong,
+]
+libc.prctl.restype = ctypes.c_int
+if libc.prctl(38, 1, None, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+    raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
+if libc.prctl(22, 2, ctypes.byref(program), 0, 0) != 0:  # PR_SET_SECCOMP
+    raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) failed")
 
 worker = None
 
