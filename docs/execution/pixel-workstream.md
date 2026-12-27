@@ -20,7 +20,7 @@ This file is PIXEL's implementation and consumer-readiness record. It does not s
 - The synthetic operator conversation workspace and its follow-up selector fix (PRs #89 and #91) are merged.
 - Phase 5 final acceptance PR #106 is merged. The existing frontend implementation remains the last accepted UI baseline; the current task does not change React components, routing logic, API clients, CSS, or tests.
 - Current main is `0d2c727...` after owner merges #170–#174. PRs #170–#173 were documentation-only; PR #174 added the gated evaluation ADDRESS_CORRECTION proposal path and migration, without changing frontend files or enabling live TMS write-back. PR #171 reconciled `docs/contracts/backend-api-v1-proposal.md`; the API proposal is no longer part of the stale-documentation finding.
-- Main currently reports `protected=false`, required-status enforcement off, and no repository rulesets. OD-12/M0 remains HOLD. M3 remains FAIL/HOLD; M4 Experiment A is NOT RUN; M5 privacy/owner approval remains outstanding.
+- Main currently reports `protected=false`, required-status enforcement off, and no repository rulesets. OD-12/M0 remains HOLD. M3 remains FAIL/HOLD; M4 Experiment A is NOT RUN; M5 remains privacy HOLD, with a new HIGH finding for clear structured address data and unverified retention/erasure in PR #174.
 
 ### Actual frontend mode and route behavior
 
@@ -46,20 +46,45 @@ The following were rechecked against the exact current-main file blobs:
 | API routing/auth | `frontend/lib/ops/api-client.ts`, blob `a34000c5f39ad118e5958a8319366538a3462e1f` | API calls use relative `/api/v1/...` URLs, a Bearer header, and `credentials: "omit"`. A same-origin proxy/route contract or an explicit API-origin/CORS design is required. Each backend request still validates bearer auth and permissions; this UI-state flaw is not evidence of an auth bypass. |
 | Customer route selection | `frontend/app/(customer)/chat/page.tsx`, blob `b1b9c71ced493f0f4d5e7c821178479bb51849b4`; `frontend/lib/customer-chat/live-mode.ts`, blob `6a208e857c4c64b9206f332557bcc6bfbbc0c5be` | Mock is the default. Live mode is selected only when `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live`; backend customer route composition is independently feature-flagged. |
 | Backend app composition | `backend/app/main.py`, blob `b8499c7fa793d3d0a55ca4378771f04d8170a4c3` | Persistent customer router is included only when `customer_chat_acceptance_enabled` is true; otherwise only the test environment mounts the in-memory customer router. Lifespan requires trusted non-production key-provider composition. Test actual `create_app` mount behavior in both flag states before activation. |
-| Evaluation address correction vs customer chat | `backend/app/api/routes/evaluation.py`, blob `040278c13361cdcef07a14092e87f79869813557`; `frontend/lib/customer-chat/contracts.ts`, blob `91a1e16796ad6723e69703be8fdea2322337118b`; `frontend/components/customer-chat/customer-proposal-card.tsx`, blob `4c0e0919aa3d27232fc3d4e38221c0fbc09d15d4` | PR #174 adds `ADDRESS_CORRECTION` proposal support in the separately gated `/api/eval` router. The customer-web `CustomerPendingProposal` remains only `proposal_id/status/expires_at`, and its card is reattempt-specific. No customer-web address-correction flow is implemented or implied. |
+| Evaluation address correction vs customer chat | `backend/app/api/routes/evaluation.py`, blob `040278c13361cdcef07a14092e87f79869813557`; `backend/app/db/evaluation_persistence.py`, blob `c24f11dc604676b4740ac5d7cf2816040feb08e2`; `frontend/lib/customer-chat/contracts.ts`, blob `91a1e16796ad6723e69703be8fdea2322337118b`; `frontend/components/customer-chat/customer-proposal-card.tsx`, blob `4c0e0919aa3d27232fc3d4e38221c0fbc09d15d4` | PR #174 adds proposal capture to gated `/api/eval`, but reviewers found clear address values in `payload_redacted` JSONB, no reviewed expiry/STOP erasure path, synthetic missing-field defaults/instruction text in extraction, and no positive pincode serviceability validation. Customer `CustomerPendingProposal` remains only `proposal_id/status/expires_at`; its card is reattempt-specific. Customer-web address correction is not implemented or approved. |
 | Documentation | `frontend/README.md`, prior blob `b1a00d74332aa8045dd76beda8db6131699ee373` | It claimed the whole app did not authenticate/fetch/call backend APIs and that operator dashboard/queue/detail/timeline were not connected. That description is materially stale; this PIXEL docs branch corrects it. |
 
-### Evaluation ADDRESS_CORRECTION is not a customer-web feature yet
+### Evaluation ADDRESS_CORRECTION is restricted; customer-web is not a feature
 
-PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate evaluation surface. The frontend contract review on current main confirms:
+PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate `/api/eval` surface. This is not an approved customer-web capability. The post-merge SENTINEL, ATLAS and REDTEAM reviews identified concrete P1/P2 blockers on current main:
 
-- The evaluation router is prefixed `/api/eval` and mounted only when `enable_eval_endpoints` is true. Its trusted evaluation runtime requires the configured adapters and preserves the existing writes-disabled/dry-run startup and confirmation controls.
-- The evaluation dispatcher accepts REATTEMPT and ADDRESS_CORRECTION proposal/action types, but the merge does not grant non-test confirmation/write-back or represent a TMS acceptance.
-- The customer web-chat API remains under `/api/v1/customer/...`. Its `CustomerPendingProposal` type carries only opaque `proposal_id`, `PENDING` status and `expires_at`; it has no typed action kind or address fields.
-- `CustomerProposalCard` is hard-coded as “Confirm delivery reattempt”. The live customer chat renders this card for the opaque pending proposal. It must not be reused to render an ADDRESS_CORRECTION proposal.
-- Any future customer-facing address-correction work needs an approved customer API contract with a typed proposal discriminator, safely redacted display projection, localized address confirmation/correction copy, expiry/conflict/idempotency behavior and dedicated accessibility/browser tests.
+**P1 — HIGH: clear structured residential address persistence and retention**
 
-**Disposition:** evaluation proposal persistence is implemented and merged; customer-web address correction is **NOT IMPLEMENTED / NOT AUTHORIZED**. Keep the two surfaces separate.
+- `backend/app/db/evaluation_persistence.py`, blob `c24f11dc604676b4740ac5d7cf2816040feb08e2`, canonicalizes the address fields and returns them as a plain dictionary (L85–102); `record_proposal` inserts that dictionary directly into `CustomerProposal.payload_redacted` (L417–429).
+- `backend/app/db/models.py`, blob `ee9dcc8e5b0dbd39b151dc3704bb40d38ab74c6c`, stores `payload_redacted` as ordinary JSONB (L832); the proposal model has no ciphertext/key-reference/key-version fields for this payload.
+- The PG16 regression test currently asserts equality between the persisted JSONB and the original address object (`backend/tests/integration/test_m3_evaluation_customer_security.py`, L1215–1262), so current green CI does not prove privacy.
+- STOP changes pending proposal status to `CANCELLED` (evaluation_persistence.py L942–950) but does not scrub the address. The reviewed expiry path checks `expires_at` before confirmation; no automatic expiry-to-erasure path was found. Treat TTL as a logical deadline, not erasure proof.
+- Required before M5/privacy acceptance: tenant-bound, purpose-separated encryption before the first durable insert (or no durable address persistence until available); key reference/version and AAD binding; minimal non-PII audit projection; privileged retention/cryptographic-erasure lifecycle for PENDING, CONFIRMED, CANCELLED and expired proposals; PG16 canaries proving plaintext is absent from proposal JSONB, logs, timeline, outbox and rendered projections, including after STOP/TTL.
+
+**P1 — address extraction and informed confirmation are not safe**
+
+- `backend/app/api/routes/evaluation.py`, blob `040278c13361cdcef07a14092e87f79869813557`, `_extract_address_fields` (L676–712) can retain instruction wording in the first comma-separated segment and substitutes `"Near main road"` / `"Unknown"` when landmark/city are absent.
+- The route builds and persists the proposal from those fields (L1316–1343). The confirmation templates ask whether the customer's address details are correct but do not echo the exact normalized address fields (`backend/app/services/conversations/templates.py`, blob `ef3488be397f834af701996971a22772d86aa1a6`, L22, 44, 66, 88).
+- Required: preserve missing fields as missing, strip instruction framing without guessing, ask targeted clarification, and render the exact allowlisted normalized payload for explicit customer confirmation before any state-changing request.
+
+**P1 — established address / pincode policy is not reused**
+
+- `backend/app/services/conversations/policy.py`, blob `7ac878ca5a111eb877411cba11231a2057493b3b`, requires address_line1, landmark, city and pincode (L69–92), then a positive exact-pincode validity and serviceability result (L96–117).
+- The new evaluation route performs a six-digit pincode format check only; its own comment says there is no carrier serviceability lookup. Reuse the complete-address and trusted serviceability policy or remain blocked/handoff. Six digits must not be presented as a verified destination.
+
+**P2 — provider write-back and carrier STOP are not implemented**
+
+- The customer-proposal Action factory (`backend/app/services/actions/customer_proposal.py`, blob `6785f277daea8609f0ec9a450f850f4076acfdb5`) still rejects all action types except REATTEMPT (L89, 167–205).
+- The global evaluation/customer-chat startup invariant remains writes-disabled/dry-run. Non-test address confirmation is therefore blocked; no address Action, fake-executor acceptance, TMS acknowledgement or authoritative timeline is established.
+- Evaluation STOP writes local suppression/audit state only and records `tms_dispatch: false`; it is not carrier-side OPT_OUT synchronization.
+
+**Frontend boundary**
+
+- The customer web-chat API remains `/api/v1/customer/...`. `CustomerPendingProposal` exposes only opaque `proposal_id`, `PENDING` and `expires_at`; it has no action discriminator or address fields.
+- `CustomerProposalCard` remains hard-coded “Confirm delivery reattempt”. Do not feed it ADDRESS_CORRECTION or render an address proposal in the customer browser.
+- Customer-facing support requires a separately approved API projection and action-specific display/confirmation lifecycle, and must wait for the data-at-rest, extraction, serviceability, retention and M0–M5 gates above.
+
+**Disposition:** evaluation proposal capture is present in merged source, but the address path is **NOT PRIVACY-READY / NOT CUSTOMER-READY**. Do not use real customer addresses or enable customer-facing/live address correction from this branch.
 
 ### M6 acceptance checklist
 
@@ -77,7 +102,7 @@ PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate eva
 **P2 — documentation and exact-head acceptance**
 
 6. Keep `frontend/README.md` and this workstream record aligned with the implementation. The API proposal drift is resolved by PR #171; ORCHER's canonical current-status/engineering-log refresh was merged in PR #172.
-7. Do not wire the evaluation ADDRESS_CORRECTION proposal into customer web chat without a separately approved customer-facing contract and action-specific display/confirmation tests.
+7. Do not wire evaluation ADDRESS_CORRECTION into customer web chat until the HIGH plaintext-storage/retention finding, extraction/informed-confirmation defect, and missing pincode-serviceability validation are fixed and independently accepted; then require a separate customer-facing API contract and action-specific display/confirmation tests.
 8. After prerequisites are accepted and ORCHER/owner authorizes the bounded frontend slice, run exact-head frontend lint, typecheck, unit/component/accessibility tests, production build, and desktop/tablet/mobile Playwright. Path-skipped jobs are not passes.
 
 ### Backend and platform gates
@@ -100,7 +125,7 @@ PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate eva
 - M0/OD-12: branch governance and required-pr-gate enforcement must be configured and independently verified.
 - M3: integrated STOP/readback/timeline/PII evidence must pass exact-head review.
 - M4: Experiment A remains NOT RUN and independently gated.
-- M5: provider/privacy/DLP/retention and ADDR-01 approval remain outstanding.
+- M5: provider/privacy/DLP/retention and ADDR-01 approval remain outstanding; the new PR #174 clear-address JSONB and retention findings are HIGH blockers.
 - M6 live customer/operator expansion remains blocked behind those prerequisites and explicit ORCHER/owner authorization.
 
 ## 2. PIXEL coordination record
@@ -123,7 +148,7 @@ PIXEL owns `frontend/**` and this workstream record. No backend routes, migratio
 4. Do not enable workers, schedulers, workflow dispatches, deployment or external LLM activity.
 5. Open one consolidated PR for the current documentation-only consumer-map correction; owner reviews and merges. PIXEL does not self-approve or self-merge.
 
-**Current disposition:** the source-backed M6 consumer audit is current at main `0d2c727...`. This documentation branch corrects the README and workstream record only, including the distinct evaluation ADDRESS_CORRECTION vs customer-web proposal boundary. It does not implement frontend behavior, close M0–M5, or authorize live activation.
+**Current disposition:** the source-backed M6 consumer audit is current at main `0d2c727...`. This documentation branch records the distinct evaluation ADDRESS_CORRECTION vs customer-web boundary and the post-merge privacy/data-integrity findings. It does not implement frontend behavior, remediate backend P1 findings, close M0–M5, or authorize live activation.
 
 ---
 
