@@ -1,26 +1,50 @@
-"""Gemini provider implementing the StructuredCompletionProvider protocol.
+"""Gemini provider implementing the structured-completion boundary.
 
-Uses Google's Gemini flash-lite model via the `google-generativeai` package.
-Set `LLM_PROVIDER=gemini` and provide a valid API key via `GEMINI_API_KEY`
-environment variable to activate it.
+Uses the current Google GenAI SDK and Interactions API. The provider is only
+constructed by the explicit LLM-enabled runtime composition; the local judge
+demo intentionally injects no provider.
 """
 
 from __future__ import annotations
 
-import os
+from typing import Any
 
-import google.generativeai as genai
+DEFAULT_GEMINI_MODEL = "gemini-helium"
 
 
 class GeminiProvider:
-    """StructuredCompletionProvider backed by Gemini 1.5 Flash Lite."""
+    """StructuredCompletionProvider backed by Gemini Helium by default."""
 
-    def __init__(self, api_key: str | None = None) -> None:
-        self._api_key = api_key or os.environ.get("GEMINI_API_KEY")
-        if not self._api_key:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        model: str = DEFAULT_GEMINI_MODEL,
+        timeout_seconds: int = 30,
+        client: Any | None = None,
+    ) -> None:
+        if not isinstance(api_key, str) or not api_key.strip():
             raise RuntimeError("GEMINI_API_KEY not configured")
-        genai.configure(api_key=self._api_key)
-        self._model = genai.GenerativeModel("gemini-1.5-flash-lite")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Gemini model must be a non-empty string")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int):
+            raise ValueError("timeout_seconds must be an integer")
+        if not 5 <= timeout_seconds <= 120:
+            raise ValueError("timeout_seconds must be between 5 and 120")
+
+        self.model = model.strip()
+        if client is None:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(
+                api_key=api_key.strip(),
+                http_options=types.HttpOptions(
+                    api_version="v1beta",
+                    timeout=timeout_seconds * 1000,
+                ),
+            )
+        self._client = client
 
     def complete_json(
         self,
@@ -29,25 +53,21 @@ class GeminiProvider:
         user_prompt: str,
         prompt_version: str,
     ) -> str:
-        """Return a JSON string from the Gemini model."""
-        # The model is called with the system prompt as context and the user prompt.
-        # We ask for a single JSON block in the response.
-        response = self._model.generate_content(
-            [system_prompt, user_prompt],
+        """Return schema-constrained JSON; caller validates it again with Pydantic."""
+        from app.domain.conversation import ConversationExtraction
+
+        interaction = self._client.interactions.create(
+            model=self.model,
+            system_instruction=system_prompt,
+            input=user_prompt,
+            response_format=ConversationExtraction.model_json_schema(),
             generation_config={
-                "temperature": 0.0,
-                "max_output_tokens": 512,
-                "response_mime_type": "application/json",
+                "max_output_tokens": 1024,
+                "thinking_level": "low",
             },
+            store=False,
         )
-        # The model may return a JSON string directly or wrapped in a code block.
-        text = response.text.strip()
-        if text.startswith("```"):
-            # Strip fenced code block
-            text = text.strip("`")
-            # Remove language identifier if present
-            lines = text.split("\n")
-            if lines and lines[0].lower().startswith("json"):
-                lines = lines[1:]
-            text = "\n".join(lines).strip()
-        return text
+        output = getattr(interaction, "output_text", None)
+        if not isinstance(output, str) or not output.strip():
+            raise RuntimeError("Gemini returned an empty structured response")
+        return output.strip()

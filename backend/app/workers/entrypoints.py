@@ -10,8 +10,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from importlib import import_module
 from uuid import UUID
 
+from app.core.config import Settings, get_settings
 from app.db.customer_runtime import CustomerChatRuntime
 from app.domain.customer_chat_contracts import CustomerTurnCompletion
 from app.integrations.llm.client import ConversationInterpreter
@@ -46,43 +48,45 @@ def build_worker_session_factory(engine: Engine) -> SessionFactory:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def build_interpreter() -> ConversationInterpreter:
-    """Build a :class:`ConversationInterpreter` using the configured LLM provider.
+def build_interpreter(settings: Settings | None = None) -> ConversationInterpreter:
+    """Build a provider only when the explicit LLM feature flag is enabled.
 
-    Reads ``LLM_PROVIDER`` and the relevant API key from the environment.
-    Supported providers:
-
-    - ``LLM_PROVIDER=gemini`` + ``GEMINI_API_KEY`` → ``GeminiProvider``
-    - ``LLM_PROVIDER=groq``   + ``GROQ_API_KEY``   → ``GroqProvider``
-
-    If a valid provider is configured, a ``ConversationInterpreter`` wrapping
-    that provider is returned.  Otherwise a plain
-    :class:`ConversationInterpreter` (which will raise
-    ``LLMNotConfigured`` at call time) is returned – the caller can decide
-    whether that is acceptable.
+    The default is an unconfigured interpreter. A selected provider with missing
+    credentials is a configuration error, never a silent deterministic fallback.
+    The local judge demo does not call this factory and remains provider-free.
     """
-    import os
+    runtime_settings = settings or get_settings()
+    if not runtime_settings.llm_enabled:
+        return ConversationInterpreter()
 
-    provider_name = os.getenv("LLM_PROVIDER", "").strip().lower()
+    provider_name = runtime_settings.llm_provider
     if provider_name == "gemini":
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if api_key:
-            from importlib import import_module
+        key = runtime_settings.gemini_api_key
+        if key is None:
+            raise RuntimeError("GEMINI_API_KEY is required when Gemini is enabled")
+        provider_module = import_module("app.integrations.llm.gemini_provider")
+        provider_class = getattr(provider_module, "GeminiProvider")
+        provider = provider_class(
+            api_key=key.get_secret_value(),
+            model=runtime_settings.llm_model or "gemini-helium",
+            timeout_seconds=runtime_settings.llm_timeout_seconds,
+        )
+        return ConversationInterpreter(provider=provider)
 
-            provider_module = import_module("app.integrations.llm.gemini_provider")
-            provider_class = getattr(provider_module, "GeminiProvider")
-            provider = provider_class(api_key=api_key)
-            return ConversationInterpreter(provider=provider)
-    elif provider_name == "groq":
-        api_key = os.getenv("GROQ_API_KEY", "").strip()
-        if api_key:
-            from importlib import import_module
+    if provider_name == "groq":
+        key = runtime_settings.groq_api_key
+        if key is None:
+            raise RuntimeError("GROQ_API_KEY is required when Groq is enabled")
+        provider_module = import_module("app.integrations.llm.groq_provider")
+        provider_class = getattr(provider_module, "GroqProvider")
+        provider = provider_class(
+            api_key=key.get_secret_value(),
+            model=runtime_settings.llm_model or "openai/gpt-oss-120b",
+            timeout_seconds=runtime_settings.llm_timeout_seconds,
+        )
+        return ConversationInterpreter(provider=provider)
 
-            provider_module = import_module("app.integrations.llm.groq_provider")
-            provider_class = getattr(provider_module, "GroqProvider")
-            provider = provider_class(api_key=api_key)
-            return ConversationInterpreter(provider=provider)
-    return ConversationInterpreter()
+    raise RuntimeError("LLM_PROVIDER must be gemini or groq when LLM_ENABLED=true")
 
 
 def process_one_customer_turn(
@@ -104,6 +108,34 @@ def process_one_customer_turn(
         lease_seconds=lease_seconds,
     )
     return worker.run_once(tenant_id=tenant_id, worker_id=worker_id, now=now)
+
+
+def process_one_customer_turn_with_configured_interpreter(
+    runtime: CustomerChatRuntime,
+    *,
+    tenant_id: UUID,
+    worker_id: str,
+    now: datetime,
+    settings: Settings | None = None,
+    lease_seconds: int = 60,
+) -> CustomerTurnCompletion | None:
+    """Run one customer turn with the explicitly configured, privacy-gated interpreter.
+
+    This is a bounded staging-worker composition seam, not a scheduler or loop.
+    LLM provider construction is still disabled by default and Settings refuses
+    activation until staging, ADDR-01 and provider privacy approvals are set.
+    """
+    interpreter = build_interpreter(settings)
+    worker = CustomerTurnWorker(
+        persistence=runtime.persistence,
+        interpreter=interpreter,
+        lease_seconds=lease_seconds,
+    )
+    return worker.run_once(
+        tenant_id=tenant_id,
+        worker_id=worker_id,
+        now=now,
+    )
 
 
 def dispatch_one_action_outbox_item(

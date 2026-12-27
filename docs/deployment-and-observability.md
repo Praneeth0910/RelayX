@@ -53,14 +53,23 @@ Use environment variables backed by a secret manager. `.env` is local-only and g
 | `REDIS_URL` | Redis connection string | Secret |
 | `TMS_BASE_URL` | Delhivery TMS base URL | Public config |
 | `TMS_API_KEY` | Bearer token for TMS (**backend only**) | Secret |
-| `LLM_API_KEY` | LLM provider API key (**backend only**) | Secret |
-| `LLM_MODEL` | Configured model identifier | Config |
+| `LLM_ENABLED` | Explicitly enables an external LLM provider; defaults to `false` | Config |
+| `LLM_ADDR01_ACCEPTED` | Must be `true` only after independent address-DLP/PG16 acceptance | Config |
+| `LLM_PROVIDER_PRIVACY_APPROVED` | Must be `true` only after OD-20 data-handling/privacy approval | Config |
+| `LLM_PROVIDER` | `gemini` or `groq`; required when enabled | Config |
+| `LLM_MODEL` | Optional provider model override | Config |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` | Provider API key (**backend only**) | Secret |
+| `LLM_TIMEOUT_SECONDS` | Provider request timeout (5–120 seconds) | Config |
 | `ENABLE_EVAL_ENDPOINTS` | Gates `/api/eval/*` routes (`false` by default) | Config |
 | `APP_ENV` | `local` \| `staging` \| `production-like` | Config |
 | `LOG_LEVEL` | Logging verbosity (default `INFO`) | Config |
 | `TMS_RPM_LIMIT` | Shared safe rate limit (default `24`; hard max `30`) | Config |
 | `REMINDER_DELAY_MINUTES` | Delay before single no-reply reminder | Config |
 | `TIMEZONE` | Business date validation TZ (`Asia/Kolkata`) | Config |
+
+External model calls remain disabled by default. LLM activation is restricted to `APP_ENV=staging` and requires both `LLM_ADDR01_ACCEPTED=true` and `LLM_PROVIDER_PRIVACY_APPROVED=true` in addition to provider credentials. These flags may be set only after independent ADDR-01 PostgreSQL evidence and OD-20 provider data-handling/privacy approval. The local judge-demo profile must never set `LLM_ENABLED=true`; it uses deterministic parsing only. Use `python -m app.cli.check_llm` for a one-request health check with fixed synthetic text; never use customer messages, addresses, AWBs or phone numbers for connectivity checks.
+
+Current default model IDs are `gemini-helium` and `openai/gpt-oss-120b`. Revalidate provider model availability before release and record any override in the deployment manifest.
 
 ## 4. Observability
 

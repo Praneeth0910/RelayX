@@ -39,6 +39,14 @@ services:
       TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
       TMS_WRITES_ENABLED: false
       TMS_DRY_RUN: true
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_ADDR01_ACCEPTED: ${LLM_ADDR01_ACCEPTED:-false}
+      LLM_PROVIDER_PRIVACY_APPROVED: ${LLM_PROVIDER_PRIVACY_APPROVED:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     # API depends on successful migration completion
     depends_on:
