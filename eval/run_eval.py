@@ -1,8 +1,8 @@
 """Reproducible, PII-safe offline evaluation harness for RelayX pilot pack v1.1.
 
-Reads ``sample_conversations.jsonl`` directly from the supplied ZIP archive in
-memory — NEVER extracts or commits raw dataset files, customer text, addresses,
-AWBs, or source conversation IDs.
+Reads ``sample_conversations.jsonl`` from a supplied ZIP archive in memory or
+from an extracted directory — NEVER extracts or commits raw dataset files,
+customer text, addresses, AWBs, or source conversation IDs.
 
 Usage:
     python eval/run_eval.py --dataset "d:\\RelayX\\1797841775583-dellivery_pack_v1.1 (2).zip"
@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -37,6 +38,17 @@ from eval.metrics import compute_metrics, format_markdown_summary  # noqa: E402
 DEFAULT_DATASET_PATH = r"d:\RelayX\1797841775583-dellivery_pack_v1.1 (2).zip"
 DEFAULT_JSON_OUT = Path("eval/reports/latest_summary.json")
 DEFAULT_MD_OUT = Path("eval/reports/latest_summary.md")
+
+
+@dataclass(frozen=True)
+class LoadedConversationDataset:
+    """Loaded conversation rows and their explicit source identities."""
+
+    records: list[dict[str, Any]]
+    archive_sha256: str | None
+    conversation_member_sha256: str
+    read_mode: str
+
 
 # Try reusing backend policy helpers when pydantic is installed; fall back to
 # the exact same deterministic stdlib rules so plain `python` always works.
@@ -348,26 +360,31 @@ def classify_conversation_deterministic(record: dict[str, Any]) -> dict[str, Any
     }
 
 
-def _load_conversations_from_zip(dataset_path: Path) -> tuple[list[dict[str, Any]], str]:
-    """Read ``sample_conversations.jsonl`` from a ZIP archive or directory in memory."""
+def _load_conversations_from_zip(dataset_path: Path) -> LoadedConversationDataset:
+    """Read conversation rows from a ZIP archive or extracted directory without extraction."""
+    archive_sha256: str | None = None
+
     if dataset_path.is_dir():
         jsonl_path = dataset_path / "sample_conversations.jsonl"
         if not jsonl_path.is_file():
             raise FileNotFoundError(f"sample_conversations.jsonl not found in: {dataset_path}")
-        raw_bytes = jsonl_path.read_bytes()
-        dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
-        payload = raw_bytes.decode("utf-8")
+        member_bytes = jsonl_path.read_bytes()
+        read_mode = "directory_member_read_no_extraction"
     elif not dataset_path.is_file():
         raise FileNotFoundError(f"Dataset archive not found: {dataset_path}")
     else:
-        raw_bytes = dataset_path.read_bytes()
-        dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        archive_bytes = dataset_path.read_bytes()
+        archive_sha256 = hashlib.sha256(archive_bytes).hexdigest()
 
         with zipfile.ZipFile(dataset_path, "r") as zf:
             matches = [name for name in zf.namelist() if name.endswith("sample_conversations.jsonl")]
             if len(matches) != 1:
                 raise ValueError(f"Expected exactly 1 sample_conversations.jsonl in archive, found {len(matches)}")
-            payload = zf.read(matches[0]).decode("utf-8")
+            member_bytes = zf.read(matches[0])
+        read_mode = "zip_in_memory_no_extraction"
+
+    conversation_member_sha256 = hashlib.sha256(member_bytes).hexdigest()
+    payload = member_bytes.decode("utf-8")
 
     records: list[dict[str, Any]] = []
     for line_no, line in enumerate(payload.splitlines(), start=1):
@@ -379,8 +396,12 @@ def _load_conversations_from_zip(dataset_path: Path) -> tuple[list[dict[str, Any
         if obj.get("gold", {}).get("action") not in ACTIONS:
             raise ValueError(f"Unknown gold action at line {line_no}")
         records.append(obj)
-    return records, dataset_sha256
-
+    return LoadedConversationDataset(
+        records=records,
+        archive_sha256=archive_sha256,
+        conversation_member_sha256=conversation_member_sha256,
+        read_mode=read_mode,
+    )
 
 def _load_external_predictions(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
@@ -400,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         "--dataset",
         type=Path,
         default=Path(DEFAULT_DATASET_PATH),
-        help="Path to pilot pack v1.1 ZIP archive (read in memory only)",
+        help="Path to pilot pack v1.1 ZIP archive or extracted directory",
     )
     parser.add_argument(
         "--predictions",
@@ -422,7 +443,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    records, dataset_sha256 = _load_conversations_from_zip(args.dataset)
+    loaded_dataset = _load_conversations_from_zip(args.dataset)
+    records = loaded_dataset.records
 
     if args.predictions is not None:
         predictions = _load_external_predictions(args.predictions)
@@ -449,9 +471,15 @@ def main(argv: list[str] | None = None) -> int:
     }
     summary["meta"] = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
-        "dataset_sha256": dataset_sha256,
+        # Preserve the legacy input-hash semantics: ZIP bytes for ZIP input,
+        # conversation-member bytes for an extracted-directory input.
+        "dataset_sha256": (
+            loaded_dataset.archive_sha256 or loaded_dataset.conversation_member_sha256
+        ),
+        "archive_sha256": loaded_dataset.archive_sha256,
+        "conversation_member_sha256": loaded_dataset.conversation_member_sha256,
         "evaluator_mode": evaluator_mode,
-        "dataset_read_mode": "zip_in_memory_no_extraction",
+        "dataset_read_mode": loaded_dataset.read_mode,
     }
 
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
