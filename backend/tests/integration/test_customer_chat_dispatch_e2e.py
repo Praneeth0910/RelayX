@@ -681,17 +681,12 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 ).all()
             )
             assert any(
-                event.source == "RELAYX"
-                and event.event_type == "REATTEMPT_HUMAN_REVIEW"
+                event.source == "RELAYX" and event.event_type == "REATTEMPT_HUMAN_REVIEW"
                 for event in timeline
             )
             assert not any(event.source == "TMS" for event in timeline)
-            assert not any(
-                event.event_type == "REATTEMPT_ACCEPTED" for event in timeline
-            )
-            assert not any(
-                event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline
-            )
+            assert not any(event.event_type == "REATTEMPT_ACCEPTED" for event in timeline)
+            assert not any(event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline)
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
             assert offline_interpreter.calls == 0
