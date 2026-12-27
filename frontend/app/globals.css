@@ -1144,3 +1144,16 @@ samp,
     font-size: 12px !important;
   }
 }
+
+
+/* Keep conversation-panel title and status badge from imposing a wide flex min-content width. */
+@media (max-width: 640px) {
+  .case-panel__heading {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .case-panel__heading > .badge {
+    margin-left: 44px;
+  }
+}
