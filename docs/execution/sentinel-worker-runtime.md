@@ -31,13 +31,13 @@ Health records contain only lane/process timing, process status, PID/heartbeat a
 
 ## Explicit exclusions and acceptance
 
-This is a one-shot supervisor primitive only. It does not bind business worker callables, create a scheduler/queue poller/worker service, add a Docker service, alter database roles, enable providers, contact customers, perform TMS writes, run the sandbox experiment, or deploy anything.
+This is a one-shot supervisor primitive with host-local operator stop state only. It does not bind business worker callables, create a scheduler/queue poller/worker service, add a Docker service, alter database roles, enable providers, contact customers, perform TMS writes, run the sandbox experiment, or deploy anything.
 
 M2 operational acceptance remains separate and requires the complete adapter/lease/fencing/recovery contract, PostgreSQL evidence, security/platform review, deployment/observability review and explicit owner approval. This PR does not pass M0, accept M2, or authorize runtime activation.
 
 ## Regression coverage
 
-The platform suite includes output-overflow fail-closed behavior; a leader that exits with a valid success envelope while a long-lived descendant redirects stdout/stderr to `DEVNULL`; a stubborn descendant retaining stdout; same-lane contention from both threads and an independent Python process; environment filtering; timeout/signal handling; malformed result and health records; and Windows Job Object behavior on the dedicated Windows test runner.
+The platform suite includes output-overflow fail-closed behavior; a leader that exits with a valid success envelope while a long-lived descendant redirects stdout/stderr to `DEVNULL`; a stubborn descendant retaining stdout; same-lane contention from both threads and an independent Python process; environment filtering; timeout/signal handling; malformed result and health records; Linux seccomp ABI/x32 and parent-death fencing; host-local global/lane stop isolation; pre-GO and in-flight stop behavior; resume-vs-unknown-latch behavior; POSIX directory-fsync coverage; and Windows Job Object behavior on the dedicated Windows test runner.
 
 
 ## Restart and ambiguous outcomes
@@ -48,8 +48,26 @@ The latch survives clean process exit and blocks every subsequent invocation. Wh
 
 ## Stop and observability limits
 
-SIGINT/SIGTERM to the one-shot supervisor requests shutdown of that invocation; after launch commit, the business outcome is quarantined as unknown. This primitive does **not** provide an independent persisted global or per-lane operator kill switch. `ENABLE_WORKER_SCHEDULER=false` prevents a future scheduler tick only; it is not an in-flight cancellation mechanism.
+SIGINT/SIGTERM to the one-shot supervisor requests shutdown of that invocation; after launch commit, the business outcome is quarantined as unknown. The host-local global/per-lane stop marker described above is an operator control for processes sharing a directory; it is not a distributed kill switch or an authenticated API. `ENABLE_WORKER_SCHEDULER=false` prevents a future scheduler tick only; it is not an in-flight cancellation mechanism.
 
 The supervisor exposes structured one-shot JSON output and an atomic latest-state file with process liveness, heartbeat, run identifiers, outcome status and reconciliation latch. It does not export metrics, retain a run history, publish queue-age/backlog telemetry, or provide alert delivery. The scheduler scaffold's heartbeat is in-memory and its structured logs do not constitute durable worker observability.
 
 The repository currently has no worker or scheduler Compose service. No business callable is bound to this supervisor, and no recurring schedule is configured. The deployment/observability architecture document is a target design, not evidence that these runtime components are deployed.
+
+
+## Host-local operator stop control
+
+The supervisor supports persisted **host-local** stop markers in a dedicated control directory. Unless `SupervisorConfig.control_directory` is supplied, the directory is `<state-file-parent>/.relayx-controls`. All lanes that must share a global stop on one host must use the same control directory.
+
+- `python -m app.core.worker_supervisor stop --control-directory PATH --global` creates the global marker.
+- `python -m app.core.worker_supervisor stop --control-directory PATH --lane LANE` creates one lane marker.
+- `resume` accepts the same mutually exclusive `--global` or `--lane` scope and removes only that marker.
+Each scope has a persistent JSON state file with a `stopped` flag and monotonic `stop_generation`. A transition into stop increments the generation; `resume` rewrites the state to `stopped=false` but preserves the generation. State files are atomically replaced and fsynced, followed by a directory fsync on POSIX. POSIX control directories are restricted to mode `0700`; state files use `0600`. Stop/resume mutations and final GO release use the same blocking same-host file lock, providing a deterministic ordering boundary. The process running the CLI must have the service account's filesystem permissions. This is not an authenticated HTTP control plane.
+- The supervisor captures both global and lane generations at invocation start, checks active stop state before invocation, and polls during an in-flight child at a maximum 100 ms interval. The final generation check and GO-byte write/flush/stdin-close are serialized under the same blocking host lock used by stop/resume. If the operator acquires the lock first, the supervisor observes the stop and does not release GO; if the supervisor acquires it first, GO is fully released before the stop operation can complete. This is the stop-vs-GO linearization point. A pre-GO stop is recorded as `INTERRUPTED` and the business command is never released. A stop after GO terminates the contained process and is recorded as `UNKNOWN_OUTCOME`, because a durable business effect may already have committed.
+- A running invocation detects a generation change even when an operator stops and resumes between two polls. New invocations after resume may proceed, but an older invocation that observed a newer stop generation is still terminated. `resume` does **not** clear `recovery_required`; a lane whose business outcome is unknown remains blocked until its separate application/business reconciliation contract is completed. `resume` is not a reconciliation operation.
+- An unreadable, malformed or non-regular stop directory/marker fails closed. If the control check becomes unavailable during a launched invocation, the supervisor terminates the child and records an unknown outcome.
+- A global marker applies only to supervisors configured to share the same directory. This is **not** a cross-host/distributed kill switch, lease, or fencing service. A deployment must explicitly mount/share the intended control directory and preserve its service-account ACLs; no such service or mount is activated by this increment.
+
+## State-file durability
+
+Atomic state replacement fsyncs the temporary file before rename and fsyncs the containing directory on POSIX after the rename. Operator stop/resume state updates use the same atomic replace and directory-fsync boundary. Windows retains the bounded sharing-violation retry and file flush; this implementation does not claim a portable Windows directory-fsync guarantee or survival against every filesystem/controller failure.

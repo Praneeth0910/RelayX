@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -18,7 +19,10 @@ from app.core.worker_supervisor import (
     OneShotWorkerSupervisor,
     SupervisorConfig,
     WorkerExitCode,
+    clear_operator_stop,
+    main,
     read_worker_health,
+    set_operator_stop,
 )
 
 
@@ -1041,3 +1045,474 @@ def test_unknown_outcome_retries_cleanup_but_never_replays_business_command(
     assert second_health.child_pid is None
     assert second_health.last_unknown_outcome_run_id == "uncertain-run"
     assert marker.exists() is False
+
+
+def test_lane_stop_blocks_only_selected_lane_before_child_launch(tmp_path: Path) -> None:
+    control = tmp_path / "controls"
+    marker_a = tmp_path / "lane-a-started"
+    marker_b = tmp_path / "lane-b-started"
+    assert set_operator_stop(control, lane="lane-a", reason="maintenance") is True
+    assert set_operator_stop(control, lane="lane-a", reason="duplicate") is False
+
+    lane_a = OneShotWorkerSupervisor(
+        SupervisorConfig("lane-a", tmp_path / "a.json", control_directory=control)
+    )
+    lane_b = OneShotWorkerSupervisor(
+        SupervisorConfig("lane-b", tmp_path / "b.json", control_directory=control)
+    )
+    blocked = lane_a.run(_child(f"open({str(marker_a)!r}, 'w').write('started'); " + _envelope()))
+    assert blocked.status is InvocationStatus.INTERRUPTED
+    assert blocked.reason_code == "OPERATOR_STOP_REQUESTED_LANE"
+    assert marker_a.exists() is False
+    assert lane_a.health().lane_stop_requested is True
+    assert lane_a.health().global_stop_requested is False
+
+    allowed = lane_b.run(
+        _child(f"open({str(marker_b)!r}, 'w').write('started'); " + _envelope("NO_WORK", 0))
+    )
+    assert allowed.status is InvocationStatus.NO_WORK
+    assert marker_b.exists() is True
+    assert lane_b.health().lane_stop_requested is False
+
+    assert clear_operator_stop(control, lane="lane-a") is True
+    assert clear_operator_stop(control, lane="lane-a") is False
+    resumed = lane_a.run(_child(_envelope("NO_WORK", 0)))
+    assert resumed.status is InvocationStatus.NO_WORK
+
+
+def test_global_stop_blocks_every_lane_before_child_launch(tmp_path: Path) -> None:
+    control = tmp_path / "controls"
+    marker = tmp_path / "must-not-start-under-global-stop"
+    assert set_operator_stop(control, global_scope=True, reason="operator-maintenance") is True
+
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("any-lane", tmp_path / "health.json", control_directory=control)
+    )
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.INTERRUPTED
+    assert result.reason_code == "OPERATOR_STOP_REQUESTED_GLOBAL"
+    assert marker.exists() is False
+    assert supervisor.health().global_stop_requested is True
+
+    assert clear_operator_stop(control, global_scope=True) is True
+    assert supervisor.health().global_stop_requested is False
+
+
+def test_global_stop_terminates_inflight_child_and_resume_keeps_unknown_latch(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    control = tmp_path / "controls"
+    state = tmp_path / "health.json"
+    ready = tmp_path / "child-ready"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "inflight-stop",
+            state,
+            timeout_seconds=20,
+            terminate_grace_seconds=0.1,
+            control_directory=control,
+        )
+    )
+    original_stop_check = supervisor_module._operator_stop_since
+    poll_entered = threading.Event()
+    release_poll = threading.Event()
+    stop_check_count = 0
+
+    def gated_stop_check(directory, lane, baseline):
+        nonlocal stop_check_count
+        stop_check_count += 1
+        if stop_check_count == 3:
+            poll_entered.set()
+            if not release_poll.wait(timeout=5):
+                raise OSError("test stop-poll gate timed out")
+        return original_stop_check(directory, lane, baseline)
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_operator_stop_since",
+        gated_stop_check,
+    )
+
+    results = []
+
+    def run_worker() -> None:
+        results.append(
+            supervisor.run(
+                _child(f"open({str(ready)!r}, 'w').write('ready'); import time; time.sleep(30)")
+            )
+        )
+
+    worker = threading.Thread(target=run_worker, daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists() is True
+    assert poll_entered.wait(timeout=5) is True
+
+    # Deliberately complete stop + resume between supervisor polls.
+    assert set_operator_stop(control, global_scope=True, reason="incident-stop") is True
+    assert clear_operator_stop(control, global_scope=True) is True
+    release_poll.set()
+
+    worker.join(timeout=8)
+    assert not worker.is_alive()
+    assert len(results) == 1
+    assert results[0].status is InvocationStatus.UNKNOWN_OUTCOME
+    assert results[0].reason_code == ("OUTCOME_UNKNOWN_AFTER_OPERATOR_STOP_REQUESTED_GLOBAL")
+    resumed_health = supervisor.health()
+    assert resumed_health.global_stop_requested is False
+    assert resumed_health.recovery_required is True
+    assert resumed_health.last_unknown_outcome_run_id == results[0].run_id
+
+    marker = tmp_path / "must-not-replay-after-resume"
+    blocked = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started')"))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
+def test_stop_appearing_before_go_never_starts_business_command(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    control = tmp_path / "controls"
+    marker = tmp_path / "must-not-run-before-go"
+    scopes = iter((None, "GLOBAL"))
+    monkeypatch.setattr(
+        supervisor_module,
+        "_operator_stop_since",
+        lambda _directory, _lane, _baseline: next(scopes),
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "pre-go-stop",
+            tmp_path / "health.json",
+            control_directory=control,
+            terminate_grace_seconds=0.1,
+        )
+    )
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.INTERRUPTED
+    assert result.reason_code == "OPERATOR_STOP_REQUESTED_BEFORE_GO_GLOBAL"
+    assert result.child_return_code is not None
+    assert supervisor.health().recovery_required is False
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory fsync contract")
+def test_atomic_state_write_fsyncs_containing_directory(tmp_path: Path, monkeypatch) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    calls = []
+    monkeypatch.setattr(
+        supervisor_module,
+        "_fsync_directory",
+        lambda directory: calls.append(directory),
+    )
+    state = tmp_path / "health.json"
+    supervisor_module._atomic_write_json(
+        state,
+        {"schema_version": 2, "lane": "fsync-probe"},
+    )
+    assert calls == [tmp_path]
+    assert json.loads(state.read_text(encoding="utf-8"))["lane"] == "fsync-probe"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX operator-control directory durability")
+def test_operator_stop_state_write_and_resume_fsync_directory(tmp_path: Path, monkeypatch) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    calls = []
+    monkeypatch.setattr(
+        supervisor_module,
+        "_fsync_directory",
+        lambda directory: calls.append(directory),
+    )
+    control = tmp_path / "controls"
+    assert set_operator_stop(control, lane="fsync-lane") is True
+    assert clear_operator_stop(control, lane="fsync-lane") is True
+    assert calls == [tmp_path, control, control]
+
+
+def test_operator_stop_cli_is_idempotent_and_resume_does_not_clear_unknown_state(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    control = tmp_path / "controls"
+    state = tmp_path / "health.json"
+
+    assert (
+        main(
+            [
+                "stop",
+                "--control-directory",
+                str(control),
+                "--lane",
+                "cli-lane",
+                "--reason",
+                "planned-maintenance",
+            ]
+        )
+        == 0
+    )
+    stopped = json.loads(capsys.readouterr().out)
+    assert stopped["operation"] == "stop"
+    assert stopped["scope"] == "LANE"
+    assert stopped["changed"] is True
+    assert stopped["reconciliation_latch_cleared"] is False
+
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("cli-lane", state, control_directory=control)
+    )
+    blocked = supervisor.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.INTERRUPTED
+
+    assert (
+        main(
+            [
+                "resume",
+                "--control-directory",
+                str(control),
+                "--lane",
+                "cli-lane",
+            ]
+        )
+        == 0
+    )
+    resumed = json.loads(capsys.readouterr().out)
+    assert resumed["operation"] == "resume"
+    assert resumed["changed"] is True
+    assert resumed["reconciliation_latch_cleared"] is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX operator-control permission boundary")
+def test_operator_control_directory_with_group_or_world_access_fails_closed(
+    tmp_path: Path,
+) -> None:
+    control = tmp_path / "controls"
+    control.mkdir(mode=0o700)
+    os.chmod(control, 0o755)
+    marker = tmp_path / "must-not-run-with-insecure-control-dir"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("insecure-control", tmp_path / "health.json", control_directory=control)
+    )
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX control-directory replacement check")
+def test_operator_control_directory_replacement_with_symlink_fails_closed(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real-controls"
+    real.mkdir(mode=0o700)
+    alias = tmp_path / "controls"
+    alias.symlink_to(real, target_is_directory=True)
+    marker = tmp_path / "must-not-run-with-control-symlink"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("symlink-control", tmp_path / "health.json", control_directory=alias)
+    )
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert marker.exists() is False
+
+
+def test_stop_request_waits_for_go_lock_and_quarantines_after_release(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    control = tmp_path / "controls"
+    state = tmp_path / "health.json"
+    child_started = tmp_path / "child-started"
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "stop-go-linearization",
+            state,
+            timeout_seconds=20,
+            terminate_grace_seconds=0.1,
+            control_directory=control,
+        )
+    )
+    original_stop_check = supervisor_module._operator_stop_since
+    final_check_complete = threading.Event()
+    allow_go_release = threading.Event()
+    stop_completed = threading.Event()
+    calls = 0
+
+    def gate_final_stop_check(directory, lane, baseline):
+        nonlocal calls
+        calls += 1
+        scope = original_stop_check(directory, lane, baseline)
+        if calls == 2:
+            final_check_complete.set()
+            if not allow_go_release.wait(timeout=5):
+                raise OSError("test GO gate timed out")
+        return scope
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_operator_stop_since",
+        gate_final_stop_check,
+    )
+    results = []
+
+    def run_worker() -> None:
+        results.append(
+            supervisor.run(
+                _child(
+                    f"open({str(child_started)!r}, 'w').write('started'); "
+                    "import time; time.sleep(30)"
+                )
+            )
+        )
+
+    worker = threading.Thread(target=run_worker, daemon=True)
+    worker.start()
+    assert final_check_complete.wait(timeout=5) is True
+
+    stop_results = []
+
+    def request_stop() -> None:
+        stop_results.append(set_operator_stop(control, global_scope=True, reason="concurrent-stop"))
+        stop_completed.set()
+
+    stopper = threading.Thread(target=request_stop, daemon=True)
+    stopper.start()
+    # The supervisor still owns the control lock between final read and GO close.
+    assert stop_completed.wait(timeout=0.1) is False
+
+    allow_go_release.set()
+    stopper.join(timeout=5)
+    worker.join(timeout=8)
+    assert not stopper.is_alive()
+    assert not worker.is_alive()
+    assert stop_results == [True]
+    assert child_started.exists() is True
+    assert len(results) == 1
+    assert results[0].status is InvocationStatus.UNKNOWN_OUTCOME
+    assert results[0].reason_code == ("OUTCOME_UNKNOWN_AFTER_OPERATOR_STOP_REQUESTED_GLOBAL")
+    assert supervisor.health().recovery_required is True
+
+
+def test_stop_holding_control_lock_before_go_prevents_business_start(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from contextlib import contextmanager
+
+    import app.core.worker_supervisor as supervisor_module
+
+    control = tmp_path / "controls"
+    supervisor_module._ensure_operator_control_directory(control)
+    marker = tmp_path / "must-not-start-when-stop-wins"
+    state = tmp_path / "health.json"
+    lock_path = control / ".operator-control"
+    original_control_lock = supervisor_module._exclusive_control_lock
+    lock_attempted = threading.Event()
+
+    @contextmanager
+    def observed_control_lock(path):
+        if path.resolve() == lock_path.resolve():
+            lock_attempted.set()
+        with original_control_lock(path):
+            yield
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_exclusive_control_lock",
+        observed_control_lock,
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "stop-wins-before-go",
+            state,
+            timeout_seconds=10,
+            terminate_grace_seconds=0.1,
+            control_directory=control,
+        )
+    )
+    results = []
+
+    def run_worker() -> None:
+        results.append(
+            supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+        )
+
+    with original_control_lock(lock_path):
+        worker = threading.Thread(target=run_worker, daemon=True)
+        worker.start()
+        assert lock_attempted.wait(timeout=5) is True
+        # Write the same persistent control record while this test represents
+        # the operator that acquired the control lock before the supervisor.
+        supervisor_module._atomic_write_json(
+            control / "GLOBAL.stop",
+            {
+                "schema_version": 1,
+                "scope": "GLOBAL",
+                "stopped": True,
+                "stop_generation": 1,
+                "requested_at": "2026-12-27T00:00:00+00:00",
+                "reason": "stop-wins",
+                "resumed_at": None,
+            },
+        )
+
+    worker.join(timeout=8)
+    assert not worker.is_alive()
+    assert len(results) == 1
+    assert results[0].status is InvocationStatus.INTERRUPTED
+    assert results[0].reason_code == "OPERATOR_STOP_REQUESTED_BEFORE_GO_GLOBAL"
+    assert supervisor.health().recovery_required is False
+    assert marker.exists() is False
+
+
+def test_control_directory_disappearing_inflight_stops_and_latches_unknown(
+    tmp_path: Path,
+) -> None:
+    control = tmp_path / "controls"
+    state = tmp_path / "health.json"
+    ready = tmp_path / "child-ready"
+    # Provision the directory before launching so removal is an unexpected loss.
+    assert set_operator_stop(control, global_scope=True, reason="provision") is True
+    assert clear_operator_stop(control, global_scope=True) is True
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig(
+            "control-loss",
+            state,
+            timeout_seconds=20,
+            terminate_grace_seconds=0.1,
+            control_directory=control,
+        )
+    )
+    results = []
+    worker = threading.Thread(
+        target=lambda: results.append(
+            supervisor.run(
+                _child(f"open({str(ready)!r}, 'w').write('ready'); import time; time.sleep(30)")
+            )
+        ),
+        daemon=True,
+    )
+    worker.start()
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists() is True
+
+    shutil.rmtree(control)
+    worker.join(timeout=8)
+    assert not worker.is_alive()
+    assert len(results) == 1
+    assert results[0].status is InvocationStatus.UNKNOWN_OUTCOME
+    assert results[0].reason_code == ("OUTCOME_UNKNOWN_AFTER_OPERATOR_STOP_STATE_UNAVAILABLE")
+    assert supervisor.health().recovery_required is True
+    assert supervisor.health().operator_stop_state_unavailable is True

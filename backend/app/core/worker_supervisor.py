@@ -10,9 +10,11 @@ the adapter only after its durable operation has completed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -141,6 +143,7 @@ class SupervisorConfig:
     )
     heartbeat_interval_seconds: float = 1.0
     heartbeat_stale_after_seconds: float = 5.0
+    control_directory: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.lane, str) or not self.lane.strip() or len(self.lane) > 64:
@@ -161,6 +164,8 @@ class SupervisorConfig:
             raise ValueError("terminate grace must be between 0 and 60 seconds")
         if not isinstance(self.state_file, Path):
             raise ValueError("worker state_file must be a Path")
+        if self.control_directory is not None and not isinstance(self.control_directory, Path):
+            raise ValueError("worker control_directory must be a Path")
         if not isinstance(self.environment_allowlist, tuple) or any(
             not isinstance(key, str) or not key or len(key) > 128
             for key in self.environment_allowlist
@@ -221,10 +226,247 @@ class WorkerHealth:
     recovery_required: bool = False
     last_unknown_outcome_run_id: str | None = None
     last_unknown_outcome_at: datetime | None = None
+    global_stop_requested: bool = False
+    lane_stop_requested: bool = False
+    operator_stop_state_unavailable: bool = False
 
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Persist directory-entry changes on POSIX after atomic rename/unlink."""
+    if os.name == "nt":
+        return
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    descriptor = os.open(directory, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _default_control_directory(state_file: Path) -> Path:
+    return state_file.parent / ".relayx-controls"
+
+
+def _operator_stop_paths(control_directory: Path, lane: str) -> tuple[Path, Path]:
+    lane_key = hashlib.sha256(lane.encode("utf-8")).hexdigest()[:24]
+    return (
+        control_directory / "GLOBAL.stop",
+        control_directory / f"LANE-{lane_key}.stop",
+    )
+
+
+def _ensure_operator_control_directory(control_directory: Path) -> None:
+    """Provision and validate a private control directory before any worker launch."""
+    try:
+        control_directory.lstat()
+        existed = True
+    except FileNotFoundError:
+        existed = False
+    control_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    mode = control_directory.lstat().st_mode
+    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        raise OSError("worker operator-control directory is not a real directory")
+    if os.name != "nt" and mode & 0o077:
+        raise OSError("worker operator-control directory permissions must be 0700")
+    if not existed:
+        _fsync_directory(control_directory.parent)
+
+
+def _read_operator_stop_state(path: Path, *, scope: str) -> tuple[bool, int]:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False, 0
+    if not stat.S_ISREG(mode):
+        raise OSError(f"worker operator stop state is not a regular file: {path.name}")
+    if os.name != "nt" and mode & 0o077:
+        raise OSError(f"worker operator stop state permissions must be 0600: {path.name}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as exc:
+        raise OSError(f"worker operator stop state is unreadable: {path.name}") from exc
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or data.get("scope") != scope:
+        raise OSError(f"worker operator stop state has an invalid schema: {path.name}")
+    stopped = data.get("stopped")
+    generation = data.get("stop_generation")
+    if (
+        not isinstance(stopped, bool)
+        or isinstance(generation, bool)
+        or not isinstance(generation, int)
+        or generation < 0
+    ):
+        raise OSError(f"worker operator stop state has invalid values: {path.name}")
+    return stopped, generation
+
+
+def _operator_stop_snapshot(
+    control_directory: Path,
+    lane: str,
+) -> tuple[bool, int, bool, int]:
+    try:
+        directory_mode = control_directory.lstat().st_mode
+    except FileNotFoundError as exc:
+        raise OSError("worker operator-control directory is unavailable") from exc
+    if stat.S_ISLNK(directory_mode) or not stat.S_ISDIR(directory_mode):
+        raise OSError("worker operator-control directory is not a real directory")
+    if os.name != "nt" and directory_mode & 0o077:
+        raise OSError("worker operator-control directory permissions must be 0700")
+    global_path, lane_path = _operator_stop_paths(control_directory, lane)
+    global_stop, global_generation = _read_operator_stop_state(
+        global_path,
+        scope="GLOBAL",
+    )
+    lane_stop, lane_generation = _read_operator_stop_state(lane_path, scope="LANE")
+    return global_stop, global_generation, lane_stop, lane_generation
+
+
+def _operator_stop_flags(
+    control_directory: Path,
+    lane: str,
+) -> tuple[bool, bool]:
+    global_stop, _, lane_stop, _ = _operator_stop_snapshot(control_directory, lane)
+    return global_stop, lane_stop
+
+
+def _operator_stop_scope(
+    control_directory: Path,
+    lane: str,
+) -> str | None:
+    global_stop, lane_stop = _operator_stop_flags(control_directory, lane)
+    if global_stop:
+        return "GLOBAL"
+    if lane_stop:
+        return "LANE"
+    return None
+
+
+def _operator_stop_since(
+    control_directory: Path,
+    lane: str,
+    baseline: tuple[bool, int, bool, int],
+) -> str | None:
+    """Detect active stops and stop generations created after this run began."""
+    global_stop, global_generation, lane_stop, lane_generation = _operator_stop_snapshot(
+        control_directory,
+        lane,
+    )
+    if global_stop or global_generation > baseline[1]:
+        return "GLOBAL"
+    if lane_stop or lane_generation > baseline[3]:
+        return "LANE"
+    if global_generation < baseline[1] or lane_generation < baseline[3]:
+        raise OSError("worker operator stop generation moved backwards")
+    return None
+
+
+def _operator_control_target(
+    control_directory: Path,
+    *,
+    lane: str | None,
+    global_scope: bool,
+) -> tuple[Path, str]:
+    return (
+        (control_directory / "GLOBAL.stop", "GLOBAL")
+        if global_scope
+        else (_operator_stop_paths(control_directory, lane)[1], "LANE")
+    )
+
+
+def set_operator_stop(
+    control_directory: Path,
+    *,
+    lane: str | None = None,
+    global_scope: bool = False,
+    reason: str = "operator-requested",
+) -> bool:
+    """Persist a host-local stop and advance its generation exactly once."""
+    if not isinstance(control_directory, Path):
+        raise ValueError("worker operator-control directory must be a Path")
+    if global_scope == (lane is not None):
+        raise ValueError("select exactly one of global_scope or lane")
+    if lane is not None and (not lane.strip() or len(lane) > 64):
+        raise ValueError("worker lane must contain 1 to 64 characters")
+    if (
+        not isinstance(reason, str)
+        or not reason.strip()
+        or len(reason) > 160
+        or any(ord(character) < 32 for character in reason)
+    ):
+        raise ValueError("operator stop reason is invalid")
+
+    _ensure_operator_control_directory(control_directory)
+    target, scope = _operator_control_target(
+        control_directory,
+        lane=lane,
+        global_scope=global_scope,
+    )
+    with _exclusive_control_lock(control_directory / ".operator-control"):
+        stopped, generation = _read_operator_stop_state(target, scope=scope)
+        if stopped:
+            return False
+        _atomic_write_json(
+            target,
+            {
+                "schema_version": 1,
+                "scope": scope,
+                "stopped": True,
+                "stop_generation": generation + 1,
+                "requested_at": _json_timestamp(_utc_now()),
+                "reason": reason,
+                "resumed_at": None,
+            },
+        )
+    return True
+
+
+def clear_operator_stop(
+    control_directory: Path,
+    *,
+    lane: str | None = None,
+    global_scope: bool = False,
+) -> bool:
+    """Resume future invocations without erasing stop generations seen by live runs."""
+    if not isinstance(control_directory, Path):
+        raise ValueError("worker operator-control directory must be a Path")
+    if global_scope == (lane is not None):
+        raise ValueError("select exactly one of global_scope or lane")
+    if lane is not None and (not lane.strip() or len(lane) > 64):
+        raise ValueError("worker lane must contain 1 to 64 characters")
+
+    try:
+        directory_mode = control_directory.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(directory_mode) or not stat.S_ISDIR(directory_mode):
+        raise OSError("worker operator-control directory is not a real directory")
+    if os.name != "nt" and directory_mode & 0o077:
+        raise OSError("worker operator-control directory permissions must be 0700")
+    target, scope = _operator_control_target(
+        control_directory,
+        lane=lane,
+        global_scope=global_scope,
+    )
+    with _exclusive_control_lock(control_directory / ".operator-control"):
+        stopped, generation = _read_operator_stop_state(target, scope=scope)
+        if not stopped:
+            return False
+        _atomic_write_json(
+            target,
+            {
+                "schema_version": 1,
+                "scope": scope,
+                "stopped": False,
+                "stop_generation": generation,
+                "requested_at": None,
+                "reason": "operator-resumed",
+                "resumed_at": _json_timestamp(_utc_now()),
+            },
+        )
+    return True
 
 
 class WorkerAlreadyRunningError(RuntimeError):
@@ -275,6 +517,44 @@ def _exclusive_state_lock(path: Path):
         thread_lock.release()
 
 
+@contextmanager
+def _exclusive_control_lock(path: Path):
+    """Serialize stop/resume and final GO release using a blocking host lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path = path.resolve()
+    lock_key = os.fspath(path)
+    with _LANE_THREAD_LOCKS_GUARD:
+        thread_lock = _LANE_THREAD_LOCKS.setdefault(lock_key, threading.Lock())
+    thread_lock.acquire()
+    try:
+        lock_path = path.with_name(f"{path.name}.lock")
+        with lock_path.open("a+b") as handle:
+            if os.name == "nt":
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"x")
+                    handle.flush()
+                while True:
+                    handle.seek(0)
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        time.sleep(0.02)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        thread_lock.release()
+
+
 def _json_timestamp(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat() if value is not None else None
 
@@ -305,6 +585,7 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
                     time.sleep(0.01 * min(attempt + 1, 10))
         else:
             os.replace(temporary_name, path)
+        _fsync_directory(path.parent)
     except Exception:
         try:
             os.unlink(temporary_name)
@@ -738,10 +1019,22 @@ def _terminate_stale_process_group(process_group_id: int, grace_seconds: float) 
     return not _process_group_id_exists(process_group_id)
 
 
-def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
-    """Read durable process state. A missing or malformed record is never healthy."""
+def read_worker_health(
+    path: Path,
+    *,
+    lane: str,
+    control_directory: Path | None = None,
+) -> WorkerHealth:
+    """Read durable worker state plus the current host-local operator stop flags."""
     if not isinstance(path, Path) or not isinstance(lane, str) or not lane.strip():
         raise ValueError("worker health path and lane are required")
+    directory = control_directory or _default_control_directory(path)
+    try:
+        global_stop, lane_stop = _operator_stop_flags(directory, lane)
+        stop_state_unavailable = False
+    except OSError:
+        global_stop, lane_stop = False, False
+        stop_state_unavailable = True
     if not path.exists():
         return WorkerHealth(
             lane=lane,
@@ -754,6 +1047,9 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             last_run_id=None,
             supervisor_pid=None,
             heartbeat_at=None,
+            global_stop_requested=global_stop,
+            lane_stop_requested=lane_stop,
+            operator_stop_state_unavailable=stop_state_unavailable,
         )
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -826,6 +1122,9 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             recovery_required=recovery_required,
             last_unknown_outcome_run_id=data.get("last_unknown_outcome_run_id"),
             last_unknown_outcome_at=parse("last_unknown_outcome_at"),
+            global_stop_requested=global_stop,
+            lane_stop_requested=lane_stop,
+            operator_stop_state_unavailable=stop_state_unavailable,
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
         return WorkerHealth(
@@ -839,6 +1138,9 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             last_run_id=None,
             supervisor_pid=None,
             heartbeat_at=None,
+            global_stop_requested=global_stop,
+            lane_stop_requested=lane_stop,
+            operator_stop_state_unavailable=True,
         )
 
 
@@ -910,7 +1212,16 @@ class OneShotWorkerSupervisor:
         started_at = _utc_now()
         run_id = str(uuid4())
         start_monotonic = time.monotonic()
-        previous = read_worker_health(self._config.state_file, lane=self._config.lane)
+        _ensure_operator_control_directory(self._control_directory)
+        operator_stop_baseline = _operator_stop_snapshot(
+            self._control_directory,
+            self._config.lane,
+        )
+        previous = read_worker_health(
+            self._config.state_file,
+            lane=self._config.lane,
+            control_directory=self._control_directory,
+        )
         if previous.recovery_required:
             # A prior containment cleanup may itself have failed. Retry that
             # cleanup while holding the lane lock, but never clear the business
@@ -978,7 +1289,58 @@ class OneShotWorkerSupervisor:
             # The GO token was not committed, so the business command provably
             # never started. This is the only crash case automatically retryable.
             self._write_interrupted_state(previous)
-            previous = read_worker_health(self._config.state_file, lane=self._config.lane)
+            previous = read_worker_health(
+                self._config.state_file,
+                lane=self._config.lane,
+                control_directory=self._control_directory,
+            )
+
+        try:
+            stop_scope = _operator_stop_since(
+                self._control_directory,
+                self._config.lane,
+                operator_stop_baseline,
+            )
+        except OSError:
+            stop_scope = "UNAVAILABLE"
+        if stop_scope is not None:
+            finished_at = _utc_now()
+            result = SupervisorResult(
+                lane=self._config.lane,
+                run_id=run_id,
+                status=(
+                    InvocationStatus.PROCESS_FAILURE
+                    if stop_scope == "UNAVAILABLE"
+                    else InvocationStatus.INTERRUPTED
+                ),
+                exit_code=int(
+                    WorkerExitCode.PROCESS_FAILURE
+                    if stop_scope == "UNAVAILABLE"
+                    else WorkerExitCode.INTERRUPTED
+                ),
+                started_at=started_at,
+                finished_at=finished_at,
+                duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
+                child_pid=None,
+                child_return_code=None,
+                correlation_id=correlation,
+                reason_code=(
+                    "OPERATOR_STOP_STATE_UNAVAILABLE"
+                    if stop_scope == "UNAVAILABLE"
+                    else f"OPERATOR_STOP_REQUESTED_{stop_scope}"
+                ),
+            )
+            self._write_finished_state(
+                result,
+                previous,
+                containment_gone=True,
+                launch_committed=False,
+                child_pid=None,
+                process_group_id=None,
+                child_start_ticks=None,
+            )
+            return result
+
         pid = os.getpid()
         heartbeat_at = _utc_now()
         self._write_running_state(pid, started_at, previous, run_id, heartbeat_at)
@@ -1066,47 +1428,129 @@ class OneShotWorkerSupervisor:
                 child_start_ticks=child_start_ticks,
                 launch_committed=True,
             )
-            # Do not release the business command until its containment identity
-            # is durable. EOF before GO is an explicit no-work bootstrap exit.
+            # Serialize the final stop-generation read with stop/resume and the
+            # GO write. The lock release is the ordering boundary: a completed
+            # stop before this point prevents launch; one after it is post-GO.
             failure_stage = "BOOTSTRAP_GO_RELEASE"
             assert child.stdin is not None
-            child.stdin.write(b"G")
-            child.stdin.flush()
-            child.stdin.close()
-            assert child.stdout is not None
-            reader = threading.Thread(
-                target=_capture_stdout,
-                args=(child.stdout, stdout_buffer, overflow, reader_finished),
-                name=f"relayx-{self._config.lane}-stdout",
-                daemon=True,
-            )
-            reader.start()
-            failure_stage = "SUPERVISE_CHILD"
-
-            deadline = start_monotonic + self._config.timeout_seconds
-            while child.poll() is None:
-                if overflow.is_set():
+            stop_scope = None
+            go_release_failed = False
+            try:
+                with _exclusive_control_lock(self._control_directory / ".operator-control"):
+                    try:
+                        stop_scope = _operator_stop_since(
+                            self._control_directory,
+                            self._config.lane,
+                            operator_stop_baseline,
+                        )
+                    except OSError:
+                        stop_scope = "UNAVAILABLE"
+                    if stop_scope is None:
+                        try:
+                            child.stdin.write(b"G")
+                            child.stdin.flush()
+                            child.stdin.close()
+                        except OSError:
+                            go_release_failed = True
+                            raise
+            except OSError:
+                if go_release_failed:
                     status = InvocationStatus.PROCESS_FAILURE
-                    reason_code = "STDOUT_LIMIT_EXCEEDED"
-                    break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    status = InvocationStatus.TIMED_OUT
-                    reason_code = "INVOCATION_TIMEOUT"
-                    break
-                time.sleep(min(self._config.heartbeat_interval_seconds, remaining))
-                heartbeat_at = _utc_now()
+                    reason_code = "BOOTSTRAP_GO_RELEASE_FAILED"
+                else:
+                    stop_scope = "UNAVAILABLE"
+
+            if go_release_failed:
+                cleanup_ok = self._terminate(child, job)
+                containment_gone = cleanup_ok
+                child_return_code = child.poll()
+                if not cleanup_ok:
+                    status = InvocationStatus.PROCESS_FAILURE
+                    reason_code = "PROCESS_TREE_CLEANUP_FAILED"
+            elif stop_scope is not None:
                 self._write_running_state(
                     pid,
                     started_at,
                     previous,
                     run_id,
-                    heartbeat_at,
+                    _utc_now(),
                     child_pid=child_pid,
                     process_group_id=process_group_id,
                     child_start_ticks=child_start_ticks,
-                    launch_committed=True,
+                    launch_committed=False,
                 )
+                launch_committed = False
+                child.stdin.close()
+                cleanup_ok = self._terminate(child, job)
+                containment_gone = cleanup_ok
+                child_return_code = child.poll()
+                status = (
+                    InvocationStatus.PROCESS_FAILURE
+                    if stop_scope == "UNAVAILABLE" or not cleanup_ok
+                    else InvocationStatus.INTERRUPTED
+                )
+                reason_code = (
+                    "OPERATOR_STOP_STATE_UNAVAILABLE"
+                    if stop_scope == "UNAVAILABLE"
+                    else "PROCESS_TREE_CLEANUP_FAILED"
+                    if not cleanup_ok
+                    else f"OPERATOR_STOP_REQUESTED_BEFORE_GO_{stop_scope}"
+                )
+            else:
+                # The GO byte has been flushed and stdin closed while holding the
+                # control lock. Later stop events are unambiguously post-GO.
+                assert child.stdout is not None
+                reader = threading.Thread(
+                    target=_capture_stdout,
+                    args=(child.stdout, stdout_buffer, overflow, reader_finished),
+                    name=f"relayx-{self._config.lane}-stdout",
+                    daemon=True,
+                )
+                reader.start()
+                failure_stage = "SUPERVISE_CHILD"
+
+                deadline = start_monotonic + self._config.timeout_seconds
+                next_heartbeat = time.monotonic()
+                while child.poll() is None:
+                    try:
+                        stop_scope = _operator_stop_since(
+                            self._control_directory,
+                            self._config.lane,
+                            operator_stop_baseline,
+                        )
+                    except OSError:
+                        status = InvocationStatus.PROCESS_FAILURE
+                        reason_code = "OPERATOR_STOP_STATE_UNAVAILABLE"
+                        break
+                    if stop_scope is not None:
+                        status = InvocationStatus.INTERRUPTED
+                        reason_code = f"OPERATOR_STOP_REQUESTED_{stop_scope}"
+                        break
+                    if overflow.is_set():
+                        status = InvocationStatus.PROCESS_FAILURE
+                        reason_code = "STDOUT_LIMIT_EXCEEDED"
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        status = InvocationStatus.TIMED_OUT
+                        reason_code = "INVOCATION_TIMEOUT"
+                        break
+                    time.sleep(min(0.1, remaining))
+                    monotonic_now = time.monotonic()
+                    heartbeat_elapsed = monotonic_now - next_heartbeat
+                    if heartbeat_elapsed >= self._config.heartbeat_interval_seconds:
+                        self._write_running_state(
+                            pid,
+                            started_at,
+                            previous,
+                            run_id,
+                            _utc_now(),
+                            child_pid=child_pid,
+                            process_group_id=process_group_id,
+                            child_start_ticks=child_start_ticks,
+                            launch_committed=True,
+                        )
+                        next_heartbeat = monotonic_now
 
             child_return_code = child.poll()
 
@@ -1415,8 +1859,16 @@ class OneShotWorkerSupervisor:
                 "child_pid": child_pid if not containment_gone else None,
                 "process_group_id": process_group_id if not containment_gone else None,
                 "child_start_ticks": child_start_ticks if not containment_gone else None,
-                "last_interrupted_run_id": previous.last_interrupted_run_id,
-                "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
+                "last_interrupted_run_id": (
+                    result.run_id
+                    if result.status is InvocationStatus.INTERRUPTED
+                    else previous.last_interrupted_run_id
+                ),
+                "last_interrupted_at": (
+                    _json_timestamp(result.finished_at)
+                    if result.status is InvocationStatus.INTERRUPTED
+                    else _json_timestamp(previous.last_interrupted_at)
+                ),
                 "recovery_required": recovery_required,
                 "last_unknown_outcome_run_id": (
                     result.run_id if recovery_required else previous.last_unknown_outcome_run_id
@@ -1453,9 +1905,17 @@ class OneShotWorkerSupervisor:
         except (UnicodeDecodeError, ValueError, TypeError, KeyError, json.JSONDecodeError):
             return InvocationStatus.PROCESS_FAILURE, "INVALID_RESULT_ENVELOPE"
 
+    @property
+    def _control_directory(self) -> Path:
+        return self._config.control_directory or _default_control_directory(self._config.state_file)
+
     def health(self) -> WorkerHealth:
         """Liveness/readiness facts are distinct from last successful work."""
-        return read_worker_health(self._config.state_file, lane=self._config.lane)
+        return read_worker_health(
+            self._config.state_file,
+            lane=self._config.lane,
+            control_directory=self._control_directory,
+        )
 
     def _contained_processes_remain(
         self,
@@ -1538,17 +1998,62 @@ def main(argv: Sequence[str] | None = None) -> int:
     health_parser = commands.add_parser("health")
     health_parser.add_argument("--lane", required=True)
     health_parser.add_argument("--state-file", type=Path, required=True)
+    health_parser.add_argument("--control-directory", type=Path, default=None)
     run_parser = commands.add_parser("run-once")
     run_parser.add_argument("--lane", required=True)
     run_parser.add_argument("--state-file", type=Path, required=True)
+    run_parser.add_argument("--control-directory", type=Path, default=None)
     run_parser.add_argument("--timeout-seconds", type=float, default=60.0)
     run_parser.add_argument("--terminate-grace-seconds", type=float, default=5.0)
     run_parser.add_argument("--correlation-id", default=None)
     run_parser.add_argument("child_command", nargs=argparse.REMAINDER)
+
+    def add_operator_control_parser(name: str) -> None:
+        control_parser = commands.add_parser(name)
+        control_parser.add_argument("--control-directory", type=Path, required=True)
+        scope = control_parser.add_mutually_exclusive_group(required=True)
+        scope.add_argument("--global", dest="global_scope", action="store_true")
+        scope.add_argument("--lane", default=None)
+        if name == "stop":
+            control_parser.add_argument("--reason", default="operator-requested")
+
+    add_operator_control_parser("stop")
+    add_operator_control_parser("resume")
     args = parser.parse_args(argv)
 
+    if args.subcommand in {"stop", "resume"}:
+        operation = set_operator_stop if args.subcommand == "stop" else clear_operator_stop
+        kwargs = {
+            "control_directory": args.control_directory,
+            "lane": args.lane,
+            "global_scope": args.global_scope,
+        }
+        changed = (
+            operation(**kwargs, reason=args.reason)
+            if args.subcommand == "stop"
+            else operation(**kwargs)
+        )
+        print(
+            json.dumps(
+                {
+                    "operation": args.subcommand,
+                    "scope": "GLOBAL" if args.global_scope else "LANE",
+                    "changed": changed,
+                    "control_directory": str(args.control_directory),
+                    "reconciliation_latch_cleared": False,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0
+
     if args.subcommand == "health":
-        health = read_worker_health(args.state_file, lane=args.lane)
+        health = read_worker_health(
+            args.state_file,
+            lane=args.lane,
+            control_directory=args.control_directory,
+        )
         print(
             json.dumps(
                 {
@@ -1569,6 +2074,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "recovery_required": health.recovery_required,
                     "last_unknown_outcome_run_id": health.last_unknown_outcome_run_id,
                     "last_unknown_outcome_at": _json_timestamp(health.last_unknown_outcome_at),
+                    "global_stop_requested": health.global_stop_requested,
+                    "lane_stop_requested": health.lane_stop_requested,
+                    "operator_stop_state_unavailable": health.operator_stop_state_unavailable,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -1589,6 +2097,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             state_file=args.state_file,
             timeout_seconds=args.timeout_seconds,
             terminate_grace_seconds=args.terminate_grace_seconds,
+            control_directory=args.control_directory,
         )
     )
     previous_handlers = {}
