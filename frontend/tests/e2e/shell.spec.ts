@@ -119,3 +119,70 @@ test("root entry page provides a keyboard skip link to the preview destinations"
   await page.keyboard.press("Enter");
   await expect(page.locator("#explore")).toBeFocused();
 });
+
+test("workspace pages keep their own title and stay usable without sideways scrolling on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+
+  const assertNoHorizontalScroll = async () => {
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+    }));
+    expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
+    expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport);
+  };
+
+  await page.goto("/dashboard");
+  await expect(page).toHaveTitle("Operations overview · RelayX");
+  await assertNoHorizontalScroll();
+
+  const nav = page.locator(".primary-nav");
+  await expect(nav).toBeVisible();
+  await expect(nav).toHaveCSS("overflow-x", "visible");
+  await expect(nav.locator("a")).toHaveCount(3);
+
+  const actionButtons = page.locator(".button:visible, .primaryAction:visible, .secondaryAction:visible");
+  const actionCount = await actionButtons.count();
+  for (let index = 0; index < actionCount; index += 1) {
+    await expect(actionButtons.nth(index)).toHaveCSS("white-space", "nowrap");
+  }
+
+  await page.keyboard.press("Tab");
+  const focused = await page.evaluate(() => {
+    const active = document.activeElement;
+    if (!active) return null;
+    const style = window.getComputedStyle(active);
+    return { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth };
+  });
+  expect(focused?.outlineStyle).not.toBe("none");
+  expect(Number.parseFloat(focused?.outlineWidth ?? "0")).toBeGreaterThanOrEqual(3);
+
+  await page.goto("/queue");
+  await expect(page).toHaveTitle("NDR queue · RelayX");
+  await assertNoHorizontalScroll();
+
+  await page.goto("/settings/brands");
+  await expect(page).toHaveTitle("Brand settings · RelayX");
+  await assertNoHorizontalScroll();
+
+  await page.goto("/conversations/demo-conversation-1042");
+  await expect(page).toHaveTitle("Conversation workspace · RelayX");
+  await assertNoHorizontalScroll();
+
+  await page.goto("/chat");
+  await expect(page).toHaveTitle("Delivery support chat · RelayX");
+  await assertNoHorizontalScroll();
+
+  await page.goto("/");
+  await expect(page).toHaveTitle(/RelayX/);
+  await assertNoHorizontalScroll();
+});
+
+test("main, operations and customer pages expose a branded share preview image", async ({ page }) => {
+  for (const path of ["/", "/dashboard", "/chat"]) {
+    await page.goto(path);
+    await expect(page.locator('meta[property="og:image"]')).toHaveCount(1);
+    await expect(page.locator('meta[property="og:title"]')).toHaveCount(1);
+  }
+});
