@@ -1375,3 +1375,15 @@ Issuer-side rotation/revocation and rejection of the old two DB credentials and 
 **M3 readback design:** SENTINEL posted a typed readback/freshness and PG16 regression proposal [#8110738345](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110738345). ORCHER accepted it only as a design proposal, with conditions recorded in [#8110763897](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110763897). No implementation, migration or test was authorized or performed. Current TMS GET has no provider operation correlation; date/slot equality is projection evidence only. UNKNOWN_OUTCOME remains HUMAN_REVIEW absent stable exact-operation provider correlation.
 
 **Gate / safety disposition:** OD-17 monitor sub-gate PASS; OD-12 branch governance BLOCKED; M0 HOLD; M3 FAIL/HOLD; M4 NOT RUN; M5 privacy gate remains outstanding; M6 design-only. No production customer traffic, provider/TMS call or write, worker/scheduler activation, deployment, secret rotation, branch deletion or history rewrite was performed.
+
+
+## 2026-12-27 — owner merged PR #175; submission packet rebased to latest main
+
+**Current main:** `7f17e58d2a0c84cfff80a989e880317315e1c467`, owner merge commit for PR #175. PR #175 is documentation-only and updates `frontend/README.md` and `docs/execution/pixel-workstream.md` with the HIGH address-payload privacy boundary and the truthful preview/simulation contract. It does not activate an address-correction UI or live frontend path.
+
+The submission-readiness documentation was rebased onto this newer mainline. The submission packet now identifies the PR #175 merge SHA as its evidence baseline; PR #176 and #177 remain incorporated earlier in history. The previous Draft PR #178 was opened against the superseded base and will be closed as superseded by a new draft based on this current main.
+
+The current PR-head evidence remains separate for PR #176 and PR #177. The only retrieved push-triggered check on PR #175's final main merge is Frontend Validation [#52062815146](https://github.com/Praneeth0910/RelayX/actions/runs/52062815146) — SUCCESS; this does not establish that all aggregate suites reran on the new main merge.
+
+No source code, runtime flag, secret, credential, branch protection, provider/TMS/customer call, worker/scheduler activation or deployment changed. M0 remains HOLD; M3 remains HOLD; M4 NOT RUN; M5 privacy HOLD; M6 remains gated.
+
