@@ -29,6 +29,8 @@ _ADDRESS_MARKER_PATTERNS = tuple(
         r"\b(?:address|delivery\s+address|postal\s+address|residential\s+address)\b",
         r"\b(?:deliver\s+to|drop\s+at|send\s+to\s+my|my\s+(?:home|house)\s+address)\b",
         r"\b(?:house|flat|door|plot|apartment|building)\s*(?:no\.?|number|#)\s*[a-z0-9/-]+\b",
+        r"\b(?:h\.?\s*no|d\.?\s*no|door\s*no|flat\s*no|plot\s*no)\s*[:#-]?\s*[a-z0-9/-]+\b",
+        r"\b(?:house|flat|door|plot|apartment|building)\s+(?:no\.?\s*)?[0-9][a-z0-9/-]*\b",
         # Hinglish / Roman-Hindi house and locality markers.
         r"\b(?:mera|mere|meri)\s+(?:ghar|makaan|makan|pata|address)\b",
         r"\bghar\s*(?:ka\s*)?(?:pata|no\.?|number)\b",
