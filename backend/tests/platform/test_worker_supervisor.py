@@ -640,6 +640,48 @@ def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
     assert result.reason_code == "PROCESS_GROUP_SYSCALLS_DENIED"
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux seccomp ABI validation required"
+)
+def test_linux_seccomp_filter_checks_audit_arch_and_x32_syscall_bit() -> None:
+    from app.core.worker_supervisor import _POSIX_BOOTSTRAP_CODE
+
+    assert "audit_arch = 0xC000003E" in _POSIX_BOOTSTRAP_CODE
+    assert "audit_arch = 0xC00000B7" in _POSIX_BOOTSTRAP_CODE
+    assert "seccomp_data.arch" in _POSIX_BOOTSTRAP_CODE
+    assert "0x80000000" in _POSIX_BOOTSTRAP_CODE
+    assert "0x40000000 | number" in _POSIX_BOOTSTRAP_CODE
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux x32 seccomp syscall filter required")
+def test_linux_seccomp_denies_x32_setpgid_syscall(tmp_path: Path) -> None:
+    if os.uname().machine.lower() not in ("x86_64", "amd64"):
+        pytest.skip("x32 ABI is specific to x86_64")
+
+    state = tmp_path / "health.json"
+    command = chr(10).join(
+        [
+            "import ctypes, errno, json",
+            "from datetime import datetime, timezone",
+            "libc = ctypes.CDLL(None, use_errno=True)",
+            "libc.syscall.restype = ctypes.c_long",
+            "ctypes.set_errno(0)",
+            "result = libc.syscall(0x40000000 | 109, 0, 0)",
+            "denied = result == -1 and ctypes.get_errno() == errno.EPERM",
+            "print(json.dumps({'status':'NO_WORK','operation_id':'x32-seccomp-probe',"
+            "'completed_at':datetime.now(timezone.utc).isoformat(),"
+            "'processed_count':int(denied),'reason_code':'X32_SETPGID_DENIED'}))",
+            "raise SystemExit(0 if denied else 50)",
+        ]
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("x32-seccomp-probe", state, timeout_seconds=5)
+    )
+    result = supervisor.run(_child(command))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "X32_SETPGID_DENIED"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
 def test_cli_sigkill_parent_kills_worker_group_and_latches_unknown_outcome(
     tmp_path: Path,
