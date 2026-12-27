@@ -1,7 +1,8 @@
-"""PostgreSQL 16 security, race and HTTP-to-dispatch tests for M3.
+"""PostgreSQL 16 security, race and HTTP evaluation tests for M3.
 
 The suite exercises trusted persistence, the durable Action dispatcher and the
-evaluation HTTP route using synthetic NDR data and a test-only fake executor.
+read-only evaluation HTTP route using synthetic NDR data. The separate
+customer-chat dispatch E2E owns the test-only fake-executor journey.
 No TMS writer or external provider is invoked.
 """
 
@@ -1473,20 +1474,53 @@ class _PostgresFakeNdrReader:
 
 
 @pytest.mark.parametrize(
-    "confirmation",
-    ["Yes correct", "haan sahi hai", "हाँ सही है", "ஆம் சரி"],
+    ("confirmation", "expected_phrases"),
+    [
+        (
+            "Yes correct",
+            (
+                "simulated only",
+                "no carrier request was sent",
+                "no shipment change was made",
+            ),
+        ),
+        (
+            "haan sahi hai",
+            (
+                "sirf simulate hui",
+                "koi request nahi bheji gayi",
+                "koi badlav nahi hua",
+            ),
+        ),
+        (
+            "हाँ सही है",
+            (
+                "केवल सिमुलेट की गई",
+                "कोई अनुरोध नहीं भेजा गया",
+                "कोई बदलाव नहीं हुआ",
+            ),
+        ),
+        (
+            "ஆம் சரி",
+            (
+                "ஒத்திகையாக மட்டுமே செய்யப்பட்டது",
+                "எந்தக் கோரிக்கையும் அனுப்பப்படவில்லை",
+                "மாற்றமும் செய்யப்படவில்லை",
+            ),
+        ),
+    ],
 )
-def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
+def test_http_to_postgres_confirmation_is_read_only_simulation(
     postgres_engine: Engine,
     scenario: EvaluationScenario,
     confirmation: str,
+    expected_phrases: tuple[str, ...],
 ) -> None:
-    """Prove the complete multilingual HTTP journey while runtime TMS writes stay off."""
+    """Prove multilingual HTTP confirmation is read-only and never dispatches."""
     readers: list[_PostgresFakeNdrReader] = []
-    expected: dict[str, str] = {}
-    fake_executor_calls: list[tuple[str, UUID]] = []
     forbidden_adapter_calls: list[str] = []
-    synthetic_response_hash = hashlib.sha256(b"m3-http-test-fake-response").hexdigest()
+    read_only_statements: list[str] = []
+    simulation_receipts = []
 
     def reader_factory(*, base_url: str, api_key: SecretStr) -> _PostgresFakeNdrReader:
         del base_url
@@ -1543,27 +1577,10 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
             tenant_writes_enabled=True,
         )
 
-    def fake_executor(lease):
-        expected_date = expected["date"]
-        assert lease.worker_id == "evaluation-api-test"
-        fake_executor_calls.append((lease.worker_id, lease.action_id))
-        return ActionExecutionResult(
-            status=ActionStatus.ACCEPTED,
-            provider_acknowledged=True,
-            response_hash=synthetic_response_hash.encode("ascii"),
-            evidence_redacted={
-                "provider_status": "REATTEMPT_SCHEDULED",
-                "next_attempt_date": expected_date,
-                "next_attempt_slot": "afternoon",
-                "response_sha256": synthetic_response_hash,
-                "evidence_source": "TEST_FAKE_EXECUTOR",
-            },
-        )
-
     def forbidden_adapter(name: str):
         def invoke(*_args, **_kwargs):
             forbidden_adapter_calls.append(name)
-            raise AssertionError(f"{name} must never be invoked in this test")
+            raise AssertionError(f"{name} must never be invoked by read-only simulation")
 
         return invoke
 
@@ -1589,60 +1606,103 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
             tenant_enabled=False,
             allowed_action_types=frozenset(),
         ),
-        evaluation_executor_factory=lambda: fake_executor,
     )
     app.state.evaluation_tms_client_factory = reader_factory
 
     with TestClient(app) as client:
-        created = client.post(
-            "/api/eval/conversations",
-            json={
-                "awb": "SYNTHETIC-M3-AWB",
-                "tms_api_key": "synthetic-request-scoped-key",
-            },
-        )
-        assert created.status_code == 200, created.text
-        conversation_id = UUID(created.json()["conversation_id"])
-        assert readers and readers[0].received_key
-        assert readers[0].read_calls == 1
-        assert readers[0].closed
+        dispatcher = app.state.evaluation_action_dispatcher
+        assert dispatcher.test_fake_executor_enabled is False
+        original_simulate = dispatcher.simulate_pending_confirmation
 
-        proposal_response = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "Please reattempt tomorrow afternoon."},
-        )
-        assert proposal_response.status_code == 200, proposal_response.text
-        assert "confirm" in proposal_response.json()["messages"][0]["text"].lower()
-        session = app.state.evaluation_sessions.get(conversation_id)
-        assert session is not None and session.pending_reattempt is not None
-        expected["date"] = session.pending_reattempt.date.isoformat()
-        assert session.action_completed is False
+        def capture_simulation(**kwargs):
+            receipt = original_simulate(**kwargs)
+            simulation_receipts.append(receipt)
+            return receipt
 
-        with Session(postgres_engine) as db, db.begin():
-            set_tenant_context(db, scenario.tenant_id)
-            pending = db.scalar(
-                select(CustomerProposal).where(
-                    CustomerProposal.tenant_id == scenario.tenant_id,
-                    CustomerProposal.conversation_id == conversation_id,
+        dispatcher.simulate_pending_confirmation = capture_simulation
+        persistence_engine = app.state.evaluation_persistence.engine
+
+        def capture_read_only(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.strip().upper().startswith("SET TRANSACTION READ ONLY"):
+                read_only_statements.append(statement)
+
+        event.listen(persistence_engine, "before_cursor_execute", capture_read_only)
+        try:
+            created = client.post(
+                "/api/eval/conversations",
+                json={
+                    "awb": "SYNTHETIC-M3-AWB",
+                    "tms_api_key": "synthetic-request-scoped-key",
+                },
+            )
+            assert created.status_code == 200, created.text
+            conversation_id = UUID(created.json()["conversation_id"])
+            assert readers and readers[0].received_key
+            assert readers[0].read_calls == 1
+            assert readers[0].closed
+
+            proposal_response = client.post(
+                f"/api/eval/conversations/{conversation_id}/messages",
+                json={"text": "Please reattempt tomorrow afternoon."},
+            )
+            assert proposal_response.status_code == 200, proposal_response.text
+            assert "confirm" in proposal_response.json()["messages"][0]["text"].lower()
+            session = app.state.evaluation_sessions.get(conversation_id)
+            assert session is not None and session.pending_proposal_id is not None
+            proposal_id = session.pending_proposal_id
+            assert session.simulation_completed is False
+            assert session.action_completed is False
+
+            with Session(postgres_engine) as db, db.begin():
+                set_tenant_context(db, scenario.tenant_id)
+                pending = db.scalar(
+                    select(CustomerProposal).where(
+                        CustomerProposal.tenant_id == scenario.tenant_id,
+                        CustomerProposal.conversation_id == conversation_id,
+                    )
                 )
-            )
-            assert pending is not None and pending.status == "PENDING"
-            assert _count(db, Action, scenario.tenant_id) == 0
-            assert (
-                _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
-            )
+                assert pending is not None and pending.id == proposal_id
+                assert pending.status == "PENDING"
+                assert pending.action_id is None
+                assert _count(db, Action, scenario.tenant_id) == 0
+                assert (
+                    _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH")
+                    == 0
+                )
+                assert _count(db, ActionAttempt, scenario.tenant_id) == 0
+                assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
 
-        confirmed_response = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": confirmation},
-        )
-        assert confirmed_response.status_code == 200, confirmed_response.text
-        assert confirmed_response.json()["messages"]
-        session = app.state.evaluation_sessions.get(conversation_id)
-        assert session is not None and session.action_completed is True
-        assert session.pending_proposal_id is None
-        assert fake_executor_calls and len(fake_executor_calls) == 1
-        assert forbidden_adapter_calls == []
+            confirmed_response = client.post(
+                f"/api/eval/conversations/{conversation_id}/messages",
+                json={"text": confirmation},
+            )
+            assert confirmed_response.status_code == 200, confirmed_response.text
+            assert confirmed_response.json()["messages"]
+            reply = confirmed_response.json()["messages"][0]["text"].lower()
+            for phrase in expected_phrases:
+                assert phrase in reply
+
+            session = app.state.evaluation_sessions.get(conversation_id)
+            assert session is not None
+            assert session.simulation_completed is True
+            assert session.action_completed is False
+            assert session.context.status is ConversationStatus.AWAITING_CONFIRMATION
+            assert session.pending_proposal_id == proposal_id
+            assert dispatcher.test_fake_executor_enabled is False
+            assert forbidden_adapter_calls == []
+        finally:
+            event.remove(persistence_engine, "before_cursor_execute", capture_read_only)
+
+    assert len(simulation_receipts) == 1
+    receipt = simulation_receipts[0]
+    assert receipt.proposal_id == proposal_id
+    assert receipt.action_type is ActionType.REATTEMPT
+    assert receipt.outcome == "SIMULATED_ONLY"
+    assert receipt.provider_request_sent is False
+    assert not hasattr(receipt, "status")
+    assert not hasattr(receipt, "acknowledged")
+    assert not hasattr(receipt, "action_id")
+    assert read_only_statements
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
@@ -1652,36 +1712,23 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
                 CustomerProposal.conversation_id == conversation_id,
             )
         )
-        assert proposal is not None and proposal.status == "CONFIRMED"
-        assert proposal.action_id is not None
-        action = db.get(Action, proposal.action_id)
-        assert action is not None and action.action_type == ActionType.REATTEMPT.value
-        assert action.status == ActionStatus.ACCEPTED.value
-        assert action.tms_response_redacted["evidence_source"] == "TEST_FAKE_EXECUTOR"
-        assert action.tms_response_redacted["next_attempt_date"] == expected["date"]
-        outbox = db.scalar(
-            select(OutboxEvent).where(
-                OutboxEvent.tenant_id == scenario.tenant_id,
-                OutboxEvent.action_id == action.id,
-                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
-            )
+        assert proposal is not None
+        assert proposal.id == proposal_id
+        assert proposal.status == "PENDING"
+        assert proposal.action_id is None
+        assert _count(db, Action, scenario.tenant_id) == 0
+        assert (
+            _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
         )
-        assert outbox is not None and outbox.status == "PUBLISHED"
-        assert _count(db, ActionAttempt, scenario.tenant_id, action_id=action.id) == 1
-        assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=action.id) == 1
+        assert _count(db, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
         timeline = list(
             db.scalars(
                 select(ShipmentTimelineEvent).where(
                     ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
-                    ShipmentTimelineEvent.action_id == action.id,
+                    ShipmentTimelineEvent.shipment_id == scenario.shipment_ids[0],
                 )
             ).all()
         )
-        assert {row.event_type for row in timeline} == {
-            "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
-        }
-        assert len(timeline) == 2
-        accepted = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
-        assert accepted.detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
-        assert accepted.detail_redacted["next_attempt_slot"] == "afternoon"
+        assert all(row.source != "TMS" for row in timeline)
+        assert all(row.event_type != "REATTEMPT_ACCEPTED" for row in timeline)
