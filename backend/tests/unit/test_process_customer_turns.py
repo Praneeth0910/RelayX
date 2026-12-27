@@ -313,3 +313,24 @@ def test_worker_rejects_blocked_classification_without_fixed_placeholder() -> No
 
     assert provider.calls == 0
     assert persistence.complete_calls == []
+
+
+def test_worker_address_handoff_uses_telugu_static_copy_without_provider() -> None:
+    claim = _claim(
+        customer_text_redacted=ADDRESS_CONTENT_PLACEHOLDER,
+        safety_classification=CustomerMessageSafetyClassification.ADDRESS_BLOCKED,
+        language_hint="te",
+    )
+    provider = _Provider()
+    persistence = _Persistence(claim)
+    worker = CustomerTurnWorker(
+        persistence=persistence,
+        interpreter=ConversationInterpreter(provider),
+    )
+
+    worker.run_once(tenant_id=claim.tenant_id, worker_id="turn-worker", now=NOW)
+
+    result = persistence.complete_calls[0]["result"]
+    assert provider.calls == 0
+    assert "మీ గోప్యత" in result.reply_text
+    assert "ADDRESS" not in result.reply_text
