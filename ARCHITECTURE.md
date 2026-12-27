@@ -122,4 +122,3 @@ This target is **not yet implemented or deployed on main**. There is no verified
 - [Deployment and observability](docs/deployment-and-observability.md)
 - [Endpoint/tool-name submission crosswalk](docs/submission/endpoint-tool-name-crosswalk.md)
 - [Seven-check submission register](docs/submission/seven-checks.md)
-
