@@ -2315,6 +2315,27 @@ def claim_customer_outbound_message(
     if outbox is None or message is None:
         return None
 
+    safe_address_handoff = (
+        message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT
+        and message.body_redacted in ADDRESS_BLOCKED_HANDOFF_REPLIES
+        and message.body_ciphertext is None
+        and message.pii_scrubbed is True
+    )
+    # Reauthorize at the final locked Conversation + Outbox + Message boundary.
+    # Candidate discovery alone is never permission to deliver in human control.
+    # A static privacy handoff is the sole exception in an unassigned HUMAN_QUEUE.
+    if conversation.human_owner_id is not None:
+        return None
+    if conversation.status == ConversationStatus.HUMAN_ACTIVE.value:
+        return None
+    if conversation.status == ConversationStatus.HUMAN_QUEUE.value:
+        if not safe_address_handoff:
+            return None
+    elif message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT:
+        # A privacy handoff is valid only while the conversation is queued for
+        # human review; never replay it after release or in another state.
+        return None
+
     outbox.status = "LEASED"
     outbox.lease_owner = owner
     outbox.lease_expires_at = current_time + lease_duration
