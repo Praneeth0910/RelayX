@@ -58,6 +58,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
@@ -1314,9 +1315,11 @@ def test_stopped_reattempt_proposal_cannot_be_simulated(
         assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
 
 
-def _enable_address_correction_brand_policy(
-    postgres_engine: Engine, scenario: EvaluationScenario
+def test_address_correction_proposal_persistence_fails_closed_even_when_brand_allowlisted(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
 ) -> None:
+    """The trusted persistence adapter must not persist clear-text address JSONB."""
     with Session(postgres_engine, expire_on_commit=False) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         brand = db.get(Brand, scenario.brand_id)
@@ -1325,117 +1328,111 @@ def _enable_address_correction_brand_policy(
             dict.fromkeys([*(brand.allowed_actions or []), ActionType.ADDRESS_CORRECTION.value])
         )
 
-
-def test_address_correction_proposal_persists_allowlisted_payload_without_creating_action(
-    postgres_engine: Engine,
-    scenario: EvaluationScenario,
-) -> None:
-    _enable_address_correction_brand_policy(postgres_engine, scenario)
     identity = _identity(
         scenario,
         allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
     )
     proposal_id = uuid4()
+    source_message_id = uuid4()
     payload = {
-        "line1": "29 Green Road",
-        "landmark": "Near main road",
-        "city": "Chennai",
+        "line1": "SENTINEL-ADDRESS-PII-CANARY-31B8",
+        "landmark": "SENTINEL-LANDMARK-CANARY-31B8",
+        "city": "Synthetic City",
         "pincode": "600001",
     }
-    receipt = scenario.runtime.evaluation_persistence.record_proposal(
-        action_type=ActionType.ADDRESS_CORRECTION,
-        identity=identity,
-        proposal_id=proposal_id,
-        source_message_id=uuid4(),
-        payload=payload,
-        message_redacted="Please update my delivery address.",
-        now=scenario.now,
-    )
 
-    assert receipt.status == "PENDING"
-    assert receipt.replayed is False
-    with Session(postgres_engine) as db, db.begin():
-        set_tenant_context(db, scenario.tenant_id)
-        proposal = db.get(CustomerProposal, proposal_id)
-        assert proposal is not None
-        assert proposal.action_type == ActionType.ADDRESS_CORRECTION.value
-        assert dict(proposal.payload_redacted) == payload
-        assert proposal.status == "PENDING"
-        assert proposal.action_id is None
-        assert _count(db, Action, scenario.tenant_id) == 0
-        assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
-        timeline = db.scalar(
-            select(ShipmentTimelineEvent).where(
-                ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
-                ShipmentTimelineEvent.shipment_id == scenario.shipment_ids[0],
-                ShipmentTimelineEvent.event_type == "CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
-            )
-        )
-        assert timeline is not None
-        assert timeline.detail_redacted["action_type"] == ActionType.ADDRESS_CORRECTION.value
-
-
-def test_address_correction_persistence_requires_persisted_brand_allowlist(
-    postgres_engine: Engine,
-    scenario: EvaluationScenario,
-) -> None:
-    identity = _identity(
-        scenario,
-        allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
-    )
     with pytest.raises(
         EvaluationPersistenceError,
-        match="address_correction is not enabled by the persisted brand policy",
+        match="address-correction proposal persistence is disabled",
     ):
         scenario.runtime.evaluation_persistence.record_proposal(
             action_type=ActionType.ADDRESS_CORRECTION,
             identity=identity,
-            proposal_id=uuid4(),
-            source_message_id=uuid4(),
-            payload={
-                "line1": "29 Green Road",
-                "landmark": "Near main road",
-                "city": "Chennai",
-                "pincode": "600001",
-            },
+            proposal_id=proposal_id,
+            source_message_id=source_message_id,
+            payload=payload,
             message_redacted="Please update my delivery address.",
             now=scenario.now,
         )
 
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        assert db.get(CustomerProposal, proposal_id) is None
+        assert db.get(Message, source_message_id) is None
+        assert _count(
+            db,
+            ShipmentTimelineEvent,
+            scenario.tenant_id,
+            event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
+        ) == 0
+        assert _count(db, OutboxEvent, scenario.tenant_id) == 0
+        assert _count(db, Action, scenario.tenant_id) == 0
 
-def test_stop_cancels_pending_address_correction_proposal(
+
+def test_customer_proposal_database_trigger_blocks_direct_address_insert(
     postgres_engine: Engine,
     scenario: EvaluationScenario,
 ) -> None:
-    _enable_address_correction_brand_policy(postgres_engine, scenario)
-    identity = _identity(
-        scenario,
-        allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
-    )
+    """A caller bypassing EvaluationPersistence still cannot insert clear-text address JSONB."""
     proposal_id = uuid4()
-    scenario.runtime.evaluation_persistence.record_proposal(
-        action_type=ActionType.ADDRESS_CORRECTION,
-        identity=identity,
-        proposal_id=proposal_id,
-        source_message_id=uuid4(),
-        payload={
-            "line1": "29 Green Road",
-            "landmark": "Near main road",
-            "city": "Chennai",
-            "pincode": "600001",
-        },
-        message_redacted="Please update my delivery address.",
-        now=scenario.now,
-    )
-    stop = scenario.runtime.evaluation_persistence.record_stop(
-        identity=identity,
-        now=scenario.now + timedelta(seconds=1),
-    )
-    assert stop.suppressed is True
+    source_message_id = uuid4()
+    payload = {
+        "line1": "SENTINEL-ADDRESS-DB-CANARY-98D2",
+        "landmark": "SENTINEL-LANDMARK-DB-CANARY-98D2",
+        "city": "Synthetic City",
+        "pincode": "600001",
+    }
+
+    with pytest.raises(
+        DBAPIError,
+        match="ADDRESS_CORRECTION proposal persistence is disabled",
+    ):
+        with Session(postgres_engine, expire_on_commit=False) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            db.add(
+                Message(
+                    id=source_message_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_ids[0],
+                    direction="INBOUND",
+                    channel="RELAYX_WEB_CHAT",
+                    body_redacted="Please update my delivery address.",
+                    body_ciphertext=None,
+                    language=None,
+                    intent="ADDRESS_CORRECTION_REQUEST",
+                    pii_scrubbed=True,
+                    display_state="NOT_APPLICABLE",
+                )
+            )
+            db.flush()
+            db.add(
+                CustomerProposal(
+                    id=proposal_id,
+                    tenant_id=scenario.tenant_id,
+                    customer_reference_id=scenario.customer_reference_id,
+                    conversation_id=scenario.conversation_ids[0],
+                    shipment_id=scenario.shipment_ids[0],
+                    source_message_id=source_message_id,
+                    action_type=ActionType.ADDRESS_CORRECTION.value,
+                    payload_redacted=payload,
+                    status="PENDING",
+                    expires_at=scenario.now + timedelta(minutes=15),
+                )
+            )
+            db.flush()
+
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
-        proposal = db.get(CustomerProposal, proposal_id)
-        assert proposal is not None and proposal.status == "CANCELLED"
+        assert db.get(CustomerProposal, proposal_id) is None
+        assert db.get(Message, source_message_id) is None
+        assert _count(
+            db,
+            ShipmentTimelineEvent,
+            scenario.tenant_id,
+            event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
+        ) == 0
+        assert _count(db, OutboxEvent, scenario.tenant_id) == 0
+        assert _count(db, Action, scenario.tenant_id) == 0
 
 
 class _PostgresFakeNdrReader:
