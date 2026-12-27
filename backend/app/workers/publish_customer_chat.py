@@ -20,7 +20,10 @@ from app.db.models import (
     Shipment,
 )
 from app.db.session import set_tenant_context
-from app.services.conversations.address_safety import ADDRESS_HANDOFF_MESSAGE_INTENT
+from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
+)
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
@@ -70,6 +73,7 @@ def publish_customer_outbound_messages(
     )
     safe_address_handoff = and_(
         Message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT,
+        Message.body_redacted.in_(ADDRESS_BLOCKED_HANDOFF_REPLIES),
         Message.body_ciphertext.is_(None),
         Message.pii_scrubbed.is_(True),
         Message.body_redacted.is_not(None),
