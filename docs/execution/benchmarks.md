@@ -1,20 +1,10 @@
 # RelayX — Benchmarks and Measurement Register
 
-> **Live execution overlay — 2026-12-26:** Current `main` is `37a74624f6c5708e27a4bd0846ce11cde559a880` after owner merge of PR #151 (post-#148/#149 canonical status reconciliation), following PR #149 (`57a987d...`), PR #148 (`ab5168a...`), PR #144 (`a836e5f...`) and PR #143 (`4606a30...`). Their CI results are correctness/platform checks, **not** performance benchmarks. None of these merges establishes throughput/latency, model quality, sandbox idempotency, customer outcomes or business impact. Throughput/latency, TMS Experiment A, provider quality/cost, 300-case benchmark and pilot business outcomes remain NOT MEASURED. PR #152 adds a read-only M3 evidence map; it does not close the missing integrated customer-chat-to-fake-executor trace or mark STOP-01..10 passed. MIP M7/M9/M10 defines the future methods and gates.
+> **Live execution overlay — 2026-12-27:** Current main is `a0215d6b7551ad5422ca5ea8702e2b28c7ca7686`. PR #177's read-only REATTEMPT simulation and PR #176's PostgreSQL evaluation HTTP-to-dispatch test are merged. Their exact-head correctness evidence is recorded in [PR #177](https://github.com/Praneeth0910/RelayX/pull/177) and [PR #176](https://github.com/Praneeth0910/RelayX/pull/176), and summarized in [current-status.md](current-status.md). PR #177 exact head: Phase 1 PostgreSQL 16 **808 passed**, Phase 2 **610 passed / 10 optional skips**, evaluation brief/pilot pack **24 passed**, and P0, frontend and aggregate required PR gate succeeded. PR #176 exact head: Phase 1 PostgreSQL 16 **809 passed**, Phase 2 **609 passed / 10 skips**, evaluation brief/pilot pack **24 passed**, and its other required workflows succeeded. These are separate exact-SHA correctness runs; they must not be added together or represented as a single current-main test count.
 
-> **Historical interpretation — 2026-12-25:** This register is evidence of measurements, not a delivery roadmap. Phase 5 PR #106 is merged at 2404a060e3dce25479074a6879e5f8a9983d0c3c; its correctness-test results must not be represented as application performance or model quality. The [Master Implementation Plan](master-implementation-plan.md) defines the benchmark protocol, privacy gates, frozen dataset rules and owner-approved thresholds.
+> **Measurement disposition:** no accepted application throughput/latency, TMS sandbox idempotency/lost-response result, external-provider quality/cost, 300-case benchmark, or pilot business outcome is measured. The read-only `SIMULATED_ONLY` path is not a provider experiment. The test-only fake executor is not carrier evidence. Performance and business metrics remain **NOT MEASURED**; M4 remains NOT RUN and M5 remains privacy-gated.
 
-> This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from performance benchmarks and offline results from provider or production outcomes.
-
-> **Historical Phase 5 baseline (2026-12-25):** Phase 5 vertical slice (**PR #106**) is merged (`2404a060e3dce25479074a6879e5f8a9983d0c3c`, tested head `e411ec124c8c7cbb5c20541e66373f9e59b63498`); see [Master Implementation Plan v1.0 (`RELAYX-MIP-001`)](master-implementation-plan.md) and [current-status.md](current-status.md).
->
-> | Category | Current Status |
-> |---|---|
-> | Correctness / CI (PR #106 exact head `e411ec1`) | **PASS** — P1 PostgreSQL 16 (653 passed, migrations through `0016`), P2 TMS/unit/contract/platform, eval/pilot-pack (16 passed), P0 Ubuntu/Windows, Frontend lint/typecheck/tests/build/Playwright, aggregate `required-pr-gate` |
-> | Live TMS Experiment A (lost-response / dedupe) | **NOT MEASURED / BLOCKED** — awaiting sandbox `TMS_API_KEY` and M4 prerequisites |
-> | 300-case LLM benchmark | **NOT MEASURED / BLOCKED** — awaiting independent DLP/privacy approval and approved provider |
-> | Performance / load / latency (p50/p95/p99) | **NOT MEASURED** — scheduled for M7 |
-> | Pilot business outcomes (rescue/RTO/cost) | **NOT MEASURED** — scheduled for M10 |
+> This register records measured engineering evidence. It intentionally distinguishes correctness-test counts from application performance, provider behavior, model quality and production outcomes. The [technical submission packet](../submission/README.md) provides the reviewer-facing evidence and claims boundaries.
 
 ## Historical measured evidence (Phase 0 / pre-Phase 5)
 
