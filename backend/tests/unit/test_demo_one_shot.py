@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC
 from uuid import uuid4
 
-from app.cli.run_demo_once import run_bounded_demo_batch
 import pytest
+from app.cli.run_demo_once import run_bounded_demo_batch
 
 
 class FakeTurnWorker:
