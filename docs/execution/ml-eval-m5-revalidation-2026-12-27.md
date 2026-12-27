@@ -126,3 +126,13 @@ The merge of #196/#198 therefore advances prerequisite platform/schema work, whi
 ## 9. MIP alignment correction
 
 The accepted MIP §M5 at blob `04788c56c9a27f38c83cdef56250a4e03cfab20c` says to use all 300 conversations as a frozen held-out acceptance benchmark, prohibit prompt/model tuning on the same examples before claiming independent acceptance, split/group by conversation if calibration material exists, and keep labels immutable. This report follows that rule. It does **not** demote the cohort to development data. Its formal held-out independence is **UNVERIFIED** until the owner/ORCHER confirms prompt/model/rule freeze timing and any prior use for calibration. Do not split the pack after observing results.
+
+## 10. Latest exact-head ADDR-01 dependency refresh (09:05Z)
+
+This section supersedes the earlier #190/#193 snapshots above where their heads have advanced:
+
+- FORGE #190 latest head is `8ad48b6d3cdd9b9c8b850cc05bfb9211d13406cd`, compare 66 ahead / 0 behind observed main `2ac17fc...`. FORGE says the raw regex is now correctly single-escaped and Ruff reflowed the previously blocking persistence test. Exact-head P0 run `52085442326` passed; P2 `52085442352` passed; Windows supervisor job passed in P1 run `52085442383`; P1 PostgreSQL 16 and frontend are still in progress; aggregate `52085442379` is pending the other lanes. No PG16 result or full aggregate acceptance is claimed yet.
+- SENTINEL #193 remains at test head `655ee2ebd8abf042c31ccd9e8abad59fa4b1fa24` on temporary integration base `151f4185e05286eb0ede3a0f75d8d69fc5de5eb1`. Exact P1/P2 runs `52085074705` / `52085074731` failed before tests on the earlier shared Ruff blocker. QA/ORCHER found the authenticated matrix currently has prefix and suffix wrapper positives but is missing the multi-sentence canary: `The gate is green. Please deliver to 12 Krishna, Arakkonam. I will wait there.`. Add this exact input before integrated PG16 execution. The temporary base is not a merge target.
+- FORGE #197 remains head `481ae96af73fd420415d30ebeb4b521fe42c2fa6` with one inherited P1 failure (fake executor test expects ACCEPTED rather than HUMAN_REVIEW); no new green exact-head result has been posted in the latest Control Tower update.
+
+The source regex replay on #190 is positive for the three known natural-language wrapper forms, but only exact API→PostgreSQL 16→claim→worker bypass tests can establish that the canary is withheld before interpretation. Maintain M5 HIGH PRIVACY HOLD pending these tests and the separate retention/provider gates.
