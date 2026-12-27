@@ -1449,6 +1449,8 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         customer_chat_keys=deterministic_customer_chat_key_providers(),
     )
     idempotency_key = f"addr01-stop-{uuid4().hex}-{uuid4().hex}"
+    handoff_message_id = uuid4()
+    handoff_outbox_id = uuid4()
 
     with TestClient(application, base_url=CUSTOMER_ORIGIN) as client:
         origin_headers = {"Origin": CUSTOMER_ORIGIN}
@@ -1574,6 +1576,59 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert suppression_events[0].detail_redacted["reason_code"] == "CUSTOMER_STOP"
         assert _tenant_model_rows(session, ActionAttempt, scenario.tenant_id) == []
         assert _tenant_model_rows(session, ActionDispatchPermit, scenario.tenant_id) == []
+
+        # Recreate the fixed privacy handoff after the API-created STOP
+        # suppression is durable. The final claim must reject even this exact
+        # allowlisted body, not merely generic outbound.
+        session.add(
+            Message(
+                id=handoff_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted=ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"],
+                body_ciphertext=None,
+                language="en",
+                intent=ADDRESS_HANDOFF_MESSAGE_INTENT,
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        session.add(
+            OutboxEvent(
+                id=handoff_outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=handoff_message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"addr01-stop-handoff:{handoff_message_id}",
+                payload_reference={"message_id": str(handoff_message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=datetime.now(UTC),
+                fencing_token=0,
+            )
+        )
+
+    with Session(postgres_engine) as claim_session, claim_session.begin():
+        set_tenant_context(claim_session, scenario.tenant_id)
+        suppressed_claim = claim_customer_outbound_message(
+            claim_session,
+            tenant_id=scenario.tenant_id,
+            customer_reference_id=scenario.customer_reference_id,
+            message_id=handoff_message_id,
+            worker_id="m5-addr01-api-stop-handoff-claim",
+            now=datetime.now(UTC),
+        )
+        assert suppressed_claim is None
+
+    with Session(postgres_engine) as verify_session, verify_session.begin():
+        set_tenant_context(verify_session, scenario.tenant_id)
+        handoff = verify_session.get(Message, handoff_message_id)
+        handoff_outbox = verify_session.get(OutboxEvent, handoff_outbox_id)
+        assert handoff is not None and handoff.display_state == "QUEUED"
+        assert handoff_outbox is not None and handoff_outbox.status == "PENDING"
 
     # Only this explicit test double is passed to the dispatcher. No TMS client,
     # credential, provider adapter, or network call is constructed.
