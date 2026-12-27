@@ -665,8 +665,10 @@ def test_dispatcher_claim_commits_before_executor_but_fake_ack_is_non_authoritat
         action = db.get(Action, result.action_id)
         outbox = db.get(OutboxEvent, result.outbox_id)
         assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
-        # Customer confirmation records authorization, not provider acknowledgement.
-        assert action.confirmed_at is not None
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None and proposal.confirmed_at is not None
+        assert action.authorized_at == proposal.confirmed_at
+        assert action.confirmed_at is None
         assert action.tms_response_redacted is None
         assert outbox is not None and outbox.status == "PUBLISHED"
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
@@ -745,8 +747,10 @@ def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
         assert action is not None and action.status == ActionStatus.UNKNOWN_OUTCOME.value
-        # Customer confirmation records authorization, not provider acknowledgement.
-        assert action.confirmed_at is not None
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None and proposal.confirmed_at is not None
+        assert action.authorized_at == proposal.confirmed_at
+        assert action.confirmed_at is None
         assert action.tms_response_redacted is None
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
         assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=result.action_id) == 1
@@ -874,8 +878,10 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
         assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
-        # Customer confirmation records authorization, not provider acknowledgement.
-        assert action.confirmed_at is not None
+        proposal = db.get(CustomerProposal, proposal_id)
+        assert proposal is not None and proposal.confirmed_at is not None
+        assert action.authorized_at == proposal.confirmed_at
+        assert action.confirmed_at is None
         assert action.tms_response_redacted is None
         assert (
             _count(
