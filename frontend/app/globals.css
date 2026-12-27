@@ -814,6 +814,25 @@ samp,
     scroll-behavior: auto;
   }
 
+  .ops-frame {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .ops-sidebar {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+  .ops-main {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
   .ops-sidebar {
     width: 100%;
     padding: 13px var(--page-gutter) 12px;
