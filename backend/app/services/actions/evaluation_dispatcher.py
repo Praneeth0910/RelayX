@@ -1,7 +1,8 @@
-"""REATTEMPT-only evaluation adapter over trusted PostgreSQL and Action/Outbox.
+"""Evaluation adapter for REATTEMPT and ADDRESS_CORRECTION proposals.
 
 The request's ephemeral TMS key is never accepted by this module. All trusted
-identity and key custody are resolved by application-owned providers.
+identity and key custody are resolved by application-owned providers. The
+non-test dry-run controls still block evaluation confirmation before mutation.
 """
 
 from __future__ import annotations
@@ -61,6 +62,49 @@ class EvaluationActionResult:
     replayed: bool = False
 
 
+#: Action types this dispatcher may confirm and dispatch. Must stay in sync
+#: with EvaluationPersistence's own enabled-action-type scope
+#: (app.db.evaluation_persistence._PROPOSAL_INTENTS): that module independently
+#: rejects anything outside this set before a proposal row is ever written, so
+#: this set exists to fail closed here too, not to widen what persistence allows.
+_ENABLED_DISPATCH_ACTION_TYPES = frozenset({ActionType.REATTEMPT, ActionType.ADDRESS_CORRECTION})
+
+
+def _reattempt_acknowledged(evidence: dict[str, object], expected_payload: dict[str, object]) -> bool:
+    return (
+        evidence.get("provider_status") == "REATTEMPT_SCHEDULED"
+        and evidence.get("next_attempt_date") == expected_payload.get("date")
+        and evidence.get("next_attempt_slot") == expected_payload.get("slot")
+        and isinstance(evidence.get("response_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", evidence["response_sha256"]) is not None
+    )
+
+
+def _address_correction_acknowledged(
+    evidence: dict[str, object], expected_payload: dict[str, object]
+) -> bool:
+    del expected_payload  # address correction has no echoed-back value to cross-check
+    return (
+        evidence.get("address_update_acknowledged") is True
+        and isinstance(evidence.get("response_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", evidence["response_sha256"]) is not None
+    )
+
+
+#: Each enabled action type's own acknowledgment check against the executor's
+#: tms_response_redacted evidence. Kept as separate named functions (rather
+#: than one generic check) because each action type's evidence shape and what
+#: counts as "the TMS actually did it" genuinely differ -- REATTEMPT confirms
+#: the specific date/slot came back; ADDRESS_CORRECTION has nothing to echo
+#: back and only confirms the acknowledgment flag.
+_ACKNOWLEDGMENT_CHECKS: dict[
+    ActionType, Callable[[dict[str, object], dict[str, object]], bool]
+] = {
+    ActionType.REATTEMPT: _reattempt_acknowledged,
+    ActionType.ADDRESS_CORRECTION: _address_correction_acknowledged,
+}
+
+
 class DurableEvaluationActionDispatcher:
     """Persist a proposal, confirm it, then use only dispatch_next_action."""
 
@@ -102,7 +146,35 @@ class DurableEvaluationActionDispatcher:
         redacted_message: str,
         now: datetime | None = None,
     ):
-        return self._persistence.record_reattempt_proposal(
+        """Thin REATTEMPT-only wrapper over record_proposal, kept for existing callers."""
+        return self.record_proposal(
+            action_type=ActionType.REATTEMPT,
+            trusted_context=trusted_context,
+            proposal_id=proposal_id,
+            source_message_id=source_message_id,
+            proposal_payload=proposal_payload,
+            redacted_message=redacted_message,
+            now=now,
+        )
+
+    def record_proposal(
+        self,
+        *,
+        action_type: ActionType,
+        trusted_context: TrustedEvaluationIdentity,
+        proposal_id: UUID,
+        source_message_id: UUID,
+        proposal_payload: dict[str, object],
+        redacted_message: str,
+        now: datetime | None = None,
+    ):
+        """Record a durable customer proposal for one of the enabled action types.
+
+        Scope is enforced by EvaluationPersistence.record_proposal, which rejects
+        anything outside REATTEMPT/ADDRESS_CORRECTION before any row is written.
+        """
+        return self._persistence.record_proposal(
+            action_type=action_type,
             identity=trusted_context,
             proposal_id=proposal_id,
             source_message_id=source_message_id,
@@ -127,15 +199,46 @@ class DurableEvaluationActionDispatcher:
         request_id: str,
         now: datetime | None = None,
     ) -> EvaluationActionResult:
+        """Thin REATTEMPT-only wrapper over confirm_proposal, kept for existing callers."""
+        return self.confirm_proposal(
+            action_type=ActionType.REATTEMPT,
+            trusted_context=trusted_context,
+            proposal_id=proposal_id,
+            request_id=request_id,
+            now=now,
+        )
+
+    def confirm_proposal(
+        self,
+        *,
+        action_type: ActionType,
+        trusted_context: TrustedEvaluationIdentity,
+        proposal_id: UUID,
+        request_id: str,
+        now: datetime | None = None,
+    ) -> EvaluationActionResult:
+        """Confirm a pending proposal of the given action type and dispatch it.
+
+        The caller must name the action type it intends to confirm (mirroring
+        record_proposal), so write-controls can be resolved from
+        trusted_context -- which persistence has not yet been touched to learn
+        -- and checked before any proposal mutation happens, matching the
+        original REATTEMPT-only fail-closed-before-mutation guarantee.
+        EvaluationPersistence independently verifies this action_type against
+        the proposal's own stored action_type and rejects a mismatch, so a
+        caller cannot widen scope or confirm the wrong proposal just by naming
+        a different type here.
+        """
         current = now or datetime.now(UTC)
         # Fail closed before mutating the proposal or creating an Action/Outbox.
         # The test-only fake path has its own explicit, isolated control snapshot.
-        controls = self._controls_resolver_for_reattempt(trusted_context)
+        controls = self._controls_resolver_for(action_type, trusted_context)
         executor = self._executor()
         receipt = self._persistence.confirm_reattempt_proposal(
             identity=trusted_context,
             proposal_id=proposal_id,
             request_id=request_id,
+            expected_action_type=action_type,
             now=current,
         )
         dispatch_next_action(
@@ -176,14 +279,7 @@ class DurableEvaluationActionDispatcher:
                 raise ActionIntentError("confirmed evaluation Action could not be reloaded")
             final_status = ActionStatus(action.status)
             evidence = dict(action.tms_response_redacted or {})
-        confirmed = (
-            final_status is ActionStatus.ACCEPTED
-            and evidence.get("provider_status") == "REATTEMPT_SCHEDULED"
-            and evidence.get("next_attempt_date") == expected_payload.get("date")
-            and evidence.get("next_attempt_slot") == expected_payload.get("slot")
-            and isinstance(evidence.get("response_sha256"), str)
-            and re.fullmatch(r"[0-9a-f]{64}", evidence["response_sha256"]) is not None
-        )
+        confirmed = _ACKNOWLEDGMENT_CHECKS[receipt.action_type](evidence, expected_payload)
         return EvaluationActionResult(
             action_id=receipt.action_id,
             outbox_id=receipt.outbox_id,
@@ -195,11 +291,23 @@ class DurableEvaluationActionDispatcher:
     def _controls_resolver_for_reattempt(
         self, identity: TrustedEvaluationIdentity
     ) -> WriteControlSnapshot:
-        snapshot = self._controls_resolver(identity.tenant_id, ActionType.REATTEMPT)
+        """Kept for any existing direct caller; delegates to the general resolver."""
+        return self._controls_resolver_for(ActionType.REATTEMPT, identity)
+
+    def _controls_resolver_for(
+        self, action_type: ActionType, identity: TrustedEvaluationIdentity
+    ) -> WriteControlSnapshot:
+        if action_type not in _ENABLED_DISPATCH_ACTION_TYPES:
+            raise ActionIntentError(
+                "only REATTEMPT or ADDRESS_CORRECTION dispatch is enabled in this pilot"
+            )
+        snapshot = self._controls_resolver(identity.tenant_id, action_type)
         if not isinstance(snapshot, WriteControlSnapshot):
             raise ActionIntentError("trusted TMS write controls are unavailable")
-        if ActionType.REATTEMPT not in identity.allowed_action_types:
-            raise ActionIntentError("reattempt is not in the trusted action allowlist")
+        if action_type not in identity.allowed_action_types:
+            raise ActionIntentError(
+                f"{action_type.value.lower()} is not in the trusted action allowlist"
+            )
         if self._test_fake_executor:
             # This synthetic LIVE snapshot is used only with an injected fake
             # executor, a worker identity restricted to tests, and never with a
@@ -211,7 +319,7 @@ class DurableEvaluationActionDispatcher:
                 global_enabled=True,
                 dry_run=False,
                 tenant_enabled=True,
-                allowed_action_types=frozenset({ActionType.REATTEMPT}),
+                allowed_action_types=frozenset({action_type}),
             )
         if snapshot.dry_run != self._dry_run:
             raise ActionIntentError("TMS dry-run controls disagree with runtime configuration")
@@ -219,11 +327,15 @@ class DurableEvaluationActionDispatcher:
             raise ActionIntentError("TMS writes are disabled by runtime configuration")
         if not identity.tenant_writes_enabled or not snapshot.tenant_enabled:
             raise ActionIntentError("TMS writes are disabled for this tenant")
-        if ActionType.REATTEMPT not in snapshot.allowed_action_types:
-            raise ActionIntentError("reattempt is not in the TMS write-control allowlist")
-        decision = evaluate_write_controls(ActionType.REATTEMPT, snapshot)
+        if action_type not in snapshot.allowed_action_types:
+            raise ActionIntentError(
+                f"{action_type.value.lower()} is not in the TMS write-control allowlist"
+            )
+        decision = evaluate_write_controls(action_type, snapshot)
         if decision.mode is not WriteMode.LIVE:
-            raise ActionIntentError("TMS reattempt write is blocked by runtime policy")
+            raise ActionIntentError(
+                f"TMS {action_type.value.lower()} write is blocked by runtime policy"
+            )
         return snapshot
 
     def _executor(self):
