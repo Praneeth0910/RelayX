@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -138,7 +137,12 @@ describe("CustomerApiClient local HTTP contract", () => {
   });
 
   it("sends the session, conversation, message, render-ack and confirmation HTTP contracts", async () => {
-    const client = new CustomerApiClient({ baseUrl, fetchImpl: globalThis.fetch.bind(globalThis) });
+    const nativeFetch = globalThis.fetch.bind(globalThis);
+    const fetchImpl: typeof fetch = (input, init) => {
+      expect(init?.credentials).toBe("include");
+      return nativeFetch(new URL(String(input), baseUrl), init);
+    };
+    const client = new CustomerApiClient({ baseUrl, fetchImpl });
 
     await client.exchangeSession({ token: "g".repeat(32) });
     await client.getSession();
@@ -183,8 +187,10 @@ describe("CustomerApiClient local HTTP contract", () => {
     expect(confirmation.headers["idempotency-key"]).toBe("proposal-operation-key");
     expect(confirmation.headers["x-csrf-token"]).toBe("local-csrf");
 
-    // The client relies on the HttpOnly cookie issued by session exchange;
-    // customer IDs/tokens are never copied into mutation payloads or headers.
+    // The client requests browser-managed credentials on every call. This
+    // Node harness verifies that fetch contract; browser cookie persistence is
+    // exercised by the browser integration suite. Session/customer tokens
+    // are never copied into mutation payloads or Authorization headers.
     expect(message.headers.authorization).toBeUndefined();
     expect(confirmation.headers.authorization).toBeUndefined();
   });
