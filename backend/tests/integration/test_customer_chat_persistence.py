@@ -494,28 +494,39 @@ def test_claim_time_rescreens_wrapped_address_clause_before_interpreter(
         assert customer_text not in message.body_redacted
         assert conversation is not None
         assert conversation.status == ConversationStatus.HUMAN_QUEUE.value
-        assert _count_for_tenant(
-            postgres_engine,
-            scenario.tenant_id,
-            select(func.count()).select_from(Action).where(Action.tenant_id == scenario.tenant_id),
-        ) == 0
-        assert _count_for_tenant(
-            postgres_engine,
-            scenario.tenant_id,
-            select(func.count())
-            .select_from(CustomerProposal)
-            .where(CustomerProposal.tenant_id == scenario.tenant_id),
-        ) == 0
-        assert _count_for_tenant(
-            postgres_engine,
-            scenario.tenant_id,
-            select(func.count())
-            .select_from(OutboxEvent)
-            .where(
-                OutboxEvent.tenant_id == scenario.tenant_id,
-                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
-            ),
-        ) == 0
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(Action)
+                .where(Action.tenant_id == scenario.tenant_id),
+            )
+            == 0
+        )
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(CustomerProposal)
+                .where(CustomerProposal.tenant_id == scenario.tenant_id),
+            )
+            == 0
+        )
+        assert (
+            _count_for_tenant(
+                postgres_engine,
+                scenario.tenant_id,
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                ),
+            )
+            == 0
+        )
 
 
 def test_proposal_confirmation_is_idempotent_and_rejects_changed_key(
