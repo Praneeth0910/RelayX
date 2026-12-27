@@ -110,3 +110,14 @@ The archive/hash reconciliation does not clear M5 privacy. Remaining evidence re
 **M5 remains BLOCKED / HIGH PRIVACY HOLD.** The original archive identity and deterministic aggregate reproduction are now reconciled. This removes one provenance ambiguity but does not satisfy held-out evaluation, first-sight protocol, structured-field quality, upstream privacy/DLP, provider-processing or retention/erasure requirements.
 
 No model/provider inference, customer data transmission, TMS write, customer message, deployment or worker/scheduler activation was performed. No raw customer rows, AWBs, addresses, phone numbers or source identifiers are included in this report.
+
+## 8. Post-merge M3 / ADDR-01 dependency update
+
+After this report branch was created, Control Tower posted newer exact-head evidence:
+
+- #198 is merged at `2991e3e846e1d18f6d4b6c3aa2812ed9e64e9ab7`; #196 is merged at `2ac17fc855286ae63ffbe2b35f3b23ba08282ba6`. #192 and #194 were already merged. These merges do not alter the v1.1 dataset or scorer.
+- FORGE #197 current head `481ae96af73fd420415d30ebeb4b521fe42c2fa6`, based on current main `2ac17fc...`: P0/P2/Windows supervisor/frontend pass; P1 PostgreSQL16 **828 passed / 1 failed / 2 skipped / 3 warnings**. The only remaining P1 failure is the inherited fake-dispatch vertical-slice test expecting ACCEPTED instead of the now-correct HUMAN_REVIEW result. Aggregate therefore remains red. This is not M5 model evaluation or privacy clearance.
+- SENTINEL #193 current test head `655ee2ebd8abf042c31ccd9e8abad59fa4b1fa24` remains on temporary integration base `integration/m3-acceptance-base-20261227`; latest posted status says checks were queued/running. It is not a main merge candidate yet.
+- FORGE #190 latest observed head `f93021e90037de3fb5a906d5bb72188b547d4d37` remains Draft and based on an old main. QA reproduced three wrapped natural-language address canaries that the attempted embedded-address regex still misses because the raw string is double-escaped. See Control Tower comments #8116432546 and #8116472512. This is an unresolved P1 pre-interpreter privacy bypass, not a closed issue.
+
+The merge of #196/#198 therefore advances prerequisite platform/schema work, while ADDR-01 still blocks M5. Do not infer safety acceptance from the merges or from the passing lanes of #197/#193 while a required lane is red/pending.
