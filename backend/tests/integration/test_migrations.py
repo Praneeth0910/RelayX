@@ -81,13 +81,13 @@ def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_rea
     engine: Engine,
 ) -> None:
     """Migration preserves historic row compatibility; ORM metadata rejects new address rows."""
-    model_constraint = next(
-        constraint
+    model_check_sql = [
+        str(constraint.sqltext)
         for constraint in CustomerProposal.__table__.constraints
-        if constraint.name.endswith("action_type_proposal_allowlisted")
-    )
-    assert "action_type = 'REATTEMPT'" in str(model_constraint.sqltext)
-    assert "ADDRESS_CORRECTION" not in str(model_constraint.sqltext)
+        if isinstance(constraint, CheckConstraint)
+    ]
+    assert any("action_type = 'REATTEMPT'" in expression for expression in model_check_sql)
+    assert all("ADDRESS_CORRECTION" not in expression for expression in model_check_sql)
 
     with engine.connect() as connection:
         database_constraint = connection.scalar(
