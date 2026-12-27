@@ -4,9 +4,9 @@ Revision ID: 0018_addr_payload_block
 Revises: 0017_prop_addr_corr
 
 The current proposal JSONB is not an approved encrypted address envelope.
-This trigger blocks new address-correction rows and changes to the identity or
-payload of legacy address-correction rows. It intentionally allows status-only
-transitions on legacy rows so STOP/expiry can continue to operate. It does not
+This trigger blocks new address-correction rows and every update to an existing
+address-correction row except a status-only transition. This preserves STOP/expiry
+state changes without permitting payload, ownership, linkage or retention edits. It does not
 claim to erase or remediate data already stored by the older migration.
 """
 
