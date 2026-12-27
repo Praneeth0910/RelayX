@@ -1476,17 +1476,14 @@ class _PostgresFakeNdrReader:
     "confirmation",
     ["Yes correct", "haan sahi hai", "हाँ सही है", "ஆம் சரி"],
 )
-def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
+def test_http_to_postgres_confirmed_reattempt_uses_read_only_simulation(
     postgres_engine: Engine,
     scenario: EvaluationScenario,
     confirmation: str,
 ) -> None:
-    """Prove the complete multilingual HTTP journey while runtime TMS writes stay off."""
+    """Prove confirmation is a read-only multilingual simulation with no dispatch artifacts."""
     readers: list[_PostgresFakeNdrReader] = []
-    expected: dict[str, str] = {}
-    fake_executor_calls: list[tuple[str, UUID]] = []
     forbidden_adapter_calls: list[str] = []
-    synthetic_response_hash = hashlib.sha256(b"m3-http-test-fake-response").hexdigest()
 
     def reader_factory(*, base_url: str, api_key: SecretStr) -> _PostgresFakeNdrReader:
         del base_url
@@ -1543,23 +1540,6 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
             tenant_writes_enabled=True,
         )
 
-    def fake_executor(lease):
-        expected_date = expected["date"]
-        assert lease.worker_id == "evaluation-api-test"
-        fake_executor_calls.append((lease.worker_id, lease.action_id))
-        return ActionExecutionResult(
-            status=ActionStatus.ACCEPTED,
-            provider_acknowledged=True,
-            response_hash=synthetic_response_hash.encode("ascii"),
-            evidence_redacted={
-                "provider_status": "REATTEMPT_SCHEDULED",
-                "next_attempt_date": expected_date,
-                "next_attempt_slot": "afternoon",
-                "response_sha256": synthetic_response_hash,
-                "evidence_source": "TEST_FAKE_EXECUTOR",
-            },
-        )
-
     def forbidden_adapter(name: str):
         def invoke(*_args, **_kwargs):
             forbidden_adapter_calls.append(name)
@@ -1589,7 +1569,6 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
             tenant_enabled=False,
             allowed_action_types=frozenset(),
         ),
-        evaluation_executor_factory=lambda: fake_executor,
     )
     app.state.evaluation_tms_client_factory = reader_factory
 
@@ -1615,7 +1594,6 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
         assert "confirm" in proposal_response.json()["messages"][0]["text"].lower()
         session = app.state.evaluation_sessions.get(conversation_id)
         assert session is not None and session.pending_reattempt is not None
-        expected["date"] = session.pending_reattempt.date.isoformat()
         assert session.action_completed is False
 
         with Session(postgres_engine) as db, db.begin():
@@ -1639,9 +1617,9 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
         assert confirmed_response.status_code == 200, confirmed_response.text
         assert confirmed_response.json()["messages"]
         session = app.state.evaluation_sessions.get(conversation_id)
-        assert session is not None and session.action_completed is True
-        assert session.pending_proposal_id is None
-        assert fake_executor_calls and len(fake_executor_calls) == 1
+        assert session is not None and session.simulation_completed is True
+        assert session.action_completed is False
+        assert session.pending_proposal_id is not None
         assert forbidden_adapter_calls == []
 
     with Session(postgres_engine) as db, db.begin():
@@ -1652,36 +1630,9 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
                 CustomerProposal.conversation_id == conversation_id,
             )
         )
-        assert proposal is not None and proposal.status == "CONFIRMED"
-        assert proposal.action_id is not None
-        action = db.get(Action, proposal.action_id)
-        assert action is not None and action.action_type == ActionType.REATTEMPT.value
-        assert action.status == ActionStatus.ACCEPTED.value
-        assert action.tms_response_redacted["evidence_source"] == "TEST_FAKE_EXECUTOR"
-        assert action.tms_response_redacted["next_attempt_date"] == expected["date"]
-        outbox = db.scalar(
-            select(OutboxEvent).where(
-                OutboxEvent.tenant_id == scenario.tenant_id,
-                OutboxEvent.action_id == action.id,
-                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
-            )
-        )
-        assert outbox is not None and outbox.status == "PUBLISHED"
-        assert _count(db, ActionAttempt, scenario.tenant_id, action_id=action.id) == 1
-        assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=action.id) == 1
-        timeline = list(
-            db.scalars(
-                select(ShipmentTimelineEvent).where(
-                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
-                    ShipmentTimelineEvent.action_id == action.id,
-                )
-            ).all()
-        )
-        assert {row.event_type for row in timeline} == {
-            "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
-        }
-        assert len(timeline) == 2
-        accepted = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
-        assert accepted.detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
-        assert accepted.detail_redacted["next_attempt_slot"] == "afternoon"
+        assert proposal is not None and proposal.status == "PENDING"
+        assert proposal.action_id is None
+        assert _count(db, Action, scenario.tenant_id) == 0
+        assert _count(db, ActionAttempt, scenario.tenant_id) == 0
+        assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
+        assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
