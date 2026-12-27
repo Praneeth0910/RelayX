@@ -205,7 +205,9 @@ def seed_demo_case(
                 ndr_event_id=ndr_event_id,
                 status="CONTACT_PENDING",
                 language=language,
-                script={"en": "LATIN", "hi": "DEVANAGARI", "hinglish": "LATIN", "ta": "TAMIL"}[language],
+                script={"en": "LATIN", "hi": "DEVANAGARI", "hinglish": "LATIN", "ta": "TAMIL"}[
+                    language
+                ],
                 reminder_count=0,
                 started_at=current,
                 last_message_at=current,
@@ -306,7 +308,9 @@ def main() -> None:
         or settings.tms_writes_enabled
         or not settings.tms_dry_run
     ):
-        raise SystemExit("Refusing to seed: customer chat must be enabled with TMS writes disabled.")
+        raise SystemExit(
+            "Refusing to seed: customer chat must be enabled with TMS writes disabled."
+        )
     engine = build_engine(settings.database_url)
     try:
         seeded = seed_demo_case(
