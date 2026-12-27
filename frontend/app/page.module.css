@@ -649,3 +649,166 @@
     transform: none;
   }
 }
+
+
+/* PIXEL visual quality pass — align the landing page to the shared app grid. */
+.page {
+  overflow-x: clip;
+  overflow-y: visible;
+  background:
+    radial-gradient(circle at 82% 7%, rgba(190, 222, 207, .17), transparent 27rem),
+    #f5f7f3;
+}
+
+.container {
+  width: min(var(--content-max, 1200px), calc(100% - var(--page-gutter, 24px) - var(--page-gutter, 24px)));
+}
+
+.header {
+  background: rgba(255, 255, 255, .94);
+}
+
+.headerNav {
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 18px;
+}
+
+.headerNav a {
+  color: #526059;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eyebrow {
+  color: #5f6e65;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .8px;
+}
+
+.hero {
+  gap: clamp(32px, 5vw, 64px);
+  padding-top: clamp(48px, 6vw, 72px);
+}
+
+.hero h1 {
+  font-weight: 750;
+}
+
+.heroLead {
+  color: #5f6e65;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.primaryAction,
+.secondaryAction {
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(.2, .7, .2, 1);
+}
+
+.primaryAction {
+  box-shadow: 0 5px 16px rgba(24, 65, 47, .09);
+}
+
+.previewNotice p {
+  color: #6f644e;
+  font-size: 13px;
+}
+
+.sectionHint {
+  color: #5f6e65;
+  font-size: 12px;
+}
+
+.stepCopy small,
+.destinationCard p,
+.scopeIntro,
+.workflowFooter,
+.footer .container {
+  color: #5f6e65;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stepNumber {
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.cardTag,
+.cardAction,
+.scopeGrid dt,
+.scopeGrid dd,
+.footerState,
+.previewBadge {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.destinationCard {
+  box-shadow: 0 7px 22px rgba(24, 39, 32, .035);
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(.2, .7, .2, 1);
+}
+
+.destinationCard:hover {
+  box-shadow: 0 10px 25px rgba(24, 39, 32, .055);
+}
+
+.skipLink:focus-visible,
+.page :focus-visible {
+  outline: 3px solid #0d766d;
+  outline-offset: 3px;
+}
+
+@media (max-width: 650px) {
+  .container {
+    width: calc(100% - 32px);
+  }
+
+  .headerNav {
+    gap: 10px;
+  }
+
+  .headerNav a {
+    font-size: 11px;
+  }
+
+  .hero {
+    gap: 29px;
+    padding-top: 44px;
+  }
+
+  .heroLead {
+    font-size: 14px;
+  }
+
+  .heroActions {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+
+  .primaryAction,
+  .secondaryAction {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .destinationCard {
+    min-height: 0;
+  }
+
+  .footer .container {
+    font-size: 12px;
+  }
+}
