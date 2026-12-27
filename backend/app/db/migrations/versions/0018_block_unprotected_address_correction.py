@@ -66,6 +66,11 @@ def upgrade() -> None:
         """
     )
 
+    # Message rows are append-only for the runtime role. No accepted API or
+    # worker path deletes messages; any future erasure belongs in a separate
+    # audited maintenance workflow, not relayx_app.
+    op.execute("REVOKE DELETE ON TABLE public.messages FROM relayx_app")
+
 
 def downgrade() -> None:
     raise RuntimeError(
