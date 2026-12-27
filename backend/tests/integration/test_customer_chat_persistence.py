@@ -48,8 +48,8 @@ from app.services.conversations.human_ownership import (
 )
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
-from app.workers.process_customer_turns import CustomerTurnWorker
 import app.workers.publish_customer_chat as customer_chat_publisher
+from app.workers.process_customer_turns import CustomerTurnWorker
 from app.workers.process_outbox import dispatch_next_action
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
@@ -457,7 +457,7 @@ def test_same_customer_identity_hmac_is_tenant_scoped_for_stop_suppression(
     postgres_engine: Engine,
 ) -> None:
     """A colliding identity digest in another tenant must not inherit STOP suppression."""
-    shared_identity_hmac = hashlib.sha256(b"synthetic-cross-tenant-customer-collision").digest()
+    shared_identity_hmac = hashlib.sha512(b"synthetic-cross-tenant-customer-collision").digest()
     stopped = _seed_customer_scenario(
         postgres_engine,
         identity_hmac=shared_identity_hmac,
