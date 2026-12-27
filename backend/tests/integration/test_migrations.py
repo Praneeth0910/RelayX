@@ -1205,6 +1205,18 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 {"id": proposal_ids[1]},
             )
 
+            # Terminal legacy rows cannot be reactivated by status-only writes.
+            for proposal_id in proposal_ids:
+                with pytest.raises(DBAPIError):
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(
+                                "UPDATE customer_proposals SET status = 'PENDING' "
+                                "WHERE id = :id"
+                            ),
+                            {"id": proposal_id},
+                        )
+
             rejected_updates = (
                 (
                     "UPDATE customer_proposals SET payload_redacted = CAST(:value AS jsonb) WHERE id = :id",
