@@ -190,12 +190,16 @@ describe("OperatorApiClient", () => {
     const tokenProvider = new InMemoryOperatorAccessTokenProvider();
     tokenProvider.setAccessToken("signed-operator-token");
     const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "OPERATOR_SESSION_EXPIRED", message: "Authentication expired", retryable: false, request_id: "r401" } }, 401))
       .mockResolvedValueOnce(jsonResponse({ error: { code: "PERMISSION_DENIED", message: "Forbidden", retryable: false, request_id: "r403" } }, 403))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "CONVERSATION_CONFLICT", message: "Ownership conflict", retryable: false, request_id: "r409" } }, 409))
       .mockResolvedValueOnce(jsonResponse({ error: { code: "INVALID_REASON", message: "Invalid reason", retryable: false, request_id: "r422" } }, 422))
       .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
     const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
 
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 401, code: "OPERATOR_SESSION_EXPIRED" });
     await expect(client.listBrands()).rejects.toMatchObject({ status: 403, code: "PERMISSION_DENIED" });
+    await expect(client.takeover("conversation-1", "COMPLEX_CASE", "same-key")).rejects.toMatchObject({ status: 409, code: "CONVERSATION_CONFLICT" });
     await expect(client.listBrands()).rejects.toMatchObject({ status: 422, code: "INVALID_REASON" });
     await expect(client.listBrands()).rejects.toMatchObject({ status: 503, retryable: true });
   });
