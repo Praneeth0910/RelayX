@@ -174,7 +174,7 @@ Independent reviews must be performed by the designated review role, on the exac
 
 ## Wave 0 — Rubric acquisition, evidence freeze and source-of-truth reconciliation
 
-**Lead:** ORCHER  
+**Lead:** ORCHER
 **Dependencies:** Owner provides competition rules and any official 130-point matrix.
 
 ### Tasks
@@ -212,7 +212,7 @@ Independent reviews must be performed by the designated review role, on the exac
 
 ## Wave 1 — Complete a judge-visible recovery journey without falsifying provider truth
 
-**Lead:** FORGE  
+**Lead:** FORGE
 **Supporting:** SENTINEL (isolation and runtime), PIXEL (operator interaction), QA-REDTEAM (independent failure review).
 
 ### 1A. Freeze the demonstration contract
@@ -306,7 +306,7 @@ FORGE, SENTINEL and PIXEL report exact tested SHAs and paths. QA-REDTEAM indepen
 
 ## Wave 2 — Product UX and visual system
 
-**Lead:** PIXEL  
+**Lead:** PIXEL
 **Supporting:** ORCHER (story/brand), FORGE (API contracts), accessibility reviewer.
 
 ### 2A. Product information architecture
@@ -381,8 +381,8 @@ All high-priority browser journeys pass on the exact submission candidate; acces
 
 ## Wave 3 — Scientific evaluation and reproducible research
 
-**Lead:** SENTINEL for evaluation infrastructure and implementation; FORGE for engine contracts.  
-**Independent reviewer:** ML-EVAL.  
+**Lead:** SENTINEL for evaluation infrastructure and implementation; FORGE for engine contracts.
+**Independent reviewer:** ML-EVAL.
 **Privacy reviewer:** PRIVACY-REVIEW before any external provider or third-party model access.
 
 ### 3A. Freeze the evaluation corpus and protocol
@@ -487,7 +487,7 @@ ML-EVAL independently reproduces the scorecard from the frozen source and exact 
 
 ## Wave 4 — Business validation and unit economics
 
-**Lead:** ORCHER with owner-led customer discovery.  
+**Lead:** ORCHER with owner-led customer discovery.
 **Supporting:** ATLAS for structured analysis; independent reviewers for methodology.
 
 ### 4A. Define the initial customer
@@ -632,7 +632,7 @@ Deck, research brief, screenshots and live product use the same terms, numbers, 
 
 ## Wave 6 — Trust, security, release and submission packet
 
-**Leads:** SENTINEL, ORCHER  
+**Leads:** SENTINEL, ORCHER
 **Independent reviewers:** QA-REDTEAM, SRE-REVIEW, PRIVACY-REVIEW, ML-EVAL.
 
 ### Technical and safety audit
