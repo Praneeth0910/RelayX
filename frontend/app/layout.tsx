@@ -7,6 +7,17 @@ export const metadata: Metadata = {
   description: "A clear workspace for delivery recovery operations.",
   applicationName: "RelayX",
   robots: { index: false, follow: false },
+  openGraph: {
+    type: "website",
+    siteName: "RelayX",
+    title: "RelayX — Delivery recovery",
+    description: "A clear workspace for delivery recovery operations.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "RelayX — Delivery recovery",
+    description: "A clear workspace for delivery recovery operations.",
+  },
 };
 
 export const viewport: Viewport = {
