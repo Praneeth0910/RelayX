@@ -1238,7 +1238,7 @@ html, body { background: var(--canvas); color: var(--ink); }
   border: 1px solid rgba(255,255,255,.18);
   border-radius: 12px;
   background: linear-gradient(145deg, #2c936f 0%, #0d6049 100%);
-  color: #fff;
+  color: #a5f2df;
   box-shadow: 0 8px 22px rgba(13,118,109,.24);
 }
 .brand-mark svg, .customer-brand__mark svg { display: block; }
@@ -1303,7 +1303,7 @@ html, body { background: var(--canvas); color: var(--ink); }
   color: #fff;
   backdrop-filter: blur(8px);
 }
-.dashboard-hero__art { position: relative; display: grid; width: 240px; min-width: 180px; height: 190px; flex: 0 0 auto; place-items: center; color: rgba(255,255,255,.92); }
+.dashboard-hero__art { position: relative; display: grid; width: 240px; min-width: 180px; height: 190px; flex: 0 0 auto; place-items: center; color: #b9e7d7; }
 .dashboard-hero__symbol { position: relative; z-index: 2; filter: drop-shadow(0 12px 24px rgba(4,30,20,.24)); transform: rotate(-8deg); }
 .dashboard-hero__halo { position: absolute; border: 1px solid rgba(255,255,255,.17); border-radius: 50%; }
 .dashboard-hero__halo--one { width: 174px; height: 174px; }
