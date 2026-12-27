@@ -1135,10 +1135,7 @@ class OneShotWorkerSupervisor:
                 InvocationStatus.INTERRUPTED,
                 InvocationStatus.UNKNOWN_OUTCOME,
             }
-            or (
-                status is InvocationStatus.PROCESS_FAILURE
-                and reason_code != "CHILD_START_FAILED"
-            )
+            or (status is InvocationStatus.PROCESS_FAILURE and reason_code != "CHILD_START_FAILED")
         ):
             if status is not InvocationStatus.UNKNOWN_OUTCOME:
                 prior_reason = reason_code or status.value
