@@ -20,14 +20,15 @@ describe("CustomerApiClient", () => {
       }),
     );
     const client = new CustomerApiClient({ baseUrl: "https://api.relayx.test/", fetchImpl: fetchMock });
-    const result = await client.exchangeSession({ token: "one-time-tok" });
+    const token = "g".repeat(32);
+    const result = await client.exchangeSession({ token });
 
     expect(result.conversation_id).toBe("conv_123");
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.relayx.test/api/v1/customer/session/exchange",
       {
         method: "POST",
-        body: JSON.stringify({ token: "one-time-tok" }),
+        body: JSON.stringify({ token }),
         credentials: "include",
         headers: { "Content-Type": "application/json" },
       },
@@ -272,6 +273,58 @@ describe("CustomerApiClient", () => {
         "Content-Type": "application/json",
         "X-CSRF-Token": "csrf-current",
       },
+    });
+  });
+
+  it("surfaces CSRF 403 and validation 422 responses without treating them as success", async () => {
+    const forbidden = jsonResponse({
+      error: { code: "CSRF_TOKEN_INVALID", message: "Refresh the security token.", retryable: false, request_id: "req_403" },
+    }, 403);
+    const unprocessable = jsonResponse({
+      error: { code: "MESSAGE_INVALID", message: "Message text is invalid.", retryable: false, request_id: "req_422" },
+    }, 422);
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(forbidden)
+      .mockResolvedValueOnce(unprocessable);
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.submitMessage({ text: "hello" }, {
+      idempotencyKey: "csrf-key",
+      csrfToken: "stale-csrf",
+    })).rejects.toMatchObject({ code: "CSRF_TOKEN_INVALID", status: 403, retryable: false, requestId: "req_403" });
+    await expect(client.submitMessage({ text: "hello" }, {
+      idempotencyKey: "validation-key",
+      csrfToken: "valid-csrf",
+    })).rejects.toMatchObject({ code: "MESSAGE_INVALID", status: 422, retryable: false, requestId: "req_422" });
+  });
+
+  it("marks a lost message POST response as an unknown outcome for same-key retry", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("socket closed"));
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.submitMessage({ text: "Please retry" }, {
+      idempotencyKey: "retry-same-key",
+      csrfToken: "csrf",
+    })).rejects.toMatchObject({
+      code: "NETWORK_OUTCOME_UNKNOWN",
+      status: 0,
+      retryable: true,
+    });
+  });
+
+  it("rejects a malformed successful response instead of rendering fabricated acceptance", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({ message_id: "message-1", status: "ACCEPTED", request_id: "req_bad" }, 202),
+    );
+    const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
+
+    await expect(client.submitMessage({ text: "Please retry" }, {
+      idempotencyKey: "malformed-key",
+      csrfToken: "csrf",
+    })).rejects.toMatchObject({
+      code: "INVALID_API_RESPONSE",
+      status: 0,
+      retryable: true,
     });
   });
 

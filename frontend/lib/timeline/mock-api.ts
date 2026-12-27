@@ -6,10 +6,8 @@ import type {
 
 const SOURCE_RANK: Record<OperatorTimelineEvent["source"], number> = {
   TMS: 0,
-  CUSTOMER_COMMUNICATION: 1,
-  ACTION: 2,
-  HUMAN_INTERVENTION: 3,
-  RELAYX_AUDIT: 4,
+  RELAYX: 1,
+  AUDIT: 2,
 };
 
 const FIXTURE: OperatorTimelineEvent[] = [
@@ -26,7 +24,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-02",
-    source: "ACTION",
+    source: "RELAYX",
     source_entity_id: "action-demo-01",
     event_type: "ACTION_ENQUEUED",
     title: "Reattempt action requested",
@@ -37,7 +35,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-03",
-    source: "CUSTOMER_COMMUNICATION",
+    source: "RELAYX",
     source_entity_id: "message-demo-03",
     event_type: "CUSTOMER_MESSAGE_DISPLAYED",
     title: "Delivered to chat",
@@ -52,7 +50,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-04",
-    source: "HUMAN_INTERVENTION",
+    source: "RELAYX",
     source_entity_id: "intervention-demo-01",
     event_type: "HUMAN_INTERVENTION_CREATED",
     title: "Operator intervention assigned",
@@ -74,7 +72,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-06",
-    source: "RELAYX_AUDIT",
+    source: "AUDIT",
     source_entity_id: "audit-demo-01",
     event_type: "CONVERSATION_TAKEOVER",
     title: "Operator action recorded",
@@ -97,8 +95,9 @@ function sortTimeline(events: OperatorTimelineEvent[]): OperatorTimelineEvent[] 
   );
 }
 
-function progress(
-  events: OperatorTimelineEvent[],
+/** Derive progress only for synthetic preview events. Live views use server progress verbatim. */
+export function derivePreviewTimelineProgress(
+  events: readonly OperatorTimelineEvent[],
 ): {
   status: OperatorTimelineProgressStatus;
   label: OperatorConversationTimelineResponse["progress_label"];
@@ -116,13 +115,13 @@ function progress(
     event.source === "TMS" && event.event_type === "REATTEMPT_ACCEPTED"
   )) return { status: "RECOVERY_SECURED", label: "Recovery secured" };
 
-  const hasDisplayedProof = events.some((event) =>
-    event.source === "CUSTOMER_COMMUNICATION" &&
+  const hasAuthenticatedDisplayAck = events.some((event) =>
+    event.source === "RELAYX" &&
     event.event_type === "CUSTOMER_MESSAGE_DISPLAYED" &&
     event.details.display_state === "DISPLAYED" &&
     event.details.evidence === "AUTHENTICATED_RENDER_ACK"
   );
-  if (hasDisplayedProof) return { status: "CONTACTED", label: "Contacted" };
+  if (hasAuthenticatedDisplayAck) return { status: "CONTACTED", label: "Contacted" };
 
   return { status: "NOT_YET_KNOWN", label: "Not yet known" };
 }
@@ -152,12 +151,12 @@ export async function getMockCaseTimeline(
 
   const all = sortTimeline(
     (conversationId === "demo-conversation-1042" ? FIXTURE : [])
-      .filter((event) => canReadAudit || event.source !== "RELAYX_AUDIT"),
+      .filter((event) => canReadAudit || event.source !== "AUDIT"),
   );
   const items = all.slice(offset, offset + limit);
   const nextOffset = offset + items.length;
   const nextCursor = nextOffset < all.length ? "mock-cursor:" + nextOffset : null;
-  const current = progress(all);
+  const current = derivePreviewTimelineProgress(all);
 
   return {
     conversation_id: conversationId,

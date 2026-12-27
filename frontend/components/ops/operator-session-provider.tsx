@@ -5,11 +5,11 @@ import { OperatorApiClient } from "@/lib/ops/api-client";
 import { InMemoryOperatorAccessTokenProvider } from "@/lib/ops/session-memory";
 
 export interface OperatorSessionContextValue {
-  /** True only when a short-lived externally issued access token is held in memory. */
+  /** True when a short-lived external token is present; the backend verifies it on each API request. */
   isConnected: boolean;
   /** Shared API client backed by the in-memory token provider. */
   client: OperatorApiClient;
-  /** Store an externally issued short-lived Bearer token in memory only. */
+  /** Store an externally issued short-lived Bearer token in memory; this does not verify identity or permissions. */
   setAccessToken: (token: string | null) => void;
   /** Clear the in-memory token immediately. */
   clearSession: () => void;

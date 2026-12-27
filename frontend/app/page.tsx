@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   Activity,
@@ -8,6 +9,19 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import styles from "./page.module.css";
+
+export const metadata: Metadata = {
+  title: "Delivery recovery overview",
+  description: "Explore the RelayX delivery recovery workspace and its synthetic operations and customer previews.",
+  openGraph: {
+    title: "RelayX — Delivery recovery overview",
+    description: "Explore the RelayX delivery recovery workspace.",
+  },
+  twitter: {
+    title: "RelayX — Delivery recovery overview",
+    description: "Explore the RelayX delivery recovery workspace.",
+  },
+};
 
 export default function HomePage() {
   return (

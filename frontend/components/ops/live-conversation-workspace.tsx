@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock3, MessageCircle, Package, UserRound } from "lucide-react";
 import { useOperatorSession } from "@/components/ops/operator-session-provider";
@@ -14,14 +14,10 @@ import {
   OperatorApiError,
   type OperatorConversationDetailResponse,
 } from "@/lib/ops/api-client";
-
-function generateOperatorIdempotencyKey(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
+import {
+  OperatorOwnershipMutationCoordinator,
+  runReconciledOwnershipMutation,
+} from "@/lib/ops/ownership-mutation-coordinator";
 
 function formatLabel(value: string): string {
   return value.toLowerCase().split("_").map((part) => part[0]?.toUpperCase() + part.slice(1)).join(" ");
@@ -29,6 +25,7 @@ function formatLabel(value: string): string {
 
 export function LiveConversationWorkspace({ conversationId }: Readonly<{ conversationId: string }>) {
   const { client } = useOperatorSession();
+  const ownershipMutations = useMemo(() => new OperatorOwnershipMutationCoordinator(), []);
   const [viewState, setViewState] = useState<{
     key: string;
     detail: OperatorConversationDetailResponse | null;
@@ -91,16 +88,7 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
 
   const loadTimeline = useCallback(
     async (id: string, cursor: string | null, limit: number) => {
-      const response = await client.getTimeline(id, { limit, cursor });
-      return {
-        ...response,
-        progress_status: response.progress_status,
-        progress_label: response.progress_label,
-        items: response.items.map((item) => ({
-          ...item,
-          source: item.source,
-        })),
-      };
+      return client.getTimeline(id, { limit, cursor });
     },
     [client],
   );
@@ -109,16 +97,32 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
     if (!detail || mutating) return;
     setMutating(true);
     setNotice(null);
-    const idempotencyKey = generateOperatorIdempotencyKey();
-    const reason = action === "TAKEOVER" ? "Operator manual takeover from live workspace" : "Operator released conversation from live workspace";
+    const reason = action === "TAKEOVER" ? "COMPLEX_CASE" : "OPERATOR_RELEASED";
     try {
-      if (action === "TAKEOVER") {
-        await client.takeover(detail.conversation.id, reason, idempotencyKey);
+      const result = await runReconciledOwnershipMutation({
+        conversationId: detail.conversation.id,
+        action,
+        reason,
+        coordinator: ownershipMutations,
+        readDetail: () => client.getConversationDetail(detail.conversation.id),
+        execute: (idempotencyKey) =>
+          action === "TAKEOVER"
+            ? client.takeover(detail.conversation.id, "COMPLEX_CASE", idempotencyKey)
+            : client.release(detail.conversation.id, "OPERATOR_RELEASED", idempotencyKey),
+      });
+      setViewState({
+        key: requestKey,
+        detail: result.detail,
+        loading: false,
+        error: null,
+      });
+      if (result.outcome === "CONFIRMED" || result.outcome === "ALREADY_APPLIED") {
+        setNotice(action === "TAKEOVER"
+          ? "Takeover confirmed by the latest operator API readback."
+          : "Release confirmed by the latest operator API readback.");
       } else {
-        await client.release(detail.conversation.id, reason, idempotencyKey);
+        setNotice("The ownership request returned, but the latest API readback does not yet confirm the requested state. Refresh and review before retrying.");
       }
-      setNotice(action === "TAKEOVER" ? "Conversation taken over." : "Conversation released.");
-      await loadDetail();
     } catch (cause) {
       setViewState((prev) => ({
         ...prev,
@@ -136,7 +140,9 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
         <Link className="case-back-link" href="/queue">
           <ArrowLeft size={15} aria-hidden="true" /> Back to queue
         </Link>
-        <Badge tone="success" dot>Live API session</Badge>
+        <Badge tone={detail && !error ? "success" : "neutral"} dot>
+          {error ? "API access not verified" : detail ? "Backend access verified" : "Checking API access"}
+        </Badge>
       </div>
 
       {loading ? (

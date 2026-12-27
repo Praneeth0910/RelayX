@@ -147,6 +147,17 @@ export interface OperatorConversationDetailResponse {
   request_id: string;
 }
 
+export type OperatorTakeoverReason =
+  | "CUSTOMER_REQUEST"
+  | "NO_REPLY"
+  | "LOW_CONFIDENCE"
+  | "REPEATED_TMS_FAILURE"
+  | "COMPLAINT_OR_ABUSE"
+  | "COMPLEX_CASE"
+  | "OTHER";
+
+export type OperatorReleaseReason = "OPERATOR_RELEASED";
+
 export interface OperatorConversationOwnershipResponse {
   conversation: {
     id: string;
@@ -163,14 +174,14 @@ export interface OperatorConversationOwnershipResponse {
   request_id: string;
 }
 
-/** Transitional shape matching the current server DTO until FORGE publishes the frozen five-source timeline DTO. */
+/** Exact DTO returned by GET /api/v1/ops/conversations/{id}/timeline. */
 export interface CurrentOperatorTimelineResponse {
   conversation_id: string;
   progress_status: "CONTACTED" | "RECOVERY_SECURED" | "RESOLVED" | "RESCUED" | "NOT_YET_KNOWN";
   progress_label: "Contacted" | "Recovery secured" | "Resolved" | "Rescued" | "Not yet known";
   items: Array<{
     id: string;
-    source: "TMS" | "CUSTOMER_COMMUNICATION" | "ACTION" | "HUMAN_INTERVENTION" | "RELAYX_AUDIT";
+    source: "TMS" | "RELAYX" | "AUDIT";
     event_type: string;
     title: string;
     action_id: string | null;
@@ -182,6 +193,222 @@ export interface CurrentOperatorTimelineResponse {
   next_cursor: string | null;
   has_more: boolean;
   request_id: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasRequestId(value: unknown): value is Record<string, unknown> & { request_id: string } {
+  return isRecord(value) && typeof value.request_id === "string" && value.request_id.length > 0;
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return typeof value === "string" || value === null;
+}
+
+function isFiniteNumberOrNull(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+
+function isOperatorBrand(value: unknown): value is OperatorBrand {
+  return isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    isStringOrNull(value.tone) &&
+    Array.isArray(value.supported_languages) &&
+    value.supported_languages.every((entry) => typeof entry === "string") &&
+    Array.isArray(value.allowed_actions) &&
+    value.allowed_actions.every((entry) => typeof entry === "string") &&
+    typeof value.updated_at === "string";
+}
+
+function isBrandListResponse(value: unknown): value is OperatorBrandListResponse {
+  return hasRequestId(value) &&
+    Array.isArray(value.brands) &&
+    value.brands.every(isOperatorBrand);
+}
+
+function isBrandResponse(value: unknown): value is OperatorBrandResponse {
+  return hasRequestId(value) && isOperatorBrand(value.brand);
+}
+
+function isOperatorConversationListItem(value: unknown): value is OperatorConversationListItem {
+  if (!isRecord(value)) return false;
+  const owner = value.human_owner;
+  return (
+    typeof value.id === "string" &&
+    typeof value.status === "string" &&
+    (value.language === null || ["en", "hi", "hinglish", "ta"].includes(String(value.language))) &&
+    (value.script === null || ["LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"].includes(String(value.script))) &&
+    typeof value.ndr_reason_code === "string" &&
+    isStringOrNull(value.tms_status) &&
+    (value.payment_mode === null || ["COD", "PREPAID", "PREPAID_PENDING"].includes(String(value.payment_mode))) &&
+    (owner === null || (isRecord(owner) && typeof owner.operator_ref === "string")) &&
+    typeof value.started_at === "string" &&
+    isStringOrNull(value.last_message_at) &&
+    typeof value.updated_at === "string"
+  );
+}
+
+function isConversationListResponse(value: unknown): value is OperatorConversationListResponse {
+  return hasRequestId(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(isOperatorConversationListItem) &&
+    typeof value.limit === "number" &&
+    Number.isInteger(value.limit) &&
+    (typeof value.next_cursor === "string" || value.next_cursor === null) &&
+    typeof value.has_more === "boolean";
+}
+
+function isMetricsResponse(value: unknown): value is OperatorMetricsResponse {
+  return hasRequestId(value) &&
+    ["total_conversations", "contacted", "resolved", "rescued"].every(
+      (field) => typeof value[field] === "number" && Number.isFinite(value[field]),
+    ) &&
+    isFiniteNumberOrNull(value.median_time_to_resolve_seconds) &&
+    isFiniteNumberOrNull(value.cost_per_rescued_inr);
+}
+
+function isOperatorConversationDetailResponse(
+  value: unknown,
+): value is OperatorConversationDetailResponse {
+  if (
+    !hasRequestId(value) ||
+    !isRecord(value.conversation) ||
+    !isRecord(value.shipment) ||
+    !isRecord(value.ndr) ||
+    !isRecord(value.messages) ||
+    !Array.isArray(value.actions)
+  ) return false;
+
+  const conversation = value.conversation;
+  const owner = conversation.human_owner;
+  const shipment = value.shipment;
+  const ndr = value.ndr;
+  const messages = value.messages;
+  const latestOutcome = value.latest_outcome;
+
+  const validMessages =
+    Array.isArray(messages.items) &&
+    messages.items.every((message) =>
+      isRecord(message) &&
+      typeof message.id === "string" &&
+      ["INBOUND", "OUTBOUND", "SYSTEM"].includes(String(message.direction)) &&
+      ["WHATSAPP", "SMS", "WEB", "WEB_CHAT", "SYSTEM", "UNAVAILABLE"].includes(String(message.channel)) &&
+      isStringOrNull(message.text) &&
+      ["PII_SCRUBBED", "SCRUB_NOT_CONFIRMED", "BODY_UNAVAILABLE"].includes(String(message.redaction_state)) &&
+      typeof message.text_truncated === "boolean" &&
+      (message.language === null || ["en", "hi", "hinglish", "ta"].includes(String(message.language))) &&
+      message.processing_state === "UNAVAILABLE" &&
+      typeof message.created_at === "string"
+    );
+
+  const validActions = value.actions.every((action) =>
+    isRecord(action) &&
+    typeof action.id === "string" &&
+    typeof action.type === "string" &&
+    typeof action.status === "string" &&
+    isStringOrNull(action.accepted_at) &&
+    isStringOrNull(action.reason_code)
+  );
+
+  const validOutcome = latestOutcome === null || (
+    isRecord(latestOutcome) &&
+    typeof latestOutcome.action_type === "string" &&
+    typeof latestOutcome.validation_status === "string" &&
+    isFiniteNumberOrNull(latestOutcome.confidence) &&
+    isRecord(latestOutcome.fields) &&
+    Object.values(latestOutcome.fields).every((field) => typeof field === "string")
+  );
+
+  return (
+    typeof conversation.id === "string" &&
+    typeof conversation.status === "string" &&
+    isStringOrNull(conversation.language) &&
+    isStringOrNull(conversation.script) &&
+    typeof conversation.started_at === "string" &&
+    isStringOrNull(conversation.last_message_at) &&
+    isStringOrNull(conversation.closed_at) &&
+    typeof conversation.reminder_count === "number" &&
+    Number.isFinite(conversation.reminder_count) &&
+    typeof conversation.updated_at === "string" &&
+    (owner === null || (isRecord(owner) && typeof owner.operator_ref === "string")) &&
+    (conversation.intervention_status === null ||
+      conversation.intervention_status === "ACTIVE" ||
+      conversation.intervention_status === "RELEASED") &&
+    isStringOrNull(shipment.masked_awb) &&
+    shipment.awb_display_state === "UNAVAILABLE" &&
+    isStringOrNull(shipment.tms_status) &&
+    (shipment.tms_status_state === "LAST_RECORDED_SNAPSHOT" || shipment.tms_status_state === "UNAVAILABLE") &&
+    isStringOrNull(shipment.tms_status_as_of) &&
+    (shipment.payment_mode === null || ["COD", "PREPAID", "PREPAID_PENDING"].includes(String(shipment.payment_mode))) &&
+    typeof ndr.reason_code === "string" &&
+    (ndr.attempt_no === null || (typeof ndr.attempt_no === "number" && Number.isFinite(ndr.attempt_no))) &&
+    isStringOrNull(ndr.attempted_at) &&
+    typeof ndr.occurred_at === "string" &&
+    isStringOrNull(ndr.courier_remark_redacted) &&
+    validMessages &&
+    typeof messages.limit === "number" &&
+    (typeof messages.next_cursor === "string" || messages.next_cursor === null) &&
+    typeof messages.has_more === "boolean" &&
+    validOutcome &&
+    validActions &&
+    typeof value.actions_truncated === "boolean"
+  );
+}
+
+function isTimelineResponse(value: unknown): value is CurrentOperatorTimelineResponse {
+  if (!hasRequestId(value)) return false;
+  const validStatuses = ["CONTACTED", "RECOVERY_SECURED", "RESOLVED", "RESCUED", "NOT_YET_KNOWN"];
+  const validLabels = ["Contacted", "Recovery secured", "Resolved", "Rescued", "Not yet known"];
+  if (
+    typeof value.conversation_id !== "string" ||
+    !validStatuses.includes(String(value.progress_status)) ||
+    !validLabels.includes(String(value.progress_label)) ||
+    !Array.isArray(value.items) ||
+    typeof value.limit !== "number" ||
+    typeof value.has_more !== "boolean" ||
+    !(typeof value.next_cursor === "string" || value.next_cursor === null)
+  ) return false;
+  return value.items.every((item) =>
+    isRecord(item) &&
+    typeof item.id === "string" &&
+    (item.source === "TMS" || item.source === "RELAYX" || item.source === "AUDIT") &&
+    typeof item.event_type === "string" &&
+    typeof item.title === "string" &&
+    (typeof item.action_id === "string" || item.action_id === null) &&
+    typeof item.occurred_at === "string" &&
+    typeof item.observed_at === "string" &&
+    isRecord(item.details) &&
+    Object.values(item.details).every((detail) => typeof detail === "string" || typeof detail === "number")
+  );
+}
+
+function isOwnershipResponse(value: unknown): value is OperatorConversationOwnershipResponse {
+  if (!hasRequestId(value) || !isRecord(value.conversation) || !isRecord(value.intervention)) {
+    return false;
+  }
+  const owner = value.conversation.human_owner;
+  return (
+    typeof value.conversation.id === "string" &&
+    typeof value.conversation.status === "string" &&
+    (owner === null || (isRecord(owner) && typeof owner.operator_ref === "string")) &&
+    typeof value.conversation.updated_at === "string" &&
+    typeof value.intervention.id === "string" &&
+    (value.intervention.status === "ACTIVE" || value.intervention.status === "RELEASED") &&
+    typeof value.intervention.reason_code === "string" &&
+    (typeof value.intervention.released_at === "string" || value.intervention.released_at === null)
+  );
+}
+
+function invalidOperatorResponse(): OperatorApiError {
+  return new OperatorApiError({
+    status: 0,
+    code: "INVALID_API_RESPONSE",
+    message: "The operator API returned an unexpected response. The operation outcome may be unknown; retry the same operation.",
+    retryable: true,
+  });
 }
 
 export interface OperatorApiClientOptions {
@@ -244,11 +471,15 @@ export class OperatorApiClient {
   }
 
   listBrands(): Promise<OperatorBrandListResponse> {
-    return this.request("/api/v1/ops/brands");
+    return this.request("/api/v1/ops/brands", {}, isBrandListResponse);
   }
 
   getBrand(brandId: string): Promise<OperatorBrandResponse> {
-    return this.request("/api/v1/ops/brands/" + encodeURIComponent(brandId));
+    return this.request(
+      "/api/v1/ops/brands/" + encodeURIComponent(brandId),
+      {},
+      isBrandResponse,
+    );
   }
 
   listConversations(
@@ -264,11 +495,11 @@ export class OperatorApiClient {
       params.set("offset", String(options.offset));
     }
     const suffix = params.size ? "?" + params.toString() : "";
-    return this.request("/api/v1/ops/conversations" + suffix);
+    return this.request("/api/v1/ops/conversations" + suffix, {}, isConversationListResponse);
   }
 
   getMetrics(): Promise<OperatorMetricsResponse> {
-    return this.request("/api/v1/ops/metrics");
+    return this.request("/api/v1/ops/metrics", {}, isMetricsResponse);
   }
 
   getConversationDetail(
@@ -281,6 +512,8 @@ export class OperatorApiClient {
     const suffix = params.size ? "?" + params.toString() : "";
     return this.request(
       "/api/v1/ops/conversations/" + encodeURIComponent(conversationId) + suffix,
+      {},
+      isOperatorConversationDetailResponse,
     );
   }
 
@@ -294,12 +527,14 @@ export class OperatorApiClient {
     const suffix = params.size ? "?" + params.toString() : "";
     return this.request(
       "/api/v1/ops/conversations/" + encodeURIComponent(conversationId) + "/timeline" + suffix,
+      {},
+      isTimelineResponse,
     );
   }
 
   takeover(
     conversationId: string,
-    reason: string,
+    reason: OperatorTakeoverReason,
     idempotencyKey: string,
   ): Promise<OperatorConversationOwnershipResponse> {
     return this.mutate(
@@ -311,7 +546,7 @@ export class OperatorApiClient {
 
   release(
     conversationId: string,
-    reason: string,
+    reason: OperatorReleaseReason,
     idempotencyKey: string,
   ): Promise<OperatorConversationOwnershipResponse> {
     return this.mutate(
@@ -321,7 +556,11 @@ export class OperatorApiClient {
     );
   }
 
-  private async mutate<T>(path: string, body: unknown, idempotencyKey: string): Promise<T> {
+  private async mutate(
+    path: string,
+    body: unknown,
+    idempotencyKey: string,
+  ): Promise<OperatorConversationOwnershipResponse> {
     if (!idempotencyKey.trim()) {
       throw new OperatorApiError({
         status: 400,
@@ -329,33 +568,76 @@ export class OperatorApiClient {
         message: "An idempotency key is required.",
       });
     }
-    return this.request<T>(path, {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Idempotency-Key": idempotencyKey },
-    });
+    return this.request<OperatorConversationOwnershipResponse>(
+      path,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Idempotency-Key": idempotencyKey },
+      },
+      isOwnershipResponse,
+    );
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const token = await this.tokenProvider.getAccessToken();
+  private async request<T>(
+    path: string,
+    init: RequestInit = {},
+    validate?: (payload: unknown) => payload is T,
+  ): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const isMutation = method !== "GET" && method !== "HEAD";
+    let token: string | null;
+    try {
+      token = await this.tokenProvider.getAccessToken();
+    } catch {
+      throw new OperatorApiError({
+        status: 0,
+        code: "OPERATOR_CREDENTIAL_UNAVAILABLE",
+        message: "The approved operator credential source is unavailable. No API request was sent.",
+        retryable: true,
+      });
+    }
     if (!token?.trim()) {
       throw new OperatorApiError({
         status: 401,
         code: "OPERATOR_SESSION_REQUIRED",
-        message: "An approved operator identity session is required.",
+        message: "An externally issued operator credential is required. This UI does not create or verify operator identities.",
       });
     }
 
-    const response = await this.fetchImpl(path, {
-      ...init,
-      credentials: "omit",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
-        ...(init.headers ?? {}),
-      },
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(path, {
+        ...init,
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+          ...(init.headers ?? {}),
+        },
+      });
+    } catch {
+      throw new OperatorApiError({
+        status: 0,
+        code: isMutation ? "NETWORK_OUTCOME_UNKNOWN" : "NETWORK_ERROR",
+        message: isMutation
+          ? "The ownership request outcome is unknown. Retry the same operation so the original idempotency key can be replayed."
+          : "The operator API could not be reached. No live data was substituted.",
+        retryable: true,
+      });
+    }
+
     if (!response.ok) throw await parseOperatorError(response);
-    return await response.json() as T;
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw invalidOperatorResponse();
+    }
+    if (!hasRequestId(payload) || (validate && !validate(payload))) {
+      throw invalidOperatorResponse();
+    }
+    return payload as T;
   }
 }

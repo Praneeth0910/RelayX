@@ -154,7 +154,11 @@ describe("acknowledgeCustomerMessageWithCsrfRecovery", () => {
         messageId: "outbound-message-network",
         idempotencyKey: "network-ack-key",
       }),
-    ).rejects.toThrow("ACK response lost");
+    ).rejects.toMatchObject({
+      code: "NETWORK_OUTCOME_UNKNOWN",
+      status: 0,
+      retryable: true,
+    });
     expect(network).toHaveBeenCalledTimes(1);
     expect(networkSession.requireCsrfToken()).toBe("csrf-before");
   });

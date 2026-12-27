@@ -46,7 +46,9 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
     const client = new CustomerApiClient({ baseUrl: "", fetchImpl: fetchMock });
     const session = new CustomerSessionMemory();
     session.setFromSessionResponse(initialSession);
-    const coordinator = new CustomerMessageSubmissionCoordinator(() => "same-logical-message-key");
+    let generatedKeys = 0;
+    const createKey = vi.fn(() => "message-key-" + ++generatedKeys);
+    const coordinator = new CustomerMessageSubmissionCoordinator(createKey);
     const payload = { text: "Please try tomorrow afternoon.", language_hint: "en" as const };
 
     await expect(
@@ -64,15 +66,16 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
     expect(firstAttempt?.body).toBe(JSON.stringify(payload));
     expect(secondAttempt?.body).toBe(firstAttempt?.body);
     expect(firstAttempt?.headers).toMatchObject({
-      "Idempotency-Key": "same-logical-message-key",
+      "Idempotency-Key": "message-key-1",
       "X-CSRF-Token": "csrf-before",
     });
     expect(secondAttempt?.headers).toMatchObject({
-      "Idempotency-Key": "same-logical-message-key",
+      "Idempotency-Key": "message-key-1",
       "X-CSRF-Token": "csrf-refreshed",
     });
     expect(session.requireCsrfToken()).toBe("csrf-refreshed");
     expect(coordinator.pendingIdempotencyKey).toBeNull();
+    expect(createKey).toHaveBeenCalledOnce();
   });
 
   it("does not retry a second CSRF rejection and keeps the unresolved key", async () => {
@@ -138,7 +141,7 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
       }),
     ).rejects.toMatchObject({ code: "CUSTOMER_PERMISSION_DENIED" });
     expect(permissionFetch).toHaveBeenCalledTimes(1);
-    expect(permissionCoordinator.pendingIdempotencyKey).toBe("permission-key");
+    expect(permissionCoordinator.pendingIdempotencyKey).toBeNull();
     expect(permissionSession.getCsrfToken()).toBeNull();
 
     const networkFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(
@@ -156,7 +159,11 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
         coordinator: networkCoordinator,
         payload: { text: "hello" },
       }),
-    ).rejects.toThrow("connection lost");
+    ).rejects.toMatchObject({
+      code: "NETWORK_OUTCOME_UNKNOWN",
+      status: 0,
+      retryable: true,
+    });
     expect(networkFetch).toHaveBeenCalledTimes(1);
     expect(networkCoordinator.pendingIdempotencyKey).toBe("network-key");
     expect(networkSession.requireCsrfToken()).toBe("csrf-before");

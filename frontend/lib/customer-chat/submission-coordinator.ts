@@ -2,7 +2,7 @@ import type {
   SubmitCustomerMessageRequest,
   SubmitCustomerMessageResponse,
 } from "@/lib/customer-chat/contracts";
-import type { SubmitCustomerMessageOptions } from "@/lib/customer-chat/api-client";
+import { CustomerApiError, type SubmitCustomerMessageOptions } from "@/lib/customer-chat/api-client";
 
 export type CustomerMessageSender = (
   payload: SubmitCustomerMessageRequest,
@@ -67,11 +67,25 @@ export class CustomerMessageSubmissionCoordinator {
     }
 
     const idempotencyKey = this.getOrCreateKey(payload);
-    const result = await send(payload, { idempotencyKey, csrfToken });
-
-    // Only an authoritative success resolves the pending logical request.
-    this.resolve(idempotencyKey);
-    return result;
+    try {
+      const result = await send(payload, { idempotencyKey, csrfToken });
+      this.resolve(idempotencyKey);
+      return result;
+    } catch (cause) {
+      // Definitive rejections release the key, except CSRF_TOKEN_INVALID (the
+      // single same-key refresh path) and IDEMPOTENCY_KEY_REUSED (which must
+      // remain blocked until the caller explicitly abandons the logical request).
+      // Network, 429 and 5xx outcomes also retain the key for safe replay.
+      if (
+        cause instanceof CustomerApiError &&
+        !cause.retryable &&
+        cause.code !== "CSRF_TOKEN_INVALID" &&
+        cause.code !== "IDEMPOTENCY_KEY_REUSED"
+      ) {
+        this.resolve(idempotencyKey);
+      }
+      throw cause;
+    }
   }
 
   /**
