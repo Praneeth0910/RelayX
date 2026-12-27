@@ -280,18 +280,20 @@ class TmsActionExecutor:
                             "reason_code": "PAYMENT_LINK_PERSISTENCE_FAILED",
                         },
                     )
-                if not payment_ref or len(payment_ref) > 240:
-                    result_override = ActionExecutionResult(
-                        status=ActionStatus.HUMAN_REVIEW,
-                        provider_acknowledged=True,
-                        response_hash=ack.response_sha256.encode("ascii"),
-                        evidence_redacted={
-                            "payment_mode": ack.payment_mode,
-                            "response_sha256": ack.response_sha256,
-                            "reason_code": "PAYMENT_LINK_REFERENCE_INVALID",
-                        },
-                    )
-                evidence["payment_link_ref"] = payment_ref
+                if result_override is None:
+                    if not payment_ref or len(payment_ref) > 240:
+                        result_override = ActionExecutionResult(
+                            status=ActionStatus.HUMAN_REVIEW,
+                            provider_acknowledged=True,
+                            response_hash=ack.response_sha256.encode("ascii"),
+                            evidence_redacted={
+                                "payment_mode": ack.payment_mode,
+                                "response_sha256": ack.response_sha256,
+                                "reason_code": "PAYMENT_LINK_REFERENCE_INVALID",
+                            },
+                        )
+                    else:
+                        evidence["payment_link_ref"] = payment_ref
             elif lease.action_type is ActionType.RTO:
                 try:
                     request = RtoWriteRequest.model_validate(payload)
