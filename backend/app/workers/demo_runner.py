@@ -83,7 +83,9 @@ def main() -> None:
             except Exception as exc:
                 # Keep logs useful without emitting customer text, identifiers,
                 # exception payloads, or connection details.
-                LOGGER.warning("local demo worker iteration failed; error_class=%s", type(exc).__name__)
+                LOGGER.warning(
+                    "local demo worker iteration failed; error_class=%s", type(exc).__name__
+                )
 
             time.sleep(1.0)
     except KeyboardInterrupt:
