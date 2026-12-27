@@ -471,9 +471,11 @@ def main(argv: list[str] | None = None) -> int:
     }
     summary["meta"] = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
-        # Keep the legacy dataset hash stable across ZIP and directory inputs:
-        # it identifies the exact JSONL bytes being scored, not the container.
-        "dataset_sha256": loaded_dataset.conversation_member_sha256,
+        # Preserve the legacy input-hash semantics: ZIP bytes for ZIP input,
+        # conversation-member bytes for an extracted-directory input.
+        "dataset_sha256": (
+            loaded_dataset.archive_sha256 or loaded_dataset.conversation_member_sha256
+        ),
         "archive_sha256": loaded_dataset.archive_sha256,
         "conversation_member_sha256": loaded_dataset.conversation_member_sha256,
         "evaluator_mode": evaluator_mode,
