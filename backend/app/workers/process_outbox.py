@@ -41,12 +41,14 @@ SessionFactory = Callable[[], Session]
 
 
 def _is_trusted_tms_adapter(executor: ActionExecutor) -> bool:
-    """Accept provider provenance only from the concrete, reviewed TMS adapter."""
+    """Trust only a concrete TMS adapter that actually opened TmsWriteClient."""
     from app.services.actions.executor import TmsActionExecutor
 
-    # Exact type comparison intentionally fails closed for mocks, wrappers and
-    # alternate callables until they have their own reviewed receipt contract.
-    return type(executor) is TmsActionExecutor
+    # Exact type comparisons fail closed for mocks, wrappers and test writers.
+    return (
+        type(executor) is TmsActionExecutor
+        and executor.last_execution_used_tms_write_client is True
+    )
 
 
 def dispatch_next_action(
@@ -85,7 +87,6 @@ def dispatch_next_action(
         )
 
     lease = claim.lease
-    trusted_tms_adapter_result = _is_trusted_tms_adapter(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
@@ -138,6 +139,7 @@ def dispatch_next_action(
             evidence_redacted={"reason_code": "UNEXPECTED_EXECUTOR_FAILURE"},
         )
 
+    trusted_tms_adapter_result = _is_trusted_tms_adapter(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
