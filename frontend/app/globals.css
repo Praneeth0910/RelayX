@@ -526,6 +526,16 @@ body {
   overflow-x: clip;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
+@media (max-width: 640px) {
+  html {
+    scrollbar-gutter: auto;
+  }
+}
+
 body {
   font-size: 15px;
   font-weight: 500;
@@ -649,6 +659,9 @@ body {
   .muted-inline,
   .section-heading__note,
   .foundation-card__meta,
+  .foundation-card p,
+  .transcript-bubble p,
+  .action-item__header h3,
   .field__label,
   .field__hint,
   .field__error,
