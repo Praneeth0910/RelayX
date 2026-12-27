@@ -709,7 +709,7 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
 
 
 class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
-    """A redacted, one-time REATTEMPT or ADDRESS_CORRECTION proposal; never an Action by itself."""
+    """A redacted, one-time REATTEMPT proposal; never an Action by itself."""
 
     __tablename__ = "customer_proposals"
     __table_args__ = (
