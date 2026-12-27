@@ -779,7 +779,7 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
     expected_reply_language: str,
     canary: str,
 ) -> None:
-    """Prove the real authenticated API→PG16 claim→worker path with synthetic canaries."""
+    """Keep each real API→PG16 worker address canary upstream of the interpreter/provider boundary."""
     caplog.set_level("DEBUG")
     scenario = _seed_active_customer_grant(postgres_engine)
     settings = Settings(
