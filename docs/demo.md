@@ -42,10 +42,16 @@ The environment generator creates .env.demo and frontend/.env.local with random,
 Seed a fresh synthetic case and its one-time link:
 
 ~~~bash
+# English (default)
 docker compose --env-file .env.demo exec api python -m app.cli.seed_demo_data
+
+# Hinglish, Hindi script, or Tamil script
+docker compose --env-file .env.demo exec api python -m app.cli.seed_demo_data --language hinglish
+docker compose --env-file .env.demo exec api python -m app.cli.seed_demo_data --language hi
+docker compose --env-file .env.demo exec api python -m app.cli.seed_demo_data --language ta
 ~~~
 
-The command prints a conversation UUID and one-time customer URL. Keep that URL local and open it once in a private/incognito browser window. The grant is consumed when the session is exchanged.
+The command prints a conversation UUID, language, and one-time customer URL. Keep that URL local and open it once in a private/incognito browser window. The grant is consumed when the session is exchanged. Each language link gets its own conversation; all cases share one synthetic demo customer so STOP remains customer-wide.
 
 Issue the short-lived demo operator token:
 
@@ -68,7 +74,7 @@ Open http://localhost:3000. Use **Customer chat** for the one-time link and **Op
 ## Suggested judge walkthrough
 
 1. Open the one-time customer link in a private browser window. Show the welcome message and the synthetic NDR context.
-2. Reply with the exact command printed in the welcome message, for example REATTEMPT 2026-12-28 afternoon. Use the actual suggested date shown in your seeded greeting, not this illustrative date.
+2. Reply with the exact command printed in the welcome message, using its language-specific slot word. Examples (replace the example date with the actual suggested date in your greeting): English `REATTEMPT 2026-12-28 afternoon`; Hinglish `REATTEMPT 2026-12-28 dopahar`; Hindi `REATTEMPT 2026-12-28 दोपहर`; Tamil `REATTEMPT 2026-12-28 மதியம்`.
 3. Wait for the local deterministic worker to process the message. Show the proposed reattempt slot and explain that interpretation is not authorization.
 4. Explicitly confirm the proposal. Show the customer confirmation and the durable Action/Outbox record in Ops. Explain that the external TMS write is disabled, so no TMS acceptance or rescue is claimed.
 5. Send STOP in a fresh seeded customer conversation to demonstrate permanent customer-wide suppression and the no-post-STOP boundary.
