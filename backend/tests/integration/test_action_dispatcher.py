@@ -502,7 +502,7 @@ def test_stale_worker_result_is_appended_but_does_not_change_projection(
                 response_hash=b"b" * 64,
                 evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
             ),
-            provider_receipt_verified=True,
+            trusted_tms_adapter_result=True,
             now=now + timedelta(seconds=3),
         )
         assert recorded is DispatchRecordStatus.STALE_RESULT
@@ -1196,7 +1196,7 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 response_hash=b"r" * 64,
                 evidence_redacted={"provider_status": "SYNTHETIC_ACK"},
             ),
-            provider_receipt_verified=True,
+            trusted_tms_adapter_result=True,
             now=now + timedelta(seconds=1),
         )
         assert recorded is DispatchRecordStatus.RECORDED
