@@ -14,11 +14,11 @@ export function CustomerShell({ children }: Readonly<{ children: ReactNode }>) {
           <strong>relay<span>x</span></strong>
         </div>
         <span className="customer-topbar__label">DELIVERY SUPPORT</span>
-        <span className="customer-topbar__preview">{live ? "SECURE CHAT" : "PREVIEW"}</span>
+        <span className="customer-topbar__preview">{live ? "LIVE MODE" : "PREVIEW"}</span>
       </header>
       <div className="customer-preview-note" role="note">
         {live
-          ? "Secure web chat · Your session is protected and no contact details are shown here"
+          ? "Live chat mode selected · a customer session must be verified before messages are accepted"
           : "Preview interface · No customer conversation or shipment data is connected"}
       </div>
       {children}
