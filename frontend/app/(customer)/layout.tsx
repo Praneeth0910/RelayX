@@ -5,6 +5,14 @@ import { CustomerShell } from "@/components/navigation/customer-shell";
 export const metadata: Metadata = {
   title: "Delivery support chat",
   description: "A clear customer conversation for delivery recovery preferences and updates.",
+  openGraph: {
+    title: "RelayX — Customer delivery support",
+    description: "A readable customer conversation with explicit delivery choices.",
+  },
+  twitter: {
+    title: "RelayX — Customer delivery support",
+    description: "A readable customer conversation with explicit delivery choices.",
+  },
 };
 
 export default function CustomerLayout({ children }: Readonly<{ children: ReactNode }>) {
