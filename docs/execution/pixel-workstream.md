@@ -76,7 +76,7 @@ PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate eva
 
 **P2 — documentation and exact-head acceptance**
 
-6. Keep `frontend/README.md` and this workstream record aligned with the implementation. The API proposal drift is resolved by PR #171; canonical current-status/engineering-log refresh is ORCHER-owned and tracked separately in PR #172.
+6. Keep `frontend/README.md` and this workstream record aligned with the implementation. The API proposal drift is resolved by PR #171; ORCHER's canonical current-status/engineering-log refresh was merged in PR #172.
 7. Do not wire the evaluation ADDRESS_CORRECTION proposal into customer web chat without a separately approved customer-facing contract and action-specific display/confirmation tests.
 8. After prerequisites are accepted and ORCHER/owner authorizes the bounded frontend slice, run exact-head frontend lint, typecheck, unit/component/accessibility tests, production build, and desktop/tablet/mobile Playwright. Path-skipped jobs are not passes.
 
