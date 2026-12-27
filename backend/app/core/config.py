@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from typing import Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
     operator_jwt_audience: str | None = None
     operator_jwt_algorithms: str = "RS256"
     operator_idempotency_hmac_secret: SecretStr | None = None
+    demo_mode: bool = False
+    demo_operator_token_secret: SecretStr | None = None
+    demo_tenant_id: UUID | None = None
     enable_eval_endpoints: bool = False
     evaluation_global_writes_enabled: bool = False
     customer_chat_acceptance_enabled: bool = False
@@ -125,6 +129,48 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_local_demo_mode(self) -> "Settings":
+        """Constrain the judge demo to a local, synthetic, no-provider profile."""
+        if not self.demo_mode:
+            if self.demo_operator_token_secret is not None or self.demo_tenant_id is not None:
+                raise ValueError("DEMO_OPERATOR_TOKEN_SECRET and DEMO_TENANT_ID require DEMO_MODE=true")
+            return self
+
+        if self.app_env != "local":
+            raise ValueError("DEMO_MODE is allowed only with APP_ENV=local")
+        if not self.customer_chat_acceptance_enabled:
+            raise ValueError("DEMO_MODE requires CUSTOMER_CHAT_ACCEPTANCE_ENABLED=true")
+        if self.tms_writes_enabled or not self.tms_dry_run:
+            raise ValueError("DEMO_MODE requires TMS_WRITES_ENABLED=false and TMS_DRY_RUN=true")
+        if self.enable_eval_endpoints or self.evaluation_global_writes_enabled:
+            raise ValueError("DEMO_MODE does not enable evaluation endpoints or evaluation writes")
+        if any(
+            value is not None
+            for value in (
+                self.operator_jwks_url,
+                self.operator_jwt_issuer,
+                self.operator_jwt_audience,
+            )
+        ):
+            raise ValueError("DEMO_MODE uses its isolated local operator issuer, not external OIDC")
+        if self.demo_tenant_id is None:
+            raise ValueError("DEMO_TENANT_ID is required when DEMO_MODE=true")
+        secret = self.demo_operator_token_secret
+        if secret is None or len(secret.get_secret_value()) < 32:
+            raise ValueError("DEMO_OPERATOR_TOKEN_SECRET must contain at least 32 characters")
+        raw_secret = secret.get_secret_value()
+        if raw_secret == self.auth_jwt_secret.get_secret_value():
+            raise ValueError("DEMO_OPERATOR_TOKEN_SECRET must not reuse AUTH_JWT_SECRET")
+        if (
+            self.operator_idempotency_hmac_secret is None
+            or raw_secret == self.operator_idempotency_hmac_secret.get_secret_value()
+        ):
+            raise ValueError(
+                "DEMO_MODE requires a distinct OPERATOR_IDEMPOTENCY_HMAC_SECRET"
+            )
+        return self
+
+    @model_validator(mode="after")
     def validate_eval_endpoint_environment(self) -> "Settings":
         """Keep evaluation hooks non-production and fail closed by default."""
         if self.enable_eval_endpoints and self.app_env not in {"local", "test", "staging"}:
@@ -171,9 +217,9 @@ class Settings(BaseSettings):
 
     @property
     def operator_auth_enabled(self) -> bool:
-        """Operator verification stays disabled until every trusted issuer setting exists."""
+        """Enable only a complete external OIDC verifier or the isolated local demo verifier."""
 
-        return all(
+        return self.demo_mode or all(
             (
                 self.operator_jwks_url is not None,
                 self.operator_jwt_issuer is not None,
