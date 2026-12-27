@@ -108,6 +108,8 @@ def test_inbound_message_constructor_persists_only_placeholder_and_classificatio
     assert message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
     assert message.body_ciphertext is None
     assert message.intent == ADDRESS_CONTENT_CLASSIFICATION
+    if "డెలివరీ" in canary or "మా ఇల్లు" in canary:
+        assert message.language == "te"
     assert message.pii_scrubbed is True
     assert canary not in str(message.body_redacted)
     assert canary not in str(message.intent)
