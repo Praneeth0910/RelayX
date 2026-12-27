@@ -210,3 +210,15 @@ These are reproduction commands, not commands executed by this QA review. The cu
 - [PR #183 evaluation-route test at reviewed SHA](https://github.com/Praneeth0910/RelayX/blob/9c371255992582eed3d0a7cbc37037552cbcfa3f/backend/tests/integration/test_m3_evaluation_customer_security.py)
 
 **Final QA-REDTEAM disposition: M3 BLOCKED / NOT ACCEPTED.** This is an independent evidence verdict only; ORCHER retains milestone gate authority and the owner retains merge/release authority.
+
+
+## 9. Post-publication live delta (2026-12-27, checked after PR #187 was opened)
+
+This section supplements rather than rewrites the source snapshot above.
+
+- Current `main` remains `2172b8b564865d9591697c6b36cdb80ccc36a773` (PR #182 merge).
+- SENTINEL subsequently advanced PR #181 to `9211fe8d2a5217a790adbaf6600168d05d2edae5`. The PR's declared base is still `7f17e58d2a0c84cfff80a989e880317315e1c467`; compare against current main reports **46 ahead / 73 behind**. The new diff includes further migration-test work for positive SUPERSEDED terminalization and a PostgreSQL assertion of `has_table_privilege('relayx_app', 'public.messages', 'DELETE')`. This is still not a controlled retention/erasure implementation by itself.
+- Exact #181 head `9211fe8d...` aggregate run [#52073916423](https://github.com/Praneeth0910/RelayX/actions/runs/52073916423) **FAILED**. P1 job #161014845771 and P2 job #161014845797 both fail at Ruff format before tests, now at `backend/tests/integration/test_migrations.py:259:18` (the one-line `has_table_privilege(...)` query). The required-pr-gate job failed closed. P0 run #52073916415 passed; frontend run #52073916472 was pending at the last inspection. The failure is formatting, not evidence of a PostgreSQL privilege test failing; P1/P2 test bodies did not run.
+- ORCHER's latest repair sequence also identified the earlier `a75073a...` run's positive PENDING→SUPERSEDED assertion and format fix, then instructed synchronization to current main. No current-main sync is yet evidenced by the compare result above.
+- This moving-head delta does not change the substantive STOP/API/dispatch findings in Sections 3–4. Those findings are based on the reviewed #181 source snapshot `72a41866...`; re-check the changed paths on the next synchronized candidate before final sign-off.
+
