@@ -76,7 +76,7 @@ I separately ran the same deterministic classifier using only the first non-empt
 
 Action labels happened to remain unchanged compared with the all-turn run, but structured fields did not: first-turn field exact match is **238/359 (66.30%)**, compared with 249/359 (69.36%) using all turns. First-turn pincode is 44/55 (80.00%), compared with 55/55 using full conversation history; 11 pincode matches rely on later turns. This shows why first-sight field extraction/clarification must be measured separately from action accuracy.
 
-The first-turn result is not a held-out score. The full 300-case cohort has already been inspected/scored and must remain development/regression evidence. Do not retroactively split it and call a subset untouched.
+The first-turn result is not a held-out score. MIP §M5 explicitly designates the **entire 300-case pack** as the frozen held-out acceptance benchmark and prohibits tuning prompts/models on those same examples before reporting independent acceptance. The present evidence does not establish the exposure history needed to certify that independence (e.g. when deterministic rules/prompts were frozen relative to first scoring, or whether any calibration used these cases). Preserve the 300 as one frozen cohort; do not carve a post-hoc subset and call it untouched. ORCHER/owner must verify the exposure/freeze history. If the cohort was used for tuning, use an owner-approved development/calibration set or a pre-registered leakage-prevention method, then evaluate the unchanged 300 only once the protocol is locked.
 
 ## 5. Data provenance, privacy and language boundaries
 
@@ -98,7 +98,7 @@ The archive/hash reconciliation does not clear M5 privacy. Remaining evidence re
 | Archive and member hash identity | ML-EVAL | **Verified** |
 | Deterministic v1.1 action/metric reproduction | ML-EVAL | **Reproduced; safety gates fail** |
 | First-turn protocol and reason_code availability | ORCHER / owner / FORGE / ML-EVAL | **Not frozen** |
-| Untouched conversation-level holdout | Owner / FORGE / ML-EVAL | **Not supplied; current 300 must not be split post hoc** |
+| MIP-defined 300-case frozen held-out benchmark independence | Owner / ORCHER / FORGE / ML-EVAL | **MIP designates the full pack as held out; exposure/freeze history not yet verified** |
 | Per-language and per-action floors; latency/availability; cost; reply rubric; injection/calibration thresholds | Owner, before next run | **Partially registered; several floors unresolved** |
 | Hash-scope/read-mode metadata correction | FORGE | **Open** |
 | ADDR-01 natural-language detector and PG16 end-to-end proof | FORGE / SENTINEL / QA | **P1 blocker; open** |
@@ -107,7 +107,7 @@ The archive/hash reconciliation does not clear M5 privacy. Remaining evidence re
 
 ## 7. Decision
 
-**M5 remains BLOCKED / HIGH PRIVACY HOLD.** The original archive identity and deterministic aggregate reproduction are now reconciled. This removes one provenance ambiguity but does not satisfy held-out evaluation, first-sight protocol, structured-field quality, upstream privacy/DLP, provider-processing or retention/erasure requirements.
+**M5 remains BLOCKED / HIGH PRIVACY HOLD.** The original archive identity and deterministic aggregate reproduction are now reconciled. MIP §M5 designates the full 300-case cohort as frozen held-out acceptance; current history does not yet prove that prompts/models/rules were frozen before exposure or that no calibration leakage occurred. This must be verified, not assumed or rewritten as a post-hoc split. First-sight protocol, structured-field quality, upstream privacy/DLP, provider-processing and retention/erasure requirements also remain open.
 
 No model/provider inference, customer data transmission, TMS write, customer message, deployment or worker/scheduler activation was performed. No raw customer rows, AWBs, addresses, phone numbers or source identifiers are included in this report.
 
@@ -121,3 +121,8 @@ After this report branch was created, Control Tower posted newer exact-head evid
 - FORGE #190 latest observed head `f93021e90037de3fb5a906d5bb72188b547d4d37` remains Draft and based on an old main. QA reproduced three wrapped natural-language address canaries that the attempted embedded-address regex still misses because the raw string is double-escaped. See Control Tower comments #8116432546 and #8116472512. This is an unresolved P1 pre-interpreter privacy bypass, not a closed issue.
 
 The merge of #196/#198 therefore advances prerequisite platform/schema work, while ADDR-01 still blocks M5. Do not infer safety acceptance from the merges or from the passing lanes of #197/#193 while a required lane is red/pending.
+
+
+## 9. MIP alignment correction
+
+The accepted MIP §M5 at blob `04788c56c9a27f38c83cdef56250a4e03cfab20c` says to use all 300 conversations as a frozen held-out acceptance benchmark, prohibit prompt/model tuning on the same examples before claiming independent acceptance, split/group by conversation if calibration material exists, and keep labels immutable. This report follows that rule. It does **not** demote the cohort to development data. Its formal held-out independence is **UNVERIFIED** until the owner/ORCHER confirms prompt/model/rule freeze timing and any prior use for calibration. Do not split the pack after observing results.
