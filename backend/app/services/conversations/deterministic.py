@@ -46,9 +46,9 @@ def _language_and_script(
     slot_word: str,
     fallback_language: SupportedLanguage,
 ) -> tuple[SupportedLanguage, TextScript]:
-    if any("\u0900" <= character <= "\u097F" for character in slot_word):
+    if any("\u0900" <= character <= "\u097f" for character in slot_word):
         return SupportedLanguage.HINDI, TextScript.DEVANAGARI
-    if any("\u0B80" <= character <= "\u0BFF" for character in slot_word):
+    if any("\u0b80" <= character <= "\u0bff" for character in slot_word):
         return SupportedLanguage.TAMIL, TextScript.TAMIL
     if slot_word in {"subah", "dopahar", "shaam"}:
         return SupportedLanguage.HINGLISH, TextScript.LATIN
