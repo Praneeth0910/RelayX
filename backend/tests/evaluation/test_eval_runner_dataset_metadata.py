@@ -91,7 +91,11 @@ def test_main_writes_explicit_hash_scopes_and_selected_read_mode(
             "correct": 1,
             "overall_accuracy": 1.0,
             "macro_f1": 1.0,
-            "safety_gates": {"overall_pass_rate": 1.0, "overall_passed": 1, "overall_applicable": 1},
+            "safety_gates": {
+                "overall_pass_rate": 1.0,
+                "overall_passed": 1,
+                "overall_applicable": 1,
+            },
             "cost_estimate": {
                 "deterministic_web_chat": {"cost_per_rescued_inr": 3.27},
                 "hybrid_llm_whatsapp_reference": {"cost_per_rescued_inr": 6.72},
@@ -146,5 +150,3 @@ def test_main_writes_explicit_hash_scopes_and_selected_read_mode(
     assert metadata["dataset_sha256"] == expected_member_sha
     assert metadata["dataset_read_mode"] == expected_mode
     assert md_out.read_text(encoding="utf-8") == "# Test summary\n"
-
-
