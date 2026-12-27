@@ -1063,22 +1063,31 @@ def validate_action_dispatch_lease(
     return permit_is_current
 
 
+def _is_trusted_tms_adapter_execution(executor: object | None) -> bool:
+    """Verify the concrete adapter instance and writer used by this execution."""
+    from app.services.actions.executor import TmsActionExecutor
+
+    return (
+        type(executor) is TmsActionExecutor
+        and executor.last_execution_used_tms_write_client is True
+    )
+
+
 def record_action_outcome(
     session: Session,
     tenant_id: UUID,
     lease: ActionDispatchLease,
     result: ActionExecutionResult,
     *,
-    trusted_tms_adapter_result: bool = False,
+    trusted_executor: object | None = None,
     now: datetime | None = None,
 ) -> DispatchRecordStatus:
-    """Append an executor result; only a trusted TMS adapter result is authoritative."""
+    """Append an executor result; only the concrete trusted adapter is authoritative."""
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
     if lease.tenant_id != tenant_id:
         raise PermissionError("dispatch lease tenant mismatch")
-    if type(trusted_tms_adapter_result) is not bool:
-        raise ValueError("trusted_tms_adapter_result must be a boolean")
+    trusted_tms_adapter_result = _is_trusted_tms_adapter_execution(trusted_executor)
     if result.status.value not in FINAL_RESULT_STATUSES:
         raise ValueError("executor result must be a terminal or review action status")
     if result.http_status is not None and not 100 <= result.http_status <= 599:
