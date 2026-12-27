@@ -114,13 +114,11 @@ function progress(
     event.source === "TMS" && event.event_type === "REATTEMPT_ACCEPTED"
   )) return { status: "RECOVERY_SECURED", label: "Recovery secured" };
 
-  const hasDisplayedProof = events.some((event) =>
-    event.source === "CUSTOMER_COMMUNICATION" &&
-    event.event_type === "CUSTOMER_MESSAGE_DISPLAYED" &&
-    event.details.display_state === "DISPLAYED" &&
-    event.details.evidence === "AUTHENTICATED_RENDER_ACK"
+  const hasDeliveredMessage = events.some((event) =>
+    event.source === "RELAYX" &&
+    ["CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED"].includes(event.event_type)
   );
-  if (hasDisplayedProof) return { status: "CONTACTED", label: "Contacted" };
+  if (hasDeliveredMessage) return { status: "CONTACTED", label: "Contacted" };
 
   return { status: "NOT_YET_KNOWN", label: "Not yet known" };
 }
