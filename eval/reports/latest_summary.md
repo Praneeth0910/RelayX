@@ -1,7 +1,7 @@
 # RelayX Evaluation Harness — Aggregate Summary
 
-- **Generated (UTC):** `2026-12-26T11:32:52.706231+00:00`
-- **Dataset SHA-256:** `1680220df6d1a07415b27e99210f1864b486cbdde5d7f74f1b73819d89527a5e`
+- **Generated (UTC):** `2026-12-27T03:20:03.777229+00:00`
+- **Dataset SHA-256:** `2ccb0524549194238b2e461ef13605d060ebe1c342867aef7efe786cd4587629`
 - **Evaluator Mode:** `deterministic_baseline_stdlib`
 - **Conversations Evaluated:** **300**
 - **Privacy Guarantee:** Aggregate-only (zero customer text, source IDs, addresses, or PII)
