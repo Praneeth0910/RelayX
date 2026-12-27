@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CustomerApiClient } from "@/lib/customer-chat/api-client";
 
