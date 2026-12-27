@@ -653,7 +653,6 @@ def test_stale_worker_result_is_appended_but_does_not_change_projection(
                 response_hash=b"b" * 64,
                 evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
             ),
-            trusted_tms_adapter_result=True,
             now=now + timedelta(seconds=3),
         )
         assert recorded is DispatchRecordStatus.STALE_RESULT
@@ -670,7 +669,7 @@ def test_stale_worker_result_is_appended_but_does_not_change_projection(
                 )
             ).all()
         )
-        assert any(event.event_type == "RESPONSE_RECEIVED" for event in events)
+        assert any(event.event_type == "EXECUTOR_RESULT_UNVERIFIED" for event in events)
         assert any(event.event_type == "RECONCILIATION_STARTED" for event in events)
 
 
@@ -1333,8 +1332,8 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
         assert pending_outbox.lease_expires_at is None
         assert pending_outbox.available_at >= now + timedelta(seconds=15)
 
-    # Complete the winning attempt with a synthetic positive acknowledgement.
-    # This models the existing completion boundary without invoking TMS.
+    # Submit a fake positive acknowledgement without a trusted executor capability.
+    # It must become HUMAN_REVIEW, not provider acceptance, without invoking TMS.
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
         recorded = record_action_outcome(
@@ -1347,7 +1346,6 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 response_hash=b"r" * 64,
                 evidence_redacted={"provider_status": "SYNTHETIC_ACK"},
             ),
-            trusted_tms_adapter_result=True,
             now=now + timedelta(seconds=1),
         )
         assert recorded is DispatchRecordStatus.RECORDED
@@ -1380,8 +1378,13 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 )
             ).all()
         )
-        assert sum(action.status == ActionStatus.ACCEPTED.value for action in actions) == 1
+        assert sum(action.status == ActionStatus.HUMAN_REVIEW.value for action in actions) == 1
         assert sum(action.status == ActionStatus.DISPATCHING.value for action in actions) == 1
+        review_action = next(
+            action for action in actions if action.status == ActionStatus.HUMAN_REVIEW.value
+        )
+        assert review_action.confirmed_at is None
+        assert review_action.tms_response_redacted is None
         assert (
             _count(
                 observer,
