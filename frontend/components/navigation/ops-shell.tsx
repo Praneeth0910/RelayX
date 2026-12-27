@@ -2,31 +2,49 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, ChevronRight, CircleHelp, KeyRound, LayoutDashboard, ListFilter, Settings2, ShieldAlert, X } from "lucide-react";
+import { Boxes, ChevronRight, CircleHelp, KeyRound, LayoutDashboard, ListFilter, Settings2, ShieldAlert, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useOperatorSession } from "@/components/ops/operator-session-provider";
+import { RelayXMark } from "@/components/brand/relayx-mark";
+import { useOperatorSession, type OperatorSessionVerificationStatus } from "@/components/ops/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 
 const navigation = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { label: "NDR queue", href: "/queue", icon: ListFilter },
+  { label: "Clients", href: "/queue", icon: ListFilter },
   { label: "Brand settings", href: "/settings/brands", icon: Settings2 },
 ];
 
 function getCurrentTitle(pathname: string) {
-  if (pathname.startsWith("/queue")) return "NDR queue";
+  if (pathname.startsWith("/queue")) return "Clients";
   if (pathname.startsWith("/settings/brands")) return "Brand settings";
   if (pathname.startsWith("/conversations")) return "Conversation";
   return "Overview";
 }
 
+function accessPresentation(status: OperatorSessionVerificationStatus) {
+  switch (status) {
+    case "VERIFIED":
+      return { label: "Backend access verified", detail: "A validated protected API response succeeded. Permissions remain endpoint-specific.", tone: "success" as const };
+    case "REJECTED":
+      return { label: "Credential rejected", detail: "The API returned 401. The credential was removed from memory; live mode remains active to prevent fixture fallback.", tone: "danger" as const };
+    case "PERMISSION_DENIED":
+      return { label: "Permission denied", detail: "The API returned 403 for this resource. This is distinct from an invalid or expired credential.", tone: "warning" as const };
+    case "UNAVAILABLE":
+      return { label: "Verification unavailable", detail: "The API could not be reached or returned a server error. No preview fixtures were substituted.", tone: "warning" as const };
+    case "PENDING":
+      return { label: "Credential supplied · unverified", detail: "Waiting for a successful protected API response. Pasting a token does not authenticate the operator.", tone: "warning" as const };
+    default:
+      return { label: "Preview · Not connected", detail: "Synthetic preview only. No operator credential is supplied.", tone: "warning" as const };
+  }
+}
+
 export function OperationsShell({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
   const currentTitle = getCurrentTitle(pathname);
-  const { isConnected, setAccessToken, clearSession } = useOperatorSession();
-
+  const { isLiveMode, verificationStatus, setAccessToken, clearSession } = useOperatorSession();
+  const access = accessPresentation(verificationStatus);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
 
@@ -50,7 +68,7 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <aside className="ops-sidebar" aria-label="Operations sidebar">
         <Link className="brand-lockup" href="/dashboard" aria-label="RelayX operations overview">
-          <span className="brand-mark" aria-hidden="true"><Activity size={17} strokeWidth={2.2} /></span>
+          <span className="brand-mark"><RelayXMark size={23} /></span>
           <span className="brand-wordmark"><strong>relay<span>x</span></strong><small>DELIVERY RECOVERY</small></span>
         </Link>
         <div className="sidebar-section">
@@ -77,30 +95,32 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
         <div className="sidebar-environment">
           <span className="sidebar-environment__dot" />
           <div>
-            <strong>{isConnected ? "Operator session" : "Preview workspace"}</strong>
-            <span>{isConnected ? "Token in memory only" : "Platform session pending"}</span>
+            <strong>{isLiveMode ? access.label : "Preview workspace"}</strong>
+            <span>{isLiveMode ? access.detail : "Synthetic preview · no credential supplied"}</span>
           </div>
           <ShieldAlert size={15} aria-hidden="true" />
         </div>
-        <div className="sidebar-version">RELAYX / FRONTEND FOUNDATION</div>
+        <div className="sidebar-version">RELAYX / DELIVERY RECOVERY</div>
       </aside>
 
       <div className="ops-main">
         <header className="ops-topbar">
           <div className="ops-topbar__left">
-            <span className="topbar-context">OPERATIONS</span><ChevronRight size={13} aria-hidden="true" /><span className="topbar-current">{currentTitle}</span>
+            <span className="topbar-context">OPERATIONS</span>
+            <ChevronRight size={13} aria-hidden="true" />
+            <span className="topbar-current">{currentTitle}</span>
           </div>
           <div className="ops-topbar__right">
-            {isConnected ? (
-              <Badge tone="success" dot>Session in memory</Badge>
-            ) : (
-              <Badge tone="warning" dot>Preview · Not connected</Badge>
-            )}
-            <span className="topbar-divider" aria-hidden="true" />
-            {isConnected ? (
-              <Button size="sm" variant="secondary" onClick={handleDisconnect}>
-                Clear session
-              </Button>
+            <span data-testid="operator-access-status">
+              {isLiveMode ? (
+                <Badge tone={access.tone} dot>{access.label}</Badge>
+              ) : (
+                <Badge tone="warning" dot>Preview · Not connected</Badge>
+              )}
+            </span>
+            <span className="topbar-divider" />
+            {isLiveMode ? (
+              <Button size="sm" variant="secondary" onClick={handleDisconnect}>Return to preview</Button>
             ) : (
               <Button size="sm" variant="secondary" onClick={() => setTokenDialogOpen((open) => !open)}>
                 <KeyRound size={14} aria-hidden="true" /> Connect session
@@ -108,7 +128,7 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
             )}
           </div>
         </header>
-        {tokenDialogOpen && !isConnected ? (
+        {tokenDialogOpen && !isLiveMode ? (
           <form className="preview-ribbon" onSubmit={handleConnect} aria-label="Operator token handoff">
             <KeyRound size={14} aria-hidden="true" />
             <label htmlFor="operator-token-input" className="sr-only">Externally issued operator Bearer token</label>
@@ -120,7 +140,6 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
               value={tokenDraft}
               onChange={(event) => setTokenDraft(event.target.value)}
               placeholder="Paste short-lived operator Bearer token (held in memory only)"
-              style={{ flex: 1, minWidth: 220, padding: "4px 8px", borderRadius: 6, border: "1px solid currentColor", background: "transparent" }}
             />
             <Button type="submit" size="sm" disabled={!tokenDraft.trim()}>Apply</Button>
             <Button type="button" size="sm" variant="secondary" onClick={() => setTokenDialogOpen(false)} aria-label="Cancel token handoff">
@@ -134,16 +153,22 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
             <span><strong>Local judge demo.</strong> Cases are synthetic and persisted in local PostgreSQL. Customer web chat is local only; TMS writes and external AI/provider calls are disabled.</span>
           </div>
         ) : null}
-        {!isConnected ? (
+        {!isLiveMode ? (
           <div className="preview-ribbon" role="note">
             <ShieldAlert size={14} aria-hidden="true" />
-            <span><strong>Preview only.</strong> No authenticated session is loaded. Connect a short-lived operator token to query live conversation, timeline, and brand APIs.</span>
+            <span><strong>Preview only.</strong> No operator credential is supplied. This workspace uses clearly labelled synthetic fixtures.</span>
+          </div>
+        ) : verificationStatus !== "VERIFIED" ? (
+          <div className="preview-ribbon" role="status">
+            <ShieldAlert size={14} aria-hidden="true" />
+            <span><strong>{access.label}.</strong> {access.detail} Use “Return to preview” only when you explicitly want to leave live mode.</span>
           </div>
         ) : null}
         <main className="ops-content" id="main-content" tabIndex={-1}>{children}</main>
         <footer className="ops-footer">
-          <span>RelayX Operations</span><span>Built for clear, accountable recovery work.</span>
-          <span className="ops-footer__right"><Boxes size={13} /> {isConnected ? "Live session active" : "UI foundation"}</span>
+          <span>RelayX Operations</span>
+          <span>Built for clear, accountable recovery work.</span>
+          <span className="ops-footer__right"><Boxes size={13} /> {isLiveMode ? (verificationStatus === "VERIFIED" ? "Protected API verified" : "Protected API not verified") : "Synthetic preview"}</span>
         </footer>
       </div>
     </div>
