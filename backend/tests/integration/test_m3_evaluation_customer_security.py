@@ -1359,12 +1359,15 @@ def test_address_correction_proposal_persistence_fails_closed_even_when_brand_al
         set_tenant_context(db, scenario.tenant_id)
         assert db.get(CustomerProposal, proposal_id) is None
         assert db.get(Message, source_message_id) is None
-        assert _count(
-            db,
-            ShipmentTimelineEvent,
-            scenario.tenant_id,
-            event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
-        ) == 0
+        assert (
+            _count(
+                db,
+                ShipmentTimelineEvent,
+                scenario.tenant_id,
+                event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
+            )
+            == 0
+        )
         assert _count(db, OutboxEvent, scenario.tenant_id) == 0
         assert _count(db, Action, scenario.tenant_id) == 0
 
