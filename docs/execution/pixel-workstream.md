@@ -6,7 +6,7 @@
 - **PIXEL-owned paths:** `frontend/**` and this workstream record only. ORCHER retains canonical project status, engineering log, master plan, and control-tower ownership.
 - **Primary issue:** [#28 — PIXEL Frontend & Product Experience](https://github.com/Praneeth0910/RelayX/issues/28).
 - **Control Tower:** [#142 — RelayX coordination](https://github.com/Praneeth0910/RelayX/issues/142).
-- **Latest PIXEL evidence:** [#8111714575](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8111714575) — post-merge M6 consumer map; this refresh adds the PR #174 address-correction UI boundary.
+- **Latest PIXEL evidence:** [#8112496530](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8112496530) — post-PR-#174 privacy/data-integrity and customer UI boundary review; this branch tracks FORGE's narrowed REATTEMPT-only simulation scope.
 - **Recent owner merges:** ORCHER PR #172 merged at `897d9c22f3ac4d500cc908e1cefd855cb56fba23`; PIXEL PR #173 merged at `06372e9547594aaa91d547fc3edb457768ea5103`; FORGE PR #174 merged at current main `0d2c727a8bfe9595aab3aa97a88f1e68e5b2c4aa`. PR #174 is backend/evaluation-only and changed no frontend paths.
 - **This PIXEL refresh:** `docs/pixel-address-correction-ui-boundary-20261227`, based on main `0d2c727...`; documentation-only changes to the frontend README and this PIXEL-owned record.
 
@@ -86,7 +86,12 @@ PR #174 merged durable ADDRESS_CORRECTION proposal capture into the separate `/a
 
 **No-network simulation / UI provenance rule**
 
-FORGE accepted a separate no-network evaluation simulation task in [#8112450873](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8112450873). SENTINEL/ATLAS require a closed simulation-only result and isolation from provider-state consumers. Any frontend that eventually displays this must never map it to `ActionStatus.ACCEPTED`, `provider_acknowledged=true`, `REATTEMPT_ACCEPTED`, `source="TMS"`, or scheduled/delivered/rescued wording. The only truthful status is explicitly simulation-only: no carrier request was sent and the shipment is unchanged. The existing fake-executor mechanics tests that persist provider-shaped accepted evidence are not simulation acceptance and must not be presented as provider proof.
+FORGE first accepted a bounded no-network simulation design in [#8112450873](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8112450873), then narrowed it after the independent privacy and fake-ACK reviews in [#8112500399](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8112500399):
+
+- **REATTEMPT only:** read an existing tenant-scoped pending proposal; return a closed `SIMULATED_ONLY` result; leave the proposal PENDING; create no Action, Outbox, Attempt, Permit, provider event or timeline row. No executor, writer, dispatcher or confirmation mutation is reachable. This follow-up is not yet merged/implemented.
+- **ADDRESS_CORRECTION blocked:** do not simulate or capture a new durable address proposal through this follow-up. The current main route remains in the merged source, but must not be used with real residential addresses until encryption/protected storage, retention/erasure, extraction, exact-payload confirmation and serviceability controls are fixed and accepted. FORGE intends the evaluation route to return a support handoff without creating a proposal until then.
+- **UI provenance:** any later frontend projection may say only “simulation; no carrier request sent; shipment unchanged”. It must never map simulation to `ActionStatus.ACCEPTED`, `provider_acknowledged=true`, `REATTEMPT_ACCEPTED`, `source="TMS"`, provider metrics or scheduled/delivered/rescued language.
+- The existing fake-executor mechanics tests that persist provider-shaped accepted evidence are separate mechanics tests, not simulation acceptance and not proof of an external provider operation.
 
 **Disposition:** evaluation proposal capture is present in merged source, but the address path is **NOT PRIVACY-READY / NOT CUSTOMER-READY**. Do not use real customer addresses or enable customer-facing/live address correction from this branch.
 
