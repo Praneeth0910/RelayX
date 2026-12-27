@@ -20,6 +20,7 @@ from app.domain.customer_chat_contracts import (
 )
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
+from app.services.conversations.address_safety import ADDRESS_CONTENT_PLACEHOLDER
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
@@ -31,7 +32,6 @@ from app.services.conversations.turn_processor import (
     ConversationTurnResult,
     process_customer_turn,
 )
-from app.services.conversations.address_safety import ADDRESS_CONTENT_PLACEHOLDER
 
 
 class CustomerTurnWorkerError(RuntimeError):
