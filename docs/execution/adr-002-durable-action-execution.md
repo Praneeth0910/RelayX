@@ -60,6 +60,19 @@ If the provider does not expose the correlation, freshness, or scope needed by a
 - **Reconciliation:** query authoritative provider state and correlated timeline evidence. Append the reconciliation result. Retry only when the endpoint-specific safe-retry condition is established; otherwise route to human review.
 - **Recovery:** in this transaction design, every committed dispatch lease includes a permit and `STARTED` attempt. An expired lease with an unfinished attempt is `UNKNOWN_OUTCOME`; never issue a second permit automatically. Local fencing cannot revoke a request already authorized by the TMS adapter, and the provider does not accept RelayX's fence token. Reconciliation must precede any human-approved retry, which reuses the same key and payload only if provider semantics make that safe.
 
+## Result provenance boundary for injected executors
+
+A callable supplied for a test, evaluation, simulation, or fault-injection run is not a provider. Its return value must never be promoted to TMS-authoritative evidence solely because it contains an `ACCEPTED` status, a positive acknowledgement boolean, a response hash, an HTTP status, or provider-shaped fields.
+
+The implementation guard is:
+
+- An outcome is eligible for the trusted TMS-adapter path only when dispatch used the concrete `TmsActionExecutor`, that execution opened the concrete `TmsWriteClient`, and that client was constructed without an injected HTTP transport. The per-execution writer-use marker is context-local so concurrent calls cannot share provenance.
+- Every other executor result is recorded as `EXECUTOR_RESULT_UNVERIFIED` with a redacted reason marker. For an unverified `ACCEPTED` or `REJECTED` claim, the persisted Action becomes `HUMAN_REVIEW`; response hashes, provider status, HTTP status and provider response projections are discarded. The timeline source remains `RELAYX`, never `TMS`, and no `REATTEMPT_ACCEPTED` event or recovery metric may be inferred.
+- Lease-expiry recovery may inspect an unverified result event to avoid losing the fact that an executor returned, but it may finalize `ACCEPTED` or `REJECTED` only when the append-only result carries the recorder-minted `evidence_source=TMS_WRITE_ADAPTER` marker and the endpoint-specific positive/definitive result fields. A caller-supplied acknowledgement boolean or a legacy response event without that marker is insufficient.
+- The dedicated attempt-event type is constrained by the model and PostgreSQL CHECK constraint and is introduced through the forward-only migration. Downgrade is refused while rows of this type remain, rather than deleting or rewriting attempt evidence.
+
+This is an application composition/provenance boundary, **not cryptographic authentication of the provider**. It does not establish signed response receipts, signing-key rotation, authenticated webhook correlation, replay resistance, or independent proof from Delhivery. Those remain explicit provider-assurance requirements. A synthetic executor or mock transport can validate control flow, but it cannot pass M3 provider-write acceptance or M5 privacy approval.
+
 ## Schema changes required after owner acceptance
 
 The current [physical schema draft](../database-schema.md) is not ready to implement without these changes:
