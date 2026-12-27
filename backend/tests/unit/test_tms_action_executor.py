@@ -7,15 +7,18 @@ from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from app.domain.enums import ActionStatus, ActionType
-from app.integrations.tms.write_client import TmsWriteAcknowledgement
+from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
+from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteClient
 from app.services.actions.dispatcher import (
     ActionDispatchLease,
     ActionPreparationError,
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.workers.process_outbox import _is_trusted_tms_adapter
 from pydantic import SecretStr
 
 
@@ -251,3 +254,50 @@ def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> N
     assert result.response_hash == b"c" * 64
     assert result.evidence_redacted["reason_code"] == "PAYMENT_LINK_PERSISTENCE_FAILED"
     assert payment_link.get_secret_value() not in repr(result)
+
+
+def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> None:
+    """Arbitrary fake callables cannot promote their result to TMS evidence."""
+    fake_writer_adapter = make_executor(SimpleNamespace())
+
+    def fake_executor(_lease):
+        return None
+
+    assert fake_writer_adapter.last_execution_used_tms_write_client is False
+    assert _is_trusted_tms_adapter(fake_writer_adapter) is False
+    assert _is_trusted_tms_adapter(fake_executor) is False
+
+
+def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
+    """A concrete client cannot claim TMS provenance when its transport is injected."""
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "status": "REATTEMPT_SCHEDULED",
+                "next_attempt": {"date": "2026-12-26", "slot": "afternoon"},
+            },
+        )
+
+    writer = TmsWriteClient(
+        base_url="https://tms.example.test",
+        api_key=SecretStr("test-tenant-api-key"),
+        tms_writes_enabled=True,
+        tms_dry_run=False,
+        rate_limiter=SlidingWindowRateLimiter(100, 60, sleeper=lambda _: None),
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        executor = make_executor(writer)
+        result = executor(make_lease(ActionType.REATTEMPT, PAYLOAD))
+    finally:
+        writer.close()
+
+    assert calls == 1
+    assert result.status is ActionStatus.ACCEPTED
+    assert executor.last_execution_used_tms_write_client is False
+    assert _is_trusted_tms_adapter(executor) is False

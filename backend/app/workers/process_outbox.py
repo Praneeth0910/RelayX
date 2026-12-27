@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from app.db.models import Action
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus
 from app.integrations.tms.errors import TmsWriteOutcomeUnknown, TmsWriteRejected
@@ -28,6 +29,7 @@ from app.services.actions.write_controls import (
     WriteControlSnapshot,
     WriteDispatchBlocked,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -36,6 +38,17 @@ class ActionExecutor(Protocol):
 
 
 SessionFactory = Callable[[], Session]
+
+
+def _is_trusted_tms_adapter(executor: ActionExecutor) -> bool:
+    """Trust only a concrete TMS adapter that actually opened TmsWriteClient."""
+    from app.services.actions.executor import TmsActionExecutor
+
+    # Exact type comparisons fail closed for mocks, wrappers and test writers.
+    return (
+        type(executor) is TmsActionExecutor
+        and executor.last_execution_used_tms_write_client is True
+    )
 
 
 def dispatch_next_action(
@@ -126,6 +139,7 @@ def dispatch_next_action(
             evidence_redacted={"reason_code": "UNEXPECTED_EXECUTOR_FAILURE"},
         )
 
+    trusted_tms_adapter_result = _is_trusted_tms_adapter(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
@@ -134,11 +148,18 @@ def dispatch_next_action(
                 tenant_id,
                 lease,
                 result,
+                trusted_tms_adapter_result=trusted_tms_adapter_result,
                 now=now,
+            )
+            action_status_value = session.scalar(
+                select(Action.status).where(
+                    Action.tenant_id == tenant_id,
+                    Action.id == lease.action_id,
+                )
             )
 
     return ActionDispatchRun(
         status=record_status.value,
         action_id=lease.action_id,
-        action_status=result.status,
+        action_status=ActionStatus(action_status_value) if action_status_value else None,
     )
