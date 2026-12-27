@@ -77,7 +77,6 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
     assert expected.issubset(tables)
 
 
-
 def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_reattempt_only(
     engine: Engine,
 ) -> None:
@@ -166,9 +165,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
 
         # STOP/expiry may terminalize an old row without rewriting its payload.
         connection.execute(
-            text(
-                "UPDATE sentinel_legacy_proposal_fixture SET status = 'CANCELLED' WHERE id = :id"
-            ),
+            text("UPDATE sentinel_legacy_proposal_fixture SET status = 'CANCELLED' WHERE id = :id"),
             {"id": proposal_id},
         )
 
@@ -178,9 +175,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
                 "SET payload_redacted = CAST(:payload AS jsonb) WHERE id = :id",
                 {
                     "id": proposal_id,
-                    "payload": json.dumps(
-                        {**synthetic_payload, "line1": "TAMPERED"}
-                    ),
+                    "payload": json.dumps({**synthetic_payload, "line1": "TAMPERED"}),
                 },
             ),
             (
@@ -1218,7 +1213,10 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                     },
                 ),
                 ("UPDATE customer_proposals SET action_type = 'REATTEMPT' WHERE id = :id", {}),
-                ("UPDATE customer_proposals SET tenant_id = :value WHERE id = :id", {"value": uuid4()}),
+                (
+                    "UPDATE customer_proposals SET tenant_id = :value WHERE id = :id",
+                    {"value": uuid4()},
+                ),
                 (
                     "UPDATE customer_proposals SET customer_reference_id = :value WHERE id = :id",
                     {"value": uuid4()},
