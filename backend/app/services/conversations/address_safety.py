@@ -18,8 +18,42 @@ ADDRESS_BLOCKED_HANDOFF_MESSAGES = {
     "hi": "आपकी गोपनीयता के लिए, कृपया इस चैट में पता साझा न करें। हमारी सहायता टीम आपकी डिलीवरी की सुरक्षित रूप से समीक्षा करेगी।",
     "hinglish": "Aapki privacy ke liye please is chat mein address details share na karein. Hamari support team aapki delivery ko safely review karegi.",
     "ta": "உங்கள் தனியுரிமைக்காக, இந்த உரையாடலில் முகவரி விவரங்களைப் பகிர வேண்டாம். எங்கள் ஆதரவுக் குழு உங்கள் டெலிவரியை பாதுகாப்பாக பரிசீலிக்கும்.",
+    "te": "మీ గోప్యత కోసం, ఈ చాట్‌లో చిరునామా వివరాలను పంచుకోవద్దు. మా సహాయ బృందం మీ డెలివరీని సురక్షితంగా పరిశీలిస్తుంది.",
 }
 ADDRESS_BLOCKED_HANDOFF_REPLIES = tuple(ADDRESS_BLOCKED_HANDOFF_MESSAGES.values())
+
+
+def detect_address_handoff_language(value: str, preferred_language: str | None = None) -> str:
+    """Derive a safe static-handoff language from Unicode script or known transliteration."""
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    for character in normalized:
+        if not character.isalpha():
+            continue
+        name = unicodedata.name(character, "")
+        if "TELUGU" in name:
+            return "te"
+        if "TAMIL" in name:
+            return "ta"
+        if "DEVANAGARI" in name:
+            return "hi"
+    if re.search(r"\\b(?:naa|maa|mana)\\s+(?:illu|intiki|chirunama)\\b|\\b(?:inti|veedhi|veethi|veedi|roaddu)\\b", normalized):
+        return "te"
+    if re.search(r"\\b(?:veetu|theru|theroo|salai|mugavari)\\b", normalized):
+        return "ta"
+    if preferred_language in ADDRESS_BLOCKED_HANDOFF_MESSAGES:
+        return preferred_language
+    return "en"
+
+
+def address_blocked_handoff_message(language: str | None) -> str:
+    """Return one fixed approved string; never interpolate screened customer text."""
+    if isinstance(language, str):
+        normalized = language.strip().casefold()
+        aliases = {"english": "en", "hindi": "hi", "hinglish": "hinglish", "tamil": "ta", "telugu": "te"}
+        key = aliases.get(normalized, normalized)
+        if key in ADDRESS_BLOCKED_HANDOFF_MESSAGES:
+            return ADDRESS_BLOCKED_HANDOFF_MESSAGES[key]
+    return ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"]
 CLEAR_CONTENT_CLASSIFICATION = "CLEAR"
 
 _ADDRESS_MARKER_PATTERNS = tuple(
