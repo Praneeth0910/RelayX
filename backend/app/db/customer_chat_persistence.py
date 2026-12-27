@@ -201,6 +201,22 @@ def _require_command(command: CustomerMessageCommand) -> None:
         or len(command.request_hash) != 32
     ):
         raise ValueError("customer message idempotency material is invalid")
+    request_hash_candidates = command.request_hash_candidates
+    if request_hash_candidates and (
+        len(request_hash_candidates) > 8
+        or len({version for version, _digest in request_hash_candidates})
+        != len(request_hash_candidates)
+        or (command.key_version, command.request_hash) not in request_hash_candidates
+        or any(
+            isinstance(version, bool)
+            or not isinstance(version, int)
+            or version < 1
+            or not isinstance(digest, bytes)
+            or len(digest) != 32
+            for version, digest in request_hash_candidates
+        )
+    ):
+        raise ValueError("customer message request fingerprint candidates are invalid")
     if not command.request_id or len(command.request_id) > 160:
         raise ValueError("request id is invalid")
     _utc(command.now)
