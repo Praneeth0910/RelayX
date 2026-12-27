@@ -95,8 +95,9 @@ function sortTimeline(events: OperatorTimelineEvent[]): OperatorTimelineEvent[] 
   );
 }
 
-function progress(
-  events: OperatorTimelineEvent[],
+/** Derive progress only for synthetic preview events. Live views use server progress verbatim. */
+export function derivePreviewTimelineProgress(
+  events: readonly OperatorTimelineEvent[],
 ): {
   status: OperatorTimelineProgressStatus;
   label: OperatorConversationTimelineResponse["progress_label"];
@@ -114,11 +115,13 @@ function progress(
     event.source === "TMS" && event.event_type === "REATTEMPT_ACCEPTED"
   )) return { status: "RECOVERY_SECURED", label: "Recovery secured" };
 
-  const hasDeliveredMessage = events.some((event) =>
+  const hasAuthenticatedDisplayAck = events.some((event) =>
     event.source === "RELAYX" &&
-    ["CUSTOMER_MESSAGE_DELIVERED", "OUTBOUND_MESSAGE_DELIVERED"].includes(event.event_type)
+    event.event_type === "CUSTOMER_MESSAGE_DISPLAYED" &&
+    event.details.display_state === "DISPLAYED" &&
+    event.details.evidence === "AUTHENTICATED_RENDER_ACK"
   );
-  if (hasDeliveredMessage) return { status: "CONTACTED", label: "Contacted" };
+  if (hasAuthenticatedDisplayAck) return { status: "CONTACTED", label: "Contacted" };
 
   return { status: "NOT_YET_KNOWN", label: "Not yet known" };
 }
@@ -153,7 +156,7 @@ export async function getMockCaseTimeline(
   const items = all.slice(offset, offset + limit);
   const nextOffset = offset + items.length;
   const nextCursor = nextOffset < all.length ? "mock-cursor:" + nextOffset : null;
-  const current = progress(all);
+  const current = derivePreviewTimelineProgress(all);
 
   return {
     conversation_id: conversationId,
