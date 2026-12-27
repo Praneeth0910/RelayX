@@ -3,6 +3,7 @@
 import pytest
 from app.core.config import get_settings
 from app.db.models import (
+    ActionAttemptEvent,
     ConversationOutcome,
     CustomerProposal,
     CustomerRenderAckIdempotency,
@@ -813,3 +814,22 @@ def test_customer_action_key_versions_are_explicit_and_immutable(engine: Engine)
             )
         ).scalar_one()
     assert trigger_count == 1
+
+
+
+def test_unverified_executor_event_is_in_model_and_postgres_allowlist(engine: Engine) -> None:
+    inspector = inspect(engine)
+    model_checks = {
+        item.name
+        for item in ActionAttemptEvent.__table__.constraints
+        if isinstance(item, CheckConstraint)
+    }
+    database_checks = {
+        item["name"]: item["sqltext"]
+        for item in inspector.get_check_constraints("action_attempt_events")
+    }
+    constraint_name = "ck_action_attempt_events_event_type_valid"
+
+    assert constraint_name in model_checks
+    assert constraint_name in database_checks
+    assert "EXECUTOR_RESULT_UNVERIFIED" in database_checks[constraint_name]
