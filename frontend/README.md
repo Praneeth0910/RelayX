@@ -114,3 +114,10 @@ M0/OD-12 branch governance remains HOLD and M3 remains FAIL/HOLD; M4 is NOT RUN 
 ## Workstream record
 
 The implementation decisions, completed foundation work, cross-agent dependencies, verification evidence and M1 exit sequence are tracked in [PIXEL's workstream record](../docs/execution/pixel-workstream.md).
+
+
+## Page metadata and share previews
+
+Each route defines server-side page metadata. The main, operations, and customer areas use separate branded Open Graph preview images.
+
+Set `NEXT_PUBLIC_SITE_URL` to the deployed public origin (for example, `https://your-domain.example`) when deploying outside Vercel. On Vercel, `VERCEL_URL` is used automatically; local development falls back to `http://localhost:3000`.
