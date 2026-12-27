@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-
 from app.api.routes.evaluation import (
     _clear_pending_proposal,
     _has_pending_proposal,
