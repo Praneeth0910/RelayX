@@ -583,7 +583,7 @@ class ActionAttemptEvent(Base, UUIDPrimaryKey, CreatedAt):
         ),
         CheckConstraint(
             "event_type IN ('RESPONSE_RECEIVED','TRANSPORT_ERROR','RECONCILIATION_STARTED',"
-            "'RECONCILIATION_RESULT','HUMAN_DISPOSITION')",
+            "'RECONCILIATION_RESULT','HUMAN_DISPOSITION','EXECUTOR_RESULT_UNVERIFIED')",
             name="event_type_valid",
         ),
         Index("ix_attempt_events_tenant_attempt_created", "tenant_id", "attempt_id", "created_at"),

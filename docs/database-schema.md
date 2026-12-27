@@ -144,7 +144,8 @@
 ### action_attempt_events
 - `id uuid PK`, `tenant_id uuid NOT NULL`, `attempt_id uuid NOT NULL`
 - `event_type text NOT NULL`, `http_status integer`, `error_class text`, `response_hash bytea`, `evidence_redacted jsonb NOT NULL DEFAULT '{}'`
-- Allowed event types: `RESPONSE_RECEIVED`, `TRANSPORT_ERROR`, `RECONCILIATION_STARTED`, `RECONCILIATION_RESULT`, `HUMAN_DISPOSITION`.
+- Allowed event types: `RESPONSE_RECEIVED`, `TRANSPORT_ERROR`, `RECONCILIATION_STARTED`, `RECONCILIATION_RESULT`, `HUMAN_DISPOSITION`, `EXECUTOR_RESULT_UNVERIFIED`.
+- `EXECUTOR_RESULT_UNVERIFIED` is a non-provider audit marker for an executor result without trusted TMS write-adapter provenance; it cannot authorize provider acceptance/rejection projections, response hashes, or TMS-sourced timeline events.
 - Composite FK: `(tenant_id,attempt_id) -> action_attempts(tenant_id,id)`.
 - Append-only; an event is a new fact, never an update to an earlier attempt.
 

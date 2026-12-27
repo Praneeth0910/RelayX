@@ -28,6 +28,7 @@ from app.db.evaluation_persistence import (
 from app.db.models import (
     Action,
     ActionAttempt,
+    ActionAttemptEvent,
     ActionDispatchPermit,
     AuditEvent,
     Brand,
@@ -609,7 +610,7 @@ def test_stop_first_rejects_later_proposal_and_confirmation(
         assert proposal is not None and proposal.status == "CANCELLED"
 
 
-def test_dispatcher_claim_is_committed_before_executor_and_ack_projects_authoritative_timeline(
+def test_dispatcher_claim_commits_before_executor_but_fake_ack_is_non_authoritative(
     postgres_engine: Engine,
     scenario: EvaluationScenario,
 ) -> None:
@@ -651,23 +652,49 @@ def test_dispatcher_claim_is_committed_before_executor_and_ack_projects_authorit
     result = dispatcher.confirm_reattempt_proposal(
         trusted_context=_identity(scenario),
         proposal_id=proposal_id,
-        request_id="m3-confirm-accepted",
+        request_id="m3-confirm-fake-ack-unverified",
         now=scenario.now + timedelta(seconds=1),
     )
 
     assert observation == [("DISPATCHING", 1, 1, "LEASED")]
-    assert result.status is ActionStatus.ACCEPTED
-    assert result.acknowledged is True
+    assert result.status is ActionStatus.HUMAN_REVIEW
+    assert result.acknowledged is False
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
         outbox = db.get(OutboxEvent, result.outbox_id)
-        assert action is not None and action.status == ActionStatus.ACCEPTED.value
-        assert action.tms_response_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
+        assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
+        assert action.confirmed_at is None
+        assert action.tms_response_redacted is None
         assert outbox is not None and outbox.status == "PUBLISHED"
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
         assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=result.action_id) == 1
+
+        attempt = db.scalar(
+            select(ActionAttempt).where(
+                ActionAttempt.tenant_id == scenario.tenant_id,
+                ActionAttempt.action_id == result.action_id,
+            )
+        )
+        assert attempt is not None
+        attempt_event = db.scalar(
+            select(ActionAttemptEvent).where(
+                ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                ActionAttemptEvent.attempt_id == attempt.id,
+            )
+        )
+        assert attempt_event is not None
+        assert attempt_event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        assert attempt_event.response_hash is None
+        assert attempt_event.evidence_redacted == {
+            "evidence_source": "UNVERIFIED_EXECUTOR",
+            "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+            "result_status": ActionStatus.HUMAN_REVIEW.value,
+            "provider_acknowledged": False,
+            "definitive_rejection": False,
+        }
+
         timeline = list(
             db.scalars(
                 select(ShipmentTimelineEvent).where(
@@ -678,14 +705,16 @@ def test_dispatcher_claim_is_committed_before_executor_and_ack_projects_authorit
         )
         assert {row.event_type for row in timeline} == {
             "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
+            "REATTEMPT_HUMAN_REVIEW",
         }
         assert len(timeline) == 2
         enqueue_event = next(row for row in timeline if row.event_type == "ACTION_ENQUEUED")
-        accepted_event = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
+        review_event = next(row for row in timeline if row.event_type == "REATTEMPT_HUMAN_REVIEW")
         assert enqueue_event.source == "RELAYX"
-        assert accepted_event.source == "TMS"
-        assert accepted_event.detail_redacted["next_attempt_slot"] == "afternoon"
+        assert review_event.source == "RELAYX"
+        assert "provider_status" not in review_event.detail_redacted
+        assert "next_attempt_date" not in review_event.detail_redacted
+        assert "next_attempt_slot" not in review_event.detail_redacted
 
 
 def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
@@ -715,8 +744,30 @@ def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
         assert action is not None and action.status == ActionStatus.UNKNOWN_OUTCOME.value
+        assert action.confirmed_at is None
+        assert action.tms_response_redacted is None
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
         assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=result.action_id) == 1
+        attempt = db.scalar(
+            select(ActionAttempt).where(
+                ActionAttempt.tenant_id == scenario.tenant_id,
+                ActionAttempt.action_id == result.action_id,
+            )
+        )
+        assert attempt is not None
+        attempt_event = db.scalar(
+            select(ActionAttemptEvent).where(
+                ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                ActionAttemptEvent.attempt_id == attempt.id,
+            )
+        )
+        assert attempt_event is not None
+        assert attempt_event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        assert attempt_event.response_hash is None
+        assert attempt_event.evidence_redacted["evidence_source"] == "UNVERIFIED_EXECUTOR"
+        assert (
+            attempt_event.evidence_redacted["result_status"] == ActionStatus.UNKNOWN_OUTCOME.value
+        )
         event_rows = list(
             db.scalars(
                 select(ShipmentTimelineEvent).where(
@@ -814,13 +865,15 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
         result = dispatch_future.result(timeout=15)
 
     assert observed_claim == [("DISPATCHING", 1, 1)]
-    assert result.status is ActionStatus.ACCEPTED
-    assert result.acknowledged is True
+    assert result.status is ActionStatus.HUMAN_REVIEW
+    assert result.acknowledged is False
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         action = db.get(Action, result.action_id)
-        assert action is not None and action.status == ActionStatus.ACCEPTED.value
+        assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
+        assert action.confirmed_at is None
+        assert action.tms_response_redacted is None
         assert (
             _count(
                 db,
@@ -832,6 +885,24 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
         )
         assert _count(db, ActionAttempt, scenario.tenant_id, action_id=result.action_id) == 1
         assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=result.action_id) == 1
+        attempt = db.scalar(
+            select(ActionAttempt).where(
+                ActionAttempt.tenant_id == scenario.tenant_id,
+                ActionAttempt.action_id == result.action_id,
+            )
+        )
+        assert attempt is not None
+        attempt_event = db.scalar(
+            select(ActionAttemptEvent).where(
+                ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                ActionAttemptEvent.attempt_id == attempt.id,
+            )
+        )
+        assert attempt_event is not None
+        assert attempt_event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        assert attempt_event.response_hash is None
+        assert attempt_event.evidence_redacted["provider_acknowledged"] is False
+        assert attempt_event.evidence_redacted["result_status"] == ActionStatus.HUMAN_REVIEW.value
         timeline = list(
             db.scalars(
                 select(ShipmentTimelineEvent).where(
@@ -842,13 +913,16 @@ def test_dispatcher_wins_stop_race_and_already_permitted_attempt_is_not_recalled
         )
         assert {row.event_type for row in timeline} == {
             "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
+            "REATTEMPT_HUMAN_REVIEW",
         }
         assert len(timeline) == 2
         enqueue_event = next(row for row in timeline if row.event_type == "ACTION_ENQUEUED")
-        accepted_event = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
+        review_event = next(row for row in timeline if row.event_type == "REATTEMPT_HUMAN_REVIEW")
         assert enqueue_event.source == "RELAYX"
-        assert accepted_event.source == "TMS"
+        assert review_event.source == "RELAYX"
+        assert "provider_status" not in review_event.detail_redacted
+        assert "next_attempt_date" not in review_event.detail_redacted
+        assert "next_attempt_slot" not in review_event.detail_redacted
 
 
 def test_stop_wins_dispatcher_shipment_lock_race_without_attempt_or_permit(
