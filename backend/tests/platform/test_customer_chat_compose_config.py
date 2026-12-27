@@ -86,4 +86,3 @@ def test_demo_worker_is_explicitly_profiled_and_has_no_external_write_or_ai_prov
     assert '127.0.0.1:8000:8000' in api
     db = _service_section(compose, "db", "demo-worker")
     assert '127.0.0.1:5432:5432' in db
-
