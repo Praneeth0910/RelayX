@@ -6,12 +6,12 @@ from uuid import uuid4
 import app.db.customer_chat_persistence as customer_persistence
 import pytest
 from app.domain.conversation import SupportedLanguage
-from app.services.customer_chat import CustomerMessageCommand
 from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     contains_address_content,
 )
+from app.services.customer_chat import CustomerMessageCommand
 
 
 @pytest.mark.parametrize(
