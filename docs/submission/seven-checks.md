@@ -1,7 +1,7 @@
 # RelayX — Seven-Check Submission Register
 
-**Review date:** 27 December 2026  
-**Current main reviewed:** `9eb980dc3d8979d40b53e71a1a40506c5fd26f59`  
+**Review date:** 27 December 2026
+**Current main reviewed:** `9eb980dc3d8979d40b53e71a1a40506c5fd26f59`
 **Purpose:** report evidence honestly; a checkbox is not marked complete because code or documentation merely exists.
 
 | # | Submission check | Current verdict | Evidence / remaining action |
