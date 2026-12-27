@@ -1,4 +1,5 @@
 > Local judge demo instructions: [docs/demo.md](docs/demo.md).
+> Final judge-submission roadmap: [docs/submission/final-submission-readiness-plan.md](docs/submission/final-submission-readiness-plan.md).
 
 ![Illustration showing RelayX's delivery-recovery route from signal to policy, action and verified outcome.](docs/assets/relayx-banner.svg)
 
