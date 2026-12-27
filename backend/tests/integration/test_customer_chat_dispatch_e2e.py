@@ -1634,6 +1634,24 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert replay.status_code == 202, replay.text
         assert UUID(replay.json()["message_id"]) == stop_message_id
 
+        # A different logical inbound message after STOP must not be persisted
+        # or accepted for processing. The customer session remains valid for
+        # read-only access, but customer-wide suppression is permanent.
+        post_stop = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers={
+                **origin_headers,
+                "X-CSRF-Token": csrf_token,
+                "Idempotency-Key": f"after-stop-{uuid4().hex}-{uuid4().hex}",
+            },
+            json={
+                "text": "Please reschedule my delivery for tomorrow.",
+                "language_hint": "en",
+            },
+        )
+        assert post_stop.status_code == 409, post_stop.text
+        assert post_stop.json()["error"]["code"] == "CUSTOMER_OPTED_OUT"
+
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
         stop_message = session.get(Message, stop_message_id)
@@ -1643,6 +1661,18 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert stop_message.body_ciphertext is None
         assert stop_message.intent == "CUSTOMER_STOP"
         assert stop_message.pii_scrubbed is True
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(
+                    Message.tenant_id == scenario.tenant_id,
+                    Message.conversation_id == scenario.conversation_id,
+                    Message.direction == "INBOUND",
+                )
+            )
+            == 1
+        )
 
         receipt = session.scalar(
             select(CustomerMessageIdempotency).where(
