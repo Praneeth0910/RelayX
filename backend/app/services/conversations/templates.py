@@ -3,6 +3,7 @@
 from types import MappingProxyType
 
 from app.domain.conversation import SupportedLanguage
+from app.services.conversations.address_safety import ADDRESS_BLOCKED_HANDOFF_MESSAGES
 from app.services.conversations.engine import ReplyTemplate
 
 _TRANSLATIONS = {
@@ -10,7 +11,7 @@ _TRANSLATIONS = {
         ReplyTemplate.NONE: "",
         ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING: "We will stop further messages. Your request is recorded; any separate delivery-system update will be confirmed only after acknowledgement.",
         ReplyTemplate.HUMAN_HANDOFF: "I’ll ask our support team to review this and help you.",
-        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: "For your privacy, please do not share address details in this chat. Our support team will review your delivery safely.",
+        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"],
         ReplyTemplate.ASK_LANGUAGE_PREFERENCE: "Which language would you prefer: English, Hindi, Hinglish, or Tamil?",
         ReplyTemplate.ASK_AVAILABILITY: "When would you be available to receive the delivery?",
         ReplyTemplate.ASK_REATTEMPT_DATE: "Which date would work for another delivery attempt? Please choose today through the next three days, excluding Sunday.",
@@ -33,7 +34,7 @@ _TRANSLATIONS = {
         ReplyTemplate.NONE: "",
         ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING: "हम आगे के संदेश रोक रहे हैं। आपका अनुरोध दर्ज कर लिया गया है; डिलीवरी सिस्टम से पुष्टि मिलने के बाद ही अलग से अपडेट देंगे।",
         ReplyTemplate.HUMAN_HANDOFF: "मैं आपकी समस्या हमारी सहायता टीम तक पहुँचाऊँगा/पहुँचाऊँगी ताकि वे मदद कर सकें।",
-        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: "आपकी गोपनीयता के लिए, कृपया इस चैट में पता साझा न करें। हमारी सहायता टीम आपकी डिलीवरी की सुरक्षित रूप से समीक्षा करेगी।",
+        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: ADDRESS_BLOCKED_HANDOFF_MESSAGES["hi"],
         ReplyTemplate.ASK_LANGUAGE_PREFERENCE: "आप किस भाषा में बात करना चाहेंगे: अंग्रेज़ी, हिंदी, हिंग्लिश या तमिल?",
         ReplyTemplate.ASK_AVAILABILITY: "डिलीवरी लेने के लिए आप कब उपलब्ध होंगे?",
         ReplyTemplate.ASK_REATTEMPT_DATE: "दोबारा डिलीवरी के लिए कौन-सी तारीख ठीक रहेगी? आज से अगले तीन दिनों में चुनें; रविवार उपलब्ध नहीं है।",
@@ -56,7 +57,7 @@ _TRANSLATIONS = {
         ReplyTemplate.NONE: "",
         ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING: "Hum aage ke messages rok rahe hain. Aapka request record ho gaya hai; delivery system se acknowledgement milne ke baad hi alag update denge.",
         ReplyTemplate.HUMAN_HANDOFF: "Main aapka issue support team ko review ke liye bhej raha/rahi hoon.",
-        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: "Aapki privacy ke liye please is chat mein address details share na karein. Hamari support team aapki delivery ko safely review karegi.",
+        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: ADDRESS_BLOCKED_HANDOFF_MESSAGES["hinglish"],
         ReplyTemplate.ASK_LANGUAGE_PREFERENCE: "Aap kis language mein baat karna pasand karenge: English, Hindi, Hinglish ya Tamil?",
         ReplyTemplate.ASK_AVAILABILITY: "Delivery receive karne ke liye aap kab available rahenge?",
         ReplyTemplate.ASK_REATTEMPT_DATE: "Dobara delivery ke liye kaunsi date theek rahegi? Aaj se agle 3 din mein choose karein; Sunday allowed nahi hai.",
@@ -79,7 +80,7 @@ _TRANSLATIONS = {
         ReplyTemplate.NONE: "",
         ReplyTemplate.OPT_OUT_ACKNOWLEDGEMENT_PENDING: "இனி வரும் செய்திகளை நிறுத்துகிறோம். உங்கள் கோரிக்கை பதிவு செய்யப்பட்டது; டெலிவரி அமைப்பின் உறுதிப்படுத்தல் கிடைத்த பிறகே தனியாகத் தெரிவிப்போம்.",
         ReplyTemplate.HUMAN_HANDOFF: "உங்கள் பிரச்சினையை எங்கள் உதவிக் குழுவிடம் அனுப்பி பரிசீலிக்கச் செய்கிறேன்.",
-        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: "உங்கள் தனியுரிமைக்காக, இந்த உரையாடலில் முகவரி விவரங்களைப் பகிர வேண்டாம். எங்கள் ஆதரவுக் குழு உங்கள் டெலிவரியை பாதுகாப்பாக பரிசீலிக்கும்.",
+        ReplyTemplate.ADDRESS_BLOCKED_HANDOFF: ADDRESS_BLOCKED_HANDOFF_MESSAGES["ta"],
         ReplyTemplate.ASK_LANGUAGE_PREFERENCE: "எந்த மொழியில் பேச விரும்புகிறீர்கள்: ஆங்கிலம், இந்தி, ஹிங்லிஷ் அல்லது தமிழ்?",
         ReplyTemplate.ASK_AVAILABILITY: "பார்சலைப் பெற நீங்கள் எப்போது தயாராக இருப்பீர்கள்?",
         ReplyTemplate.ASK_REATTEMPT_DATE: "மீண்டும் டெலிவரி செய்ய எந்த தேதி வசதியாக இருக்கும்? இன்று முதல் அடுத்த மூன்று நாட்களுக்குள் தேர்வு செய்யவும்; ஞாயிற்றுக்கிழமை அனுமதி இல்லை.",
