@@ -34,7 +34,7 @@ RelayX brings those responsibilities into one workflow:
 
 ## Current build status
 
-<sub>Verified snapshot: 27 December 2026 · Current `main`: `9eb980dc3d8979d40b53e71a1a40506c5fd26f59` (PR #208 merge). This section is reconciled against the repository state, not an assertion of deployment readiness.</sub>
+<sub>Verified snapshot: 28 December 2026 · Current `main`: `c42724b3ca7e084ff8ef6024a5ec9bd18c90d2cf` (PR #211 merge). This section is reconciled against the repository state, not an assertion of deployment readiness.</sub>
 
 | Workstream | Current disposition | What judges should understand |
 |---|---|---|
@@ -51,13 +51,13 @@ RelayX brings those responsibilities into one workflow:
 ### Latest product and review increments
 
 - [PR #208](https://github.com/Praneeth0910/RelayX/pull/208) — merged dashboard, Clients directory, customer/operator chat styling, RelayX mark and clearer operator access-verification states.
-- [PR #209](https://github.com/Praneeth0910/RelayX/pull/209) — **open Draft, not part of main**. It repairs Gemini/Groq adapter code and adds a guarded provider composition/health-check seam. External LLM remains disabled; no real provider connectivity has been established, and ADDR-01 / privacy approval are prerequisites.
+- [PR #209](https://github.com/Praneeth0910/RelayX/pull/209) — **merged**. It repairs Gemini/Groq adapter code and adds a guarded provider composition/health-check seam. External LLM remains disabled pending ADDR-01 / privacy approval; no successful live provider connectivity probe is evidenced.
 - [PR #197](https://github.com/Praneeth0910/RelayX/pull/197), [#200](https://github.com/Praneeth0910/RelayX/pull/200), and [#193](https://github.com/Praneeth0910/RelayX/pull/193) remain open workstreams; their existence is not acceptance evidence.
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the active Control Tower for exact-head evidence, decisions and release holds.
 
 ### Deployment and secret posture
 
-There is **no verified public judge-preview URL** and no Cloudflare Workers/Containers deployment manifest on this main snapshot. The agreed target is Next.js 16 through Cloudflare Workers/OpenNext, FastAPI through a Worker/Container/Durable Object boundary, and managed PostgreSQL 16 with migrations as a one-shot release step. This topology remains a plan, not a deployed system.
+The latest `main` is deployed to Vercel production: [frontend](https://relay-x-vpap.vercel.app) and [backend](https://relay-x-two.vercel.app) both report READY. Public incognito access and backend SSO/API routing still need an independent smoke test. There is no Cloudflare Workers/Containers deployment manifest on this snapshot. The agreed target is Next.js 16 through Cloudflare Workers/OpenNext, FastAPI through a Worker/Container/Durable Object boundary, and managed PostgreSQL 16 with migrations as a one-shot release step. This topology remains a plan, not a deployed system.
 
 A historical repository commit exposed two Neon database credentials and a tenant JWT signing fallback. The incident remains quarantined pending issuer-side rotation/revocation and proof that the old values are rejected. Never use the historic values, and never commit populated `.env` files. See [Current project status](docs/execution/current-status.md) and the [seven-check submission register](docs/submission/seven-checks.md).
 
