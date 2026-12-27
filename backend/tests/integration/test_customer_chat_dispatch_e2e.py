@@ -1664,7 +1664,7 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
     )
     assert dispatch.status == DispatchRecordStatus.RECORDED.value
     assert dispatch.action_id == action_id
-    assert dispatch.action_status is ActionStatus.ACCEPTED
+    assert dispatch.action_status is ActionStatus.HUMAN_REVIEW
     assert executor_calls == [action_id]
 
     with Session(postgres_engine) as session, session.begin():
@@ -1674,9 +1674,14 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         conversation = session.get(Conversation, scenario.conversation_id)
         assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
         assert action.confirmed_at is None
-        assert action.tms_response_redacted["result_status"] == ActionStatus.HUMAN_REVIEW.value
-        assert action.tms_response_redacted["provider_acknowledged"] is False
-        assert action.tms_response_redacted["reason_code"] == "SIMULATED_ONLY"
+        # Before the trusted-adapter patch, the legacy recorder may retain
+        # sanitized non-provider metadata; after it, unverified response evidence
+        # is discarded entirely. Neither form may contain a positive ACK,
+        # provider status, or response hash.
+        action_evidence = action.tms_response_redacted or {}
+        assert action_evidence.get("provider_acknowledged", False) is False
+        assert "provider_status" not in action_evidence
+        assert "response_sha256" not in action_evidence
         assert dispatch_outbox is not None and dispatch_outbox.status == "PUBLISHED"
         assert conversation is not None and conversation.status == "OPTED_OUT"
         action_events = list(
@@ -1691,6 +1696,28 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert action_events[0].event_type == "ACTION_HUMAN_REVIEW"
         assert action_events[0].source == "RELAYX"
         assert all(event.source != "TMS" for event in action_events)
+        attempt_ids = list(
+            session.scalars(
+                select(ActionAttempt.id).where(
+                    ActionAttempt.tenant_id == scenario.tenant_id,
+                    ActionAttempt.action_id == action_id,
+                )
+            ).all()
+        )
+        attempt_events = list(
+            session.scalars(
+                select(ActionAttemptEvent).where(
+                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                    ActionAttemptEvent.attempt_id.in_(attempt_ids),
+                )
+            ).all()
+        )
+        assert attempt_events
+        assert all(event.response_hash is None for event in attempt_events)
+        assert all(
+            (event.evidence_redacted or {}).get("provider_acknowledged") is not True
+            for event in attempt_events
+        )
         assert (
             session.scalar(
                 select(func.count())
