@@ -45,6 +45,7 @@ from app.db.session import set_tenant_context
 from app.domain.conversation import CustomerIntent, ReattemptSlot, SupportedLanguage
 from app.domain.customer_chat_contracts import (
     CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE,
+    CustomerMessageSafetyClassification,
     CustomerProposalConfirmation,
     CustomerTurnCompletion,
     CustomerTurnWorkClaim,
@@ -70,6 +71,15 @@ from app.services.actions.customer_proposal import (
     PreparedCustomerAction,
 )
 from app.services.actions.dispatcher import enqueue_action_intent
+from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
+    ADDRESS_CONTENT_CLASSIFICATION,
+    ADDRESS_CONTENT_PLACEHOLDER,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
+    address_blocked_handoff_message,
+    contains_address_content,
+    detect_address_handoff_language,
+)
 from app.services.conversations.engine import DecisionKind, ReplyTemplate
 from app.services.conversations.policy import detect_opt_out, validate_reattempt
 from app.services.conversations.state_machine import (
@@ -193,6 +203,22 @@ def _require_command(command: CustomerMessageCommand) -> None:
         or len(command.request_hash) != 32
     ):
         raise ValueError("customer message idempotency material is invalid")
+    request_hash_candidates = command.request_hash_candidates
+    if request_hash_candidates and (
+        len(request_hash_candidates) > 8
+        or len({version for version, _digest in request_hash_candidates})
+        != len(request_hash_candidates)
+        or (command.key_version, command.request_hash) not in request_hash_candidates
+        or any(
+            isinstance(version, bool)
+            or not isinstance(version, int)
+            or version < 1
+            or not isinstance(digest, bytes)
+            or len(digest) != 32
+            for version, digest in request_hash_candidates
+        )
+    ):
+        raise ValueError("customer message request fingerprint candidates are invalid")
     if not command.request_id or len(command.request_id) > 160:
         raise ValueError("request id is invalid")
     _utc(command.now)
@@ -307,17 +333,37 @@ def _new_inbound_message(
     command: CustomerMessageCommand,
     body: str,
 ) -> Message:
-    redacted = redact_customer_text(body)
+    # Screen before redaction or persistence. The classifier emits no source
+    # spans or matched content; address-bearing input is replaced wholesale.
+    try:
+        address_blocked = contains_address_content(body)
+    except Exception:
+        # A detector failure is uncertainty, not permission to store/send text.
+        address_blocked = True
+    if address_blocked:
+        safe_body = ADDRESS_CONTENT_PLACEHOLDER
+        intent = ADDRESS_CONTENT_CLASSIFICATION
+        message_language = detect_address_handoff_language(
+            body,
+            command.language_hint.value if command.language_hint is not None else None,
+        )
+    else:
+        redacted = redact_customer_text(body)
+        safe_body = redacted.value
+        intent = "CUSTOMER_STOP" if body.strip().upper() == "STOP" else None
+        message_language = (
+            command.language_hint.value if command.language_hint is not None else None
+        )
     return Message(
         id=uuid4(),
         tenant_id=tenant_id,
         conversation_id=conversation_id,
         direction="INBOUND",
         channel="RELAYX_WEB_CHAT",
-        body_redacted=redacted.value,
+        body_redacted=safe_body,
         body_ciphertext=None,
-        language=command.language_hint.value if command.language_hint is not None else None,
-        intent="CUSTOMER_STOP" if body.strip().upper() == "STOP" else None,
+        language=message_language,
+        intent=intent,
         pii_scrubbed=True,
         display_state="NOT_APPLICABLE",
     )
@@ -403,7 +449,22 @@ def _replay_message_idempotency(
             "This Idempotency-Key has expired; submit a new key.",
             409,
         )
-    if not hmac.compare_digest(bytes(existing.request_hash), command.request_hash):
+    request_hash_candidates = command.request_hash_candidates or (
+        (command.key_version, command.request_hash),
+    )
+    matching_request_hash = next(
+        (
+            candidate_digest
+            for version, candidate_digest in request_hash_candidates
+            if version == existing.key_version
+        ),
+        None,
+    )
+    if (
+        not isinstance(matching_request_hash, bytes)
+        or len(matching_request_hash) != 32
+        or not hmac.compare_digest(bytes(existing.request_hash), matching_request_hash)
+    ):
         raise CustomerChatRequestError(
             "IDEMPOTENCY_KEY_CONFLICT",
             "This Idempotency-Key was already used with a different request.",
@@ -1272,6 +1333,29 @@ class PostgresCustomerChatPersistence:
                     ConversationStatus.CLOSED_REFUSED.value,
                     ConversationStatus.OPTED_OUT.value,
                 }
+                # Classification is server-derived when the message is first
+                # persisted. Unknown non-null intent metadata fails closed.
+                if message.intent not in (None, ADDRESS_CONTENT_CLASSIFICATION):
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
+                address_blocked = (
+                    message.intent == ADDRESS_CONTENT_CLASSIFICATION
+                    or message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+                )
+                if not address_blocked:
+                    try:
+                        address_blocked = contains_address_content(message.body_redacted)
+                    except Exception:
+                        # A second detector failure is still uncertainty; never pass
+                        # the persisted text to the worker/provider.
+                        address_blocked = True
+                if address_blocked:
+                    message.body_redacted = ADDRESS_CONTENT_PLACEHOLDER
+                    message.body_ciphertext = None
+                    message.intent = ADDRESS_CONTENT_CLASSIFICATION
+                    db.flush()
                 # Literal opt-out is handled synchronously by record_customer_stop.
                 # An unsanitized row must never cross the worker boundary.
                 literal_stop = detect_opt_out(message.body_redacted)
@@ -1343,6 +1427,11 @@ class PostgresCustomerChatPersistence:
                     fencing_token=outbox.fencing_token,
                     lease_expires_at=outbox.lease_expires_at,
                     customer_text_redacted=message.body_redacted,
+                    safety_classification=(
+                        CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                        if address_blocked
+                        else CustomerMessageSafetyClassification.CLEAR
+                    ),
                     language_hint=message.language,
                     reason_code=ndr_event.reason_code,
                     conversation_status=conversation.status,
@@ -1371,6 +1460,8 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer turn result is invalid")
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer turn completion timestamp must be timezone-aware")
+        if not isinstance(claim.safety_classification, CustomerMessageSafetyClassification):
+            raise ValueError("customer turn safety classification is invalid")
         if not isinstance(result.redaction_replacements, int) or result.redaction_replacements < 0:
             raise ValueError("customer turn redaction count is invalid")
 
@@ -1429,6 +1520,19 @@ class PostgresCustomerChatPersistence:
                     or message.direction != "INBOUND"
                     or not message.pii_scrubbed
                     or message.body_redacted != claim.customer_text_redacted
+                    or (
+                        claim.safety_classification
+                        is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                        and (
+                            message.intent != ADDRESS_CONTENT_CLASSIFICATION
+                            or message.body_redacted != ADDRESS_CONTENT_PLACEHOLDER
+                            or message.body_ciphertext is not None
+                        )
+                    )
+                    or (
+                        claim.safety_classification is CustomerMessageSafetyClassification.CLEAR
+                        and message.intent is not None
+                    )
                 ):
                     raise CustomerChatRequestError(
                         "CUSTOMER_TURN_CLAIM_STALE",
@@ -1494,9 +1598,18 @@ class PostgresCustomerChatPersistence:
                         policy_suppressed = True
                         decision_kind = DecisionKind.PAUSE_FOR_HUMAN.value
 
+                address_blocked = (
+                    claim.safety_classification
+                    is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                )
+                language_value = conversation.language or SupportedLanguage.ENGLISH.value
+                if address_blocked and not policy_suppressed:
+                    conversation.current_intent = "ADDRESS_BLOCKED"
+                    if claim.language_hint in {"en", "hi", "hinglish", "ta", "te"}:
+                        language_value = claim.language_hint
+                    conversation.language = language_value
                 safe_fields: dict[str, str] = {}
                 confidence: Decimal | None = None
-                language_value = conversation.language or SupportedLanguage.ENGLISH.value
                 if extraction is not None:
                     language_value = extraction.language.value
                     confidence = Decimal(str(extraction.confidence))
@@ -1607,24 +1720,29 @@ class PostgresCustomerChatPersistence:
                             db.add(proposal)
                             db.flush()
 
-                suppress_reply = (
-                    policy_suppressed
-                    or decision.suppress_outbound
-                    or decision.kind
-                    in {
-                        DecisionKind.SUPPRESS_OUTBOUND,
-                        DecisionKind.PAUSE_FOR_HUMAN,
-                        DecisionKind.ESCALATE_TO_HUMAN,
-                        DecisionKind.NO_OP_TERMINAL,
-                    }
+                suppress_reply = policy_suppressed or (
+                    not address_blocked
+                    and (
+                        decision.suppress_outbound
+                        or decision.kind
+                        in {
+                            DecisionKind.SUPPRESS_OUTBOUND,
+                            DecisionKind.PAUSE_FOR_HUMAN,
+                            DecisionKind.ESCALATE_TO_HUMAN,
+                            DecisionKind.NO_OP_TERMINAL,
+                        }
+                    )
                 )
                 reply_message: Message | None = None
                 if not suppress_reply and decision.reply_template is not ReplyTemplate.NONE:
-                    try:
-                        language = SupportedLanguage(language_value)
-                        reply_body = render_reply(decision.reply_template, language)
-                    except (TypeError, ValueError, KeyError):
-                        reply_body = ""
+                    if address_blocked:
+                        reply_body = address_blocked_handoff_message(language_value)
+                    else:
+                        try:
+                            language = SupportedLanguage(language_value)
+                            reply_body = render_reply(decision.reply_template, language)
+                        except (TypeError, ValueError, KeyError):
+                            reply_body = ""
                     if reply_body:
                         reply_message = Message(
                             id=uuid4(),
@@ -1635,7 +1753,11 @@ class PostgresCustomerChatPersistence:
                             body_redacted=reply_body,
                             body_ciphertext=None,
                             language=language_value,
-                            intent="CUSTOMER_CHAT_REPLY",
+                            intent=(
+                                ADDRESS_HANDOFF_MESSAGE_INTENT
+                                if address_blocked
+                                else "CUSTOMER_CHAT_REPLY"
+                            ),
                             pii_scrubbed=True,
                             display_state="QUEUED",
                         )
@@ -2192,6 +2314,27 @@ def claim_customer_outbound_message(
         .with_for_update()
     )
     if outbox is None or message is None:
+        return None
+
+    safe_address_handoff = (
+        message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT
+        and message.body_redacted in ADDRESS_BLOCKED_HANDOFF_REPLIES
+        and message.body_ciphertext is None
+        and message.pii_scrubbed is True
+    )
+    # Reauthorize at the final locked Conversation + Outbox + Message boundary.
+    # Candidate discovery alone is never permission to deliver in human control.
+    # A static privacy handoff is the sole exception in an unassigned HUMAN_QUEUE.
+    if conversation.human_owner_id is not None:
+        return None
+    if conversation.status == ConversationStatus.HUMAN_ACTIVE.value:
+        return None
+    if conversation.status == ConversationStatus.HUMAN_QUEUE.value:
+        if not safe_address_handoff:
+            return None
+    elif message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT:
+        # A privacy handoff is valid only while the conversation is queued for
+        # human review; never replay it after release or in another state.
         return None
 
     outbox.status = "LEASED"

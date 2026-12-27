@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
@@ -17,6 +18,13 @@ if TYPE_CHECKING:
 
 
 CUSTOMER_PROPOSAL_CONFIRMATION_NAMESPACE = "customer-proposal-confirm"
+
+
+class CustomerMessageSafetyClassification(StrEnum):
+    """Server-derived inbound classification persisted before worker execution."""
+
+    CLEAR = "CLEAR"
+    ADDRESS_BLOCKED = "ADDRESS_BLOCKED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +90,9 @@ class CustomerTurnWorkClaim:
     fencing_token: int
     lease_expires_at: datetime
     customer_text_redacted: str = field(repr=False)
+    safety_classification: CustomerMessageSafetyClassification = (
+        CustomerMessageSafetyClassification.CLEAR
+    )
     language_hint: str | None = None
     reason_code: str = "CUSTOMER_UNAVAILABLE"
     conversation_status: str = "ACTIVE"
