@@ -1435,7 +1435,12 @@ def recover_expired_action_leases(
                 event
                 for event in reversed(events)
                 if event.event_type
-                in {"RESPONSE_RECEIVED", "TRANSPORT_ERROR", "RECONCILIATION_RESULT"}
+                in {
+                    "RESPONSE_RECEIVED",
+                    "TRANSPORT_ERROR",
+                    "RECONCILIATION_RESULT",
+                    "EXECUTOR_RESULT_UNVERIFIED",
+                }
             ),
             None,
         )
@@ -1450,6 +1455,7 @@ def recover_expired_action_leases(
                 if (
                     result_status == ActionStatus.ACCEPTED.value
                     and ev.get("provider_acknowledged") is True
+                    and ev.get("evidence_source") == "TMS_WRITE_ADAPTER"
                 ):
                     transition_action(
                         action.status,
@@ -1462,6 +1468,7 @@ def recover_expired_action_leases(
                 elif (
                     result_status == ActionStatus.REJECTED.value
                     and ev.get("definitive_rejection") is True
+                    and ev.get("evidence_source") == "TMS_WRITE_ADAPTER"
                 ):
                     transition_action(
                         action.status,
