@@ -123,19 +123,75 @@ test("root entry page provides a keyboard skip link to the preview destinations"
 test("workspace pages keep their own title and stay usable without sideways scrolling on a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
 
-  const assertNoHorizontalScroll = async () => {
-    const dimensions = await page.evaluate(() => ({
-      viewport: document.documentElement.clientWidth,
-      document: document.documentElement.scrollWidth,
-      body: document.body.scrollWidth,
-    }));
-    expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
-    expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport);
+  const assertNoHorizontalScroll = async (route: string) => {
+    const diagnostics = await page.evaluate(() => {
+      const viewport = document.documentElement.clientWidth;
+      const overflowingElements = Array.from(document.body.querySelectorAll("*"))
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          if (rect.width <= 0 || rect.right <= viewport + 0.5 || rect.left >= viewport) {
+            return null;
+          }
+
+          const style = window.getComputedStyle(element);
+          const classValue =
+            typeof element.className === "string"
+              ? element.className
+              : element.getAttribute("class") ?? "";
+
+          return {
+            element: element.tagName.toLowerCase(),
+            id: element.id || null,
+            className: classValue.toString().slice(0, 180),
+            bounds: {
+              left: Number(rect.left.toFixed(2)),
+              right: Number(rect.right.toFixed(2)),
+              width: Number(rect.width.toFixed(2)),
+            },
+            sizing: {
+              display: style.display,
+              position: style.position,
+              minWidth: style.minWidth,
+              width: style.width,
+              flex: style.flex,
+              overflowX: style.overflowX,
+              clientWidth: element.clientWidth,
+              scrollWidth: element.scrollWidth,
+            },
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((left, right) => right.bounds.right - left.bounds.right);
+
+      return {
+        viewport,
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        overflowingElements: overflowingElements.slice(0, 30),
+      };
+    });
+
+    await test.info().attach(
+      `horizontal-overflow-${route.replaceAll("/", "-") || "home"}.json`,
+      {
+        body: JSON.stringify(diagnostics, null, 2),
+        contentType: "application/json",
+      },
+    );
+
+    expect(
+      diagnostics.documentWidth,
+      `Document overflows at 320px on ${route}. Element bounds: ${JSON.stringify(diagnostics.overflowingElements)}`,
+    ).toBeLessThanOrEqual(diagnostics.viewport);
+    expect(
+      diagnostics.bodyWidth,
+      `Body overflows at 320px on ${route}. Element bounds: ${JSON.stringify(diagnostics.overflowingElements)}`,
+    ).toBeLessThanOrEqual(diagnostics.viewport);
   };
 
   await page.goto("/dashboard");
   await expect(page).toHaveTitle("Operations overview · RelayX");
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/dashboard");
 
   const nav = page.locator(".primary-nav");
   await expect(nav).toBeVisible();
@@ -160,23 +216,23 @@ test("workspace pages keep their own title and stay usable without sideways scro
 
   await page.goto("/queue");
   await expect(page).toHaveTitle("NDR queue · RelayX");
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/queue");
 
   await page.goto("/settings/brands");
   await expect(page).toHaveTitle("Brand settings · RelayX");
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/settings/brands");
 
   await page.goto("/conversations/demo-conversation-1042");
   await expect(page).toHaveTitle("Conversation workspace · RelayX");
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/conversations/demo-conversation-1042");
 
   await page.goto("/chat");
   await expect(page).toHaveTitle("Delivery support chat · RelayX");
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/chat");
 
   await page.goto("/");
   await expect(page).toHaveTitle(/RelayX/);
-  await assertNoHorizontalScroll();
+  await assertNoHorizontalScroll("/");
 });
 
 test("every page has its own server title and a matching branded share preview", async ({ page }) => {
