@@ -1,6 +1,6 @@
 """Allow durable ADDRESS_CORRECTION proposals alongside REATTEMPT.
 
-Revision ID: 0017_customer_proposal_address_correction
+Revision ID: 0017_prop_addr_corr
 Revises: 0016_proposal_request_id
 
 This widens only the proposal type/payload constraints. It does not enable
@@ -10,7 +10,7 @@ Action creation or provider writes for ADDRESS_CORRECTION.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0017_customer_proposal_address_correction"
+revision = "0017_prop_addr_corr"
 down_revision = "0016_proposal_request_id"
 branch_labels = None
 depends_on = None

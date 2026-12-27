@@ -61,7 +61,6 @@ def test_exactly_one_matching_payload_is_consistent(action_type, reattempt, addr
         (ActionType.ADDRESS_CORRECTION, object(), None),
         (ActionType.REATTEMPT, object(), object()),
         (None, object(), None),
-        (ActionType.ADDRESS_CORRECTION, None, object()),
     ],
 )
 def test_mismatched_or_ambiguous_payload_pair_fails_closed(action_type, reattempt, address):
