@@ -90,7 +90,41 @@ describe("OperatorApiClient local HTTP contract", () => {
             request_id: "metrics-request",
           });
         } else if (url === "/api/v1/ops/conversations/conversation-local?message_limit=20") {
-          sendJson(response, 200, { conversation: { id: "conversation-local" }, request_id: "detail-request" });
+          sendJson(response, 200, {
+            conversation: {
+              id: "conversation-local",
+              status: "HUMAN_QUEUE",
+              language: "en",
+              script: "LATIN",
+              started_at: "2026-12-27T11:30:00Z",
+              last_message_at: null,
+              closed_at: null,
+              reminder_count: 0,
+              updated_at: "2026-12-27T11:45:00Z",
+              human_owner: null,
+              intervention_status: null,
+            },
+            shipment: {
+              masked_awb: null,
+              awb_display_state: "UNAVAILABLE",
+              tms_status: null,
+              tms_status_state: "UNAVAILABLE",
+              tms_status_as_of: null,
+              payment_mode: null,
+            },
+            ndr: {
+              reason_code: "CUSTOMER_NOT_REACHABLE",
+              attempt_no: null,
+              attempted_at: null,
+              occurred_at: "2026-12-27T11:29:00Z",
+              courier_remark_redacted: null,
+            },
+            messages: { items: [], limit: 20, next_cursor: null, has_more: false },
+            latest_outcome: null,
+            actions: [],
+            actions_truncated: false,
+            request_id: "detail-request",
+          });
         } else if (url === "/api/v1/ops/conversations/conversation-local/timeline?limit=10") {
           sendJson(response, 200, {
             conversation_id: "conversation-local",
