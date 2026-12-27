@@ -46,7 +46,7 @@ Live-mode errors must remain visible. Once a live request is attempted, never su
 - `CustomerMessageView`: `direction` (`INBOUND | OUTBOUND | SYSTEM`), nullable text/language, timestamp, display state and displayed timestamp. `displayed_at` is non-null iff display state is `DISPLAYED`.
 - Display state vocabulary: `NOT_APPLICABLE | QUEUED | AVAILABLE | DISPLAYED | SUPPRESSED | UNKNOWN_OUTCOME | FAILED`. These are RelayX/web-chat processing states, not carrier receipts.
 - `CustomerPendingProposal` is only `{proposal_id, status: PENDING, expires_at}`. There is no action-type discriminator or address payload in this customer DTO.
-- Main and current FORGE ADDR-01 candidate language enum still lists English, Hindi, Hinglish and Tamil only; Telugu is not yet a customer API language. Do not silently label Telugu text as Tamil/Hinglish or create a client-only Telugu status.
+- Main customer-chat language remains English, Hindi, Hinglish and Tamil. The latest FORGE ADDR-01 candidate adds Telugu-script detection and a fixed Telugu `te` address-blocked handoff in `address_safety.py`, but it does **not** add `te` to `SupportedLanguage`, customer request/message DTOs or the frontend `CustomerLanguage` union. Treat this as a narrow privacy handoff only—not Telugu conversational API support. Before customer turns are supported in Telugu, FORGE must version the full language/DTO contract and supply natural Telugu-script and Telugu-English responses plus independently labelled acceptance coverage.
 
 ### Operator
 
@@ -74,7 +74,7 @@ Live-mode errors must remain visible. Once a live request is attempted, never su
 
 Once the backend independently proves that a client-facing projection is already safe, the UI may render the exact `[REDACTED_ADDRESS]` token as ordinary accessible inline text. It must not parse HTML/Markdown, reveal the address on hover/focus, add a tooltip/link/live-region alert, truncate, animate, or use `dangerouslySetInnerHTML`. Preserve surrounding whitespace, punctuation and newlines, support repeated token occurrences, and leave `[REDACTED]` or near matches unchanged. Use server-projected locale only; unknown/null falls back to English. These rules are presentation-only and do not make raw browser-side content safe.
 
-**Current disposition:** BLOCKED. M5 remains HIGH PRIVACY HOLD. Current language candidates are en/hi/hinglish/ta; Telugu handoff and its independently labelled acceptance coverage are still required. No live customer transcript may be connected based on UI handling alone.
+**Current disposition:** BLOCKED. M5 remains HIGH PRIVACY HOLD. PR #190 currently contains a standalone Telugu address-blocked static response and screening helper, but customer-chat DTOs and the frontend language union remain en/hi/hinglish/ta. SENTINEL's authenticated PG16 canary work is in Draft PR #193 and its exact-head checks are still pending. No live customer transcript may be connected based on this helper or UI handling alone.
 
 ## 6. M6 consumer acceptance plan (not authorized to execute)
 
