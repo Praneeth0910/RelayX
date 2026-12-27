@@ -1612,7 +1612,7 @@ class PostgresCustomerChatPersistence:
                 )
                 if address_blocked and not policy_suppressed:
                     conversation.current_intent = "ADDRESS_BLOCKED"
-                    if claim.language_hint in ADDRESS_BLOCKED_HANDOFF_REPLIES:
+                    if claim.language_hint in {"en", "hi", "hinglish", "ta", "te"}:
                         language_value = claim.language_hint
                     conversation.language = language_value
                 safe_fields: dict[str, str] = {}
