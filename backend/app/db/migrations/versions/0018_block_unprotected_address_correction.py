@@ -34,15 +34,13 @@ def upgrade() -> None:
 
             IF TG_OP = 'UPDATE'
                AND (
-                   NEW.action_type IS DISTINCT FROM OLD.action_type
-                   OR NEW.payload_redacted IS DISTINCT FROM OLD.payload_redacted
-               )
-               AND (
                    NEW.action_type = 'ADDRESS_CORRECTION'
                    OR OLD.action_type = 'ADDRESS_CORRECTION'
-               ) THEN
+               )
+               AND (to_jsonb(NEW) - 'status') IS DISTINCT FROM
+                   (to_jsonb(OLD) - 'status') THEN
                 RAISE EXCEPTION
-                    'ADDRESS_CORRECTION proposal payload is immutable while protected storage is unavailable'
+                    'ADDRESS_CORRECTION proposal contents are immutable while protected storage is unavailable'
                     USING ERRCODE = '55000';
             END IF;
 
