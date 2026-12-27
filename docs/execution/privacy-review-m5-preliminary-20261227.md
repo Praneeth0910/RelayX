@@ -12,25 +12,20 @@
 
 > This report is a source-level engineering privacy assessment. It is not a qualified legal/privacy sign-off, does not authorize a provider, and does not close OD-18 or OD-20. The repository's PRIVACY-REVIEW playbook requires a human or qualified independent reviewer for final privacy approval.
 
-## Latest checkpoint — exact-head PostgreSQL containment pass (2026-12-27 12:54 IST)
+## Latest checkpoint — ADDR-01 branch delivery and exact CI refresh (2026-12-27 12:57 IST)
 
-This checkpoint supersedes earlier PR #181 candidate and CI references.
+This supersedes the prior latest checkpoint and references current `main` and exact candidate heads.
 
 - Current main: `2172b8b564865d9591697c6b36cdb80ccc36a773`.
-- Current SENTINEL PR #181 head: `171b075e5da8e943206622636263d8e6eb8ffe95`; compare against current main: 49 commits ahead / 0 behind.
-- Migration 0018 blob: `ed94aa453351943abb030146d6fcb30dfe1442cf`. Migration test blob: `5e510d6edbcaf09a28033c29f8bedfc27343aaa3`.
-- One-way legacy proposal terminalization remains in place: only PENDING→CANCELLED/EXPIRED/SUPERSEDED; terminal reopening and non-status mutations rejected. Migration downgrade is intentionally irreversible.
-- Migration 0018 revokes `DELETE ON public.messages` from `relayx_app`; test `test_application_role_cannot_delete_customer_messages` asserts the effective grant is false.
-- The synthetic migration fixture failure on predecessor `79a0a7f...` was repaired without weakening the unique tenant/source-message constraint: the fixture now uses a fourth distinct synthetic Message ID for the valid REATTEMPT row.
+- PR #181 current SENTINEL head: `171b075e5da8e943206622636263d8e6eb8ffe95`, 49 commits ahead / 0 behind main.
+- PR #186 current PRIVACY-REVIEW report head: `084281f8fd8669410c39f5820ef9cb8a34400a95`, 4 commits ahead / 0 behind main, one report path only.
+- PR #181 exact-head Phase 1 PG16 #52074437183: **822 passed, 0 failed, 0 skipped, 6 warnings**; both actual Alembic migration/downgrade regression and `relayx_app` message DELETE privilege assertion passed. Windows supervisor: 24 passed, 1 expected POSIX-only skip.
+- PR #181 exact-head Phase 2 #52074437148: **610 passed, 10 PostgreSQL-only skips, 1 warning** plus evaluation/pilot-pack **24 passed**. Phase 0 #52074437194 passed on Windows and Ubuntu.
+- PR #181 Frontend #52074437053: browser tests in progress at last check. Aggregate #52074437104: P1/P2/frontend duplicate jobs in progress; no aggregate PASS yet.
+- ADDR-01 delivery audit after FORGE announcement #8114619535: branch searches for `address`, `detector`, `privacy`, `pii`, `addr01` and `redaction` found no new implementation branch. `feature/eval-address-correction-20261227` is 0 ahead / 102 behind current main; `forge/eval-no-network-confirmation-20261227` is 0 ahead / 89 behind. Open PR inventory has no ADDR-01 implementation PR. PR #183 is test-only and does not implement the customer-chat detector/worker bypass.
+- Therefore ADDR-01 is **ANNOUNCED / NOT DELIVERED / NOT VERIFIED**. The required current-main implementation and end-to-end PostgreSQL/API canaries remain a hard M5 dependency.
 
-**Exact-head CI on 171b075e:**
-- Phase 1 PostgreSQL 16 #52074437183: **822 passed, 0 failed, 0 skipped, 6 warnings** on PostgreSQL 16.16. Both `test_application_role_cannot_delete_customer_messages` and `test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downgrade` passed. Windows supervisor: 24 passed, 1 expected POSIX-only skip.
-- Phase 2 #52074437148: **610 passed, 10 skipped, 1 warning**; the ten skips are PostgreSQL-only tests in the non-PG lane. Evaluation brief/pilot-pack: **24 passed, 0 failed, 3 warnings**.
-- Phase 0 #52074437194: Windows and Ubuntu offline validation passed.
-- Frontend validation #52074437053: in progress at last refresh.
-- Aggregate RelayX #52074437104: pending at last refresh. Do not report the aggregate required gate as passed until it completes.
-
-The message DELETE least-privilege correction and migration guard now have exact-head PG16 evidence. This closes that narrow permission/guard test gap on 171b075e. It does **not** supply an erasure workflow or remediate historical address payloads. ADDR-01 worker-boundary detection/bypass and provider controls remain open; M5 remains HIGH PRIVACY HOLD.
+M5 remains HIGH PRIVACY HOLD. The database containment tests and Message DELETE privilege correction are now exact-head PG16-verified. They do not close ADDR-01, encrypt inbound customer free text, remediate historical address JSONB, implement audited erasure/backup lifecycle or establish external-provider controls.
 
 ## 1. Executive disposition
 
@@ -234,6 +229,7 @@ A qualified independent human/privacy reviewer and the owner must make the final
 - [Issue #142 — message DELETE privilege finding, #8114556660](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114556660)
 - [Issue #142 — exact-head CI/privacy recheck, #8114572578](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114572578)
 - [Issue #142 — PG16 privilege/migration fixture recheck, #8114747175](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114747175)
+- [Issue #142 — ADDR-01 branch-delivery check, #8114813005](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114813005)
 - [Phase 1 PostgreSQL 16 CI #52073077422](https://github.com/Praneeth0910/RelayX/actions/runs/52073077422)
 - [Phase 2 CI #52073077433](https://github.com/Praneeth0910/RelayX/actions/runs/52073077433)
 - [Phase 0 offline CI #52073077577](https://github.com/Praneeth0910/RelayX/actions/runs/52073077577)
