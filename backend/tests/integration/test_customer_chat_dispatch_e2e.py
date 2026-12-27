@@ -1541,6 +1541,10 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert action is not None
         assert action.status == ActionStatus.PENDING.value
         assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
+        # OPT_OUT.confirmed_at is the timestamp of the customer's explicit
+        # STOP authorization, not provider acknowledgement.
+        customer_stop_confirmed_at = action.confirmed_at
+        assert customer_stop_confirmed_at is not None
         assert action.authorization_evidence_redacted["explicit_stop"] is True
         assert action.authorization_evidence_redacted["confirmation_source"] == (
             "CUSTOMER_WEB_CHAT_STOP"
@@ -1673,7 +1677,9 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         dispatch_outbox = session.get(OutboxEvent, dispatch_outbox_id)
         conversation = session.get(Conversation, scenario.conversation_id)
         assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
-        assert action.confirmed_at is None
+        # Preserve the customer-authored STOP confirmation timestamp; the
+        # fake executor must not manufacture or overwrite provider acceptance.
+        assert action.confirmed_at == customer_stop_confirmed_at
         # Before the trusted-adapter patch, the legacy recorder may retain
         # sanitized non-provider metadata; after it, unverified response evidence
         # is discarded entirely. Neither form may contain a positive ACK,
