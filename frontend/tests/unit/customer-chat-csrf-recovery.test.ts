@@ -159,7 +159,11 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
         coordinator: networkCoordinator,
         payload: { text: "hello" },
       }),
-    ).rejects.toThrow("connection lost");
+    ).rejects.toMatchObject({
+      code: "NETWORK_OUTCOME_UNKNOWN",
+      status: 0,
+      retryable: true,
+    });
     expect(networkFetch).toHaveBeenCalledTimes(1);
     expect(networkCoordinator.pendingIdempotencyKey).toBe("network-key");
     expect(networkSession.requireCsrfToken()).toBe("csrf-before");
