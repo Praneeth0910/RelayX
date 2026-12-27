@@ -119,7 +119,7 @@ def seed_demo_case(
             session.add(
                 Tenant(
                     id=tenant_id,
-                    name="RelayX Local Judge Demo",
+                    name=f"RelayX Local Judge Demo {tenant_id.hex[:8]}",
                     tms_secret_ref="demo://no-tms-credentials",
                     config={"demo_mode": True, "tms_writes_enabled": False},
                 )
