@@ -88,16 +88,7 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
 
   const loadTimeline = useCallback(
     async (id: string, cursor: string | null, limit: number) => {
-      const response = await client.getTimeline(id, { limit, cursor });
-      return {
-        ...response,
-        progress_status: response.progress_status,
-        progress_label: response.progress_label,
-        items: response.items.map((item) => ({
-          ...item,
-          source: item.source,
-        })),
-      };
+      return client.getTimeline(id, { limit, cursor });
     },
     [client],
   );
