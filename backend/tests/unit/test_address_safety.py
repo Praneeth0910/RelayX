@@ -110,6 +110,7 @@ def test_inbound_message_constructor_persists_only_placeholder_and_classificatio
     assert message.pii_scrubbed is True
     assert canary not in str(message.body_redacted)
     assert canary not in str(message.intent)
+    assert canary not in repr(_command(canary))
 
 
 def test_inbound_message_constructor_fails_closed_when_detector_raises(monkeypatch) -> None:
