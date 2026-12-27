@@ -131,7 +131,11 @@ def postgres_engine() -> Engine:
     engine.dispose()
 
 
-def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
+def _seed_active_customer_grant(
+    engine: Engine,
+    *,
+    identity_hmac: bytes | None = None,
+) -> CustomerScenario:
     now = datetime.now(UTC).replace(microsecond=0)
     tenant_id = uuid4()
     brand_id = uuid4()
@@ -171,7 +175,8 @@ def _seed_active_customer_grant(engine: Engine) -> CustomerScenario:
             CustomerReference(
                 id=customer_reference_id,
                 tenant_id=tenant_id,
-                identity_hmac=hashlib.sha512(
+                identity_hmac=identity_hmac
+                or hashlib.sha512(
                     f"synthetic-customer-{customer_reference_id}".encode()
                 ).digest(),
                 encrypted_contact_ref="synthetic://m3-customer-chat-e2e",
@@ -1167,6 +1172,128 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             assert len(messages) == 3
 
         assert canary not in caplog.text
+
+
+def test_identical_customer_identity_hmac_isolated_across_authenticated_tenants(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shared identity digest cannot bridge independent tenant chat sessions."""
+    shared_identity_hmac = hashlib.sha512(
+        b"relayx-identical-customer-identity-across-tenants"
+    ).digest()
+    tenant_a = _seed_active_customer_grant(
+        postgres_engine,
+        identity_hmac=shared_identity_hmac,
+    )
+    tenant_b = _seed_active_customer_grant(
+        postgres_engine,
+        identity_hmac=shared_identity_hmac,
+    )
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=get_settings().database_url,
+        auth_jwt_secret=SecretStr("synthetic-m3-cross-tenant-auth-secret-00001"),
+        customer_chat_acceptance_enabled=True,
+        customer_chat_allowed_origins=[CUSTOMER_ORIGIN],
+        enable_eval_endpoints=False,
+        tms_writes_enabled=False,
+        tms_dry_run=True,
+    )
+    monkeypatch.setattr(
+        "app.main.build_engine",
+        lambda _database_url: postgres_engine,
+    )
+    application_a = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+    )
+    application_b = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+    )
+
+    with TestClient(application_a, base_url=CUSTOMER_ORIGIN) as client_a:
+        headers = {"Origin": CUSTOMER_ORIGIN}
+        exchange = client_a.post(
+            "/api/v1/customer/session/exchange",
+            headers=headers,
+            json={"token": tenant_a.grant_token},
+        )
+        assert exchange.status_code == 200, exchange.text
+        csrf = client_a.get("/api/v1/customer/session").json()["csrf_token"]
+        submitted = client_a.post(
+            "/api/v1/customer/conversation/messages",
+            headers={
+                **headers,
+                "X-CSRF-Token": csrf,
+                "Idempotency-Key": f"tenant-a-{uuid4().hex}-{uuid4().hex}",
+            },
+            json={
+                "text": "I can receive the delivery tomorrow afternoon.",
+                "language_hint": "en",
+            },
+        )
+        assert submitted.status_code == 202, submitted.text
+        tenant_a_message_id = UUID(submitted.json()["message_id"])
+
+    with TestClient(application_b, base_url=CUSTOMER_ORIGIN) as client_b:
+        headers = {"Origin": CUSTOMER_ORIGIN}
+        exchange = client_b.post(
+            "/api/v1/customer/session/exchange",
+            headers=headers,
+            json={"token": tenant_b.grant_token},
+        )
+        assert exchange.status_code == 200, exchange.text
+        csrf = client_b.get("/api/v1/customer/session").json()["csrf_token"]
+        stop = client_b.post(
+            "/api/v1/customer/conversation/messages",
+            headers={
+                **headers,
+                "X-CSRF-Token": csrf,
+                "Idempotency-Key": f"tenant-b-stop-{uuid4().hex}-{uuid4().hex}",
+            },
+            json={"text": "STOP", "language_hint": "en"},
+        )
+        assert stop.status_code == 202, stop.text
+        tenant_b_stop_message_id = UUID(stop.json()["message_id"])
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_a.tenant_id)
+        own_reference = session.get(CustomerReference, tenant_a.customer_reference_id)
+        assert own_reference is not None
+        assert own_reference.identity_hmac == shared_identity_hmac
+        own_message = session.get(Message, tenant_a_message_id)
+        assert own_message is not None
+        assert session.get(Message, tenant_b_stop_message_id) is None
+        assert (
+            session.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == tenant_a.customer_reference_id
+                )
+            )
+            is None
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, tenant_b.tenant_id)
+        own_reference = session.get(CustomerReference, tenant_b.customer_reference_id)
+        assert own_reference is not None
+        assert own_reference.identity_hmac == shared_identity_hmac
+        stop_message = session.get(Message, tenant_b_stop_message_id)
+        assert stop_message is not None
+        assert stop_message.intent == "CUSTOMER_STOP"
+        assert session.get(Message, tenant_a_message_id) is None
+        suppression = session.scalar(
+            select(CustomerCommunicationSuppression).where(
+                CustomerCommunicationSuppression.customer_reference_id
+                == tenant_b.customer_reference_id
+            )
+        )
+        assert suppression is not None
+        assert suppression.source_message_id == tenant_b_stop_message_id
 
 
 def test_addr01_canary_rows_are_not_visible_under_another_tenant_rls(
