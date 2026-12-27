@@ -2,7 +2,7 @@ import type {
   SubmitCustomerMessageRequest,
   SubmitCustomerMessageResponse,
 } from "@/lib/customer-chat/contracts";
-import type { SubmitCustomerMessageOptions } from "@/lib/customer-chat/api-client";
+import { CustomerApiError, type SubmitCustomerMessageOptions } from "@/lib/customer-chat/api-client";
 
 export type CustomerMessageSender = (
   payload: SubmitCustomerMessageRequest,
@@ -67,11 +67,18 @@ export class CustomerMessageSubmissionCoordinator {
     }
 
     const idempotencyKey = this.getOrCreateKey(payload);
-    const result = await send(payload, { idempotencyKey, csrfToken });
-
-    // Only an authoritative success resolves the pending logical request.
-    this.resolve(idempotencyKey);
-    return result;
+    try {
+      const result = await send(payload, { idempotencyKey, csrfToken });
+      this.resolve(idempotencyKey);
+      return result;
+    } catch (cause) {
+      // A definitive non-retryable HTTP response proves this message was not
+      // accepted. Network, 429 and 5xx outcomes retain the key for safe replay.
+      if (cause instanceof CustomerApiError && !cause.retryable) {
+        this.resolve(idempotencyKey);
+      }
+      throw cause;
+    }
   }
 
   /**
