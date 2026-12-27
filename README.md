@@ -34,41 +34,32 @@ RelayX brings those responsibilities into one workflow:
 
 ## Current build status
 
-<sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
+<sub>Verified snapshot: 27 December 2026 · Current `main`: `9eb980dc3d8979d40b53e71a1a40506c5fd26f59` (PR #208 merge). This section is reconciled against the repository state, not an assertion of deployment readiness.</sub>
 
-**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `37a74624f6c5708e27a4bd0846ce11cde559a880` after owner merge of PR #151.
-
-| Workstream | Current disposition | What that means |
+| Workstream | Current disposition | What judges should understand |
 |---|---|---|
-| **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
-| **M2 — worker runtime** | **One-shot supervisor foundation merged; operational M2 not accepted** | A bounded one-shot supervisor primitive and platform tests are merged. No business worker callable is bound; no scheduler, queue poller, worker service, recurring cadence, external channel sender or authoritative TMS GET reconciliation worker is running or accepted. |
-| **M3 — deterministic customer journey** | **HOLD · not accepted** | The evaluation-route increment and persistent STOP/dispatcher safeguard are merged. The full PostgreSQL fake-executor customer journey, STOP-01–STOP-10 matrix, append-only PII-minimal timeline and independent QA-REDTEAM signoff are still required. |
-| **ADDR-01 — address privacy gate** | **Open** | Current regex redaction is not complete NER/DLP. A deterministic address-bearing classifier/bypass and PostgreSQL zero-interpreter / zero-provider-call proof are still required. External model/provider use remains blocked. |
-| **M4 — sandbox Experiment A** | **Designed · not run** | The instrumentation design exists. The narrowly scoped experiment must wait for full M3 acceptance and its own preconditions. |
-| **M5 — provider benchmark** | **Not started** | Provider use and the 300-case benchmark require independent privacy/DLP, retention, region and data-handling approval. |
-| **M6 — live UI integration** | **Preview foundation only** | The Next.js customer and operations surfaces are not connected to live APIs or trusted sessions. Frontend CI does not prove a live end-to-end journey. |
-| **M7–M10** | **Gated / not started** | Security and load acceptance, staging readiness, release-candidate signoff and a controlled pilot depend on the preceding milestones. |
+| **Repository** | **Public** | [Praneeth0910/RelayX](https://github.com/Praneeth0910/RelayX) is public. GitHub reports creation on 23 December 2026 at 18:15:24 UTC (23:45:24 IST). The original brief-unlock timestamp has not been independently located, so “created after unlock” is not yet certified. |
+| **M0 / repository governance** | **HOLD** | OD-12 remains blocked: GitHub currently reports `main.protected=false` and no repository rulesets. |
+| **M1.1 local/dev composition** | **Accepted, bounded scope** | Purpose-separated local keys and the local Compose foundation are present. This is not production secret custody, KMS, cloud workload identity or key-rotation acceptance. |
+| **M2 worker runtime** | **Supervisor foundation only** | A bounded one-shot supervisor primitive is merged. The judge demo uses a manually invoked finite CLI; no recurring worker/scheduler or business worker service is running. |
+| **M3 customer journey** | **HOLD / not accepted** | The local judge demo proves a synthetic PostgreSQL-backed customer/Ops journey. Full STOP-01–STOP-10, authoritative readback/reconciliation and independent QA-REDTEAM acceptance remain incomplete. |
+| **M4 TMS fault experiments** | **Not accepted as run** | Experiment designs exist; do not claim sandbox results or write reliability acceptance without their own executed evidence. |
+| **M5 privacy / external LLM** | **HOLD** | ADDR-01 and independent provider data-handling/privacy approval remain open. The judge demo has no external LLM, messaging or voice provider call. |
+| **M6 live UI integration** | **Preview foundation only** | The refreshed dashboard, Clients directory, customer chat and operator transcript are on main. A design merge does not prove production authentication, live API journeys or a public deployment. |
+| **M7–M10** | **Gated / not accepted** | Security/load, staging, release-candidate and pilot approvals depend on preceding milestone evidence. |
 
-This is a deliberately honest snapshot: **merged code, green CI, design acceptance, milestone acceptance and production authorization are different things.**
+### Latest product and review increments
 
-Recent evidence:
-- [PR #132](https://github.com/Praneeth0910/RelayX/pull/132) — deterministic evaluation-route reattempt increment.
-- [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
-- [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
-- [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
-- [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
-- [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
-- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
-- [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
-- [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
-- [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
-- [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
-- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-file source-of-truth documentation reconciliation; merge commit `ab5168a...`, tested head `c74b543...`. Exact-head P0/P1/P2 and aggregate `required-pr-gate` all passed; the post-merge main Frontend Validation also passed.
-- [Merged PR #149](https://github.com/Praneeth0910/RelayX/pull/149) — SENTINEL's test-only Windows supervisor startup-budget fix; merge commit `57a987d...`, tested head `ba476844...`; P0/P1/P2/frontend/aggregate passed. Production supervisor implementation was unchanged.
-- [Merged PR #151](https://github.com/Praneeth0910/RelayX/pull/151) — ORCHER post-#148/#149 canonical-status reconciliation; merge commit `37a74624...`, tested head `f180a8c...`; exact-head P0/P1/P2/aggregate all passed.
-- [PR #152 — Ready for review](https://github.com/Praneeth0910/RelayX/pull/152) — SENTINEL's read-only M3 PostgreSQL/RLS/STOP evidence map. Its first exact-head P0/P1/P2/aggregate runs failed only at `git diff --check` due trailing whitespace on report lines 3–5; SENTINEL has been asked to sync to current main, remove those spaces and rerun. The report marks STOP-01..10 as partial/not proven and does not accept M3.
+- [PR #208](https://github.com/Praneeth0910/RelayX/pull/208) — merged dashboard, Clients directory, customer/operator chat styling, RelayX mark and clearer operator access-verification states.
+- [PR #209](https://github.com/Praneeth0910/RelayX/pull/209) — **open Draft, not part of main**. It repairs Gemini/Groq adapter code and adds a guarded provider composition/health-check seam. External LLM remains disabled; no real provider connectivity has been established, and ADDR-01 / privacy approval are prerequisites.
+- [PR #197](https://github.com/Praneeth0910/RelayX/pull/197), [#200](https://github.com/Praneeth0910/RelayX/pull/200), and [#193](https://github.com/Praneeth0910/RelayX/pull/193) remain open workstreams; their existence is not acceptance evidence.
+- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the active Control Tower for exact-head evidence, decisions and release holds.
 
-For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
+### Deployment and secret posture
+
+There is **no verified public judge-preview URL** and no Cloudflare Workers/Containers deployment manifest on this main snapshot. The agreed target is Next.js 16 through Cloudflare Workers/OpenNext, FastAPI through a Worker/Container/Durable Object boundary, and managed PostgreSQL 16 with migrations as a one-shot release step. This topology remains a plan, not a deployed system.
+
+A historical repository commit exposed two Neon database credentials and a tenant JWT signing fallback. The incident remains quarantined pending issuer-side rotation/revocation and proof that the old values are rejected. Never use the historic values, and never commit populated `.env` files. See [Current project status](docs/execution/current-status.md) and the [seven-check submission register](docs/submission/seven-checks.md).
 
 ## Architecture at a glance
 
@@ -167,6 +158,24 @@ This diagram describes the safety contract, not an active retry service or a cla
 
 The stack describes repository foundations; it does not imply that production infrastructure, provider credentials, worker processes or external integrations are activated.
 
+## Reproduce the local judge demo
+
+The reproducible evaluation target currently available in main is a **local synthetic-data demo**, not a public production service.
+
+1. Review [`.env.example`](.env.example), then follow [the backend setup guide](backend/README.md). Generate fresh local values; do not reuse or recover any historical repository credential.
+2. For the isolated demo profile, run `python scripts/prepare_demo_env.py`.
+3. Start the API and PostgreSQL profile with `docker compose --env-file .env.demo up --build -d api`.
+4. Seed a synthetic customer case with `docker compose --env-file .env.demo exec api python -m app.cli.seed_demo_data`.
+5. Publish the next bounded customer-chat batch explicitly with `docker compose --env-file .env.demo exec api python -m app.cli.run_demo_once`.
+6. Issue a short-lived local operator test token with `docker compose --env-file .env.demo exec api python -m app.cli.issue_demo_operator_token`; paste it into **Operations → Connect session**. There are no shared or permanent judge credentials in the repository.
+7. Start the web UI with `cd frontend && npm ci && npm run dev`.
+
+The exact supported walkthrough, language examples, STOP scenario and reset steps are in [`docs/demo.md`](docs/demo.md). The customer URL is a one-time synthetic grant printed by the seed command; the operator token is short-lived. Keep both private. The demo intentionally performs **no** external LLM, channel-provider or TMS request/write and starts no recurring worker or scheduler.
+
+### AI / LLM disclosure
+
+AI-assisted development and the product's runtime model are different things. The engineering workflow used OpenAI ChatGPT assistance for planning, code drafting/review, test debugging and documentation; the project owner remains responsible for understanding and verifying the submission. The local judge demo does not invoke an external LLM. Gemini/Groq provider adapter work is in unmerged Draft PR #209 and remains feature-disabled pending privacy gates. See [the AI usage log](docs/AI-usage-log.md).
+
 ## Run the frontend preview
 
 The quickest way to explore the current visual product foundation is the frontend preview.
@@ -197,13 +206,14 @@ Start with the page that matches the question:
 | All major diagrams | [Diagram gallery](docs/diagrams.md) |
 | Why engineering choices were made | [Engineering decisions index](docs/engineering-decisions.md) |
 | Milestone order and acceptance criteria | [Master Implementation Plan](docs/execution/master-implementation-plan.md) |
-| Live blockers, accepted increments and evidence | [Current project status](docs/execution/current-status.md) · [Engineering log](docs/execution/engineering-log.md) |
+| Live blockers, accepted increments and evidence | [Current project status](docs/execution/current-status.md) · [Engineering log](docs/execution/engineering-log.md) · [Seven-check submission register](docs/submission/seven-checks.md) · [AI usage log](docs/AI-usage-log.md) |
 | Conversation and Action state transitions | [Workflow state machine](docs/workflow-state-machine.md) |
 | Entities, tenant boundaries and persistence | [Domain model](docs/domain-model.md) · [Database schema](docs/database-schema.md) |
 | Customer safety, consent, STOP and privacy | [Safety and policy](docs/safety-and-policy.md) · [Evidence and assumptions](docs/evidence-and-assumptions.md) |
 | TMS contracts and safe write behaviour | [TMS integration specification](docs/tms-integration-spec.md) |
 | Operations workflows and observability | [Operations console](docs/ops-console.md) · [Deployment and observability](docs/deployment-and-observability.md) |
-| API and provider-facing contracts | [Backend API proposal](docs/contracts/backend-api-v1-proposal.md) · [Customer access](docs/contracts/customer-access-v1.md) · [Provider receipts](docs/contracts/provider-receipts-v1.md) |
+| API and provider-facing contracts | [Backend API proposal](docs/contracts/backend-api-v1-proposal.md) · [Endpoint/tool-name crosswalk](docs/submission/endpoint-tool-name-crosswalk.md) · [Customer access](docs/contracts/customer-access-v1.md) · [Provider receipts](docs/contracts/provider-receipts-v1.md) |
+| Submission packet | [Seven-check register](docs/submission/seven-checks.md) · [Submission index](docs/submission/README.md) · [AI usage log](docs/AI-usage-log.md) |
 | Repository layout and contribution rules | [Repository structure](docs/repository-structure.md) · [Contributing](CONTRIBUTING.md) |
 
 The [engineering log](docs/execution/engineering-log.md) is the dated implementation and merge history. The ADR index is a navigation aid only; each linked ADR remains the canonical decision record.

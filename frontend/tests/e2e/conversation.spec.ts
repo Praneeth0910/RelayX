@@ -51,7 +51,7 @@ test("conversation workspace supports keyboard pagination and responsive navigat
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "NDR queue", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Clients", exact: true })).toBeVisible();
 
   const overflowReport = await page.evaluate(() => {
     const viewportWidth = window.innerWidth;

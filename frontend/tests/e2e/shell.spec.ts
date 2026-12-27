@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
 
+async function mockOperatorMetrics(
+  page: import("@playwright/test").Page,
+  response: { status: number; body?: unknown; abort?: boolean },
+): Promise<() => number> {
+  let requestCount = 0;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const requestUrl = new URL(request.url());
+    if (request.method() !== "GET" || requestUrl.pathname !== "/api/v1/ops/metrics") {
+      await route.continue();
+      return;
+    }
+
+    requestCount += 1;
+    if (response.abort) {
+      await route.abort();
+      return;
+    }
+
+    await route.fulfill({
+      status: response.status,
+      contentType: "application/json",
+      body: JSON.stringify(response.body),
+    });
+  });
+  return () => requestCount;
+}
+
 test("root entry page routes to the synthetic RelayX workspaces", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/RelayX/);
@@ -286,37 +314,36 @@ test("every page has its own server title and a matching branded share preview",
 
 
 test("operator credential remains unverified until a protected API response succeeds", async ({ page }) => {
-  await page.route("**/api/v1/ops/metrics", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        total_conversations: 0,
-        contacted: 0,
-        resolved: 0,
-        rescued: 0,
-        median_time_to_resolve_seconds: null,
-        cost_per_rescued_inr: null,
-        request_id: "pw-metrics",
-      }),
-    }),
-  );
+  const requestCount = await mockOperatorMetrics(page, {
+    status: 200,
+    body: {
+      total_conversations: 0,
+      contacted: 0,
+      resolved: 0,
+      rescued: 0,
+      median_time_to_resolve_seconds: null,
+      cost_per_rescued_inr: null,
+      request_id: "pw-metrics",
+    },
+  });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Connect session" }).click();
   await page.getByLabel("Externally issued operator Bearer token").fill("synthetic-playwright-token");
   await page.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(requestCount).toBe(1);
   await expect(page.getByTestId("operator-access-status")).toContainText("Backend access verified");
 });
 
 test("401 rejects the credential without switching to synthetic client fixtures", async ({ page }) => {
-  const body = { error: { code: "OPERATOR_SESSION_EXPIRED", message: "Expired", retryable: false, request_id: "pw-401" } };
-  await page.route("**/api/v1/ops/metrics", (route) =>
-    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify(body) }),
-  );
+  const requestCount = await mockOperatorMetrics(page, {
+    status: 401,
+    body: { error: { code: "OPERATOR_SESSION_EXPIRED", message: "Expired", retryable: false, request_id: "pw-401" } },
+  });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Connect session" }).click();
   await page.getByLabel("Externally issued operator Bearer token").fill("expired-playwright-token");
   await page.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(requestCount).toBe(1);
   await expect(page.getByTestId("operator-access-status")).toContainText("Credential rejected");
   await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
   await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);
@@ -326,25 +353,27 @@ test("401 rejects the credential without switching to synthetic client fixtures"
 });
 
 test("403 remains a permission-denied live state", async ({ page }) => {
-  const body = { error: { code: "PERMISSION_DENIED", message: "Forbidden", retryable: false, request_id: "pw-403" } };
-  await page.route("**/api/v1/ops/metrics", (route) =>
-    route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify(body) }),
-  );
+  const requestCount = await mockOperatorMetrics(page, {
+    status: 403,
+    body: { error: { code: "PERMISSION_DENIED", message: "Forbidden", retryable: false, request_id: "pw-403" } },
+  });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Connect session" }).click();
   await page.getByLabel("Externally issued operator Bearer token").fill("permission-limited-token");
   await page.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(requestCount).toBe(1);
   await expect(page.getByTestId("operator-access-status")).toContainText("Permission denied");
   await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
   await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);
 });
 
 test("operator API network failure is unavailable, not authenticated or synthetic", async ({ page }) => {
-  await page.route("**/api/v1/ops/metrics", (route) => route.abort());
+  const requestCount = await mockOperatorMetrics(page, { status: 0, abort: true });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Connect session" }).click();
   await page.getByLabel("Externally issued operator Bearer token").fill("network-token");
   await page.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(requestCount).toBe(1);
   await expect(page.getByTestId("operator-access-status")).toContainText("Verification unavailable");
   await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
   await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);

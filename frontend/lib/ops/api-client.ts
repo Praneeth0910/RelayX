@@ -466,12 +466,12 @@ async function parseOperatorError(response: Response): Promise<OperatorApiError>
  */
 export class OperatorApiClient {
   private readonly tokenProvider: OperatorAccessTokenProvider;
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl?: typeof fetch;
   private readonly onVerificationChange?: OperatorApiClientOptions["onVerificationChange"];
 
   constructor(options: OperatorApiClientOptions) {
     this.tokenProvider = options.tokenProvider;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl;
     this.onVerificationChange = options.onVerificationChange;
   }
 
@@ -612,7 +612,12 @@ export class OperatorApiClient {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(path, {
+      const fetchRequest = this.fetchImpl ?? (
+        typeof window !== "undefined"
+          ? window.fetch.bind(window)
+          : globalThis.fetch.bind(globalThis)
+      );
+      response = await fetchRequest(path, {
         ...init,
         credentials: "omit",
         headers: {
