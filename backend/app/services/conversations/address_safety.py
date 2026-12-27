@@ -36,9 +36,9 @@ def detect_address_handoff_language(value: str, preferred_language: str | None =
             return "ta"
         if "DEVANAGARI" in name:
             return "hi"
-    if re.search(r"\\b(?:naa|maa|mana)\\s+(?:illu|intiki|chirunama)\\b|\\b(?:inti|veedhi|veethi|veedi|roaddu)\\b", normalized):
+    if re.search(r"\b(?:naa|maa|mana)\s+(?:illu|intiki|chirunama)\b|\b(?:inti|veedhi|veethi|veedi|roaddu)\b", normalized):
         return "te"
-    if re.search(r"\\b(?:veetu|theru|theroo|salai|mugavari)\\b", normalized):
+    if re.search(r"\b(?:veetu|theru|theroo|salai|mugavari)\b", normalized):
         return "ta"
     if preferred_language in ADDRESS_BLOCKED_HANDOFF_MESSAGES:
         return preferred_language
