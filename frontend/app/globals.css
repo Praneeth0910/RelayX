@@ -1503,3 +1503,20 @@ html, body { background: var(--canvas); color: var(--ink); }
   .client-row, .dashboard-metric-card { transition: none; }
   .client-row:hover, .dashboard-metric-card:hover { transform: none; }
 }
+
+
+/* Keep the customer chat panel inside narrow viewports, including 320px devices. */
+@media (max-width: 640px) {
+  .customer-page.customer-chat-page {
+    box-sizing: border-box;
+    width: calc(100vw - 40px);
+    max-width: 760px;
+    margin-inline: auto;
+  }
+
+  .customer-chat-panel {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+}
