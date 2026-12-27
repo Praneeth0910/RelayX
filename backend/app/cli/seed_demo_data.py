@@ -221,7 +221,7 @@ def seed_demo_case(
                 tenant_id=tenant_id,
                 conversation_id=conversation_id,
                 direction="OUTBOUND",
-                channel="RELAYX_WEB_CHAT",
+                channel="WEB_CHAT",
                 body_redacted=welcome,
                 body_ciphertext=None,
                 language=language,
