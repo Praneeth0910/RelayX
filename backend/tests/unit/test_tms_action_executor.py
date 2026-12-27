@@ -15,10 +15,11 @@ from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteC
 from app.services.actions.dispatcher import (
     ActionDispatchLease,
     ActionPreparationError,
+    _is_trusted_tms_adapter_execution_execution,
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.workers.process_outbox import _is_trusted_tms_adapter
+from app.workers.process_outbox import _is_trusted_tms_adapter_execution
 from pydantic import SecretStr
 
 
@@ -264,8 +265,8 @@ def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> Non
         return None
 
     assert fake_writer_adapter.last_execution_used_tms_write_client is False
-    assert _is_trusted_tms_adapter(fake_writer_adapter) is False
-    assert _is_trusted_tms_adapter(fake_executor) is False
+    assert _is_trusted_tms_adapter_execution(fake_writer_adapter) is False
+    assert _is_trusted_tms_adapter_execution(fake_executor) is False
 
 
 def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
@@ -300,4 +301,4 @@ def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
     assert calls == 1
     assert result.status is ActionStatus.ACCEPTED
     assert executor.last_execution_used_tms_write_client is False
-    assert _is_trusted_tms_adapter(executor) is False
+    assert _is_trusted_tms_adapter_execution(executor) is False
