@@ -1016,8 +1016,12 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
     from app.db.session import set_tenant_context
 
     admin_url_text = os.environ.get("MIGRATION_DATABASE_URL")
-    if not admin_url_text:
-        message = "MIGRATION_DATABASE_URL is required for the isolated Alembic migration test"
+    app_url_text = os.environ.get("DATABASE_URL")
+    if not admin_url_text or not app_url_text:
+        message = (
+            "MIGRATION_DATABASE_URL and DATABASE_URL are required for the isolated "
+            "Alembic/application-role migration test"
+        )
         if os.environ.get("RELAYX_REQUIRE_POSTGRES_TESTS") == "1":
             pytest.fail(message)
         pytest.skip(message)
@@ -1027,6 +1031,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
     scratch_url = admin_url.set(database=scratch_name)
     admin_engine = create_engine(admin_url.set(database="postgres"), pool_pre_ping=True)
     scratch_engine = None
+    scratch_app_engine = None
     database_created = False
 
     try:
@@ -1051,6 +1056,8 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
 
         command.upgrade(config, "0017_prop_addr_corr")
         scratch_engine = create_engine(scratch_url, pool_pre_ping=True)
+        scratch_app_url = make_url(app_url_text).set(database=scratch_name)
+        scratch_app_engine = create_engine(scratch_app_url, pool_pre_ping=True)
 
         tenant_id, brand_id, customer_id, shipment_id = (uuid4() for _ in range(4))
         now = datetime.now(UTC).replace(microsecond=0)
@@ -1190,7 +1197,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
         # disposable database, not a test table with a copied trigger function.
         command.upgrade(config, "0018_addr_payload_block")
 
-        with scratch_engine.begin() as connection:
+        with scratch_app_engine.begin() as connection:
             connection.execute(
                 text("SELECT set_config('relayx.tenant_id', :tenant_id, true)"),
                 {"tenant_id": str(tenant_id)},
@@ -1281,6 +1288,8 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
             assert {row.status for row in rows} == {"CANCELLED", "EXPIRED"}
             assert all(row[2] == synthetic_payload["line1"] for row in rows)
 
+        scratch_app_engine.dispose()
+        scratch_app_engine = None
         scratch_engine.dispose()
         scratch_engine = None
 
@@ -1310,6 +1319,8 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
         assert trigger_exists is True
         assert function_exists is True
     finally:
+        if scratch_app_engine is not None:
+            scratch_app_engine.dispose()
         if scratch_engine is not None:
             scratch_engine.dispose()
         if database_created:
