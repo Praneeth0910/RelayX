@@ -1,9 +1,5 @@
-export type OperatorTimelineSource =
-  | "TMS"
-  | "CUSTOMER_COMMUNICATION"
-  | "ACTION"
-  | "HUMAN_INTERVENTION"
-  | "RELAYX_AUDIT";
+/** Exact source vocabulary returned by GET /api/v1/ops/conversations/{id}/timeline. */
+export type OperatorTimelineSource = "TMS" | "RELAYX" | "AUDIT";
 
 export type OperatorTimelineProgressStatus =
   | "CONTACTED"
@@ -19,11 +15,7 @@ export type OperatorTimelineProgressLabel =
   | "Rescued"
   | "Not yet known";
 
-/**
- * Mock view model aligned to ORCHER's frozen source vocabulary. The production
- * DTO's exact cursor and additional ordering fields will be consumed only after
- * FORGE publishes the accepted OpenAPI contract.
- */
+/** Timeline DTO shared by the source-backed API adapter and labelled preview fixtures. */
 export interface OperatorTimelineEvent {
   id: string;
   source: OperatorTimelineSource;
