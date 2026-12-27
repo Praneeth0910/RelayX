@@ -6,10 +6,8 @@ import type {
 
 const SOURCE_RANK: Record<OperatorTimelineEvent["source"], number> = {
   TMS: 0,
-  CUSTOMER_COMMUNICATION: 1,
-  ACTION: 2,
-  HUMAN_INTERVENTION: 3,
-  RELAYX_AUDIT: 4,
+  RELAYX: 1,
+  AUDIT: 2,
 };
 
 const FIXTURE: OperatorTimelineEvent[] = [
@@ -26,7 +24,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-02",
-    source: "ACTION",
+    source: "RELAYX",
     source_entity_id: "action-demo-01",
     event_type: "ACTION_ENQUEUED",
     title: "Reattempt action requested",
@@ -37,7 +35,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-03",
-    source: "CUSTOMER_COMMUNICATION",
+    source: "RELAYX",
     source_entity_id: "message-demo-03",
     event_type: "CUSTOMER_MESSAGE_DISPLAYED",
     title: "Delivered to chat",
@@ -52,7 +50,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-04",
-    source: "HUMAN_INTERVENTION",
+    source: "RELAYX",
     source_entity_id: "intervention-demo-01",
     event_type: "HUMAN_INTERVENTION_CREATED",
     title: "Operator intervention assigned",
@@ -74,7 +72,7 @@ const FIXTURE: OperatorTimelineEvent[] = [
   },
   {
     id: "demo-timeline-06",
-    source: "RELAYX_AUDIT",
+    source: "AUDIT",
     source_entity_id: "audit-demo-01",
     event_type: "CONVERSATION_TAKEOVER",
     title: "Operator action recorded",
@@ -152,7 +150,7 @@ export async function getMockCaseTimeline(
 
   const all = sortTimeline(
     (conversationId === "demo-conversation-1042" ? FIXTURE : [])
-      .filter((event) => canReadAudit || event.source !== "RELAYX_AUDIT"),
+      .filter((event) => canReadAudit || event.source !== "AUDIT"),
   );
   const items = all.slice(offset, offset + limit);
   const nextOffset = offset + items.length;
