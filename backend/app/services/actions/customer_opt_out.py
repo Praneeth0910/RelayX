@@ -246,5 +246,4 @@ class CustomerOptOutActionFactory:
             authorized_at=now,
             policy_version=self._POLICY_VERSION,
             status=ActionStatus.PENDING.value,
-            confirmed_at=now,
         )

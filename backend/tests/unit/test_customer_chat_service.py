@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -338,6 +339,58 @@ def test_non_stop_message_uses_customer_scoped_idempotency_digest_and_request_ha
         )
         .key_digest
     )
+    canonical = json.dumps(
+        {
+            "conversation_id": str(identity.conversation_id),
+            "language_hint": SupportedLanguage.ENGLISH.value,
+            "text": "Please try tomorrow afternoon.",
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    expected_request_fingerprint = FakeKeyDigester().digest(
+        tenant_id=identity.tenant_id,
+        customer_reference_id=identity.customer_reference_id,
+        operation_namespace=CustomerChatService.CUSTOMER_MESSAGE_REQUEST_HASH_NAMESPACE,
+        raw_key=canonical.hex(),
+    )
+    assert command.request_hash == expected_request_fingerprint.key_digest
+    assert command.request_hash != hashlib.sha256(canonical).digest()
+    assert command.request_hash_candidates == expected_request_fingerprint.candidate_digests
+    assert command.request_hash != command.key_digest
+
+
+def test_request_fingerprint_uses_retained_key_versions_and_a_distinct_domain() -> None:
+    resolver = MappingCustomerHmacKeyResolver(
+        {
+            1: CustomerHmacKeyMaterial(1, b"customer-message-old-test-key-material-0001"),
+            2: CustomerHmacKeyMaterial(2, b"customer-message-new-test-key-material-0002"),
+        },
+        current_version=2,
+    )
+    service = CustomerChatService(FakePersistence(), VersionedCustomerMessageKeyDigester(resolver))
+    identity = CustomerSessionContext(
+        tenant_id=uuid4(),
+        customer_reference_id=uuid4(),
+        conversation_id=uuid4(),
+        session_id=uuid4(),
+        session_token_digest=hashlib.sha256(b"key-version-session").digest(),
+        idle_expires_at=datetime(2026, 12, 25, 11, 50, tzinfo=UTC),
+        absolute_expires_at=datetime(2026, 12, 25, 12, 0, tzinfo=UTC),
+        csrf_version=1,
+        csrf_key_version=1,
+    )
+
+    request_hash = service._request_hash(
+        context=identity,
+        text="12 Krishna Veedhi, Arakkonam",
+        language_hint=SupportedLanguage.ENGLISH,
+    )
+
+    assert request_hash.key_version == 2
+    assert tuple(version for version, _digest in request_hash.candidate_digests) == (2, 1)
+    assert all(len(digest) == 32 for _version, digest in request_hash.candidate_digests)
 
 
 def test_render_ack_namespace_is_stable_across_session_reexchange(

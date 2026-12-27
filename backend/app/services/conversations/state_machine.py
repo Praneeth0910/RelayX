@@ -32,11 +32,14 @@ TERMINAL_STATUSES = frozenset(
 
 _ALLOWED_TRANSITIONS = MappingProxyType(
     {
-        ConversationStatus.NDR_RECEIVED: frozenset({ConversationStatus.CONTACT_PENDING}),
+        ConversationStatus.NDR_RECEIVED: frozenset(
+            {ConversationStatus.CONTACT_PENDING, ConversationStatus.HUMAN_QUEUE}
+        ),
         ConversationStatus.CONTACT_PENDING: frozenset(
             {
                 ConversationStatus.ACTIVE,
                 ConversationStatus.REMINDER_SENT,
+                ConversationStatus.HUMAN_QUEUE,
             }
         ),
         ConversationStatus.ACTIVE: frozenset(

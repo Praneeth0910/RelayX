@@ -30,6 +30,8 @@ from app.db.customer_sessions import (
 )
 from app.db.models import (
     Action,
+    ActionAttempt,
+    ActionAttemptEvent,
     AuditEvent,
     Brand,
     Conversation,
@@ -2770,7 +2772,13 @@ def test_stop_04_stop_first_blocks_later_outbound_send_claim(
 def test_stop_05_send_claim_first_remains_in_flight_after_stop(
     postgres_engine: Engine,
 ) -> None:
-    scenario = _seed_scenario(postgres_engine)
+    # This race test exercises a send claim acquired before STOP in an ordinary
+    # customer conversation. HUMAN_QUEUE is covered separately by the final
+    # transactional outbound-claim authorization tests.
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.AWAITING_CONFIRMATION.value,
+    )
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
     context = provider.resolve_session(
         exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
@@ -3759,3 +3767,164 @@ def test_customer_stop_cancels_pending_proposal_before_action_creation(
         assert proposal is not None and proposal.status == "CANCELLED"
         assert len(suppressions) == 1
         assert actions == []
+
+
+def test_shipment_timeline_event_delete_and_parent_cascade_are_rejected(
+    postgres_engine: Engine,
+) -> None:
+    """Append-only timeline evidence survives direct deletion and shipment cascade."""
+    scenario = _seed_scenario(postgres_engine)
+    timeline_id = uuid4()
+    now = datetime.now(UTC)
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add(
+            ShipmentTimelineEvent(
+                id=timeline_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                ndr_event_id=None,
+                conversation_id=None,
+                action_id=None,
+                source="RELAYX",
+                event_type="APPEND_ONLY_DELETE_REGRESSION",
+                external_event_hash=None,
+                detail_redacted={"fixture": "synthetic-append-only-canary"},
+                occurred_at=now,
+            )
+        )
+
+    with pytest.raises(DBAPIError) as direct_delete:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            row = session.get(ShipmentTimelineEvent, timeline_id)
+            assert row is not None
+            session.delete(row)
+            session.flush()
+    assert "shipment_timeline_events" in str(direct_delete.value.orig)
+    assert "append-only" in str(direct_delete.value.orig).lower()
+
+    # A parent deletion would normally cascade to its timeline children. The
+    # trigger must reject that implicit DELETE too, preserving the evidence.
+    with pytest.raises(DBAPIError) as cascade_delete:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            shipment = session.get(Shipment, scenario.shipment_id)
+            assert shipment is not None
+            session.delete(shipment)
+            session.flush()
+    assert "shipment_timeline_events" in str(cascade_delete.value.orig)
+    assert "append-only" in str(cascade_delete.value.orig).lower()
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        assert session.get(Shipment, scenario.shipment_id) is not None
+        assert session.get(ShipmentTimelineEvent, timeline_id) is not None
+
+
+def test_action_attempt_event_update_and_delete_are_rejected(
+    postgres_engine: Engine,
+) -> None:
+    """Executor provenance events cannot be rewritten or removed after commit."""
+    scenario = _seed_scenario(postgres_engine)
+    action_id = uuid4()
+    attempt_id = uuid4()
+    event_id = uuid4()
+    payload_hash = b"p" * 64
+    now = datetime.now(UTC)
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add(
+            Action(
+                id=action_id,
+                tenant_id=scenario.tenant_id,
+                shipment_id=scenario.shipment_id,
+                conversation_id=scenario.conversation_id,
+                action_type=ActionType.REATTEMPT.value,
+                idempotency_key=f"append-only-event:{action_id}",
+                idempotency_key_version=1,
+                payload_hash=payload_hash,
+                payload_ciphertext=b"synthetic-encrypted-payload",
+                payload_key_ref="test-only:append-only",
+                payload_key_version=1,
+                authorization_evidence_redacted={"fixture": "synthetic"},
+                authorized_by="APPEND_ONLY_REGRESSION",
+                authorized_at=now,
+                policy_version="append-only-test-v1",
+                status=ActionStatus.PENDING.value,
+            )
+        )
+        session.flush()
+        session.add(
+            ActionAttempt(
+                id=attempt_id,
+                tenant_id=scenario.tenant_id,
+                action_id=action_id,
+                attempt_no=1,
+                worker_id="append-only-regression",
+                fencing_token=1,
+                payload_hash=payload_hash,
+                started_at=now,
+            )
+        )
+        session.flush()
+        session.add(
+            ActionAttemptEvent(
+                id=event_id,
+                tenant_id=scenario.tenant_id,
+                attempt_id=attempt_id,
+                event_type="EXECUTOR_RESULT_UNVERIFIED",
+                http_status=None,
+                error_class="UnverifiedExecutorResult",
+                response_hash=None,
+                evidence_redacted={
+                    "evidence_source": "UNVERIFIED_EXECUTOR",
+                    "provider_acknowledged": False,
+                },
+            )
+        )
+
+    with pytest.raises(DBAPIError) as update_error:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            row = session.get(ActionAttemptEvent, event_id)
+            assert row is not None
+            row.evidence_redacted = {"provider_acknowledged": True}
+            session.flush()
+    assert "action_attempt_events" in str(update_error.value.orig)
+    assert "append-only" in str(update_error.value.orig).lower()
+
+    with pytest.raises(DBAPIError) as delete_error:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            row = session.get(ActionAttemptEvent, event_id)
+            assert row is not None
+            session.delete(row)
+            session.flush()
+    assert "action_attempt_events" in str(delete_error.value.orig)
+    assert "append-only" in str(delete_error.value.orig).lower()
+
+    # The parent attempt is itself append-only, so its immutable event
+    # history cannot be removed by deleting the parent row either.
+    with pytest.raises(DBAPIError) as parent_delete_error:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            parent = session.get(ActionAttempt, attempt_id)
+            assert parent is not None
+            session.delete(parent)
+            session.flush()
+    assert "action_attempts" in str(parent_delete_error.value.orig)
+    assert "append-only" in str(parent_delete_error.value.orig).lower()
+
+    with Session(postgres_engine) as session:
+        set_tenant_context(session, scenario.tenant_id)
+        row = session.get(ActionAttemptEvent, event_id)
+        assert row is not None
+        assert row.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        assert row.evidence_redacted == {
+            "evidence_source": "UNVERIFIED_EXECUTOR",
+            "provider_acknowledged": False,
+        }
+        assert session.get(ActionAttempt, attempt_id) is not None

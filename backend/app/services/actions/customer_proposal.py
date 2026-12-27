@@ -364,5 +364,4 @@ class CustomerProposalActionFactory:
             authorized_at=now,
             policy_version=prepared_action.policy_version,
             status=ActionStatus.PENDING.value,
-            confirmed_at=now,
         )

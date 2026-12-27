@@ -140,6 +140,7 @@ class TmsWriteClient:
         self._writes_enabled = tms_writes_enabled
         self._dry_run = tms_dry_run
         self._max_response_bytes = max_response_bytes
+        self._uses_injected_transport = transport is not None
         self._rate_limiter = rate_limiter or DEFAULT_TMS_RATE_LIMITER
         _suppress_httpx_request_target_logs()
         self._http = httpx.Client(
@@ -152,6 +153,11 @@ class TmsWriteClient:
             follow_redirects=False,
             transport=transport,
         )
+
+    @property
+    def uses_default_transport(self) -> bool:
+        """True only when HTTPX created its normal network transport."""
+        return not self._uses_injected_transport
 
     def close(self) -> None:
         self._http.close()
