@@ -80,6 +80,11 @@ _ADDRESS_MARKER_PATTERNS = tuple(
         r"\b(?:flat|apt|apartment|block|tower|wing|building|floor|unit)\s+[a-z0-9-]+(?:\s*,\s*[a-z][a-z -]+){1,2}",
         r"\b\d+(?:st|nd|rd|th)\s+floor\b",
         r"\b(?:near|opposite|opp\.?|behind|beside|next\s+to)\s+(?:the\s+)?[a-z][a-z -]+,\s*[a-z][a-z -]+",
+        # Address-shaped location clauses embedded in ordinary conversation.
+        # The locality itself is not enough: require a location-intent verb/preposition
+        # immediately before the numbered street/locality tuple. This catches wrapped
+        # disclosures without treating generic nearby-place discussion as an address.
+        r"\\b(?:come|go|deliver|drop|send|bring|visit|reach|meet|wait|stay|live|reside|be|am|is|are|was|were)(?:s|ed|ing)?\\s+(?:(?:me|us|you|him|her|them)\\s+)?(?:to|at|near|opposite|behind|beside|in)\\s+#?\\d{1,5}(?:[-/]\\d{1,4})?\\s+[a-z][a-z-]*(?:\\s+[a-z][a-z-]*){0,2}\\s*,\\s*[a-z][a-z-]*(?:\\s+[a-z][a-z-]*){0,1}\\b",
         # Natural-language residence disclosures and place-relative delivery locations.
         r"\b(?:i|we)\s+(?:live|stay|reside)\s+(?:in|at|near|opposite|behind|beside)\s+[a-z][a-z -]{2,50}(?:,\s*[a-z][a-z -]+|\s+in\s+[a-z][a-z -]+)?\b",
         r"\bmy\s+(?:building|apartment|flat|residence|house|home)\s+(?:is|called)\s+[a-z][a-z -]{2,50}(?:,\s*[a-z][a-z -]+|\s+in\s+[a-z][a-z -]+)?\b",
