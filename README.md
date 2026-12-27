@@ -213,6 +213,7 @@ Start with the page that matches the question:
 | TMS contracts and safe write behaviour | [TMS integration specification](docs/tms-integration-spec.md) |
 | Operations workflows and observability | [Operations console](docs/ops-console.md) · [Deployment and observability](docs/deployment-and-observability.md) |
 | API and provider-facing contracts | [Backend API proposal](docs/contracts/backend-api-v1-proposal.md) · [Endpoint/tool-name crosswalk](docs/submission/endpoint-tool-name-crosswalk.md) · [Customer access](docs/contracts/customer-access-v1.md) · [Provider receipts](docs/contracts/provider-receipts-v1.md) |
+| Submission packet | [Seven-check register](docs/submission/seven-checks.md) · [Submission index](docs/submission/README.md) · [AI usage log](docs/AI-usage-log.md) |
 | Repository layout and contribution rules | [Repository structure](docs/repository-structure.md) · [Contributing](CONTRIBUTING.md) |
 
 The [engineering log](docs/execution/engineering-log.md) is the dated implementation and merge history. The ADR index is a navigation aid only; each linked ADR remains the canonical decision record.
