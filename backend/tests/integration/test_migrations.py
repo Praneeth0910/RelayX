@@ -1065,7 +1065,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
         now = datetime.now(UTC).replace(microsecond=0)
         ndr_ids = [uuid4() for _ in range(3)]
         conversation_ids = [uuid4() for _ in range(3)]
-        message_ids = [uuid4() for _ in range(3)]
+        message_ids = [uuid4() for _ in range(4)]
         proposal_ids = [uuid4() for _ in range(3)]
 
         with Session(scratch_engine) as db, db.begin():
@@ -1155,6 +1155,24 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                         created_at=now,
                     )
                 )
+            # A separate source message is required for the positive REATTEMPT
+            # row: customer_proposals is unique on (tenant_id, source_message_id).
+            db.add(
+                Message(
+                    id=message_ids[3],
+                    tenant_id=tenant_id,
+                    conversation_id=conversation_ids[2],
+                    direction="INBOUND",
+                    channel="RELAYX_WEB_CHAT",
+                    body_redacted="Synthetic REATTEMPT migration fixture only.",
+                    body_ciphertext=None,
+                    language="en",
+                    intent="REATTEMPT_REQUEST",
+                    pii_scrubbed=True,
+                    display_state="NOT_APPLICABLE",
+                    created_at=now,
+                )
+            )
 
         synthetic_payload = {
             "line1": "SYNTHETIC-LEGACY-ADDRESS-CANARY",
@@ -1319,7 +1337,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                     "customer_id": customer_id,
                     "conversation_id": conversation_ids[2],
                     "shipment_id": shipment_id,
-                    "message_id": message_ids[2],
+                    "message_id": message_ids[3],
                     "payload": json.dumps(reattempt_payload),
                     "expires_at": now + timedelta(minutes=15),
                     "created_at": now,
