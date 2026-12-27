@@ -545,8 +545,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             assert action is not None
             assert action.action_type == ActionType.REATTEMPT.value
             assert action.status == ActionStatus.PENDING.value
-            customer_confirmed_at = action.confirmed_at
-            assert customer_confirmed_at is not None
+            customer_authorized_at = action.authorized_at
+            assert customer_authorized_at is not None
+            # Customer consent authorizes the Action; it is not provider proof.
+            assert action.confirmed_at is None
             outbox = session.scalar(
                 select(OutboxEvent).where(
                     OutboxEvent.tenant_id == scenario.tenant_id,
@@ -650,9 +652,10 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             conversation = session.get(Conversation, scenario.conversation_id)
             shipment = session.get(Shipment, scenario.shipment_id)
             assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
-            # Preserve the customer's explicit confirmation; only provider
-            # acceptance evidence is withheld from this fake executor result.
-            assert action.confirmed_at == customer_confirmed_at
+            # Preserve customer authorization; the fake executor cannot set
+            # provider confirmation or manufacture a trusted TMS result.
+            assert action.authorized_at == customer_authorized_at
+            assert action.confirmed_at is None
             assert action.tms_response_redacted is None
             assert outbox is not None and outbox.status == "PUBLISHED"
             assert conversation is not None
@@ -1687,10 +1690,10 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert action is not None
         assert action.status == ActionStatus.PENDING.value
         assert action.authorized_by == "CUSTOMER_EXPLICIT_STOP"
-        # OPT_OUT.confirmed_at is the timestamp of the customer's explicit
-        # STOP authorization, not provider acknowledgement.
-        customer_stop_confirmed_at = action.confirmed_at
-        assert customer_stop_confirmed_at is not None
+        # Explicit STOP is customer authorization, not provider confirmation.
+        customer_stop_authorized_at = action.authorized_at
+        assert customer_stop_authorized_at is not None
+        assert action.confirmed_at is None
         assert action.authorization_evidence_redacted["explicit_stop"] is True
         assert action.authorization_evidence_redacted["confirmation_source"] == (
             "CUSTOMER_WEB_CHAT_STOP"
@@ -1823,9 +1826,10 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         dispatch_outbox = session.get(OutboxEvent, dispatch_outbox_id)
         conversation = session.get(Conversation, scenario.conversation_id)
         assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
-        # Preserve the customer-authored STOP confirmation timestamp; the
-        # fake executor must not manufacture or overwrite provider acceptance.
-        assert action.confirmed_at == customer_stop_confirmed_at
+        # Preserve customer STOP authorization; the fake executor must not
+        # manufacture or overwrite provider confirmation.
+        assert action.authorized_at == customer_stop_authorized_at
+        assert action.confirmed_at is None
         # Before the trusted-adapter patch, the legacy recorder may retain
         # sanitized non-provider metadata; after it, unverified response evidence
         # is discarded entirely. Neither form may contain a positive ACK,
