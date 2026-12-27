@@ -72,6 +72,7 @@ from app.services.actions.customer_proposal import (
 )
 from app.services.actions.dispatcher import enqueue_action_intent
 from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
