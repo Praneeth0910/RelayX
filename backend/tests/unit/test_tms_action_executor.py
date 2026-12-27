@@ -15,6 +15,7 @@ from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
 from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteClient
 from app.services.actions.dispatcher import (
     ActionDispatchLease,
+    ActionExecutionResult,
     ActionPreparationError,
     _is_trusted_tms_adapter_execution,
 )
