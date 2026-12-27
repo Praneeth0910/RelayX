@@ -206,7 +206,11 @@ def _identity(
         brand_id=scenario.brand_id,
         shipment_id=scenario.shipment_ids[index],
         conversation_id=scenario.conversation_ids[index],
-        allowed_action_types=allowed_action_types or frozenset({ActionType.REATTEMPT}),
+        allowed_action_types=(
+            allowed_action_types
+            if allowed_action_types is not None
+            else frozenset({ActionType.REATTEMPT})
+        ),
         tenant_writes_enabled=True,
     )
 

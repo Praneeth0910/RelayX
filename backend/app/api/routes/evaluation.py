@@ -41,9 +41,9 @@ from app.integrations.llm.redaction import redact_customer_text
 from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import TmsRequestError, TmsTransportError
 from app.integrations.tms.pagination import iter_ndr_records
-from app.services.actions.dispatcher import ActionIntentError
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.integrations.tms.write_client import AddressCorrectionWriteRequest, ReattemptWriteRequest
+from app.services.actions.dispatcher import ActionIntentError
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import (
     BUSINESS_TIMEZONE,
@@ -1329,7 +1329,13 @@ def evaluate_customer_message(
                     source_id = uuid5(conversation_id, f"evaluation-source:{input_hash}")
                     redacted = redact_customer_text(
                         payload.text,
-                        sensitive_values=(saved.awb,),
+                        sensitive_values=(
+                            saved.awb,
+                            addr_fields.address_line1,
+                            addr_fields.landmark,
+                            addr_fields.city,
+                            addr_fields.pincode,
+                        ),
                     )
                     try:
                         dispatcher.record_proposal(
