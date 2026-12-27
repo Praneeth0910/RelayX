@@ -2107,7 +2107,10 @@ def claim_customer_outbound_message(
     """Claim a queued customer outbound message under the STOP-shared lock order.
 
     The caller must hold an active transaction. This function does not commit
-    and performs no delivery I/O. The worker must send only after committing.
+    and performs no delivery I/O. The final Conversation row lock revalidates
+    customer suppression, OPTED_OUT, HUMAN_QUEUE, HUMAN_ACTIVE and no owner;
+    candidate discovery is never treated as authorization. The worker must
+    publish only after committing.
     """
 
     if not session.in_transaction():
@@ -2152,7 +2155,14 @@ def claim_customer_outbound_message(
         )
         .where(
             Conversation.tenant_id == tenant_id,
-            Conversation.status != ConversationStatus.OPTED_OUT.value,
+            Conversation.status.notin_(
+                (
+                    ConversationStatus.OPTED_OUT.value,
+                    ConversationStatus.HUMAN_QUEUE.value,
+                    ConversationStatus.HUMAN_ACTIVE.value,
+                )
+            ),
+            Conversation.human_owner_id.is_(None),
             Conversation.id
             == select(Message.conversation_id)
             .where(
