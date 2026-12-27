@@ -251,7 +251,7 @@ test("every page has its own server title and a matching branded share preview",
     },
     {
       path: "/queue",
-      title: "NDR queue · RelayX",
+      title: "Client conversations · RelayX",
       socialTitle: "RelayX — Client conversations",
       imageAlt: "RelayX client conversation directory preview",
     },
