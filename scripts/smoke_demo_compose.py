@@ -80,7 +80,10 @@ def api_request(
 
 
 def cookie_from(headers: dict[str, str], previous: str | None = None) -> str:
-    raw = headers.get("Set-Cookie")
+    raw = next(
+        (value for key, value in headers.items() if key.casefold() == "set-cookie"),
+        None,
+    )
     if not raw:
         if previous:
             return previous
