@@ -1069,37 +1069,70 @@ def record_action_outcome(
     lease: ActionDispatchLease,
     result: ActionExecutionResult,
     *,
+    provider_receipt_verified: bool = False,
     now: datetime | None = None,
 ) -> DispatchRecordStatus:
-    """Append the provider result and conditionally update current projections."""
+    """Append an executor result; only a verified TMS adapter result is authoritative."""
     _require_transaction_tenant(session, tenant_id)
     current_time = _resolve_now(session, now)
     if lease.tenant_id != tenant_id:
         raise PermissionError("dispatch lease tenant mismatch")
+    if type(provider_receipt_verified) is not bool:
+        raise ValueError("provider_receipt_verified must be a boolean")
     if result.status.value not in FINAL_RESULT_STATUSES:
         raise ValueError("executor result must be a terminal or review action status")
     if result.http_status is not None and not 100 <= result.http_status <= 599:
         raise ValueError("http_status must be between 100 and 599")
     if result.response_hash is not None and len(result.response_hash) != 64:
         raise ValueError("response_hash must be a 64-byte SHA-256 hex digest")
-    if result.status is ActionStatus.ACCEPTED and result.response_hash is None:
-        raise ValueError("accepted action requires a provider response hash")
-    if result.status is ActionStatus.ACCEPTED and not result.provider_acknowledged:
-        raise ValueError("accepted action requires positive provider acknowledgement")
-    if result.status is ActionStatus.REJECTED and not result.definitive_rejection:
-        raise ValueError("rejected action requires definitive provider rejection")
 
-    evidence = _sanitize_evidence(result.evidence_redacted)
-    evidence["result_status"] = result.status.value
-    evidence["provider_acknowledged"] = result.provider_acknowledged
-    evidence["definitive_rejection"] = result.definitive_rejection
-    event_type = (
-        "RESPONSE_RECEIVED"
-        if result.status in {ActionStatus.ACCEPTED, ActionStatus.REJECTED}
-        else "TRANSPORT_ERROR"
-        if result.status is ActionStatus.UNKNOWN_OUTCOME
-        else "RECONCILIATION_RESULT"
-    )
+    if provider_receipt_verified:
+        if result.status is ActionStatus.ACCEPTED and result.response_hash is None:
+            raise ValueError("accepted action requires a provider response hash")
+        if result.status is ActionStatus.ACCEPTED and not result.provider_acknowledged:
+            raise ValueError("accepted action requires positive provider acknowledgement")
+        if result.status is ActionStatus.REJECTED and not result.definitive_rejection:
+            raise ValueError("rejected action requires definitive provider rejection")
+        effective_status = result.status
+        effective_provider_acknowledged = result.provider_acknowledged
+        effective_definitive_rejection = result.definitive_rejection
+        effective_http_status = result.http_status
+        effective_error_class = result.error_class
+        effective_response_hash = result.response_hash
+        evidence = _sanitize_evidence(result.evidence_redacted)
+        evidence["evidence_source"] = "VERIFIED_TMS_ADAPTER"
+        evidence["result_status"] = effective_status.value
+        evidence["provider_acknowledged"] = effective_provider_acknowledged
+        evidence["definitive_rejection"] = effective_definitive_rejection
+        event_type = (
+            "RESPONSE_RECEIVED"
+            if effective_status in {ActionStatus.ACCEPTED, ActionStatus.REJECTED}
+            else "TRANSPORT_ERROR"
+            if effective_status is ActionStatus.UNKNOWN_OUTCOME
+            else "RECONCILIATION_RESULT"
+        )
+    else:
+        # An injected fake/simulation executor is not a provider receipt. Positive
+        # or negative terminal claims are routed to a human and cannot produce
+        # TMS-labelled timeline events, recovery metrics or response evidence.
+        effective_status = (
+            ActionStatus.HUMAN_REVIEW
+            if result.status in {ActionStatus.ACCEPTED, ActionStatus.REJECTED}
+            else result.status
+        )
+        effective_provider_acknowledged = False
+        effective_definitive_rejection = False
+        effective_http_status = None
+        effective_error_class = "UnverifiedExecutorResult"
+        effective_response_hash = None
+        evidence = {
+            "evidence_source": "UNVERIFIED_EXECUTOR",
+            "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+            "result_status": effective_status.value,
+            "provider_acknowledged": False,
+            "definitive_rejection": False,
+        }
+        event_type = "EXECUTOR_RESULT_UNVERIFIED"
 
     # Keep lock order identical to the lease reaper: outbox -> action -> attempt.
     # This prevents a reaper/result-recorder deadlock at lease expiry.
@@ -1152,9 +1185,9 @@ def record_action_outcome(
             tenant_id=tenant_id,
             attempt_id=lease.attempt_id,
             event_type=event_type,
-            http_status=result.http_status,
-            error_class=(result.error_class or "")[:80] or None,
-            response_hash=result.response_hash,
+            http_status=effective_http_status,
+            error_class=(effective_error_class or "")[:80] or None,
+            response_hash=effective_response_hash,
             evidence_redacted=evidence,
         )
     )
@@ -1182,13 +1215,13 @@ def record_action_outcome(
         return DispatchRecordStatus.STALE_RESULT
 
     proof = ActionTransitionEvidence(
-        positive_provider_evidence=result.provider_acknowledged,
-        definitive_rejection=result.definitive_rejection,
+        positive_provider_evidence=effective_provider_acknowledged,
+        definitive_rejection=effective_definitive_rejection,
     )
-    next_status = transition_action(action.status, result.status, evidence=proof)
+    next_status = transition_action(action.status, effective_status, evidence=proof)
     action.status = next_status.value
-    action.last_error_class = (result.error_class or "")[:80] or None
-    action.tms_response_redacted = evidence
+    action.last_error_class = (effective_error_class or "")[:80] or None
+    action.tms_response_redacted = evidence if provider_receipt_verified else None
     if next_status is ActionStatus.ACCEPTED:
         action.confirmed_at = current_time
 
@@ -1235,7 +1268,7 @@ def record_action_outcome(
         timeline_source = "RELAYX"
     else:
         timeline_event_type = f"ACTION_{next_status.value}"
-        timeline_source = "TMS" if result.provider_acknowledged else "RELAYX"
+        timeline_source = "TMS" if effective_provider_acknowledged else "RELAYX"
 
     timeline_detail: dict[str, str | int] = {
         "action_type": action.action_type,
