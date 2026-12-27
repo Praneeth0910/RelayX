@@ -272,7 +272,8 @@ def test_health_checks_supervisor_pid_without_signalling_current_process(tmp_pat
         time.sleep(0.02)
     worker.join(timeout=3)
     assert observed is True
-    assert results[0].status is InvocationStatus.PROCESS_FAILURE
+    assert results[0].status is InvocationStatus.UNKNOWN_OUTCOME
+    assert supervisor.health().recovery_required is True
 
 
 def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Path) -> None:
@@ -605,7 +606,9 @@ def test_cross_process_same_state_lock_rejects_second_child_before_start(
     assert marker.exists() is False
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp process-group containment required")
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux seccomp process-group containment required"
+)
 def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
     tmp_path: Path,
 ) -> None:
