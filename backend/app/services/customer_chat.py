@@ -204,6 +204,7 @@ class CustomerMessageCommand:
     request_id: str
     now: datetime
     key_candidates: tuple[tuple[int, bytes], ...] = ()
+    request_hash_candidates: tuple[tuple[int, bytes], ...] = ()
 
 
 class CustomerChatPersistence(Protocol):
@@ -290,6 +291,7 @@ class CustomerChatService:
     """Deterministic customer-chat application service over SENTINEL persistence."""
 
     CUSTOMER_MESSAGE_NAMESPACE = "customer-message"
+    CUSTOMER_MESSAGE_REQUEST_HASH_NAMESPACE = "customer-message-request-hash"
     RENDER_ACK_NAMESPACE = "customer-render-ack"
 
     def __init__(
@@ -342,13 +344,14 @@ class CustomerChatService:
             raise CustomerChatPersistenceError()
         return result
 
-    @staticmethod
     def _request_hash(
+        self,
         *,
         context: CustomerSessionContext,
         text: str,
         language_hint: SupportedLanguage | None,
-    ) -> bytes:
+    ) -> CustomerIdempotencyKey:
+        """Return a purpose-separated keyed fingerprint, never a raw-text SHA."""
         canonical = json.dumps(
             {
                 "conversation_id": str(context.conversation_id),
@@ -359,7 +362,11 @@ class CustomerChatService:
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
-        return hashlib.sha256(canonical).digest()
+        return self._digest_key(
+            context=context,
+            operation_namespace=self.CUSTOMER_MESSAGE_REQUEST_HASH_NAMESPACE,
+            raw_key=canonical.hex(),
+        )
 
     def get_conversation(
         self,
@@ -411,17 +418,23 @@ class CustomerChatService:
             operation_namespace=operation_namespace,
             raw_key=raw_key,
         )
+        request_fingerprint = self._request_hash(
+            context=context,
+            text=text,
+            language_hint=language_hint,
+        )
+        if request_fingerprint.key_version != key.key_version:
+            # A key rotation between the two digests must not bind a request
+            # fingerprint to a different version than the idempotency record.
+            raise CustomerChatPersistenceError()
         command = CustomerMessageCommand(
             text=text,
             language_hint=language_hint,
             operation_namespace=operation_namespace,
             key_version=key.key_version,
             key_digest=key.key_digest,
-            request_hash=self._request_hash(
-                context=context,
-                text=text,
-                language_hint=language_hint,
-            ),
+            request_hash=request_fingerprint.key_digest,
+            request_hash_candidates=request_fingerprint.candidate_digests,
             request_id=request_id,
             now=(now or datetime.now(UTC)).astimezone(UTC),
             key_candidates=key.candidate_digests,
