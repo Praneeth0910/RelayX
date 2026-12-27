@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { CustomerShell } from "@/components/navigation/customer-shell";
+
+export const metadata: Metadata = {
+  title: "Delivery support chat",
+  description: "A clear customer conversation for delivery recovery preferences and updates.",
+};
 
 export default function CustomerLayout({ children }: Readonly<{ children: ReactNode }>) {
   return <CustomerShell>{children}</CustomerShell>;
