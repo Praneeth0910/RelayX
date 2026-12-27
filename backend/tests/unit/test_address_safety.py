@@ -139,7 +139,4 @@ def test_address_handoff_language_recognizes_telugu_and_other_scripts() -> None:
     assert detect_address_handoff_language("வீட்டு எண் 12, தெரு", "en") == "ta"
     assert detect_address_handoff_language("मेरा घर नंबर 12", "en") == "hi"
     assert detect_address_handoff_language("Maa illu 12, Krishna Veedhi", None) == "te"
-    assert (
-        detect_address_handoff_language("Mera ghar no 12, Krishna Gali", "hinglish")
-        == "hinglish"
-    )
+    assert detect_address_handoff_language("Mera ghar no 12, Krishna Gali", "hinglish") == "hinglish"
