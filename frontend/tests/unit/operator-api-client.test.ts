@@ -43,7 +43,21 @@ describe("OperatorApiClient", () => {
   it("posts takeover with the server's required idempotency key", async () => {
     const tokenProvider = new InMemoryOperatorAccessTokenProvider();
     tokenProvider.setAccessToken("signed-operator-token");
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ request_id: "r2" }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({
+      conversation: {
+        id: "conversation-1",
+        status: "HUMAN_ACTIVE",
+        human_owner: { operator_ref: "operator-1" },
+        updated_at: "2026-12-25T08:30:00Z",
+      },
+      intervention: {
+        id: "intervention-1",
+        status: "ACTIVE",
+        reason_code: "COMPLEX_CASE",
+        released_at: null,
+      },
+      request_id: "r2",
+    }));
     const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
 
     await client.takeover("conversation-1", "CUSTOMER_REQUEST", "takeover-key");
@@ -60,4 +74,92 @@ describe("OperatorApiClient", () => {
       }),
     );
   });
+  it("rejects legacy timeline source values instead of silently coercing them", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({
+      conversation_id: "conversation-1",
+      progress_status: "CONTACTED",
+      progress_label: "Contacted",
+      items: [{
+        id: "event-1",
+        source: "CUSTOMER_COMMUNICATION",
+        event_type: "OUTBOUND_MESSAGE_DELIVERED",
+        title: "Contacted",
+        action_id: null,
+        occurred_at: "2026-12-25T08:00:00Z",
+        observed_at: "2026-12-25T08:00:01Z",
+        details: {},
+      }],
+      limit: 10,
+      next_cursor: null,
+      has_more: false,
+      request_id: "timeline-1",
+    }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.getTimeline("conversation-1")).rejects.toMatchObject({
+      code: "INVALID_API_RESPONSE",
+      status: 0,
+      retryable: true,
+    });
+  });
+
+  it("accepts the exact TMS/RELAYX/AUDIT timeline DTO", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({
+      conversation_id: "conversation-1",
+      progress_status: "RECOVERY_SECURED",
+      progress_label: "Recovery secured",
+      items: [{
+        id: "event-1",
+        source: "TMS",
+        event_type: "REATTEMPT_ACCEPTED",
+        title: "Recovery secured",
+        action_id: "action-1",
+        occurred_at: "2026-12-25T08:00:00Z",
+        observed_at: "2026-12-25T08:00:01Z",
+        details: { action_type: "REATTEMPT" },
+      }],
+      limit: 10,
+      next_cursor: null,
+      has_more: false,
+      request_id: "timeline-2",
+    }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.getTimeline("conversation-1")).resolves.toMatchObject({
+      progress_status: "RECOVERY_SECURED",
+      items: [{ source: "TMS" }],
+    });
+  });
+
+  it("classifies network loss on ownership POST as an unknown outcome", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("socket closed"));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.takeover("conversation-1", "COMPLEX_CASE", "same-key")).rejects.toMatchObject({
+      code: "NETWORK_OUTCOME_UNKNOWN",
+      status: 0,
+      retryable: true,
+    });
+  });
+
+  it("preserves permission and validation HTTP statuses", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "PERMISSION_DENIED", message: "Forbidden", retryable: false, request_id: "r403" } }, 403))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "INVALID_REASON", message: "Invalid reason", retryable: false, request_id: "r422" } }, 422))
+      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
+
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 403, code: "PERMISSION_DENIED" });
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 422, code: "INVALID_REASON" });
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 503, retryable: true });
+  });
+
 });
