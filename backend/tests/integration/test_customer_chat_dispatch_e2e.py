@@ -39,7 +39,6 @@ from app.db.models import (
     CustomerMessageIdempotency,
     CustomerProposal,
     CustomerReference,
-    CustomerTurnCompletion as CustomerTurnCompletionRecord,
     HumanIntervention,
     Message,
     NdrEvent,
@@ -48,6 +47,7 @@ from app.db.models import (
     ShipmentTimelineEvent,
     Tenant,
 )
+from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.llm.client import ConversationInterpreter
