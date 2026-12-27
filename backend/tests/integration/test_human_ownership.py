@@ -3906,6 +3906,18 @@ def test_action_attempt_event_update_and_delete_are_rejected(
     assert "action_attempt_events" in str(delete_error.value.orig)
     assert "append-only" in str(delete_error.value.orig).lower()
 
+    # The parent attempt may not be deleted either: its immutable event
+    # history is protected by the composite RESTRICT foreign key.
+    with pytest.raises(DBAPIError) as parent_delete_error:
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            parent = session.get(ActionAttempt, attempt_id)
+            assert parent is not None
+            session.delete(parent)
+            session.flush()
+    assert "action_attempt_events" in str(parent_delete_error.value.orig)
+    assert "foreign key constraint" in str(parent_delete_error.value.orig).lower()
+
     with Session(postgres_engine) as session:
         set_tenant_context(session, scenario.tenant_id)
         row = session.get(ActionAttemptEvent, event_id)
@@ -3915,3 +3927,4 @@ def test_action_attempt_event_update_and_delete_are_rejected(
             "evidence_source": "UNVERIFIED_EXECUTOR",
             "provider_acknowledged": False,
         }
+        assert session.get(ActionAttempt, attempt_id) is not None
