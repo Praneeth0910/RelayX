@@ -152,3 +152,64 @@ def test_fake_executor_factory_must_return_callable() -> None:
     )
     with pytest.raises(ActionIntentError, match="fake executor is invalid"):
         dispatcher._executor()
+
+
+
+def test_address_correction_confirmation_is_blocked_before_persistence_mutation() -> None:
+    persistence = _Persistence()
+    identity = TrustedEvaluationIdentity(
+        tenant_id=uuid4(),
+        customer_reference_id=uuid4(),
+        brand_id=uuid4(),
+        shipment_id=uuid4(),
+        conversation_id=uuid4(),
+        allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
+        tenant_writes_enabled=True,
+    )
+    dispatcher = _dispatcher(persistence=persistence)
+    with pytest.raises(ActionIntentError, match="TMS writes are disabled"):
+        dispatcher.confirm_proposal(
+            action_type=ActionType.ADDRESS_CORRECTION,
+            trusted_context=identity,
+            proposal_id=uuid4(),
+            request_id="address-confirm-1",
+        )
+    assert persistence.confirm_calls == 0
+
+
+def test_record_proposal_preserves_action_type_and_delegates_to_persistence() -> None:
+    class GenericPersistence(_Persistence):
+        def __init__(self):
+            super().__init__()
+            self.recorded = None
+
+        def record_proposal(self, **kwargs):
+            self.recorded = kwargs
+            return kwargs
+
+    persistence = GenericPersistence()
+    dispatcher = _dispatcher(persistence=persistence)
+    identity = TrustedEvaluationIdentity(
+        tenant_id=uuid4(),
+        customer_reference_id=uuid4(),
+        brand_id=uuid4(),
+        shipment_id=uuid4(),
+        conversation_id=uuid4(),
+        allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
+        tenant_writes_enabled=True,
+    )
+    dispatcher.record_proposal(
+        action_type=ActionType.ADDRESS_CORRECTION,
+        trusted_context=identity,
+        proposal_id=uuid4(),
+        source_message_id=uuid4(),
+        proposal_payload={
+            "line1": "29 Green Road",
+            "landmark": "Near main road",
+            "city": "Chennai",
+            "pincode": "600001",
+        },
+        redacted_message="Please update my address.",
+    )
+    assert persistence.recorded is not None
+    assert persistence.recorded["action_type"] is ActionType.ADDRESS_CORRECTION

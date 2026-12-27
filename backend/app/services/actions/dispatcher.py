@@ -667,7 +667,8 @@ def claim_next_action(
     # Do not lock the append-only suppression row; the worker already owns the
     # Outbox -> Shipment -> Conversation -> Action lock chain.
     if (
-        action.action_type == ActionType.REATTEMPT.value
+        action.action_type
+        in {ActionType.REATTEMPT.value, ActionType.ADDRESS_CORRECTION.value}
         and shipment.customer_reference_id is not None
     ):
         suppression_id = session.scalar(

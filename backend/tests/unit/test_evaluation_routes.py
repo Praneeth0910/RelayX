@@ -14,9 +14,10 @@ from app.api.routes.evaluation import (
 )
 from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
-from app.domain.enums import ActionStatus, ActionType
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
+from app.services.actions.dispatcher import ActionIntentError
 from app.services.actions.evaluation_dispatcher import EvaluationActionResult
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -79,12 +80,17 @@ class _DurableFakeDispatcher:
         self.stops: list[dict[str, object]] = []
         self.calls: list[str] = []
         self.proposal_id: UUID | None = None
+        self.confirmation_exception: Exception | None = None
 
     def record_reattempt_proposal(self, **kwargs):
+        return self.record_proposal(action_type=ActionType.REATTEMPT, **kwargs)
+
+    def record_proposal(self, *, action_type: ActionType, **kwargs):
         self.calls.append("proposal")
         assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
         assert kwargs["trusted_context"].conversation_id.int != 0
-        self.proposals.append(kwargs)
+        saved = {"action_type": action_type, **kwargs}
+        self.proposals.append(saved)
         self.proposal_id = kwargs["proposal_id"]
         return SimpleNamespace(
             proposal_id=kwargs["proposal_id"],
@@ -93,9 +99,14 @@ class _DurableFakeDispatcher:
         )
 
     def confirm_reattempt_proposal(self, **kwargs):
+        return self.confirm_proposal(action_type=ActionType.REATTEMPT, **kwargs)
+
+    def confirm_proposal(self, *, action_type: ActionType, **kwargs):
         self.calls.append("confirm")
         assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
-        self.confirmations.append(kwargs)
+        if self.confirmation_exception is not None:
+            raise self.confirmation_exception
+        self.confirmations.append({"action_type": action_type, **kwargs})
         return EvaluationActionResult(
             action_id=uuid4(),
             outbox_id=uuid4(),
@@ -123,7 +134,13 @@ def _settings(*, enabled: bool = True) -> Settings:
 
 
 def _build_client(
-    monkeypatch, *, reason_code: str = "FUTURE_DELIVERY_REQUESTED", acknowledge: bool = True
+    monkeypatch,
+    *,
+    reason_code: str = "FUTURE_DELIVERY_REQUESTED",
+    acknowledge: bool = True,
+    allowed_action_types: frozenset[ActionType] = frozenset(
+        {ActionType.REATTEMPT, ActionType.ADDRESS_CORRECTION}
+    ),
 ):
     monkeypatch.setattr("app.main.build_engine", lambda _url: _DummyEngine())
     app = create_app(_settings())
@@ -153,7 +170,7 @@ def _build_client(
             brand_id=identity_ids["brand_id"],
             shipment_id=identity_ids["shipment_id"],
             conversation_id=conversation_id,
-            allowed_action_types=frozenset({ActionType.REATTEMPT}),
+            allowed_action_types=allowed_action_types,
             tenant_writes_enabled=True,
         )
 
@@ -418,27 +435,148 @@ def test_address_issue_canaries_never_reach_turn_processor_or_persisted_session(
         assert canary not in caplog.text
         assert processor_calls == []
         assert interpreter_calls == []
-        assert dispatcher.calls == []
-        assert dispatcher.proposals == []
-
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None
         assert saved.context.customer_message == ""
+        if "631001" in message:
+            assert dispatcher.calls == ["proposal"]
+            assert len(dispatcher.proposals) == 1
+            assert dispatcher.proposals[0]["action_type"] is ActionType.ADDRESS_CORRECTION
+            assert canary not in dispatcher.proposals[0]["redacted_message"]
+            assert saved.pending_address_correction is not None
+            assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
+            assert saved.pending_proposal_id == dispatcher.proposals[0]["proposal_id"]
+            assert saved.pending_extraction is not None
+        else:
+            assert dispatcher.calls == []
+            assert dispatcher.proposals == []
+            assert saved.pending_address_correction is None
+            assert saved.pending_extraction is None
         assert saved.pending_reattempt is None
-        assert saved.pending_extraction is None
         assert canary not in repr(saved)
         assert canary not in repr(app.state.evaluation_sessions._sessions)
 
 
-def test_address_prepaid_and_rto_never_create_durable_actions(monkeypatch):
-    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Please switch this shipment to prepaid and send the payment link.",
+        "I refuse this delivery. Return it to sender.",
+    ],
+)
+def test_prepaid_and_rto_never_create_durable_actions(monkeypatch, message):
+    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
+    with client:
+        conversation_id = _start(client)
+        response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": message},
+        )
+        assert response.status_code == 200
+        assert dispatcher.calls == []
+        assert dispatcher.proposals == []
+
+
+def test_address_correction_creates_one_durable_proposal_and_asks_confirmation(monkeypatch):
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch, reason_code="ADDRESS_ISSUE"
+    )
+    message = "Please update my address to 29 Green Road, in Chennai 600001."
+    with client:
+        conversation_id = _start(client)
+        response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": message},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["messages"]
+        assert "confirm" in response.json()["messages"][0]["text"].lower()
+        assert dispatcher.calls == ["proposal"]
+        proposal = dispatcher.proposals[0]
+        assert proposal["action_type"] is ActionType.ADDRESS_CORRECTION
+        assert proposal["proposal_payload"] == {
+            "line1": "Please update my address to 29 Green Road",
+            "landmark": "Near main road",
+            "city": "Chennai",
+            "pincode": "600001",
+        }
+        assert "AWB-EVAL-001" not in proposal["redacted_message"]
+        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
+        assert saved is not None
+        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
+        assert saved.pending_address_correction is not None
+        assert saved.pending_reattempt is None
+        assert saved.pending_proposal_id == proposal["proposal_id"]
+        assert saved.action_completed is False
+
+
+def test_address_correction_confirmation_stays_pending_when_dry_run_blocks_it(monkeypatch):
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
+        monkeypatch, reason_code="ADDRESS_ISSUE"
+    )
+    dispatcher.confirmation_exception = ActionIntentError(
+        "TMS writes are disabled by runtime configuration"
+    )
+    with client:
+        conversation_id = _start(client)
+        proposal = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please update my address to 29 Green Road, in Chennai 600001."},
+        )
+        assert proposal.status_code == 200
+        confirmed = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Yes correct"},
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        reply = confirmed.json()["messages"][0]["text"].lower()
+        assert "no change has been made" in reply
+        assert dispatcher.calls == ["proposal", "confirm"]
+        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
+        assert saved is not None
+        assert saved.action_completed is False
+        assert saved.context.status is not ConversationStatus.RESOLVED
+        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
+        assert saved.pending_address_correction is not None
+        assert saved.pending_proposal_id == dispatcher.proposals[0]["proposal_id"]
+
+
+def test_pending_address_proposal_cannot_be_replaced_by_reattempt(monkeypatch):
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
+        monkeypatch, reason_code="ADDRESS_ISSUE"
+    )
+    with client:
+        conversation_id = _start(client)
+        first = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please update my address to 29 Green Road, in Chennai 600001."},
+        )
+        second = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please reattempt tomorrow afternoon."},
+        )
+        assert first.status_code == second.status_code == 200
+        assert dispatcher.calls == ["proposal"]
+        assert len(dispatcher.proposals) == 1
+        assert "already a request" in second.json()["messages"][0]["text"].lower()
+        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
+        assert saved is not None
+        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
+        assert saved.pending_address_correction is not None
+
+
+def test_address_correction_requires_trusted_action_allowlist(monkeypatch):
+    client, _app, dispatcher, _readers, _interpreter_calls = _build_client(
+        monkeypatch,
+        reason_code="ADDRESS_ISSUE",
+        allowed_action_types=frozenset({ActionType.REATTEMPT}),
     )
     with client:
         conversation_id = _start(client)
         response = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "The address is incorrect, please update it, PIN 520001"},
+            json={"text": "Please update my address to 29 Green Road, in Chennai 600001."},
         )
         assert response.status_code == 200
         assert dispatcher.calls == []
+        assert dispatcher.proposals == []

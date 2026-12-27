@@ -709,7 +709,7 @@ class OutboxEvent(Base, UUIDPrimaryKey, UpdatedAt):
 
 
 class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
-    """A redacted, one-time REATTEMPT proposal; never an Action by itself."""
+    """A redacted, one-time REATTEMPT or ADDRESS_CORRECTION proposal; never an Action by itself."""
 
     __tablename__ = "customer_proposals"
     __table_args__ = (
@@ -744,17 +744,39 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             ["actions.tenant_id", "actions.id"],
             ondelete="RESTRICT",
         ),
-        CheckConstraint("action_type = 'REATTEMPT'", name="action_type_reattempt"),
+        CheckConstraint(
+            "action_type IN ('REATTEMPT','ADDRESS_CORRECTION')",
+            name="action_type_proposal_allowlisted",
+        ),
         CheckConstraint(
             "status IN ('PENDING','CONFIRMED','EXPIRED','CANCELLED','SUPERSEDED')",
             name="status_valid",
         ),
         CheckConstraint(
-            "jsonb_typeof(payload_redacted) = 'object' "
+            "("
+            "action_type = 'REATTEMPT' "
+            "AND jsonb_typeof(payload_redacted) = 'object' "
             "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
             "AND payload_redacted ? 'date' AND payload_redacted ? 'slot' "
+            "AND jsonb_typeof(payload_redacted->'date') = 'string' "
+            "AND jsonb_typeof(payload_redacted->'slot') = 'string' "
             "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
-            "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
+            "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')"
+            ") OR ("
+            "action_type = 'ADDRESS_CORRECTION' "
+            "AND jsonb_typeof(payload_redacted) = 'object' "
+            "AND (payload_redacted - 'line1' - 'landmark' - 'city' - 'pincode') = '{}'::jsonb "
+            "AND payload_redacted ? 'line1' AND payload_redacted ? 'landmark' "
+            "AND payload_redacted ? 'city' AND payload_redacted ? 'pincode' "
+            "AND jsonb_typeof(payload_redacted->'line1') = 'string' "
+            "AND jsonb_typeof(payload_redacted->'landmark') = 'string' "
+            "AND jsonb_typeof(payload_redacted->'city') = 'string' "
+            "AND jsonb_typeof(payload_redacted->'pincode') = 'string' "
+            "AND length(btrim(payload_redacted->>'line1')) BETWEEN 1 AND 240 "
+            "AND length(btrim(payload_redacted->>'landmark')) BETWEEN 1 AND 240 "
+            "AND length(btrim(payload_redacted->>'city')) BETWEEN 1 AND 120 "
+            "AND (payload_redacted->>'pincode') ~ '^[0-9]{6}$'"
+            ")",
             name="payload_allowlisted",
         ),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
