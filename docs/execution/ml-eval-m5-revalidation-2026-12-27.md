@@ -174,3 +174,18 @@ This is complete standalone source-owned CI evidence. It is not yet the combined
 - PR remains Draft / mergeable / owner-review pending. The content is an evidence report, not M5 acceptance.
 
 **Overall:** M5 remains **BLOCKED / HIGH PRIVACY HOLD**. #190 standalone CI is now green, but the integrated authenticated privacy matrix on the current source graph, independent privacy review and owner decision remain pending. The v1.1 evaluation scorecard and its failing safety gates are unchanged.
+
+## 12. Correction after #197 exact-head workflows completed (09:40Z)
+
+The #197 run state reported in §11 is now complete. Exact head remains `38dd41ddd676a9e4df80bdd0ea197a5c39b6f498`:
+
+- P0 Ubuntu + Windows: PASS.
+- P1 PostgreSQL 16 complete backend: **829 passed / 2 skipped / 3 warnings**.
+- Windows worker supervisor: PASS (29 passed / 7 platform-specific skips).
+- P2 TMS/unit/contract/platform: PASS.
+- Frontend lint/typecheck/tests/build/browser journeys: PASS.
+- Aggregate workflow `52089242133`, final `required-pr-gate` job `161064462166`: PASS.
+
+The latest #197 commit `38dd41d...` was a Ruff-format-only rewrite following the fake-dispatch expectation correction. The exact candidate preserves the safety invariant: injected fake ACCEPTED-shaped executor output is HUMAN_REVIEW, provider response/hash absent, unverified executor event, and no provider-sourced acceptance timeline. This closes the previous exact-head CI blocker for #197, not provider receipt authentication or M3/M5 full acceptance.
+
+#193 remains independently unresolved as an integration PR: its actual PR head has not been updated from `655ee2e...` / temporary base `151f4185...`. SENTINEL's newer `9e32bc4...` update remains on its separate divergent branch without CI, so do not infer that the combined matrix has passed. #190 standalone source gates remain fully green as detailed in §11.
