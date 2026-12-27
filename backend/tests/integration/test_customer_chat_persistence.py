@@ -1303,7 +1303,27 @@ def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated
 ) -> None:
     tenant_a = _seed_customer_scenario(postgres_engine)
     tenant_b = _seed_customer_scenario(postgres_engine)
+
+    # Deliberately model the same external customer identity in two separate
+    # tenant namespaces. The identity digest is synthetic and non-reversible.
+    shared_identity_hmac = hashlib.sha512(
+        b"relayx-cross-tenant-shared-synthetic-customer"
+    ).digest()
+    for scenario in (tenant_a, tenant_b):
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            reference = db.get(CustomerReference, scenario.customer_reference_id)
+            assert reference is not None
+            reference.identity_hmac = shared_identity_hmac
+
     _submit_message(tenant_b, "STOP", now=tenant_b.now)
+    # The other tenant's customer must remain contactable even though the
+    # trusted identity digest is identical across tenant boundaries.
+    _submit_message(
+        tenant_a,
+        "I can receive the delivery tomorrow afternoon.",
+        now=tenant_a.now + timedelta(seconds=1),
+    )
 
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, tenant_a.tenant_id)
@@ -1338,6 +1358,18 @@ def test_customer_chat_sessions_grants_and_suppression_are_cross_tenant_isolated
             )
             is None
         )
+        assert (
+            db.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == tenant_a.customer_reference_id
+                )
+            )
+            is None
+        )
+        own_reference = db.get(CustomerReference, tenant_a.customer_reference_id)
+        assert own_reference is not None
+        assert own_reference.identity_hmac == shared_identity_hmac
 
 
 def test_customer_message_idempotency_replays_acceptance_and_rejects_changed_payload(
