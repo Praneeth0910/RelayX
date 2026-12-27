@@ -1349,7 +1349,9 @@ class OneShotWorkerSupervisor:
                 "last_exit_code": result.exit_code,
                 "last_run_id": result.run_id,
                 "run_in_progress": not containment_gone,
-                "launch_committed": (launch_committed if not containment_gone else recovery_required),
+                "launch_committed": (
+                    launch_committed if not containment_gone else recovery_required
+                ),
                 "child_pid": child_pid if not containment_gone else None,
                 "process_group_id": process_group_id if not containment_gone else None,
                 "child_start_ticks": child_start_ticks if not containment_gone else None,
@@ -1357,9 +1359,7 @@ class OneShotWorkerSupervisor:
                 "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
                 "recovery_required": recovery_required,
                 "last_unknown_outcome_run_id": (
-                    result.run_id
-                    if recovery_required
-                    else previous.last_unknown_outcome_run_id
+                    result.run_id if recovery_required else previous.last_unknown_outcome_run_id
                 ),
                 "last_unknown_outcome_at": (
                     _json_timestamp(result.finished_at)
