@@ -530,9 +530,7 @@ def test_expired_fake_executor_ack_stays_non_authoritative_after_recovery(
             ).all()
         )
         unverified_event = next(
-            event
-            for event in attempt_events
-            if event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+            event for event in attempt_events if event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
         )
         assert unverified_event.response_hash is None
         assert unverified_event.evidence_redacted == {
