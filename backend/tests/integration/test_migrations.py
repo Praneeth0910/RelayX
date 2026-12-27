@@ -1271,6 +1271,40 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                         },
                     )
 
+            # The same restricted app role can still persist an eligible
+            # REATTEMPT proposal after the address-only guard is installed.
+            valid_reattempt_id = uuid4()
+            reattempt_payload = {
+                "date": (now.date() + timedelta(days=1)).isoformat(),
+                "slot": "morning",
+            }
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO customer_proposals (
+                        id, tenant_id, customer_reference_id, conversation_id,
+                        shipment_id, source_message_id, action_type, payload_redacted,
+                        status, expires_at, created_at
+                    ) VALUES (
+                        :id, :tenant_id, :customer_id, :conversation_id,
+                        :shipment_id, :message_id, 'REATTEMPT',
+                        CAST(:payload AS jsonb), 'PENDING', :expires_at, :created_at
+                    )
+                    """
+                ),
+                {
+                    "id": valid_reattempt_id,
+                    "tenant_id": tenant_id,
+                    "customer_id": customer_id,
+                    "conversation_id": conversation_ids[2],
+                    "shipment_id": shipment_id,
+                    "message_id": message_ids[2],
+                    "payload": json.dumps(reattempt_payload),
+                    "expires_at": now + timedelta(minutes=15),
+                    "created_at": now,
+                },
+            )
+
             rows = connection.execute(
                 text(
                     """
@@ -1283,7 +1317,16 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 {"ids": proposal_ids},
             ).all()
             assert {row.status for row in rows} == {"CANCELLED", "EXPIRED"}
+
             assert all(row[2] == synthetic_payload["line1"] for row in rows)
+            valid_reattempt = connection.execute(
+                text(
+                    "SELECT status, payload_redacted FROM customer_proposals WHERE id = :id"
+                ),
+                {"id": valid_reattempt_id},
+            ).one()
+            assert valid_reattempt.status == "PENDING"
+            assert valid_reattempt.payload_redacted == reattempt_payload
 
         scratch_app_engine.dispose()
         scratch_app_engine = None
