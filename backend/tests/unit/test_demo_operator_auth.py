@@ -175,4 +175,3 @@ def test_demo_disabled_normalizes_empty_compose_optional_values() -> None:
     assert settings.demo_operator_token_secret is None
     assert settings.demo_tenant_id is None
     assert settings.operator_auth_enabled is False
-\n
