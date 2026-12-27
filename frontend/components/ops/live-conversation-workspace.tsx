@@ -14,7 +14,10 @@ import {
   OperatorApiError,
   type OperatorConversationDetailResponse,
 } from "@/lib/ops/api-client";
-import { OperatorOwnershipMutationCoordinator } from "@/lib/ops/ownership-mutation-coordinator";
+import {
+  OperatorOwnershipMutationCoordinator,
+  runReconciledOwnershipMutation,
+} from "@/lib/ops/ownership-mutation-coordinator";
 
 function formatLabel(value: string): string {
   return value.toLowerCase().split("_").map((part) => part[0]?.toUpperCase() + part.slice(1)).join(" ");
@@ -105,17 +108,30 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
     setNotice(null);
     const reason = action === "TAKEOVER" ? "COMPLEX_CASE" : "OPERATOR_RELEASED";
     try {
-      await ownershipMutations.run({
+      const result = await runReconciledOwnershipMutation({
         conversationId: detail.conversation.id,
         action,
         reason,
+        coordinator: ownershipMutations,
+        readDetail: () => client.getConversationDetail(detail.conversation.id),
         execute: (idempotencyKey) =>
           action === "TAKEOVER"
             ? client.takeover(detail.conversation.id, reason, idempotencyKey)
             : client.release(detail.conversation.id, reason, idempotencyKey),
       });
-      setNotice(action === "TAKEOVER" ? "Conversation taken over." : "Conversation released.");
-      await loadDetail();
+      setViewState({
+        key: requestKey,
+        detail: result.detail,
+        loading: false,
+        error: null,
+      });
+      if (result.outcome === "CONFIRMED" || result.outcome === "ALREADY_APPLIED") {
+        setNotice(action === "TAKEOVER"
+          ? "Takeover confirmed by the latest operator API readback."
+          : "Release confirmed by the latest operator API readback.");
+      } else {
+        setNotice("The ownership request returned, but the latest API readback does not yet confirm the requested state. Refresh and review before retrying.");
+      }
     } catch (cause) {
       setViewState((prev) => ({
         ...prev,
@@ -133,7 +149,9 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
         <Link className="case-back-link" href="/queue">
           <ArrowLeft size={15} aria-hidden="true" /> Back to queue
         </Link>
-        <Badge tone="success" dot>Authorized API response</Badge>
+        <Badge tone={detail && !error ? "success" : "neutral"} dot>
+          {error ? "API access not verified" : detail ? "Backend access verified" : "Checking API access"}
+        </Badge>
       </div>
 
       {loading ? (
