@@ -649,3 +649,299 @@
     transform: none;
   }
 }
+
+/* PIXEL UX QUALITY PASS — landing-page alignment and legibility */
+.page {
+  overflow-x: clip;
+  overflow-y: visible;
+  background:
+    radial-gradient(ellipse at 82% 8%, rgba(190, 222, 207, 0.22), transparent 31rem),
+    #f5f7f4;
+}
+
+.container {
+  width: min(1200px, calc(100% - 64px));
+}
+
+.header,
+.header .container {
+  min-height: 72px;
+}
+
+.headerNav {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 18px;
+}
+
+.headerNav a {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.previewBadge {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eyebrow {
+  color: #617067;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+}
+
+.hero {
+  gap: clamp(32px, 5vw, 64px);
+  padding-top: 68px;
+}
+
+.hero h1 {
+  font-weight: 700;
+  letter-spacing: -2px;
+  line-height: 1.08;
+}
+
+.heroLead {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.75;
+}
+
+.heroFootnote {
+  color: #59685f;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.primaryAction,
+.secondaryAction {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.primaryAction:hover,
+.destinationCard:hover {
+  transform: none;
+}
+
+.workflowCard {
+  border-color: #dfe6e1;
+  box-shadow: var(--shadow-soft);
+}
+
+.stepCopy small,
+.workflowFooter,
+.previewNotice p,
+.sectionHint,
+.scopeIntro,
+.scopeGrid dt,
+.scopeGrid dd,
+.footer .container {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.previewNotice p {
+  color: #5e6a62;
+}
+
+.sectionHeading h2,
+.scopeSection h2 {
+  font-weight: 700;
+  letter-spacing: -.65px;
+}
+
+.destinationGrid {
+  gap: 16px;
+}
+
+.destinationCard {
+  min-width: 0;
+  border-color: #dfe6e1;
+  box-shadow: var(--shadow-soft);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.destinationCard:hover {
+  border-color: #b9cbbf;
+  box-shadow: 0 10px 26px rgba(35, 62, 44, .07);
+}
+
+.cardTag {
+  color: #59685f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.destinationCard > strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.destinationCard p {
+  color: #536158;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.cardAction {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scopeSection {
+  border-color: #dfe6e1;
+  background: rgba(249, 251, 249, .9);
+}
+
+.footer {
+  border-color: #dfe6e1;
+}
+
+.footer .container {
+  gap: 18px;
+}
+
+.footerState {
+  color: #58675e;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.primaryAction svg,
+.secondaryAction svg,
+.cardAction svg,
+.workflowFooter svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 850px) {
+  .hero {
+    padding-top: 54px;
+  }
+}
+
+@media (max-width: 650px) {
+  .container {
+    width: min(100% - 32px, 560px);
+  }
+
+  .header .container {
+    align-items: center;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .headerNav {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 12px 18px;
+  }
+
+  .headerNav a {
+    font-size: 12px;
+  }
+
+  .previewBadge {
+    display: inline-flex;
+    font-size: 11px;
+  }
+
+  .hero {
+    gap: 28px;
+    padding: 42px 0 32px;
+  }
+
+  .hero h1 {
+    font-size: clamp(34px, 9vw, 46px);
+    letter-spacing: -1.3px;
+  }
+
+  .heroLead {
+    font-size: 14px;
+  }
+
+  .heroActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .primaryAction,
+  .secondaryAction {
+    width: 100%;
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  .workflowCard {
+    padding: 19px 17px 16px;
+  }
+
+  .workflowList li {
+    min-height: 68px;
+  }
+
+  .previewNotice {
+    align-items: flex-start;
+    padding: 14px;
+  }
+
+  .previewNotice p {
+    font-size: 12px;
+  }
+
+  .destinationGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .destinationCard {
+    min-height: 190px;
+  }
+
+  .scopeSection {
+    margin-bottom: 42px;
+    padding: 20px 17px;
+  }
+
+  .scopeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer .container {
+    min-height: 74px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 14px 0;
+  }
+
+  .footer .container > span:nth-child(2) {
+    flex-basis: calc(100% - 70px);
+    line-height: 1.5;
+  }
+
+  .footerState {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryAction,
+  .secondaryAction,
+  .destinationCard {
+    transition: none !important;
+  }
+
+  .primaryAction:hover,
+  .destinationCard:hover {
+    transform: none !important;
+  }
+}
