@@ -1305,15 +1305,22 @@ class PostgresCustomerChatPersistence:
                     outbox.lease_owner = None
                     outbox.lease_expires_at = None
                     return None
-                address_blocked = message.intent == ADDRESS_CONTENT_CLASSIFICATION
-                if address_blocked and (
-                    message.body_redacted != ADDRESS_CONTENT_PLACEHOLDER
-                    or message.body_ciphertext is not None
-                ):
-                    outbox.status = "CANCELLED"
-                    outbox.lease_owner = None
-                    outbox.lease_expires_at = None
-                    return None
+                address_blocked = (
+                    message.intent == ADDRESS_CONTENT_CLASSIFICATION
+                    or message.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+                )
+                if not address_blocked:
+                    try:
+                        address_blocked = contains_address_content(message.body_redacted)
+                    except Exception:
+                        # A second detector failure is still uncertainty; never pass
+                        # the persisted text to the worker/provider.
+                        address_blocked = True
+                if address_blocked:
+                    message.body_redacted = ADDRESS_CONTENT_PLACEHOLDER
+                    message.body_ciphertext = None
+                    message.intent = ADDRESS_CONTENT_CLASSIFICATION
+                    db.flush()
                 # Literal opt-out is handled synchronously by record_customer_stop.
                 # An unsanitized row must never cross the worker boundary.
                 literal_stop = detect_opt_out(message.body_redacted)
