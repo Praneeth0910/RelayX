@@ -24,8 +24,6 @@ The default experience is a **synthetic preview**, but the current source also c
 
 Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The package requires npm `>=11.21.3 <12`; `packageManager` pins the exact npm release to 11.21.3.
 
-The committed `frontend/package-lock.json` is the install source of truth. Use `npm ci` locally and in CI. Do not hand-edit resolved versions or integrity hashes. When `package.json` changes, regenerate the lockfile through the repository's controlled lockfile workflow and validate the resulting exact commit.
-
 ## Quality checks
 
 ~~~bash
@@ -75,6 +73,25 @@ The current API proposal is documented in [the backend API v1 proposal](../docs/
 - `/chat` defaults to the mock preview. `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` selects `LiveCustomerChatPage`; this is an opt-in build/runtime mode, not proof of an approved customer deployment.
 - The backend persistent customer router is mounted only when `customer_chat_acceptance_enabled` is enabled. Application startup also requires the complete trusted customer key-provider composition and safe non-production settings. Enabling only the frontend mode does not satisfy these backend prerequisites.
 - Keep customer live mode disabled until the accepted customer grant/session, CSRF, origin, idempotency, persistence and delivery contracts are independently verified. A live API error must not fall back to a synthetic success.
+
+### Evaluation API and customer web-chat boundary
+
+PR #174 added durable `ADDRESS_CORRECTION` proposal capture to the separate evaluation API. This is **not** yet a customer-web-chat capability or a privacy-approved workflow:
+
+- The backend evaluation router uses the `/api/eval` prefix and is included only when `enable_eval_endpoints` is enabled. The evaluation runtime also requires trusted adapters and the existing non-production, writes-disabled/dry-run controls.
+- **HIGH privacy blocker:** post-merge reviews confirmed that the structured address is written in clear application-level form to `CustomerProposal.payload_redacted` (ordinary JSONB). The field name does not mean the address has been redacted or encrypted. STOP currently marks a pending proposal `CANCELLED`; the reviewed paths do not scrub the payload, and expiry is checked before confirmation without an observed TTL-erasure path. Do not enter real residential addresses into this evaluation path or treat it as M5/privacy approved.
+- **Address correctness blocker:** the evaluation extractor can retain instruction wording in `line1` and substitutes fallback values for missing landmark/city. Its confirmation copy asks the customer to confirm their details but does not echo the exact normalized proposal. The existing conversation policy requires all address fields and a positive exact-pincode serviceability result; the evaluation route currently performs only six-digit format validation, not that serviceability check.
+- Current main (PR #174) accepts and durably persists both `REATTEMPT` and `ADDRESS_CORRECTION` evaluation proposals. Independent post-merge reviews found the address path is not privacy/data-integrity ready; do not invoke it with real residential addresses. It provides no address Action/provider acceptance, and the customer-proposal Action factory remains REATTEMPT-only. The global writes-disabled/dry-run invariant must not be relaxed.
+- FORGE has narrowed the follow-up no-network simulation task to **REATTEMPT only**: read an existing tenant-scoped pending proposal, return a closed `SIMULATED_ONLY` result, leave the proposal PENDING, and create no Action, Outbox, Attempt, Permit, provider event or timeline row. The planned path must not reach an executor, writer, dispatcher or confirmation mutation. It is not implemented yet.
+- ADDRESS_CORRECTION remains blocked: FORGE's narrowed task will create no new address proposal and return a support handoff until protected storage/retention, complete extraction, exact-payload confirmation and pincode serviceability are approved and implemented. The current main route remains present until that remediation is merged; do not use it with real addresses.
+- Any later UI may label only an explicit simulation: no carrier request was sent and the shipment is unchanged. Never render `ACCEPTED`, `REATTEMPT_ACCEPTED`, TMS-source evidence, scheduled/delivered/rescued wording or an authoritative provider timeline event for simulation.
+- Evaluation STOP is local suppression/audit only; it is not evidence that an OPT_OUT was synchronized to the carrier.
+- The customer browser uses the separate `/api/v1/customer/...` API. Its `CustomerPendingProposal` contract currently contains only `proposal_id`, `status` and `expires_at`; it has no action-type discriminator or address fields.
+- The shared customer `CustomerProposalCard` is explicitly worded “Confirm delivery reattempt”. Do not pass an evaluation ADDRESS_CORRECTION proposal into this component or present it as a customer-confirmable address change.
+
+Before any future customer-facing address-correction work, require: tenant-bound encryption or equivalent approved protected storage before the first durable insert; an explicit retention/cryptographic-erasure lifecycle for pending, confirmed, cancelled and expired proposals; exact-field extraction without synthetic defaults; a complete-address and trusted serviceability decision; a display that echoes the exact allowlisted proposed values before confirmation; and dedicated PostgreSQL/browser/accessibility tests proving no clear address canaries leak to database fields, logs, timeline, outbox or rendered projections.
+
+Keep the evaluation and customer-web-chat surfaces separate. No frontend address-correction UI or live activation is included in this documentation update. M5/privacy remains HOLD.
 
 ### Queue search and preview boundaries
 
