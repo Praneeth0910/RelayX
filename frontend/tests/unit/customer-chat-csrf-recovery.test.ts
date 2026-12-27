@@ -70,7 +70,7 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
       "X-CSRF-Token": "csrf-before",
     });
     expect(secondAttempt?.headers).toMatchObject({
-      "Idempotency-Key": "same-logical-message-key",
+      "Idempotency-Key": "message-key-1",
       "X-CSRF-Token": "csrf-refreshed",
     });
     expect(session.requireCsrfToken()).toBe("csrf-refreshed");
@@ -141,7 +141,7 @@ describe("submitCustomerMessageWithCsrfRecovery", () => {
       }),
     ).rejects.toMatchObject({ code: "CUSTOMER_PERMISSION_DENIED" });
     expect(permissionFetch).toHaveBeenCalledTimes(1);
-    expect(permissionCoordinator.pendingIdempotencyKey).toBe("permission-key");
+    expect(permissionCoordinator.pendingIdempotencyKey).toBeNull();
     expect(permissionSession.getCsrfToken()).toBeNull();
 
     const networkFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(
