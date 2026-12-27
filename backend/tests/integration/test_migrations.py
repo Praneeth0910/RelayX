@@ -1058,7 +1058,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
         ndr_ids = [uuid4() for _ in range(3)]
         conversation_ids = [uuid4() for _ in range(3)]
         message_ids = [uuid4() for _ in range(3)]
-        proposal_ids = [uuid4() for _ in range(2)]
+        proposal_ids = [uuid4() for _ in range(3)]
 
         with Session(scratch_engine) as db, db.begin():
             set_tenant_context(db, tenant_id)
@@ -1159,7 +1159,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 text("SELECT set_config('relayx.tenant_id', :tenant_id, true)"),
                 {"tenant_id": str(tenant_id)},
             )
-            for index in range(2):
+            for index in range(3):
                 connection.execute(
                     text(
                         """
@@ -1203,6 +1203,10 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
             connection.execute(
                 text("UPDATE customer_proposals SET status = 'EXPIRED' WHERE id = :id"),
                 {"id": proposal_ids[1]},
+            )
+            connection.execute(
+                text("UPDATE customer_proposals SET status = 'SUPERSEDED' WHERE id = :id"),
+                {"id": proposal_ids[2]},
             )
 
             # Terminal legacy rows cannot be reactivated by status-only writes.
@@ -1328,7 +1332,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 ),
                 {"ids": proposal_ids},
             ).all()
-            assert {row.status for row in rows} == {"CANCELLED", "EXPIRED"}
+            assert {row.status for row in rows} == {"CANCELLED", "EXPIRED", "SUPERSEDED"}
 
             assert all(row[2] == synthetic_payload["line1"] for row in rows)
             valid_reattempt = connection.execute(
