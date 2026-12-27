@@ -15,17 +15,13 @@ import { getMockCaseTimeline } from "@/lib/timeline/mock-api";
 
 const SOURCE_LABEL: Record<OperatorTimelineSource, string> = {
   TMS: "TMS",
-  CUSTOMER_COMMUNICATION: "Customer communication",
-  ACTION: "Action",
-  HUMAN_INTERVENTION: "Human intervention",
-  RELAYX_AUDIT: "Audit",
+  RELAYX: "RelayX",
+  AUDIT: "Audit",
 };
 const SOURCE_TONE: Record<OperatorTimelineSource, "neutral" | "success" | "warning" | "danger" | "info"> = {
   TMS: "info",
-  CUSTOMER_COMMUNICATION: "success",
-  ACTION: "warning",
-  HUMAN_INTERVENTION: "info",
-  RELAYX_AUDIT: "neutral",
+  RELAYX: "success",
+  AUDIT: "neutral",
 };
 
 type TimelineViewState = {
@@ -37,9 +33,7 @@ type TimelineViewState = {
 
 function SourceIcon({ source }: Readonly<{ source: OperatorTimelineSource }>) {
   if (source === "TMS") return <Package size={14} aria-hidden="true" />;
-  if (source === "CUSTOMER_COMMUNICATION") return <MessageCircle size={14} aria-hidden="true" />;
-  if (source === "ACTION") return <Activity size={14} aria-hidden="true" />;
-  if (source === "HUMAN_INTERVENTION") return <UserRound size={14} aria-hidden="true" />;
+  if (source === "RELAYX") return <Activity size={14} aria-hidden="true" />;
   return <ShieldCheck size={14} aria-hidden="true" />;
 }
 
