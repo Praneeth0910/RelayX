@@ -1316,6 +1316,84 @@ def test_claim_next_action_cancels_reattempt_with_preexisting_customer_suppressi
     assert executor_calls == []
 
 
+
+def test_concurrent_duplicate_proposal_confirmation_replays_one_durable_action(
+    postgres_engine: Engine,
+) -> None:
+    """Concurrent same-key/same-request confirmation commits one logical Action."""
+    scenario = _seed_customer_scenario(
+        postgres_engine,
+        conversation_status="AWAITING_CONFIRMATION",
+    )
+    proposal_id = _insert_pending_proposal(
+        postgres_engine,
+        scenario,
+        now=scenario.now,
+    )
+    idempotency_key = f"customer-confirm-duplicate-key-{uuid4()}"
+    request_id = f"customer-confirm-duplicate-request-{uuid4()}"
+    barrier = Barrier(2)
+
+    def confirm():
+        barrier.wait(timeout=10)
+        return scenario.runtime.chat_service.confirm_proposal(
+            context=scenario.context,
+            proposal_id=proposal_id,
+            idempotency_key=idempotency_key,
+            request_id=request_id,
+            now=scenario.now,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(confirm)
+        second = pool.submit(confirm)
+        responses = [first.result(timeout=30), second.result(timeout=30)]
+
+    assert all(response.status == "CONFIRMED" for response in responses)
+    assert {response.replayed for response in responses} == {False, True}
+    assert len({response.proposal_id for response in responses}) == 1
+    assert len({response.action_id for response in responses}) == 1
+    assert len({response.outbox_id for response in responses}) == 1
+    assert {response.request_id for response in responses} == {request_id}
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.get(CustomerProposal, proposal_id)
+        actions = list(
+            db.scalars(
+                select(Action).where(
+                    Action.tenant_id == scenario.tenant_id,
+                    Action.conversation_id == scenario.conversation_id,
+                    Action.action_type == ActionType.REATTEMPT.value,
+                )
+            ).all()
+        )
+        outboxes = list(
+            db.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == scenario.tenant_id,
+                    OutboxEvent.action_id == responses[0].action_id,
+                    OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+                )
+            ).all()
+        )
+        timeline_events = list(
+            db.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                    ShipmentTimelineEvent.event_type == "CUSTOMER_PROPOSAL_CONFIRMED",
+                )
+            ).all()
+        )
+        assert proposal is not None and proposal.status == "CONFIRMED"
+        assert proposal.confirmation_request_id == request_id
+        assert len(actions) == 1 and actions[0].id == responses[0].action_id
+        assert len(outboxes) == 1 and outboxes[0].id == responses[0].outbox_id
+        assert len(timeline_events) == 1
+
+
+
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     postgres_engine: Engine,
 ) -> None:
