@@ -322,3 +322,24 @@ def test_trusted_tms_provenance_is_bound_to_one_lease_result_and_consumed_once()
 
     assert _is_trusted_tms_adapter_execution(executor, lease, result) is True
     assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+
+    wrong_lease_executor = make_executor(SimpleNamespace())
+    wrong_lease_executor._mark_trusted_tms_result(
+        lease,
+        result,
+        trusted_writer_used=True,
+    )
+    wrong_lease = replace(lease, fencing_token=lease.fencing_token + 1)
+    assert _is_trusted_tms_adapter_execution(wrong_lease_executor, wrong_lease, result) is False
+    assert _is_trusted_tms_adapter_execution(wrong_lease_executor, lease, result) is False
+
+    copied_result_executor = make_executor(SimpleNamespace())
+    copied_result_executor._mark_trusted_tms_result(
+        lease,
+        result,
+        trusted_writer_used=True,
+    )
+    copied_result = replace(result)
+    assert copied_result == result and copied_result is not result
+    assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, copied_result) is False
+    assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, result) is False
