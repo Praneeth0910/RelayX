@@ -1,7 +1,13 @@
+"use client";
+
 import { MessageCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 export function CustomerShell({ children }: Readonly<{ children: ReactNode }>) {
+  useEffect(() => {
+    document.title = "Delivery support chat · RelayX";
+  }, []);
+
   return (
     <div className="customer-frame">
       <a className="skip-link" href="#customer-main">Skip to main content</a>
