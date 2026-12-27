@@ -11,10 +11,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.evaluation_persistence import (
@@ -22,9 +22,17 @@ from app.db.evaluation_persistence import (
     EvaluationStopReceipt,
     TrustedEvaluationIdentity,
 )
-from app.db.models import Action, CustomerProposal
+from app.db.models import (
+    Action,
+    Brand,
+    Conversation,
+    CustomerCommunicationSuppression,
+    CustomerProposal,
+    Shipment,
+)
 from app.db.session import set_tenant_context
-from app.domain.enums import ActionStatus, ActionType
+from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.integrations.tms.write_client import ReattemptWriteRequest
 from app.services.actions.dispatcher import ActionIntentError
 from app.services.actions.executor import (
     AwbResolver,
@@ -103,6 +111,17 @@ _ACKNOWLEDGMENT_CHECKS: dict[ActionType, Callable[[dict[str, object], dict[str, 
     ActionType.REATTEMPT: _reattempt_acknowledged,
     ActionType.ADDRESS_CORRECTION: _address_correction_acknowledged,
 }
+
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationSimulationReceipt:
+    """Read-only simulation receipt; deliberately has no provider/action status."""
+
+    proposal_id: UUID
+    action_type: ActionType
+    outcome: Literal["SIMULATED_ONLY"] = "SIMULATED_ONLY"
+    provider_request_sent: Literal[False] = False
 
 
 class DurableEvaluationActionDispatcher:
@@ -190,6 +209,131 @@ class DurableEvaluationActionDispatcher:
         now: datetime | None = None,
     ) -> EvaluationStopReceipt:
         return self._persistence.record_stop(identity=trusted_context, now=now)
+
+    @property
+    def test_fake_executor_enabled(self) -> bool:
+        """True only for the constructor path restricted to APP_ENV=test."""
+        return self._test_fake_executor
+
+    def simulate_pending_confirmation(
+        self,
+        *,
+        action_type: ActionType,
+        trusted_context: TrustedEvaluationIdentity,
+        proposal_id: UUID,
+        now: datetime | None = None,
+    ) -> EvaluationSimulationReceipt:
+        """Validate a pending reattempt proposal without mutating or dispatching.
+
+        This is deliberately not a confirmation persistence operation. It opens
+        a PostgreSQL READ ONLY transaction, validates the tenant-scoped proposal
+        and current policy/ownership/suppression state, then returns a closed
+        simulation-only receipt. It cannot produce an Action, Outbox, Attempt,
+        Permit, provider acknowledgement or timeline event.
+        """
+        if self._test_fake_executor:
+            raise ActionIntentError("read-only simulation cannot use the test fake executor")
+        if self._global_writes_enabled or not self._dry_run:
+            raise ActionIntentError("read-only simulation requires writes disabled and dry-run")
+        if not isinstance(trusted_context, TrustedEvaluationIdentity):
+            raise ActionIntentError("trusted evaluation identity is required")
+        try:
+            normalized_action_type = ActionType(action_type)
+        except (TypeError, ValueError):
+            raise ActionIntentError("simulation action type is invalid") from None
+        # ADDRESS_CORRECTION remains disabled here until the exact-payload,
+        # serviceability, encryption and retention contracts are accepted.
+        if normalized_action_type is not ActionType.REATTEMPT:
+            raise ActionIntentError("read-only evaluation simulation currently supports REATTEMPT only")
+        if normalized_action_type not in trusted_context.allowed_action_types:
+            raise ActionIntentError("reattempt is not in the trusted evaluation allowlist")
+        if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
+            raise ActionIntentError("simulation proposal identity is invalid")
+
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ActionIntentError("simulation timestamp must be timezone-aware")
+        current = current.astimezone(UTC)
+
+        with self._session_factory() as db, db.begin():
+            # The database enforces read-only behavior for this entire lookup.
+            db.execute(text("SET TRANSACTION READ ONLY"))
+            set_tenant_context(db, trusted_context.tenant_id)
+
+            proposal = db.scalar(
+                select(CustomerProposal).where(
+                    CustomerProposal.tenant_id == trusted_context.tenant_id,
+                    CustomerProposal.id == proposal_id,
+                    CustomerProposal.customer_reference_id
+                    == trusted_context.customer_reference_id,
+                    CustomerProposal.conversation_id == trusted_context.conversation_id,
+                    CustomerProposal.shipment_id == trusted_context.shipment_id,
+                )
+            )
+            if proposal is None:
+                raise ActionIntentError("pending evaluation proposal was not found")
+            if proposal.action_type != normalized_action_type.value:
+                raise ActionIntentError("pending proposal action type does not match")
+            if proposal.status != "PENDING" or proposal.action_id is not None:
+                raise ActionIntentError("pending evaluation proposal is no longer eligible")
+            if proposal.expires_at <= current:
+                raise ActionIntentError("pending evaluation proposal has expired")
+            try:
+                canonical = ReattemptWriteRequest.model_validate(
+                    dict(proposal.payload_redacted)
+                ).model_dump(mode="json", exclude_none=True)
+            except Exception:
+                raise ActionIntentError("pending reattempt proposal payload is invalid") from None
+            if canonical != dict(proposal.payload_redacted):
+                raise ActionIntentError("pending reattempt proposal payload is not canonical")
+
+            shipment = db.scalar(
+                select(Shipment).where(
+                    Shipment.tenant_id == trusted_context.tenant_id,
+                    Shipment.id == trusted_context.shipment_id,
+                    Shipment.customer_reference_id == trusted_context.customer_reference_id,
+                )
+            )
+            if shipment is None or shipment.brand_id != trusted_context.brand_id:
+                raise ActionIntentError("simulation shipment scope is invalid")
+
+            conversation = db.scalar(
+                select(Conversation).where(
+                    Conversation.tenant_id == trusted_context.tenant_id,
+                    Conversation.id == trusted_context.conversation_id,
+                    Conversation.shipment_id == trusted_context.shipment_id,
+                )
+            )
+            if (
+                conversation is None
+                or conversation.status != ConversationStatus.AWAITING_CONFIRMATION.value
+                or conversation.human_owner_id is not None
+            ):
+                raise ActionIntentError("conversation is not eligible for simulation")
+
+            brand = db.scalar(
+                select(Brand).where(
+                    Brand.tenant_id == trusted_context.tenant_id,
+                    Brand.id == trusted_context.brand_id,
+                )
+            )
+            if brand is None or normalized_action_type.value not in (brand.allowed_actions or []):
+                raise ActionIntentError("reattempt is not enabled by the persisted brand policy")
+
+            suppressed = db.scalar(
+                select(CustomerCommunicationSuppression.id).where(
+                    CustomerCommunicationSuppression.tenant_id == trusted_context.tenant_id,
+                    CustomerCommunicationSuppression.customer_reference_id
+                    == trusted_context.customer_reference_id,
+                )
+            )
+            if suppressed is not None:
+                raise ActionIntentError("customer communication is permanently suppressed")
+
+        return EvaluationSimulationReceipt(
+            proposal_id=proposal_id,
+            action_type=normalized_action_type,
+        )
 
     def confirm_reattempt_proposal(
         self,
