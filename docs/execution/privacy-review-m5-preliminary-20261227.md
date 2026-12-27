@@ -12,16 +12,19 @@
 
 > This report is a source-level engineering privacy assessment. It is not a qualified legal/privacy sign-off, does not authorize a provider, and does not close OD-18 or OD-20. The repository's PRIVACY-REVIEW playbook requires a human or qualified independent reviewer for final privacy approval.
 
-## Latest checkpoint — PR #181/#188 browser gate and PR #186 report validation (2026-12-27 13:03 IST)
+## Latest checkpoint — ADDR-01 current candidate, false negatives and CI preflight (2026-12-27 13:10 IST)
 
 - Current main: `2172b8b564865d9591697c6b36cdb80ccc36a773`.
-- PR #181 remains at head `171b075e5da8e943206622636263d8e6eb8ffe95`. P1 PG16 822/0/0 skipped, P2 610 passed/10 PostgreSQL-only skips plus evaluation 24, P0 passed. Its browser stage #52074437053 failed 6/60 due to title metadata; aggregate #52074437104 failed closed. Backend DB containment is green; PR remains Draft/not merge-ready.
-- PR #188 current head: `2cad6a42d13619318a445d14daeea2f1f45d18eb`. New Frontend #52075532313 is PENDING and aggregate #52075532245 QUEUED. Predecessor head `32a3678...` browser run #52075112860 completed 63 passed/3 failed: root branded title assertions now passed, but a 320px viewport body width remains 332px across desktop/tablet/mobile. Current 2cad head adds a Playwright bounding-box diagnostic and further CSS; no fresh result yet.
-- PR #186 current report head: `c6e225aca935c8a1571529635055477ec21213b1`, Draft, one report path. Its exact P0 #52075286416 passed (Ubuntu and Windows); P2 #52075286419 passed; P1 PG16 #52075286433 failed at the four old `test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor` language cases (English, Hinglish, Hindi, Tamil), where the route responds 503 with `The evaluation simulation could not be completed safely.` The P1 log summary is 808 passed, 4 failed, 3 warnings. Aggregate #52075286428 fails closed on P1. This is a current-main regression/obsolete fake-success test expectation, not a change introduced by the privacy report. Do not restore fake provider success or mislabel PR #186 merge-ready.
-- PR #181 candidate source continues to have exact PG16 proof for the one-way proposal terminalization/migration and `relayx_app` Message DELETE revoke/privilege assertion. That is database containment, not erasure.
-- ADDR-01 still has no current implementation branch/PR. Latest branch searches for address/detector/addr/Telugu still found only stale `feature/eval-address-correction-20261227` and a documentation UI boundary branch. Three synthetic Telugu/Romanized address strings remain zero-match on the current-main regex pattern set (see issue comment #8114869400).
+- FORGE branch `forge/addr01-preinterpreter-20261227`: head `162e9d5156824ea7817f8f422818cc8d8459ac1e`, 23 commits ahead / 0 behind. It has no implementation PR and no exact-head pull_request/push workflow receipts returned by the latest lookup.
+- Changed paths include local `address_safety.py`, message persistence/classification, worker bypass, publisher, DTO/template/state machine and only unit tests `test_address_safety.py`, `test_process_customer_turns.py`, `test_lifecycle_state_machines.py`. No PostgreSQL integration or authenticated API→claim→worker→completion test path is added.
+- Positive source: inbound address detection before ordinary redaction; block/error → fixed `[ADDRESS_CONTENT_WITHHELD]` and `ADDRESS_BLOCKED`; classification carried in the claim; worker branches before `process_customer_turn()` and injected interpreter to fixed handoff; completion validates blocked classification/placeholder. This is real partial implementation.
+- Exact current classifier-pattern replay corrected the earlier false-negative list: `Flat 12, Krishna Enclave, Arakkonam` and `12 Krishna Veedhi, Arakkonam` are now BLOCKED. Six remaining synthetic Latin samples still return CLEAR: `12 Krishna, Arakkonam`; `Near temple, Arakkonam`; `Opposite the government school, Arakkonam`; `Block B, Green Heights, Chennai`; `2nd floor, Green Enclave, Arakkonam`; `12, Lake View, Arakkonam`.
+- ADDR-01 handoff response only has `en`, `hi`, `hinglish`, `ta`; unsupported Telugu language hint falls back to English. Detection may block Telugu-script content, but user-facing Telugu handoff is not implemented/verified.
+- **P1 durable fingerprint:** main `CustomerChatService._request_hash()` canonicalizes raw `{conversation_id, language_hint, text}` and uses unkeyed SHA-256 before persistence's address detector executes. `_add_message_idempotency()` stores this digest as `CustomerMessageIdempotency.request_hash` even when Message text is replaced with the fixed placeholder. Schema has no request-hash key version. 24-hour expires_at only disables replay; no idempotency purge task/function was found. This is a durable offline-guessable content fingerprint, not anonymization.
+- Exact current branch workflows: P1 #52076133908 failed at four Ruff `I001` import-order checks before migrations/tests; P2 #52076133922 failed at the same lint gate before tests; P0 #52076133903 passed Windows and Ubuntu; Windows supervisor passed. Aggregate #52076133909 failed closed due to P1/P2. No PG16 worker/API test result exists on this branch.
+- SENTINEL PR #181 exact-head PG16 remains independently green at `171b075e...` (822 passed, 0 failed, 0 skipped; migration/address proposal guard and Message DELETE revoke tests passed), but its browser stage failed and aggregate failed. This does not validate the new FORGE ADDR-01 branch.
 
-M5 remains HIGH PRIVACY HOLD. Neither frontend progress nor database privilege/migration green tests close ADDR-01, inbound Message encryption, historical address remediation, retention/erasure/backups, or provider processing controls.
+**Disposition:** ADDR-01 is PARTIALLY IMPLEMENTED / NOT ACCEPTED. M5 remains HIGH PRIVACY HOLD pending improved conservative screening, keyed idempotency fingerprint/retention, Telugu handoff, authenticated PostgreSQL worker-path canaries, message encryption and historical address lifecycle, plus provider controls.
 
 ## 1. Executive disposition
 
@@ -53,26 +56,30 @@ No customer dataset or address was accessed. No external model/provider call, TM
 
 ### 2.2 Exact-head CI evidence
 
-**PR #181 current head: `171b075e...`**
+**SENTINEL PR #181 — head `171b075e5da8e943206622636263d8e6eb8ffe95`**
 
 | Check | Exact run | Result |
 |---|---|---|
-| Phase 1 PG16 | [#52074437183](https://github.com/Praneeth0910/RelayX/actions/runs/52074437183) | PASS — 822 passed, 0 failed, 0 skipped, 6 warnings; migration and `relayx_app` Message DELETE privilege tests passed. |
-| Phase 2 | [#52074437148](https://github.com/Praneeth0910/RelayX/actions/runs/52074437148) | PASS — 610 passed, 10 PostgreSQL-only skips, plus evaluation/pilot 24 passed. |
+| Phase 1 backend + PostgreSQL 16 | [#52074437183](https://github.com/Praneeth0910/RelayX/actions/runs/52074437183) | PASS — 822 passed, 0 failed, 0 skipped, 6 warnings; migration and `relayx_app` Message DELETE privilege assertions passed. |
+| Phase 2 | [#52074437148](https://github.com/Praneeth0910/RelayX/actions/runs/52074437148) | PASS — 610 passed, 10 PostgreSQL-only skips; evaluation/pilot 24 passed. |
 | Phase 0 | [#52074437194](https://github.com/Praneeth0910/RelayX/actions/runs/52074437194) | PASS — Windows and Ubuntu. |
-| Frontend | [#52074437053](https://github.com/Praneeth0910/RelayX/actions/runs/52074437053) | FAIL — 6 failed / 60 passed; stale title assertions. |
-| Aggregate | [#52074437104](https://github.com/Praneeth0910/RelayX/actions/runs/52074437104) | FAIL-CLOSED due to frontend. |
+| Frontend | [#52074437053](https://github.com/Praneeth0910/RelayX/actions/runs/52074437053) | FAIL — 6 failed / 60 passed, title assertions. |
+| Aggregate | [#52074437104](https://github.com/Praneeth0910/RelayX/actions/runs/52074437104) | FAIL-CLOSED due to frontend browser stage. |
 
-**PIXEL PR #188 current head: `2cad6a42...`**
-- Frontend #52075532313 is PENDING; aggregate #52075532245 is QUEUED.
-- Predecessor #52075112860 on `32a3678...` had 63 passed / 3 failed: only strict 320px body-width assertions remained (`Expected <=320`, `Received 332`) across browser projects. Current head adds a bounding-box diagnostic and more CSS, but its fresh exact-head browser result is not available.
+**FORGE ADDR-01 branch — head `162e9d5156824ea7817f8f422818cc8d8459ac1e`**
 
-**PR #186 report branch current head: `c6e225aca...`**
-- Phase 0 #52075286416 passed Windows/Ubuntu; Phase 2 #52075286419 passed.
-- Phase 1 PostgreSQL 16 #52075286433 failed **808 passed / 4 failed / 3 warnings**. All four failures are the existing evaluation HTTP test `test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor` in English, Hinglish, Hindi and Tamil. It expects fake-provider success, but current route returns a sanitized 503 when the read-only simulation fails. Do not re-enable fake success to satisfy it.
-- Aggregate #52075286428 fails closed on P1. This is a baseline functional regression and does not originate from the one-file privacy report.
+| Check | Exact run | Result |
+|---|---|---|
+| Phase 1 | [#52076133908](https://github.com/Praneeth0910/RelayX/actions/runs/52076133908) | FAIL at Ruff lint: four `I001` import-order violations; PostgreSQL migrations and tests did not run. |
+| Phase 2 | [#52076133922](https://github.com/Praneeth0910/RelayX/actions/runs/52076133922) | FAIL at same Ruff lint gate; contract/unit tests did not run. |
+| Phase 0 | [#52076133903](https://github.com/Praneeth0910/RelayX/actions/runs/52076133903) | PASS — Windows and Ubuntu offline suites. |
+| Windows supervisor | Included in Phase 1 #52076133908 | PASS. |
+| Aggregate | [#52076133909](https://github.com/Praneeth0910/RelayX/actions/runs/52076133909) | FAIL-CLOSED after P1/P2 failed before tests. |
 
-The report is current-main-based and source-only. It is not merge-ready while its P1 gate fails, and it remains explicitly non-approval.
+No exact-head PostgreSQL/API/worker ADDR-01 integration test was executed. The branch's added tests are unit-level only.
+
+**PR #186 current report branch**
+- Previous exact report head `cf5a464...` P1 PG16 failed 808 passed / 4 failed / 3 warnings on the four existing evaluation fake-success tests (EN/Hinglish/HI/TA); P2 and P0 passed; aggregate failed closed. The report remains Draft and is not merge-ready until current exact-head revalidation clears inherited checks.
 
 ## 3. Data-flow review
 
@@ -99,7 +106,7 @@ Observed sequence:
 
 ### 3.2 Redactor coverage and language gaps
 
-The redactor documents its own limitation: its patterns are not complete NER/DLP and a deployment must not enable an external provider until an approved upstream detector is integrated.
+The redactor documents its own limitation: its patterns are not complete NER/DLP and a deployment must not enable an external provider until an approved upstream detector is integrated. The separate ADDR-01 candidate now adds a conservative local marker screen, but it still has the synthetic false negatives and integration gaps described in the latest checkpoint.
 
 Current pattern families include selected English address forms and selected Tamil and Hindi markers. There is no Telugu-script address family. A Telugu-script address without a numeric pincode/phone signal may be missed.
 
@@ -241,6 +248,9 @@ A qualified independent human/privacy reviewer and the owner must make the final
 - [Issue #142 — ADDR-01 branch-delivery check, #8114813005](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114813005)
 - [Issue #142 — frontend/aggregate merge-gate and M5 follow-up, #8114841125](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114841125)
 - [Issue #142 — reproducible Telugu/Romanized address redactor false negatives, #8114869400](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114869400)
+- [Issue #142 — ADDR-01 partial source review, #8114983627](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114983627)
+- [Issue #142 — unsalted request hash and further false negatives, #8114994532](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114994532)
+- [Issue #142 — latest-head canary replay, #8115037369](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8115037369)
 - [Phase 1 PostgreSQL 16 CI #52073077422](https://github.com/Praneeth0910/RelayX/actions/runs/52073077422)
 - [Phase 2 CI #52073077433](https://github.com/Praneeth0910/RelayX/actions/runs/52073077433)
 - [Phase 0 offline CI #52073077577](https://github.com/Praneeth0910/RelayX/actions/runs/52073077577)
