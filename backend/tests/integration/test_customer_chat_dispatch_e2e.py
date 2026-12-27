@@ -14,6 +14,7 @@ RESOLVED or RESCUED.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -22,16 +23,20 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from app.core.config import Settings, get_settings
+from app.db.customer_chat_persistence import claim_customer_outbound_message
 from app.db.models import (
     Action,
     ActionAttempt,
     ActionAttemptEvent,
     ActionDispatchPermit,
+    AuditEvent,
     Brand,
     ConsentRecord,
     Conversation,
+    ConversationOutcome,
     CustomerAccessGrant,
     CustomerCommunicationSuppression,
+    CustomerMessageIdempotency,
     CustomerProposal,
     CustomerReference,
     HumanIntervention,
@@ -42,14 +47,24 @@ from app.db.models import (
     ShipmentTimelineEvent,
     Tenant,
 )
+from app.db.models import CustomerTurnCompletion as CustomerTurnCompletionRecord
 from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType
+from app.integrations.llm.client import ConversationInterpreter
 from app.main import create_app
 from app.services.actions.dispatcher import (
     ActionExecutionResult,
     DispatchRecordStatus,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_MESSAGES,
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
+    ADDRESS_CONTENT_CLASSIFICATION,
+    ADDRESS_CONTENT_PLACEHOLDER,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
+)
+from app.workers import process_customer_turns as customer_turn_worker_module
 from app.workers.entrypoints import publish_customer_messages_once
 from app.workers.process_customer_turns import CustomerTurnWorker
 from app.workers.process_outbox import dispatch_next_action
@@ -669,3 +684,662 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
             assert offline_interpreter.calls == 0
+
+
+class CompleteJsonCallSpy:
+    """Fail-fast provider spy used to prove a blocked turn never calls complete_json."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete_json(self, **_kwargs) -> str:
+        self.calls += 1
+        raise AssertionError("address-bearing customer text reached complete_json")
+
+
+ADDR01_ADDRESS_CANARIES = [
+    (
+        "en",
+        "en",
+        "My delivery address is 12, Lake View Road, Arakkonam",
+    ),
+    (
+        "hinglish",
+        "hinglish",
+        "Mera ghar no 12, Krishna Gali, Arakkonam",
+    ),
+    (
+        "hi",
+        "hi",
+        "डिलीवरी का पता: मकान 12, कृष्ण गली, अरक्कोनम",
+    ),
+    (
+        "ta",
+        "ta",
+        "டெலிவரி முகவரி: வீடு 12, கிருஷ்ணா தெரு, அரக்கோணம்",
+    ),
+    (
+        "en",
+        "te",
+        "డెలివరీ చిరునామా: ఇల్లు 12, కృష్ణ వీధి, అరక్కోణం",
+    ),
+    (
+        "en",
+        "te",
+        "Mera ghar no 12, Krishna Veedhi, Arakkonam",
+    ),
+    (
+        "en",
+        "te",
+        "12 Krishna Veedhi, Arakkonam",
+    ),
+    ("en", "en", "12 Krishna, Arakkonam"),
+    ("en", "en", "Near temple, Arakkonam"),
+    ("en", "en", "Opposite the government school, Arakkonam"),
+    ("en", "en", "Block B, Green Heights, Chennai"),
+    ("en", "en", "2nd floor, Green Enclave, Arakkonam"),
+    ("en", "en", "Flat 12, Krishna Enclave, Arakkonam"),
+    ("en", "en", "12, Lake View, Arakkonam"),
+    ("en", "en", "Near temple in Arakkonam"),
+    ("en", "en", "Behind the government school in Chennai"),
+    ("en", "en", "Beside Green Heights apartment"),
+    ("en", "en", "I live in Green Heights, Chennai"),
+    ("en", "en", "My building is Green Heights in Chennai"),
+    ("en", "en", "Opposite Government School Chennai"),
+    ("en", "en", "At Krishna Enclave, Arakkonam"),
+    ("en", "en", "Block B Green Heights Chennai"),
+    ("en", "en", "Lake View apartment, Arakkonam"),
+    ("en", "en", "Second floor in Green Enclave"),
+]
+
+
+def _tenant_model_rows(session: Session, model, tenant_id: UUID):
+    return list(session.scalars(select(model).where(model.tenant_id == tenant_id)).all())
+
+
+@pytest.mark.parametrize(
+    ("language_hint", "expected_reply_language", "canary"),
+    ADDR01_ADDRESS_CANARIES,
+    ids=[
+        "english",
+        "hinglish",
+        "hindi-script",
+        "tamil-script",
+        "telugu-script",
+        "romanized-telugu-code-switch",
+        "romanized-telugu-locality",
+        "latin-house-number",
+        "latin-landmark-near",
+        "latin-landmark-opposite",
+        "latin-block-complex",
+        "latin-floor-complex",
+        "latin-flat-complex",
+        "latin-comma-address",
+        "qa-addr04-near-temple",
+        "qa-addr04-behind-school",
+        "qa-addr04-beside-complex",
+        "qa-addr04-live-in-complex",
+        "qa-addr04-my-building",
+        "qa-addr04-opposite-school",
+        "qa-addr04-at-enclave",
+        "qa-addr04-block-building",
+        "qa-addr04-apartment-locality",
+        "qa-addr04-second-floor",
+    ],
+)
+def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    language_hint: str,
+    expected_reply_language: str,
+    canary: str,
+) -> None:
+    """Keep every real API→PG16 worker canary upstream of the interpreter/provider boundary."""
+    caplog.set_level("DEBUG")
+    scenario = _seed_active_customer_grant(postgres_engine)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=get_settings().database_url,
+        auth_jwt_secret=SecretStr("synthetic-m5-addr01-e2e-auth-secret-000001"),
+        customer_chat_acceptance_enabled=True,
+        customer_chat_allowed_origins=[CUSTOMER_ORIGIN],
+        enable_eval_endpoints=False,
+        tms_writes_enabled=False,
+        tms_dry_run=True,
+    )
+    monkeypatch.setattr(
+        "app.main.build_engine",
+        lambda _database_url: postgres_engine,
+    )
+    application = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+    )
+
+    provider_spy = CompleteJsonCallSpy()
+    interpreter = ConversationInterpreter(provider=provider_spy)
+    interpreter_calls = 0
+    original_interpret = interpreter.interpret
+
+    def counted_interpret(*args, **kwargs):
+        nonlocal interpreter_calls
+        interpreter_calls += 1
+        return original_interpret(*args, **kwargs)
+
+    monkeypatch.setattr(interpreter, "interpret", counted_interpret)
+    processor_calls = 0
+    original_processor = customer_turn_worker_module.process_customer_turn
+
+    def counted_processor(*args, **kwargs):
+        nonlocal processor_calls
+        processor_calls += 1
+        return original_processor(*args, **kwargs)
+
+    monkeypatch.setattr(
+        customer_turn_worker_module,
+        "process_customer_turn",
+        counted_processor,
+    )
+
+    with TestClient(application, base_url=CUSTOMER_ORIGIN) as client:
+        origin_headers = {"Origin": CUSTOMER_ORIGIN}
+        exchange = client.post(
+            "/api/v1/customer/session/exchange",
+            headers=origin_headers,
+            json={"token": scenario.grant_token},
+        )
+        assert exchange.status_code == 200, exchange.text
+        session_response = client.get("/api/v1/customer/session")
+        assert session_response.status_code == 200, session_response.text
+        csrf_token = session_response.json()["csrf_token"]
+        idempotency_key = f"addr01-canary-{uuid4().hex}-{uuid4().hex}"
+        submit_headers = {
+            **origin_headers,
+            "X-CSRF-Token": csrf_token,
+            "Idempotency-Key": idempotency_key,
+        }
+        submit_body = {"text": canary, "language_hint": language_hint}
+        submitted = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers=submit_headers,
+            json=submit_body,
+        )
+        assert submitted.status_code == 202, submitted.text
+        message_id = UUID(submitted.json()["message_id"])
+        assert submitted.json()["status"] == "QUEUED"
+
+        # A same-key/same-payload retry returns the existing durable acceptance.
+        replay = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers=submit_headers,
+            json=submit_body,
+        )
+        assert replay.status_code == 202, replay.text
+        assert UUID(replay.json()["message_id"]) == message_id
+
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            inbound = session.get(Message, message_id)
+            assert inbound is not None
+            assert inbound.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+            assert inbound.body_ciphertext is None
+            assert inbound.intent == ADDRESS_CONTENT_CLASSIFICATION
+            assert inbound.pii_scrubbed is True
+            assert inbound.language == expected_reply_language
+
+            idempotency_rows = list(
+                session.scalars(
+                    select(CustomerMessageIdempotency).where(
+                        CustomerMessageIdempotency.tenant_id == scenario.tenant_id,
+                        CustomerMessageIdempotency.operation_namespace == "customer-message",
+                    )
+                ).all()
+            )
+            assert len(idempotency_rows) == 1
+            # The persisted request fingerprint is keyed/domain-separated, not
+            # the former offline-guessable SHA-256 of the raw message body.
+            legacy_canonical = json.dumps(
+                {
+                    "conversation_id": str(scenario.conversation_id),
+                    "language_hint": language_hint,
+                    "text": canary,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            assert idempotency_rows[0].request_hash != hashlib.sha256(legacy_canonical).digest()
+
+        worker = CustomerTurnWorker(
+            persistence=application.state.customer_chat_persistence,
+            interpreter=interpreter,
+        )
+        worker_now = datetime.now(UTC)
+        completion = worker.run_once(
+            tenant_id=scenario.tenant_id,
+            worker_id="m5-addr01-pg16-canary-worker",
+            now=worker_now,
+        )
+        assert completion is not None
+        assert completion.source_message_id == message_id
+        assert completion.proposal_id is None
+        assert completion.reply_message_id is not None
+        assert completion.conversation_status == "HUMAN_QUEUE"
+        assert processor_calls == 0
+        assert interpreter_calls == 0
+        assert provider_spy.calls == 0
+
+        # The allowlisted static privacy response may be published in HUMAN_QUEUE.
+        # An arbitrary outbound message in that same state must remain queued.
+        generic_message_id = uuid4()
+        generic_outbox_id = uuid4()
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            session.add(
+                Message(
+                    id=generic_message_id,
+                    tenant_id=scenario.tenant_id,
+                    conversation_id=scenario.conversation_id,
+                    direction="OUTBOUND",
+                    channel="RELAYX_WEB_CHAT",
+                    body_redacted="A generic outbound must not bypass human control.",
+                    body_ciphertext=None,
+                    language="en",
+                    intent="CUSTOMER_CHAT_REPLY",
+                    pii_scrubbed=True,
+                    display_state="QUEUED",
+                )
+            )
+            session.add(
+                OutboxEvent(
+                    id=generic_outbox_id,
+                    tenant_id=scenario.tenant_id,
+                    action_id=None,
+                    message_id=generic_message_id,
+                    event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                    dedupe_key=f"addr01-generic-outbound:{uuid4().hex}",
+                    payload_reference={"message_id": str(generic_message_id)},
+                    status="PENDING",
+                    attempts=0,
+                    available_at=datetime.now(UTC),
+                    fencing_token=0,
+                )
+            )
+
+        # Assert the final transactional claim boundary directly, bypassing
+        # publisher candidate discovery. Generic outbound must remain unclaimable
+        # while the conversation is in an unassigned HUMAN_QUEUE.
+        with Session(postgres_engine) as claim_session, claim_session.begin():
+            set_tenant_context(claim_session, scenario.tenant_id)
+            direct_claim = claim_customer_outbound_message(
+                claim_session,
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                message_id=generic_message_id,
+                worker_id="m5-addr01-direct-generic-claim",
+                now=datetime.now(UTC),
+            )
+            assert direct_claim is None
+
+        published = publish_customer_messages_once(
+            application.state.customer_chat_worker_session_factory,
+            scenario.tenant_id,
+            worker_id="m5-addr01-handoff-publisher",
+            now=datetime.now(UTC),
+        )
+        assert published == 1
+
+        with Session(postgres_engine) as session, session.begin():
+            set_tenant_context(session, scenario.tenant_id)
+            messages = _tenant_model_rows(session, Message, scenario.tenant_id)
+            inbound = session.get(Message, message_id)
+            reply = session.get(Message, completion.reply_message_id)
+            generic = session.get(Message, generic_message_id)
+            assert inbound is not None
+            assert inbound.body_redacted == ADDRESS_CONTENT_PLACEHOLDER
+            assert inbound.body_ciphertext is None
+            assert inbound.intent == ADDRESS_CONTENT_CLASSIFICATION
+            assert reply is not None
+            assert reply.body_redacted in ADDRESS_BLOCKED_HANDOFF_REPLIES
+            assert reply.body_redacted == ADDRESS_BLOCKED_HANDOFF_MESSAGES[expected_reply_language]
+            assert reply.intent == ADDRESS_HANDOFF_MESSAGE_INTENT
+            assert reply.body_ciphertext is None
+            assert reply.pii_scrubbed is True
+            assert reply.display_state == "AVAILABLE"
+            assert generic is not None and generic.display_state == "QUEUED"
+
+            outcomes = _tenant_model_rows(session, ConversationOutcome, scenario.tenant_id)
+            assert len(outcomes) == 1
+            assert outcomes[0].interpreter_used is False
+            assert outcomes[0].prompt_version is None
+            assert outcomes[0].structured_payload_redacted["fields"] == {}
+            assert _tenant_model_rows(session, CustomerProposal, scenario.tenant_id) == []
+            assert _tenant_model_rows(session, Action, scenario.tenant_id) == []
+            assert _tenant_model_rows(session, ActionAttempt, scenario.tenant_id) == []
+            assert _tenant_model_rows(session, ActionDispatchPermit, scenario.tenant_id) == []
+            completions = _tenant_model_rows(
+                session, CustomerTurnCompletionRecord, scenario.tenant_id
+            )
+            assert len(completions) == 1
+            assert completions[0].proposal_id is None
+            assert completions[0].reply_message_id == completion.reply_message_id
+
+            outbox_rows = _tenant_model_rows(session, OutboxEvent, scenario.tenant_id)
+            assert not any(row.event_type == "TMS_ACTION_DISPATCH" for row in outbox_rows)
+            assert (
+                next(row for row in outbox_rows if row.message_id == generic_message_id).status
+                == "PENDING"
+            )
+            reply_outbox = next(
+                row for row in outbox_rows if row.message_id == completion.reply_message_id
+            )
+            assert reply_outbox.status == "PUBLISHED"
+
+            timeline = _tenant_model_rows(session, ShipmentTimelineEvent, scenario.tenant_id)
+            assert {event.event_type for event in timeline} == {
+                "CUSTOMER_MESSAGE_QUEUED",
+                "CUSTOMER_TURN_COMPLETED",
+            }
+            assert all(event.source == "RELAYX" for event in timeline)
+            assert all(event.action_id is None for event in timeline)
+            assert next(
+                event for event in timeline if event.event_type == "CUSTOMER_TURN_COMPLETED"
+            ).detail_redacted["source_message_id"] == str(message_id)
+            assert _tenant_model_rows(session, AuditEvent, scenario.tenant_id) == []
+
+            # Check every persisted artifact class that can be written by this
+            # path, including idempotency, outcomes, proposals, audit and timeline.
+            for model in (
+                Message,
+                CustomerMessageIdempotency,
+                ConversationOutcome,
+                CustomerProposal,
+                OutboxEvent,
+                Action,
+                ActionAttempt,
+                ActionDispatchPermit,
+                ShipmentTimelineEvent,
+                AuditEvent,
+                CustomerTurnCompletionRecord,
+            ):
+                rows = _tenant_model_rows(session, model, scenario.tenant_id)
+                serialized = json.dumps(
+                    [
+                        {column.key: getattr(row, column.key) for column in model.__table__.columns}
+                        for row in rows
+                    ],
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    default=str,
+                )
+                assert canary not in serialized, model.__tablename__
+            assert len(messages) == 3
+
+        assert canary not in caplog.text
+
+
+def test_addr01_canary_rows_are_not_visible_under_another_tenant_rls(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An authenticated address-canary record remains invisible across tenant RLS."""
+    owner = _seed_active_customer_grant(postgres_engine)
+    other = _seed_active_customer_grant(postgres_engine)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=get_settings().database_url,
+        auth_jwt_secret=SecretStr("synthetic-m5-addr01-rls-auth-secret-00001"),
+        customer_chat_acceptance_enabled=True,
+        customer_chat_allowed_origins=[CUSTOMER_ORIGIN],
+        enable_eval_endpoints=False,
+        tms_writes_enabled=False,
+        tms_dry_run=True,
+    )
+    monkeypatch.setattr(
+        "app.main.build_engine",
+        lambda _database_url: postgres_engine,
+    )
+    application = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+    )
+    canary = "డెలివరీ చిరునామా: ఇల్లు 12, కృష్ణ వీధి, అరక్కోణం"
+    with TestClient(application, base_url=CUSTOMER_ORIGIN) as client:
+        headers = {"Origin": CUSTOMER_ORIGIN}
+        exchange = client.post(
+            "/api/v1/customer/session/exchange",
+            headers=headers,
+            json={"token": owner.grant_token},
+        )
+        assert exchange.status_code == 200, exchange.text
+        csrf = client.get("/api/v1/customer/session").json()["csrf_token"]
+        submit = client.post(
+            "/api/v1/customer/conversation/messages",
+            headers={
+                **headers,
+                "X-CSRF-Token": csrf,
+                "Idempotency-Key": f"addr01-rls-{uuid4().hex}-{uuid4().hex}",
+            },
+            json={"text": canary, "language_hint": "en"},
+        )
+        assert submit.status_code == 202, submit.text
+        message_id = UUID(submit.json()["message_id"])
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, owner.tenant_id)
+        visible_message = session.get(Message, message_id)
+        assert visible_message is not None
+        idempotency = session.scalar(
+            select(CustomerMessageIdempotency).where(
+                CustomerMessageIdempotency.tenant_id == owner.tenant_id,
+                CustomerMessageIdempotency.operation_namespace == "customer-message",
+            )
+        )
+        assert idempotency is not None
+        idempotency_id = idempotency.id
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, other.tenant_id)
+        assert session.get(Message, message_id) is None
+        assert (
+            session.scalar(
+                select(CustomerMessageIdempotency).where(
+                    CustomerMessageIdempotency.id == idempotency_id
+                )
+            )
+            is None
+        )
+
+
+@pytest.mark.parametrize(
+    ("conversation_status", "human_owner_id", "is_safe_handoff", "expected_claimed"),
+    [
+        pytest.param("HUMAN_QUEUE", None, True, True, id="queue-unassigned-static-handoff-allowed"),
+        pytest.param("HUMAN_QUEUE", None, False, False, id="queue-unassigned-generic-outbound-blocked"),
+        pytest.param("HUMAN_ACTIVE", None, True, False, id="active-static-handoff-blocked"),
+        pytest.param("HUMAN_ACTIVE", None, False, False, id="active-generic-outbound-blocked"),
+        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", True, False, id="queue-assigned-owner-static-handoff-blocked"),
+        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", False, False, id="queue-assigned-owner-generic-outbound-blocked"),
+    ],
+)
+def test_addr01_outbound_claim_rechecks_human_ownership_under_transaction(
+    postgres_engine: Engine,
+    conversation_status: str,
+    human_owner_id: str | None,
+    is_safe_handoff: bool,
+    expected_claimed: bool,
+) -> None:
+    """The final PG claim permits only the exact unowned HUMAN_QUEUE handoff."""
+    scenario = _seed_active_customer_grant(postgres_engine)
+    now = datetime.now(UTC)
+    message_id = uuid4()
+    outbox_id = uuid4()
+    body = (
+        ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"]
+        if is_safe_handoff
+        else "A generic outbound must never bypass active human ownership."
+    )
+    intent = (
+        ADDRESS_HANDOFF_MESSAGE_INTENT
+        if is_safe_handoff
+        else "CUSTOMER_CHAT_REPLY"
+    )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = conversation_status
+        conversation.human_owner_id = human_owner_id
+        session.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted=body,
+                body_ciphertext=None,
+                language="en",
+                intent=intent,
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        session.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"addr01-human-claim:{uuid4().hex}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=now,
+                fencing_token=0,
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_customer_outbound_message(
+            session,
+            tenant_id=scenario.tenant_id,
+            customer_reference_id=scenario.customer_reference_id,
+            message_id=message_id,
+            worker_id="m5-addr01-human-claim-regression",
+            now=now,
+        )
+        assert (claim is not None) is expected_claimed
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        outbox = session.get(OutboxEvent, outbox_id)
+        message = session.get(Message, message_id)
+        assert outbox is not None
+        assert message is not None
+        if expected_claimed:
+            assert outbox.status == "LEASED"
+            assert message.display_state == "AVAILABLE"
+        else:
+            assert outbox.status == "PENDING"
+            assert message.display_state == "QUEUED"
+
+
+def test_addr01_permanent_stop_suppression_precedes_safe_handoff_claim(
+    postgres_engine: Engine,
+) -> None:
+    """Even the exact static handoff is unclaimable after permanent customer STOP."""
+    scenario = _seed_active_customer_grant(postgres_engine)
+    now = datetime.now(UTC)
+    stop_message_id = uuid4()
+    handoff_message_id = uuid4()
+    handoff_outbox_id = uuid4()
+    handoff_text = ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"]
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = "HUMAN_QUEUE"
+        session.add(
+            Message(
+                id=stop_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="INBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="STOP",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_STOP",
+                pii_scrubbed=True,
+                display_state="NOT_APPLICABLE",
+            )
+        )
+        session.flush()
+        session.add(
+            CustomerCommunicationSuppression(
+                id=uuid4(),
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                source_message_id=stop_message_id,
+                reason_code="CUSTOMER_STOP",
+                channel="RELAYX_WEB_CHAT",
+                created_at=now,
+            )
+        )
+        session.add(
+            Message(
+                id=handoff_message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted=handoff_text,
+                body_ciphertext=None,
+                language="en",
+                intent=ADDRESS_HANDOFF_MESSAGE_INTENT,
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        session.add(
+            OutboxEvent(
+                id=handoff_outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=handoff_message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"addr01-suppressed-handoff:{uuid4().hex}",
+                payload_reference={"message_id": str(handoff_message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=now,
+                fencing_token=0,
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_customer_outbound_message(
+            session,
+            tenant_id=scenario.tenant_id,
+            customer_reference_id=scenario.customer_reference_id,
+            message_id=handoff_message_id,
+            worker_id="m5-addr01-stop-suppression-test",
+            now=now,
+        )
+        assert claim is None
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        outbox = session.get(OutboxEvent, handoff_outbox_id)
+        handoff = session.get(Message, handoff_message_id)
+        assert outbox is not None and outbox.status == "PENDING"
+        assert handoff is not None and handoff.display_state == "QUEUED"
