@@ -1465,9 +1465,7 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer turn result is invalid")
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer turn completion timestamp must be timezone-aware")
-        if not isinstance(
-            claim.safety_classification, CustomerMessageSafetyClassification
-        ):
+        if not isinstance(claim.safety_classification, CustomerMessageSafetyClassification):
             raise ValueError("customer turn safety classification is invalid")
         if not isinstance(result.redaction_replacements, int) or result.redaction_replacements < 0:
             raise ValueError("customer turn redaction count is invalid")
@@ -2313,13 +2311,10 @@ def claim_customer_outbound_message(
         is not None
     )
     if (
-        (
-            conversation.status
-            in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
-            or conversation.human_owner_id is not None
-        )
-        and not safe_address_handoff
-    ):
+        conversation.status
+        in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
+        or conversation.human_owner_id is not None
+    ) and not safe_address_handoff:
         return None
 
     outbox = session.scalar(
