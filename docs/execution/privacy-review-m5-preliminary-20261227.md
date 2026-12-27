@@ -6,26 +6,27 @@
 | Review date | 2026-12-27 |
 | Status | **BLOCKED — NOT A PRIVACY APPROVAL / NOT A LEGAL OPINION** |
 | Latest main | `2172b8b564865d9591697c6b36cdb80ccc36a773` |
-| Latest SENTINEL candidate | PR #181, `a75073a15701cab4a2eb35b3a07e4ee2d9952636` |
+| Latest SENTINEL candidate | PR #181, `79a0a7fd04a4019205ee9a2872e64d736c14f569` |
 | Coordination | [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) |
 | Evidence update | [PRIVACY-REVIEW comment #8114572578](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114572578) |
 
 > This report is a source-level engineering privacy assessment. It is not a qualified legal/privacy sign-off, does not authorize a provider, and does not close OD-18 or OD-20. The repository's PRIVACY-REVIEW playbook requires a human or qualified independent reviewer for final privacy approval.
 
-## Latest checkpoint — current-main and candidate-head refresh (2026-12-27 12:45 IST)
+## Latest checkpoint — current-head refresh (2026-12-27 12:48 IST)
 
-This refresh supersedes the report's previous current-head references. Comparison of prior main `7f17e58...` to current main `2172b8b...` shows PR #182 changed only `frontend/**`; the reviewed backend data-flow paths remain byte-identical to the reviewed baseline.
+This checkpoint supersedes the prior PR #181 candidate status and its test interpretation.
 
-- Current main: `2172b8b564865d9591697c6b36cdb80ccc36a773` (PR #182 merge).
-- PR #181 current head: `a75073a15701cab4a2eb35b3a07e4ee2d9952636`; base remains `7f17e58...`, so PR #181 has not yet synced with current main.
-- Current candidate migration 0018 blob: `558fe93dd22b1576adf270fae8e3ddbe9be9d4c3`; migration-test blob: `5e510d6edbcaf09a28033c29f8bedfc27343aaa3`.
-- Migration 0018 now permits only PENDING→CANCELLED/EXPIRED/SUPERSEDED for legacy ADDRESS_CORRECTION rows; it rejects terminal-to-PENDING reopening and every non-status mutation. The test now includes a third synthetic proposal for PENDING→SUPERSEDED and reverse-transition rejection. This source/test-design gap is closed, but the a75073a exact-head test has not run.
-- Exact-head results for a75073a: Phase 0 #52073653750 passed Ubuntu/Windows; Phase 1 #52073653787 failed at Ruff format before PostgreSQL migration/backend tests; Phase 2 #52073653779 failed at Ruff format before unit/TMS/evaluation tests; aggregate #52073653774 failed closed; Frontend #52073653757 was queued. The Windows supervisor job passed, but there is no current-head PG16 or Phase 2 pass.
-- Earlier head 00bb05c was fully green: P1 821 passed/0 failed/0 skipped, P2 610 passed/10 non-PostgreSQL-lane skips plus evaluation 24 passed, P0 and Frontend passed, aggregate #52073077463 completed SUCCESS. Those results remain valid for 00bb05c only.
-- FORGE has announced ADDR-01 implementation work in Issue #142 comment #8114619535: local address detection and pre-interpreter bypass across English, Hinglish, Hindi, Tamil and Telugu script/transliteration, fixed placeholder + server-derived classification, and safe static reply. This is an announced implementation plan, not source/test evidence. PR #183 remains a test-only evaluation-route change and does not implement the detector or worker bypass.
-- Message DELETE remains unresolved. The current PR #181 migration-test file contains `has_table_privilege` checks for other tables but no check for `messages`; no `REVOKE DELETE ON messages` or separate retention role was found in the candidate diff.
+- Current main: `2172b8b564865d9591697c6b36cdb80ccc36a773` (PR #182 merge; diff from reviewed `7f17e58...` is frontend-only).
+- Current SENTINEL PR #181 head: `79a0a7fd04a4019205ee9a2872e64d736c14f569`. Compare against current main `2172b8b...`: 48 commits ahead / 0 behind. This candidate is now based on the current-main ancestry.
+- Current migration 0018 blob: `ed94aa453351943abb030146d6fcb30dfe1442cf`; migration test blob: `a0cffcaaa78437b3791f92861210bddc33771b98`.
+- Migration 0018 now enforces one-way PENDING→CANCELLED/EXPIRED/SUPERSEDED terminalization for legacy address proposals, rejects terminal reopening, and keeps all non-status fields immutable. The real migration fixture contains three synthetic legacy proposals, positive SUPERSEDED, and reverse-transition rejection.
+- PR #181 migration 0018 now also executes `REVOKE DELETE ON TABLE public.messages FROM relayx_app`. The migration test adds `test_application_role_cannot_delete_customer_messages`, asserting `has_table_privilege('relayx_app','public.messages','DELETE')` is false. Source search found no accepted application Message-delete path; a `session.delete()` search match was a test deleting a suppression fixture. This is a source improvement, not a proof of a complete erasure workflow.
+- Exact-head runs on 79a0a7f are newly queued/pending: Phase 1 #52074142836, Phase 2 #52074142679, Phase 0 #52074142684, frontend #52074142670, aggregate #52074142693. No current-head CI result is available yet.
+- Previous PR #181 head 9211fe8 had P1 #52073916431 and P2 #52073916428 fail at Ruff format before tests; P0 #52073916415 passed. Those outcomes do not apply to the newer 79a0a7f head.
+- Prior 00bb05c green receipts (821 P1 tests, 610 P2 tests + 24 evaluation cases, P0/frontend/aggregate) remain historical for that SHA only.
+- FORGE has announced ADDR-01 implementation work in Issue #142 comment #8114619535, but the reviewed PR #183 remains a test-only evaluation-route change; no detector/worker bypass source or exact PG16 worker/API-path test was verified here.
 
-M5 remains HIGH PRIVACY HOLD. Do not carry the 00bb05c green CI receipts to a75073a or treat announced ADDR-01 work as delivered until the implementation and independent PG16 worker/API-path tests exist.
+M5 remains HIGH PRIVACY HOLD. The message-table least-privilege direction is now present in candidate migration/test source, but it is not yet executed on the latest exact head and it does not provide retention, data-subject erasure, backup deletion or cryptographic erasure. ADDR-01 and external-provider data controls remain unresolved.
 
 ## 1. Executive disposition
 
@@ -57,20 +58,23 @@ No customer dataset or address was accessed. No external model/provider call, TM
 
 ### 2.2 Exact-head CI evidence
 
-| Check | Exact run | Result |
+**Current PR #181 head: `79a0a7fd...`**
+
+| Check | Exact run | Current state |
 |---|---|---|
-| Phase 1 backend + PostgreSQL 16 | [#52073077422](https://github.com/Praneeth0910/RelayX/actions/runs/52073077422) | PASS — 821 passed, 0 failed, 0 skipped, 6 warnings. PostgreSQL 16.16. |
-| Real Alembic 0017→0018 legacy-address migration test | Included in Phase 1 #52073077422 | PASS — synthetic rows, real table, actual migration, mutation rejection and rejected downgrade/guard persistence. |
-| Windows supervisor tests | Included in Phase 1 #52073077422 | 24 passed, 1 expected POSIX-only skip. |
-| Phase 2 TMS/unit/contract/platform | [#52073077433](https://github.com/Praneeth0910/RelayX/actions/runs/52073077433) | PASS — 610 passed, 10 PostgreSQL-only skips in this non-PG lane, 1 warning. |
-| Evaluation brief/pilot-pack regressions | Included in Phase 2 #52073077433 | PASS — 24 passed, 3 warnings. |
-| Phase 0 offline Windows/Ubuntu | [#52073077577](https://github.com/Praneeth0910/RelayX/actions/runs/52073077577) | PASS — both operating-system suites passed. |
-| Frontend validation | [#52073077431](https://github.com/Praneeth0910/RelayX/actions/runs/52073077431) | PASS — lint/typecheck/build, 24/24 Vitest files, 103/103 tests, 60/60 Playwright, npm audit zero vulnerabilities. |
-| Aggregate required PR gate | [#52073077463](https://github.com/Praneeth0910/RelayX/actions/runs/52073077463) | **Historical note:** this aggregate later completed SUCCESS on `00bb05c...` only. Do not transfer that result to newer candidate heads. |
+| Phase 1 PostgreSQL 16 | [#52074142836](https://github.com/Praneeth0910/RelayX/actions/runs/52074142836) | QUEUED at last refresh; no migration/backend test result yet. |
+| Phase 2 TMS/unit/contract | [#52074142679](https://github.com/Praneeth0910/RelayX/actions/runs/52074142679) | QUEUED at last refresh; no unit/TMS/evaluation result yet. |
+| Phase 0 offline | [#52074142684](https://github.com/Praneeth0910/RelayX/actions/runs/52074142684) | PENDING at last refresh. |
+| Frontend validation | [#52074142670](https://github.com/Praneeth0910/RelayX/actions/runs/52074142670) | PENDING at last refresh. |
+| Aggregate required gate | [#52074142693](https://github.com/Praneeth0910/RelayX/actions/runs/52074142693) | PENDING at last refresh. |
 
-The P1 job used the migration-admin URL for Alembic and a separately created restricted `relayx_app` role for application-path tests. The Phase 2 PostgreSQL-only skips are not P1 skips; P1 itself reported zero skips.
+**Prior exact-head evidence only:**
+- Head `9211fe8...`: Phase 1 #52073916431 and Phase 2 #52073916428 failed at Ruff format before the migration/unit/TMS suites; P0 #52073916415 passed. These failures do not apply to 79a0a7f.
+- Head `00bb05c...`: P1 821 passed / 0 failed / 0 skipped, P2 610 passed / 10 non-PG skips plus evaluation/pilot-pack 24 passed, P0 and frontend passed, and aggregate #52073077463 completed SUCCESS. These results remain valid only for 00bb05c.
 
-These results establish useful candidate CI and migration evidence. They do not demonstrate ADDR-01 because PR #181 does not change the inbound redactor, worker interpreter boundary, or message encryption.
+The current candidate source includes both the one-way terminalization rule and the `relayx_app` message DELETE revoke/privilege assertion. Neither has an exact-head successful PG16 migration-test run on 79a0a7f yet.
+
+The PR #181 comparison against current main `2172b8b...` is 48 ahead / 0 behind. No application Message-delete callsite was found by searches for common SQLAlchemy/raw-SQL patterns; search results included only a test fixture deleting a suppression record. This is bounded source-search evidence, not a formal static-analysis proof.
 
 ## 3. Data-flow review
 
@@ -133,17 +137,17 @@ STOP and EXPIRED transitions update status only; the address payload remains pre
 
 Adjacent AES-GCM mechanisms are used for separate STOP/action payloads and the REATTEMPT Action path; they do not establish encryption of the original address proposal JSONB or `Message.body_redacted`.
 
-### 4.3 Application-role DELETE privilege on messages
+### 4.3 Application-role DELETE privilege on messages — candidate fix added, current-head proof pending
 
-Privilege-history source review found:
+Privilege-history source review established that migration `0001_phase1_foundation.py` broadly grants SELECT/INSERT/UPDATE/DELETE on public tables and default privileges to `relayx_app`; migration 0007 added a Message UPDATE guard but did not revoke Message DELETE. This was the original source-derived least-privilege finding.
 
-- Migration `0001_phase1_foundation.py`, blob `725c5df66cb452a540b338846acf09ee8e6e3177`, grants SELECT/INSERT/UPDATE/DELETE on all public tables and matching default privileges to `relayx_app`. `messages` is not in the append-only table list.
-- Migration `0007_customer_chat_persistence.py`, blob `ced6d4a79c15c5ee0d9098a304465e559cfe8b3b`, adds a message UPDATE lifecycle guard but no DELETE trigger or `REVOKE DELETE ON messages`. Its explicit DELETE revokes apply to other tables.
-- Migrations `0012_customer_chat_privileges.py` and `0013_customer_turn_durability.py` narrow selected evidence tables, but do not revoke DELETE on `messages`.
+**New correction in PR #181 current source:** migration `0018_block_unprotected_address_correction.py` now executes `REVOKE DELETE ON TABLE public.messages FROM relayx_app`. The same branch's `backend/tests/integration/test_migrations.py` adds `test_application_role_cannot_delete_customer_messages`, which asserts `has_table_privilege('relayx_app','public.messages','DELETE')` is false.
 
-Therefore, based on the committed migration chain, `relayx_app` retains table-level DELETE on `messages` unless an out-of-band database grant changes it. This is a source-derived privilege finding; no live production database privileges or message rows were queried. It does not mean the customer HTTP API exposes a direct delete operation.
+Repository searches for `db.delete(`, `session.delete(` and `DELETE FROM messages` found no accepted application Message-delete path; the only `session.delete()` result was test cleanup for a suppression fixture. This is bounded source-search evidence only.
 
-**Required correction:** add exact PostgreSQL privilege assertions and review application-path dependencies. Revoke app-role DELETE on message rows if no accepted runtime path needs it. A real retention system should be a separate least-privilege, auditable maintenance/crypto-erasure path, not incidental broad app-role DELETE.
+**Status:** IMPLEMENTED IN CANDIDATE SOURCE / NOT YET TESTED ON CURRENT HEAD `79a0a7f...`. The exact-head Phase 1 job is queued; no successful PostgreSQL 16 execution of the new revoke + privilege assertion is yet available. Do not mark the role-level correction accepted until the exact-head PG16 suite runs and passes.
+
+**Separate residual:** revoking `relayx_app` DELETE is least-privilege containment; it is not an erasure mechanism. The migration comment says future erasure belongs in a separate audited maintenance workflow, but no such message/address erasure workflow, scoped role/grant procedure, approval, backup handling or cryptographic-erasure proof is established by this PR. The application must not regain broad DELETE simply to implement erasure.
 
 ### 4.4 Missing lifecycle evidence
 
@@ -178,8 +182,9 @@ Status: **PARTIAL SOURCE CONTROLS / END-TO-END PII PROOF NOT RUN.**
 PR #181 has made important improvements:
 
 1. `EvaluationPersistence.record_proposal()` and candidate ORM scope are REATTEMPT-only; ADDRESS_CORRECTION is rejected before an application DB transaction.
-2. Migration 0018 blocks new ADDRESS_CORRECTION rows and non-status mutation of legacy address proposal rows.
+2. Migration 0018 blocks new ADDRESS_CORRECTION rows, non-status mutation of legacy address proposal rows, and terminal status reopening.
 3. Migration 0018 downgrade is intentionally irreversible.
+4. Candidate migration 0018 revokes DELETE on `public.messages` from `relayx_app`; the candidate test asserts that grant is absent. Exact-head PG16 execution remains pending.
 4. A real PostgreSQL/Alembic 0017→0018 test exercises synthetic legacy rows on the actual `customer_proposals` table, CANCELLED/EXPIRED status transitions, payload/action/identity/linkage mutation rejection, new insert rejection, and actual rejected downgrade with trigger/function and Alembic revision retained.
 5. At the time reviewed, exact-head P1 and all individual component workflows passed on candidate `00bb05c...` as recorded in §2.2.
 
@@ -199,7 +204,7 @@ Telugu expansion must be separate from the frozen v1.1 300-case denominator: a s
 
 | Owner | Required next action | Evidence needed |
 |---|---|---|
-| SENTINEL | Add reverse status-transition guard tests; report exact-head PG16 results. | CANCELLED/EXPIRED→PENDING rejected; exact-head tests and migration behavior. |
+| SENTINEL | Finish exact-head PG16 validation for the one-way terminalization rule and `messages` DELETE revoke/assertion; document a separate retention/erasure design. | 79a0a7f exact-head PostgreSQL test pass; app-role DELETE false; separately approved and audited erasure path/backup handling. |
 | SENTINEL + FORGE | Implement/verify local address capture/classifier/bypass before interpreter invocation. | Synthetic PostgreSQL 16 worker-pipeline tests; zero interpreter and zero `complete_json`; no PII in durable or diagnostic outputs. |
 | FORGE | Ensure address-bearing or uncertain turns take local safe clarification/escalation; never fall through to an external model. | API/worker integration test over persisted inbound Message→claim→worker→completion. |
 | SENTINEL | Reconcile `relayx_app` message privilege and design a separate audited retention/erasure lane. | PG16 privilege test, role/grant design, controlled delete/crypto-erasure evidence, backup/restore and audit proof. |
