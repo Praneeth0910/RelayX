@@ -163,14 +163,14 @@ export interface OperatorConversationOwnershipResponse {
   request_id: string;
 }
 
-/** Transitional shape matching the current server DTO until FORGE publishes the frozen five-source timeline DTO. */
+/** Exact DTO returned by GET /api/v1/ops/conversations/{id}/timeline. */
 export interface CurrentOperatorTimelineResponse {
   conversation_id: string;
   progress_status: "CONTACTED" | "RECOVERY_SECURED" | "RESOLVED" | "RESCUED" | "NOT_YET_KNOWN";
   progress_label: "Contacted" | "Recovery secured" | "Resolved" | "Rescued" | "Not yet known";
   items: Array<{
     id: string;
-    source: "TMS" | "CUSTOMER_COMMUNICATION" | "ACTION" | "HUMAN_INTERVENTION" | "RELAYX_AUDIT";
+    source: "TMS" | "RELAYX" | "AUDIT";
     event_type: string;
     title: string;
     action_id: string | null;
@@ -182,6 +182,67 @@ export interface CurrentOperatorTimelineResponse {
   next_cursor: string | null;
   has_more: boolean;
   request_id: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasRequestId(value: unknown): value is Record<string, unknown> & { request_id: string } {
+  return isRecord(value) && typeof value.request_id === "string" && value.request_id.length > 0;
+}
+
+function isTimelineResponse(value: unknown): value is CurrentOperatorTimelineResponse {
+  if (!hasRequestId(value)) return false;
+  const validStatuses = ["CONTACTED", "RECOVERY_SECURED", "RESOLVED", "RESCUED", "NOT_YET_KNOWN"];
+  const validLabels = ["Contacted", "Recovery secured", "Resolved", "Rescued", "Not yet known"];
+  if (
+    typeof value.conversation_id !== "string" ||
+    !validStatuses.includes(String(value.progress_status)) ||
+    !validLabels.includes(String(value.progress_label)) ||
+    !Array.isArray(value.items) ||
+    typeof value.limit !== "number" ||
+    typeof value.has_more !== "boolean" ||
+    !(typeof value.next_cursor === "string" || value.next_cursor === null)
+  ) return false;
+  return value.items.every((item) =>
+    isRecord(item) &&
+    typeof item.id === "string" &&
+    (item.source === "TMS" || item.source === "RELAYX" || item.source === "AUDIT") &&
+    typeof item.event_type === "string" &&
+    typeof item.title === "string" &&
+    (typeof item.action_id === "string" || item.action_id === null) &&
+    typeof item.occurred_at === "string" &&
+    typeof item.observed_at === "string" &&
+    isRecord(item.details) &&
+    Object.values(item.details).every((detail) => typeof detail === "string" || typeof detail === "number")
+  );
+}
+
+function isOwnershipResponse(value: unknown): value is OperatorConversationOwnershipResponse {
+  if (!hasRequestId(value) || !isRecord(value.conversation) || !isRecord(value.intervention)) {
+    return false;
+  }
+  const owner = value.conversation.human_owner;
+  return (
+    typeof value.conversation.id === "string" &&
+    typeof value.conversation.status === "string" &&
+    (owner === null || (isRecord(owner) && typeof owner.operator_ref === "string")) &&
+    typeof value.conversation.updated_at === "string" &&
+    typeof value.intervention.id === "string" &&
+    (value.intervention.status === "ACTIVE" || value.intervention.status === "RELEASED") &&
+    typeof value.intervention.reason_code === "string" &&
+    (typeof value.intervention.released_at === "string" || value.intervention.released_at === null)
+  );
+}
+
+function invalidOperatorResponse(): OperatorApiError {
+  return new OperatorApiError({
+    status: 0,
+    code: "INVALID_API_RESPONSE",
+    message: "The operator API returned an unexpected response. The operation outcome may be unknown; retry the same operation.",
+    retryable: true,
+  });
 }
 
 export interface OperatorApiClientOptions {
@@ -292,9 +353,12 @@ export class OperatorApiClient {
     if (options.limit !== undefined) params.set("limit", String(options.limit));
     if (options.cursor) params.set("cursor", options.cursor);
     const suffix = params.size ? "?" + params.toString() : "";
-    return this.request(
+    return this.request<unknown>(
       "/api/v1/ops/conversations/" + encodeURIComponent(conversationId) + "/timeline" + suffix,
-    );
+    ).then((payload) => {
+      if (!isTimelineResponse(payload)) throw invalidOperatorResponse();
+      return payload;
+    });
   }
 
   takeover(
@@ -329,33 +393,69 @@ export class OperatorApiClient {
         message: "An idempotency key is required.",
       });
     }
-    return this.request<T>(path, {
+    return this.request<unknown>(path, {
       method: "POST",
       body: JSON.stringify(body),
       headers: { "Idempotency-Key": idempotencyKey },
+    }).then((payload) => {
+      if (!isOwnershipResponse(payload)) throw invalidOperatorResponse();
+      return payload as T;
     });
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const token = await this.tokenProvider.getAccessToken();
+    const method = (init.method ?? "GET").toUpperCase();
+    const isMutation = method !== "GET" && method !== "HEAD";
+    let token: string | null;
+    try {
+      token = await this.tokenProvider.getAccessToken();
+    } catch {
+      throw new OperatorApiError({
+        status: 0,
+        code: "OPERATOR_CREDENTIAL_UNAVAILABLE",
+        message: "The approved operator credential source is unavailable. No API request was sent.",
+        retryable: true,
+      });
+    }
     if (!token?.trim()) {
       throw new OperatorApiError({
         status: 401,
         code: "OPERATOR_SESSION_REQUIRED",
-        message: "An approved operator identity session is required.",
+        message: "An externally issued operator credential is required. This UI does not create or verify operator identities.",
       });
     }
 
-    const response = await this.fetchImpl(path, {
-      ...init,
-      credentials: "omit",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
-        ...(init.headers ?? {}),
-      },
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(path, {
+        ...init,
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+          ...(init.headers ?? {}),
+        },
+      });
+    } catch {
+      throw new OperatorApiError({
+        status: 0,
+        code: isMutation ? "NETWORK_OUTCOME_UNKNOWN" : "NETWORK_ERROR",
+        message: isMutation
+          ? "The ownership request outcome is unknown. Retry the same operation so the original idempotency key can be replayed."
+          : "The operator API could not be reached. No live data was substituted.",
+        retryable: true,
+      });
+    }
+
     if (!response.ok) throw await parseOperatorError(response);
-    return await response.json() as T;
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw invalidOperatorResponse();
+    }
+    if (!hasRequestId(payload)) throw invalidOperatorResponse();
+    return payload as T;
   }
 }
