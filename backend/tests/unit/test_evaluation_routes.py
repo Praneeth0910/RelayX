@@ -234,15 +234,45 @@ def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(mo
 
 
 @pytest.mark.parametrize(
-    "confirmation",
+    ("confirmation", "expected_phrases"),
     [
-        "Yes correct",
-        "haan sahi hai",
-        "हाँ सही है",
-        "ஆம் சரி",
+        (
+            "Yes correct",
+            (
+                "simulated only",
+                "no carrier request was sent",
+                "no shipment change was made",
+            ),
+        ),
+        (
+            "haan sahi hai",
+            (
+                "sirf simulate hui",
+                "koi request nahi bheji gayi",
+                "koi badlav nahi hua",
+            ),
+        ),
+        (
+            "हाँ सही है",
+            (
+                "केवल सिमुलेट की गई",
+                "कोई अनुरोध नहीं भेजा गया",
+                "कोई बदलाव नहीं हुआ",
+            ),
+        ),
+        (
+            "ஆம் சரி",
+            (
+                "ஒத்திகையாக மட்டுமே செய்யப்பட்டது",
+                "எந்தக் கோரிக்கையும் அனுப்பப்படவில்லை",
+                "மாற்றமும் செய்யப்படவில்லை",
+            ),
+        ),
     ],
 )
-def test_explicit_multilingual_confirmation_is_read_only_simulation(monkeypatch, confirmation):
+def test_explicit_multilingual_confirmation_is_read_only_simulation(
+    monkeypatch, confirmation, expected_phrases
+):
     client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
@@ -257,9 +287,8 @@ def test_explicit_multilingual_confirmation_is_read_only_simulation(monkeypatch,
         )
         assert response.status_code == 200, response.text
         reply = response.json()["messages"][0]["text"].lower()
-        assert "simulated only" in reply
-        assert "no carrier request was sent" in reply
-        assert "no shipment change was made" in reply
+        for phrase in expected_phrases:
+            assert phrase in reply
         assert dispatcher.calls == ["proposal", "simulate"]
         assert dispatcher.simulations[0]["proposal_id"] == dispatcher.proposals[0]["proposal_id"]
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
@@ -381,7 +410,12 @@ def test_five_reason_codes_take_their_deterministic_clarification_path(monkeypat
             json={"text": "I am not sure what happened."},
         )
         assert response.status_code == 200, response.text
-        assert response.json()["messages"][0]["text"] == initial_prompt
+        response_text = response.json()["messages"][0]["text"].lower()
+        if reason_code == "ADDRESS_ISSUE":
+            assert "support must verify" in response_text
+            assert "no address change has been made" in response_text
+        else:
+            assert response.json()["messages"][0]["text"] == initial_prompt
         assert dispatcher.calls == []
         assert interpreter_calls == []
 
