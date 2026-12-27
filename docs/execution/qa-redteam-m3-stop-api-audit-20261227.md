@@ -510,3 +510,66 @@ The previous four-file Ruff formatting failure on PR #190 head `ff9d85c758824381
 - **PR #187 owner action:** keep Draft while the candidate is brought to the current main baseline and the known P1 evaluation-test correction is incorporated into canonical main. Then rerun PR #187's exact-head P0/P1 PostgreSQL 16/P2/aggregate workflows. Once the report is current and required exact-head checks are green, the owner may mark this documentation-only audit Ready and merge it as an evidence record. Merging PR #187 would not imply M3/M5 approval, runtime readiness, or deployment permission.
 
 No application implementation, tests, migrations, runtime, scheduler, external provider/TMS operation, customer data, or production configuration was changed by QA-REDTEAM in this work.
+
+## 18. Latest exact-head follow-through — outbound claim guard, API canaries, and PR #187 baseline (2026-12-27)
+
+This section supersedes Section 17's PR #190 e048-era snapshot and Section 17's initial "QA-ADDR-04 still missed by detector" status. Historical failures remain valid only for their exact earlier SHAs.
+
+### 18.1 PR #190 — current FORGE source candidate and PG16 failures
+
+Current exact source head: `3ebc035fdb3068c545d466628d9941e14e4d415d`, branch `forge/addr01-preinterpreter-20261227`, based on main `70c641646e3a30c241206a8f4304ea8a56167062`. The compare is 58 commits ahead / 0 behind. Current changed source includes the final transactional handoff authorization in `claim_customer_outbound_message()`, after customer suppression is checked and the Conversation, Outbox and Message rows are locked, but before LEASED/AVAILABLE mutation:
+
+- A fixed allowlisted ADDRESS_BLOCKED privacy-handoff message, with no ciphertext and `pii_scrubbed=True`, is claimable only in an unassigned `HUMAN_QUEUE`.
+- Generic outbound is rejected in `HUMAN_QUEUE`.
+- All automated outbound is rejected in `HUMAN_ACTIVE` and when a human owner is assigned.
+- Permanent customer suppression / STOP wins before message claim, including for the fixed handoff.
+- The newly restored allowlist import is present on this exact head; the earlier F821 at head `2649691...` is historical and not the current source state.
+
+Exact-head CI for `3ebc035...`:
+- Phase 0 #52078466758: PASS.
+- Frontend #52078466715: PASS.
+- Phase 1 PostgreSQL 16 #52078466722: FAIL, **865 passed / 5 failed / 3 warnings**. Four failures are the inherited evaluation HTTP fake-executor tests expecting HTTP 200 where the deliberately read-only route safely returns 503. The fifth is `test_stop_05_send_claim_first_remains_in_flight_after_stop`: the existing fixture seeds an unassigned `HUMAN_QUEUE` conversation, so the new claim-level policy correctly denies that generic outbound before STOP. Keep the policy guard; adjust the lease-first race fixture so it exercises a valid non-human-owned conversation state, and retain the separate direct-claim tests for HUMAN_QUEUE denial / fixed-handoff exception. Do not weaken the HUMAN_QUEUE boundary to make this unrelated fixture pass.
+- Phase 2 #52078466721: still in progress at last poll.
+- Aggregate #52078466725: FAIL because the P1 leg failed.
+
+PR #190 is still Draft / not accepted. The source-level replay previously performed on the exact detector rules confirmed all ten QA-ADDR-04 natural-form positives now block, while the five deliberate negative controls remain CLEAR. This does not substitute for running the persistent API matrix on PostgreSQL 16.
+
+### 18.2 PR #193 — latest SENTINEL API→PG16 test candidate
+
+Current exact test head: `ce9bd2a6073c70ee07bb8fe8dac6ad42cbef700c`, based on exact FORGE source head `3ebc035...` (aligned 1 commit ahead / 0 behind). It remains Draft. The single changed test file now includes:
+- All ten QA-ADDR-04 natural-form positives in `ADDR01_ADDRESS_CANARIES`, as authenticated API → PostgreSQL → committed claim → worker → completion canaries, alongside the earlier multilingual examples.
+- Exact expected timeline event types `CUSTOMER_MESSAGE_QUEUED` and `CUSTOMER_TURN_COMPLETED`, with RELAYX-only source, no action binding, and canary scans across Message, idempotency, Outcome, Proposal, Outbox, Action, Attempt, Permit, Timeline, Audit, completion records and logs.
+- Direct transactional claim tests for unassigned HUMAN_QUEUE safe-handoff allow, generic outbound deny, HUMAN_ACTIVE deny, assigned-owner deny, and permanent seeded STOP suppression denying even the safe handoff.
+- Same-key/same-payload replay to prove stable message ID.
+
+The latest exact-head checks #52078698493 (P1) and #52078698498 (P2) both fail before tests because Ruff I001 import order in `backend/tests/integration/test_customer_chat_dispatch_e2e.py`: `VersionedCustomerMessageKeyDigester` must be grouped above the `address_safety` import. The Windows supervisor sub-job passed. No PG16 test execution or acceptance is claimed for this SHA; prior P1 receipts on e81/94e/older commits do not transfer.
+
+**Two API-path gaps remain in the current test file:**
+1. The STOP-before-handoff test directly seeds a STOP Message and `CustomerCommunicationSuppression` row; it does not submit the literal STOP through the authenticated TestClient endpoint and assert the durable OPT_OUT receipt/action/outbox outcome before the later claim check.
+2. It has same-key/same-payload replay but no authenticated same-key/different-body conflict case that proves no second Message or Outbox is written.
+
+SENTINEL should fix the import order on a new SHA, keep the canaries and direct claim boundary tests, add those two authenticated API-path cases, and rerun fresh exact-head P0/P1 PostgreSQL 16/P2/aggregate. M3 STOP acceptance remains separately blocked until the authenticated STOP journey is proven.
+
+### 18.3 PR #192 — exact green baseline candidate; not yet canonical main
+
+PR #192 (`678b1ffb38230a0de5e38ff7ed91eccd45fb4445`) is a fresh-main 3-commit candidate, 3 ahead / 0 behind main, with exactly three changed paths:
+- `backend/app/integrations/tms/client.py`: bind GET shipment response to the normalized requested AWB and reject a mismatch.
+- `backend/tests/contract/test_tms_client.py`: offline mismatch regression.
+- `backend/tests/integration/test_m3_evaluation_customer_security.py`: replace invalid fake-executor HTTP success expectations with the read-only evaluation simulation contract.
+
+Exact-head Phase 0 #52077325929, Phase 1 PostgreSQL 16 #52077325930, Phase 2 #52077325918, Frontend #52077325953 and aggregate #52077325915 are all SUCCESS. The replacement test leaves proposal PENDING and creates no Action / TMS dispatch Outbox / Attempt / Permit; it does not make a provider call or synthesize a provider acknowledgement. The AWB equality check establishes response identity only, not causal correlation, provider authenticity, projection freshness or delivery evidence. PR #192 remains Draft/unmerged and needs owner review before becoming canonical main.
+
+### 18.4 PR #187 — current owner action, unchanged exact-head result
+
+PR #187 remains Draft/open, documentation-only, one changed path, exact report head `3865ec5d6ad19f14f85999e5243e94b5c6b3ce01`, based on main `70c641646e3a30c241206a8f4304ea8a56167062`, 12 ahead / 0 behind. Exact-head P0 #52077792940 and P2 #52077793053 PASS. P1 PostgreSQL 16 #52077793060 FAILs with 808 passed / 4 failed / 3 warnings; the four failures are the stale fake-executor evaluation test contract. Aggregate #52077792946 fails only because P1 is red.
+
+**Owner guidance:** keep PR #187 Draft; do not close it and do not merge it yet. Review and merge #192 first if its scoped changes are accepted. After #192 becomes canonical main, sync #187 to the new main, preserve the report-only one-path diff, and rerun #187's own exact-head P0/P1 PostgreSQL 16/P2/aggregate workflows. Only when that new report SHA is green and the report matches the current candidate state should the owner mark #187 Ready and merge it as an independent audit/evidence record. No merge of #187 should be interpreted as M3/M5 acceptance, release readiness, or permission to activate runtime/customer/provider/TMS paths.
+
+### 18.5 Overall disposition
+
+- QA-ADDR-04's detector-level natural-form misses are closed on the latest detector rules and the ten positive canaries have now been copied into the API integration matrix, but the latest integration run has not yet passed Ruff and PostgreSQL 16.
+- The transactional outbound claim guard is present in PR #190 source, but its PG16 suite has one remaining lease-first fixture failure in addition to the four stale evaluation baseline failures.
+- M3 remains BLOCKED: authenticated customer STOP → durable OPT_OUT → claim/dispatcher evidence and authoritative synthetic readback/provenance are not yet accepted.
+- M5 remains HIGH PRIVACY HOLD until the refreshed authenticated API matrix passes on PG16 and independent PRIVACY-REVIEW approves the privacy lifecycle / retention / erasure boundary.
+
+No application implementation, tests, migrations, runtime, scheduler, provider/TMS operation, customer data or production configuration was changed by QA-REDTEAM.
