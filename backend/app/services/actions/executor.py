@@ -113,8 +113,15 @@ class TmsActionExecutor:
         self._writer_factory = writer_factory
         self._resolve_controls = controls_resolver
         self._payment_link_sink = payment_link_sink
+        self._last_execution_used_tms_write_client = False
+
+    @property
+    def last_execution_used_tms_write_client(self) -> bool:
+        """Whether the most recent call opened the concrete guarded TMS writer."""
+        return self._last_execution_used_tms_write_client
 
     def __call__(self, lease: ActionDispatchLease) -> ActionExecutionResult:
+        self._last_execution_used_tms_write_client = False
         _validate_payload_key_metadata(lease)
         try:
             raw_payload = self._decrypt_payload(
@@ -161,6 +168,9 @@ class TmsActionExecutor:
             "provider_status": None,
         }
         with writer_context as writer:
+            # A test double may implement the writer protocol but is not TMS
+            # transport evidence. Only the concrete guarded client is trusted.
+            self._last_execution_used_tms_write_client = type(writer) is TmsWriteClient
             if lease.action_type is ActionType.REATTEMPT:
                 try:
                     request = ReattemptWriteRequest.model_validate(payload)
