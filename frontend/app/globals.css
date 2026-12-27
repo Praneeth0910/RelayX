@@ -1400,7 +1400,7 @@ html, body { background: var(--canvas); color: var(--ink); }
 .case-panel__icon { border-color: #c5e4dc; border-radius: 12px; background: #e5f3ef; color: #0d766d; }
 .case-panel__title h2 { color: #20352b; font-size: 16px; }
 .transcript-list { gap: 17px; margin-top: 22px; }
-.transcript-bubble { border-color: #e9e6f1; border-radius: 16px 16px 16px 5px; background: #f8faf7; }
+.transcript-bubble { border-color: #e2e8e2; border-radius: 16px 16px 16px 5px; background: #f8faf7; }
 .transcript-message--outbound .transcript-bubble { border-color: #d6e9df; border-radius: 16px 16px 5px 16px; background: #e5f3ef; }
 .transcript-message--system .transcript-bubble { border-color: #f8faf7; background: #f8faf7; }
 .transcript-bubble p { color: #2e4036; font-size: 12px; line-height: 1.7; }
@@ -1469,7 +1469,7 @@ html, body { background: var(--canvas); color: var(--ink); }
 .customer-chat-composer__footer { padding-top: 11px; }
 .customer-chat-composer__footer > span { color: #75847b; }
 .customer-chat-confirmation { border-color: #c5e4dc; background: #f8faf7; }
-.customer-chat-confirmation__icon { border-color: #ded7ff; background: #e5f3ef; color: #0d766d; }
+.customer-chat-confirmation__icon { border-color: #c5e4dc; background: #e5f3ef; color: #0d766d; }
 .customer-chat-optout { border-color: #e2e8e2; background: #f8faf7; }
 
 @media (max-width: 1100px) {
