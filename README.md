@@ -34,7 +34,7 @@ RelayX brings those responsibilities into one workflow:
 
 ## Current build status
 
-<sub>Verified snapshot: 27 December 2026 · Current `main`: `c42724b3ca7e084ff8ef6024a5ec9bd18c90d2cf` (PR #211 merge). This section is reconciled against repository and exact-head CI evidence, not an assertion of production deployment readiness.</sub>
+<sub>Reviewed main snapshot: 27 December 2026 · `ae5c7b83934c45cf146a0e569c913b423abfabd2` (PR #214 merge). This section is reconciled against repository and exact-head CI evidence, not an assertion of production deployment readiness.</sub>
 
 | Workstream | Current disposition | What judges should understand |
 |---|---|---|
@@ -52,6 +52,8 @@ RelayX brings those responsibilities into one workflow:
 
 - [PR #208](https://github.com/Praneeth0910/RelayX/pull/208) — merged dashboard, Clients directory, customer/operator chat styling, RelayX mark and clearer operator access-verification states.
 - [PR #211](https://github.com/Praneeth0910/RelayX/pull/211) — merged seven-check remediation: current Clients/search selectors, protected operator API browser journeys, 320px chat overflow fix, README and architecture reconciliation, endpoint/tool-name crosswalk and AI-use disclosure. Exact-head Frontend Validation, Phase 0 and `RelayX / required-pr-gate` all passed on `423e62dc69b036ddb79963b8b9d8d022904770e6` (runs 52154049107, 52154049151 and 52154049182).
+- [PR #213](https://github.com/Praneeth0910/RelayX/pull/213) — merged PostgreSQL migration function-grant authority correction.
+- [PR #214](https://github.com/Praneeth0910/RelayX/pull/214) — merged evidence refresh with the current seven-check tally and credential-alert notes; a whitespace-only follow-up is tracked separately.
 - [PR #209](https://github.com/Praneeth0910/RelayX/pull/209) — **open Draft, not part of main**. It repairs Gemini/Groq adapter code and adds a guarded provider composition/health-check seam. External LLM remains disabled; no real provider connectivity has been established, and ADDR-01 / privacy approval are prerequisites.
 - [PR #197](https://github.com/Praneeth0910/RelayX/pull/197), [#200](https://github.com/Praneeth0910/RelayX/pull/200), and [#193](https://github.com/Praneeth0910/RelayX/pull/193) remain open workstreams; their existence is not acceptance evidence.
 - [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the active Control Tower for exact-head evidence, decisions and release holds.

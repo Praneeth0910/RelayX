@@ -1,6 +1,6 @@
 # RelayX — Exact Endpoint and Tool-Name Crosswalk
 
-**Reviewed source baseline:** main at `c42724b3ca7e084ff8ef6024a5ec9bd18c90d2cf` (PR #211 merge, 27 December 2026).
+**Reviewed source baseline:** main at `ae5c7b83934c45cf146a0e569c913b423abfabd2` (PR #214 merge, 27 December 2026).
 **Purpose:** preserve exact source-backed API and adapter names for the submission and judge walkthrough. This file is an implementation crosswalk, not proof that an unavailable external competition brief has been matched line-by-line.
 
 ## 1. RelayX HTTP API
