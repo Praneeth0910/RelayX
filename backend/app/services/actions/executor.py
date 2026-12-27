@@ -114,18 +114,51 @@ class TmsActionExecutor:
         self._writer_factory = writer_factory
         self._resolve_controls = controls_resolver
         self._payment_link_sink = payment_link_sink
-        self._last_execution_used_tms_write_client: ContextVar[bool] = ContextVar(
-            "relayx_last_execution_used_tms_write_client",
-            default=False,
+        self._trusted_execution_result: ContextVar[
+            tuple[UUID, UUID, UUID, int, ActionExecutionResult] | None
+        ] = ContextVar(
+            "relayx_trusted_tms_execution_result",
+            default=None,
         )
 
-    @property
-    def last_execution_used_tms_write_client(self) -> bool:
-        """Whether this execution context opened the concrete guarded TMS writer."""
-        return self._last_execution_used_tms_write_client.get()
+    def consume_trusted_tms_result(
+        self,
+        lease: ActionDispatchLease,
+        result: ActionExecutionResult,
+    ) -> bool:
+        """Consume a one-shot provenance marker bound to this exact lease and result."""
+        marker = self._trusted_execution_result.get()
+        self._trusted_execution_result.set(None)
+        return marker == (
+            lease.tenant_id,
+            lease.action_id,
+            lease.attempt_id,
+            lease.fencing_token,
+            result,
+        ) and marker is not None and marker[4] is result
+
+    def _mark_trusted_tms_result(
+        self,
+        lease: ActionDispatchLease,
+        result: ActionExecutionResult,
+        *,
+        trusted_writer_used: bool,
+    ) -> ActionExecutionResult:
+        self._trusted_execution_result.set(
+            (
+                lease.tenant_id,
+                lease.action_id,
+                lease.attempt_id,
+                lease.fencing_token,
+                result,
+            )
+            if trusted_writer_used
+            else None
+        )
+        return result
 
     def __call__(self, lease: ActionDispatchLease) -> ActionExecutionResult:
-        self._last_execution_used_tms_write_client.set(False)
+        self._trusted_execution_result.set(None)
         _validate_payload_key_metadata(lease)
         try:
             raw_payload = self._decrypt_payload(
@@ -171,10 +204,12 @@ class TmsActionExecutor:
             "provider_acknowledged": True,
             "provider_status": None,
         }
+        trusted_writer_used = False
+        result_override: ActionExecutionResult | None = None
         with writer_context as writer:
             # A test double may implement the writer protocol but is not TMS
             # transport evidence. Only the concrete guarded client is trusted.
-            self._last_execution_used_tms_write_client.set(
+            trusted_writer_used = (
                 type(writer) is TmsWriteClient and writer.uses_default_transport
             )
             if lease.action_type is ActionType.REATTEMPT:
@@ -235,7 +270,7 @@ class TmsActionExecutor:
                         ack.payment_link,
                     )
                 except Exception:
-                    return ActionExecutionResult(
+                    result_override = ActionExecutionResult(
                         status=ActionStatus.HUMAN_REVIEW,
                         provider_acknowledged=True,
                         response_hash=ack.response_sha256.encode("ascii"),
@@ -246,7 +281,7 @@ class TmsActionExecutor:
                         },
                     )
                 if not payment_ref or len(payment_ref) > 240:
-                    return ActionExecutionResult(
+                    result_override = ActionExecutionResult(
                         status=ActionStatus.HUMAN_REVIEW,
                         provider_acknowledged=True,
                         response_hash=ack.response_sha256.encode("ascii"),
@@ -282,11 +317,14 @@ class TmsActionExecutor:
             else:
                 raise ActionPreparationError("unsupported action type")
 
-        response_hash = ack.response_sha256.encode("ascii")
-        evidence["response_sha256"] = ack.response_sha256
-        return ActionExecutionResult(
+        result = result_override or ActionExecutionResult(
             status=ActionStatus.ACCEPTED,
             provider_acknowledged=True,
-            response_hash=response_hash,
-            evidence_redacted=evidence,
+            response_hash=ack.response_sha256.encode("ascii"),
+            evidence_redacted={**evidence, "response_sha256": ack.response_sha256},
+        )
+        return self._mark_trusted_tms_result(
+            lease,
+            result,
+            trusted_writer_used=trusted_writer_used,
         )
