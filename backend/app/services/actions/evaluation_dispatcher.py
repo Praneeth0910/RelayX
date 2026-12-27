@@ -70,7 +70,9 @@ class EvaluationActionResult:
 _ENABLED_DISPATCH_ACTION_TYPES = frozenset({ActionType.REATTEMPT, ActionType.ADDRESS_CORRECTION})
 
 
-def _reattempt_acknowledged(evidence: dict[str, object], expected_payload: dict[str, object]) -> bool:
+def _reattempt_acknowledged(
+    evidence: dict[str, object], expected_payload: dict[str, object]
+) -> bool:
     return (
         evidence.get("provider_status") == "REATTEMPT_SCHEDULED"
         and evidence.get("next_attempt_date") == expected_payload.get("date")
@@ -97,9 +99,7 @@ def _address_correction_acknowledged(
 #: counts as "the TMS actually did it" genuinely differ -- REATTEMPT confirms
 #: the specific date/slot came back; ADDRESS_CORRECTION has nothing to echo
 #: back and only confirms the acknowledgment flag.
-_ACKNOWLEDGMENT_CHECKS: dict[
-    ActionType, Callable[[dict[str, object], dict[str, object]], bool]
-] = {
+_ACKNOWLEDGMENT_CHECKS: dict[ActionType, Callable[[dict[str, object], dict[str, object]], bool]] = {
     ActionType.REATTEMPT: _reattempt_acknowledged,
     ActionType.ADDRESS_CORRECTION: _address_correction_acknowledged,
 }

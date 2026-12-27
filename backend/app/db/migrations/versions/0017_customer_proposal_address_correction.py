@@ -72,15 +72,10 @@ def upgrade() -> None:
 def downgrade() -> None:
     bind = op.get_bind()
     has_address_proposals = bind.execute(
-        sa.text(
-            "SELECT 1 FROM customer_proposals "
-            "WHERE action_type = 'ADDRESS_CORRECTION' LIMIT 1"
-        )
+        sa.text("SELECT 1 FROM customer_proposals WHERE action_type = 'ADDRESS_CORRECTION' LIMIT 1")
     ).first()
     if has_address_proposals is not None:
-        raise RuntimeError(
-            "cannot downgrade while ADDRESS_CORRECTION customer proposals exist"
-        )
+        raise RuntimeError("cannot downgrade while ADDRESS_CORRECTION customer proposals exist")
 
     op.drop_constraint("payload_allowlisted", "customer_proposals", type_="check")
     op.drop_constraint(

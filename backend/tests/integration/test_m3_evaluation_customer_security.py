@@ -1200,7 +1200,6 @@ def test_confirmation_commits_before_stop_then_stop_cancels_before_dispatch(
         assert _count(observer, ActionDispatchPermit, scenario.tenant_id, action_id=action_id) == 0
 
 
-
 def _enable_address_correction_brand_policy(
     postgres_engine: Engine, scenario: EvaluationScenario
 ) -> None:

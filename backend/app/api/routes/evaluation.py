@@ -156,12 +156,8 @@ _PINCODE_REJECTED_REPLIES: dict[SupportedLanguage, str] = {
     SupportedLanguage.HINGLISH: (
         "Yeh pincode format valid nahi hai. Please ek valid six-digit pincode share karein."
     ),
-    SupportedLanguage.HINDI: (
-        "पिनकोड का प्रारूप अमान्य है। कृपया छह अंकों का सही पिनकोड बताएं।"
-    ),
-    SupportedLanguage.TAMIL: (
-        "பின்கோடு வடிவம் தவறாக உள்ளது. சரியான ஆறு இலக்க பின்கோடைப் பகிரவும்."
-    ),
+    SupportedLanguage.HINDI: ("पिनकोड का प्रारूप अमान्य है। कृपया छह अंकों का सही पिनकोड बताएं।"),
+    SupportedLanguage.TAMIL: ("பின்கோடு வடிவம் தவறாக உள்ளது. சரியான ஆறு இலக்க பின்கோடைப் பகிரவும்."),
 }
 
 _ADDRESS_CORRECTION_CONFIRMED_REPLIES: dict[SupportedLanguage, str] = {
@@ -1210,9 +1206,7 @@ def evaluate_customer_message(
                     # runtime writes are disabled/dry-run. Keep pending state so
                     # the customer request is not falsely marked complete.
                     if str(exc) == "TMS writes are disabled by runtime configuration":
-                        response = _safe_text_response(
-                            _CONFIRMATION_BLOCKED_REPLIES[turn_language]
-                        )
+                        response = _safe_text_response(_CONFIRMATION_BLOCKED_REPLIES[turn_language])
                         saved.last_input_hash, saved.last_response = input_hash, response
                         return response
                     raise HTTPException(

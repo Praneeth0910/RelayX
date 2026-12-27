@@ -154,7 +154,6 @@ def test_fake_executor_factory_must_return_callable() -> None:
         dispatcher._executor()
 
 
-
 def test_address_correction_confirmation_is_blocked_before_persistence_mutation() -> None:
     persistence = _Persistence()
     identity = TrustedEvaluationIdentity(
