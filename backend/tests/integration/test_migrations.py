@@ -1001,10 +1001,6 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
 
     from alembic import command
     from alembic.config import Config
-    from sqlalchemy import create_engine
-    from sqlalchemy.engine import make_url
-    from sqlalchemy.orm import Session
-
     from app.db.models import (
         Brand,
         Conversation,
@@ -1014,6 +1010,9 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
         Tenant,
     )
     from app.db.session import set_tenant_context
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.orm import Session
 
     admin_url_text = os.environ.get("MIGRATION_DATABASE_URL")
     app_url_text = os.environ.get("DATABASE_URL")
@@ -1336,4 +1335,3 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 )
                 admin_connection.exec_driver_sql(f'DROP DATABASE IF EXISTS "{scratch_name}"')
         admin_engine.dispose()
-
