@@ -1692,15 +1692,19 @@ def test_addr01_authenticated_literal_stop_creates_durable_opt_out_and_uses_fake
         assert conversation is not None and conversation.status == "OPTED_OUT"
         action_events = list(
             session.scalars(
-                select(ShipmentTimelineEvent).where(
+                select(ShipmentTimelineEvent)
+                .where(
                     ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
                     ShipmentTimelineEvent.action_id == action_id,
                 )
+                .order_by(ShipmentTimelineEvent.occurred_at, ShipmentTimelineEvent.id)
             ).all()
         )
-        assert len(action_events) == 1
-        assert action_events[0].event_type == "ACTION_HUMAN_REVIEW"
-        assert action_events[0].source == "RELAYX"
+        assert [event.event_type for event in action_events] == [
+            "ACTION_ENQUEUED",
+            "ACTION_HUMAN_REVIEW",
+        ]
+        assert all(event.source == "RELAYX" for event in action_events)
         assert all(event.source != "TMS" for event in action_events)
         attempt_ids = list(
             session.scalars(
