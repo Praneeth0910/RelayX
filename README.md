@@ -31,41 +31,30 @@ RelayX brings those responsibilities into one workflow:
 
 ## Current build status
 
-<sub>Snapshot: 26 December 2026 · The live tracker and Master Implementation Plan are authoritative.</sub>
+<sub>Snapshot: 27 December 2026 · Verified against current main at `a0215d6b7551ad5422ca5ea8702e2b28c7ca7686`.</sub>
 
-**Active sprint control:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) is the single coordination channel. M0 remains **HOLD** pending owner-side `main` branch protection and post-PR-#140 monitor alert/dedup acceptance; GitHub still reports `protected=false` and the repository rulesets collection is empty. Current `main` is `37a74624f6c5708e27a4bd0846ce11cde559a880` after owner merge of PR #151.
+**Submission posture:** technical prototype / synthetic evaluation demonstration only. The [technical submission packet](docs/submission/README.md) contains the reviewer walkthrough, exact-SHA CI evidence, claim boundaries and open gates.
+
+**Active coordination:** [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) remains the single Control Tower. **M0 is HOLD**: OD-17 monitor acceptance was recorded PASS, while OD-12 branch governance was last recorded blocked pending current owner-side branch-protection evidence. The current `main` head is `a0215d6b7551ad5422ca5ea8702e2b28c7ca7686`.
 
 | Workstream | Current disposition | What that means |
 |---|---|---|
-| **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition and purpose-separated key handling are accepted. This is not production key custody, cloud KMS or deployment acceptance. |
-| **M2 — worker runtime** | **One-shot supervisor foundation merged; operational M2 not accepted** | A bounded one-shot supervisor primitive and platform tests are merged. No business worker callable is bound; no scheduler, queue poller, worker service, recurring cadence, external channel sender or authoritative TMS GET reconciliation worker is running or accepted. |
-| **M3 — deterministic customer journey** | **HOLD · not accepted** | The evaluation-route increment and persistent STOP/dispatcher safeguard are merged. The full PostgreSQL fake-executor customer journey, STOP-01–STOP-10 matrix, append-only PII-minimal timeline and independent QA-REDTEAM signoff are still required. |
-| **ADDR-01 — address privacy gate** | **Open** | Current regex redaction is not complete NER/DLP. A deterministic address-bearing classifier/bypass and PostgreSQL zero-interpreter / zero-provider-call proof are still required. External model/provider use remains blocked. |
-| **M4 — sandbox Experiment A** | **Designed · not run** | The instrumentation design exists. The narrowly scoped experiment must wait for full M3 acceptance and its own preconditions. |
-| **M5 — provider benchmark** | **Not started** | Provider use and the 300-case benchmark require independent privacy/DLP, retention, region and data-handling approval. |
-| **M6 — live UI integration** | **Preview foundation only** | The Next.js customer and operations surfaces are not connected to live APIs or trusted sessions. Frontend CI does not prove a live end-to-end journey. |
-| **M7–M10** | **Gated / not started** | Security and load acceptance, staging readiness, release-candidate signoff and a controlled pilot depend on the preceding milestones. |
+| **M1.1 — local/dev composition** | **Accepted, bounded scope** | Local development composition is accepted; this is not production key custody, cloud KMS or deployment acceptance. |
+| **M2 — worker runtime** | **Partial** | The one-shot supervisor foundation exists; a complete business-worker topology, recurring scheduler, external sender and authoritative TMS GET reconciliation worker are not accepted or activated. |
+| **M3 — deterministic customer journey** | **HOLD · not accepted** | The persistent customer-chat E2E exists; PR #176 added a separate PostgreSQL evaluation HTTP-to-dispatch test, and PR #177 added a read-only REATTEMPT simulation. Canonical STOP-01…STOP-10 acceptance, independent REDTEAM signoff and authoritative post-ACK shipment readback remain open. |
+| **ADDR-01 / M5 — privacy and benchmark** | **HOLD / not run** | Upstream DLP/privacy approval and the 300-case provider benchmark remain outstanding. The evaluation simulation is REATTEMPT-only; address correction remains blocked. |
+| **M4 — sandbox Experiment A** | **Designed · not run** | The single bounded lost-response experiment remains gated on M3 and separate owner-approved sandbox preconditions. |
+| **M6 — live UI integration** | **Preview foundation only** | The default customer/operations experience is synthetic preview; conditional API paths do not amount to accepted live browser integration. |
+| **M7–M10** | **Gated / not started** | Hardening, staging, benchmark-ready release signoff and controlled pilot require the preceding gates and separate owner decisions. |
 
-This is a deliberately honest snapshot: **merged code, green CI, design acceptance, milestone acceptance and production authorization are different things.**
+**Recent verified increments**
+- [PR #174](https://github.com/Praneeth0910/RelayX/pull/174) — durable address-correction proposal capture; subsequent privacy review keeps address correction blocked pending controls.
+- [PR #176](https://github.com/Praneeth0910/RelayX/pull/176) — merged PostgreSQL evaluation HTTP-to-dispatch test using only a test fake executor.
+- [PR #177](https://github.com/Praneeth0910/RelayX/pull/177) — merged read-only, REATTEMPT-only evaluation simulation returning `SIMULATED_ONLY`.
+- [PR #175](https://github.com/Praneeth0910/RelayX/pull/175) — open PIXEL documentation PR clarifying the address-correction UI boundary.
+- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — canonical milestone gates and owner decisions.
 
-Recent evidence:
-- [PR #132](https://github.com/Praneeth0910/RelayX/pull/132) — deterministic evaluation-route reattempt increment.
-- [PR #134](https://github.com/Praneeth0910/RelayX/pull/134) — persistent customer STOP cancels eligible unclaimed reattempts; dispatcher independently checks permanent suppression before Attempt/Permit creation.
-- [PR #135](https://github.com/Praneeth0910/RelayX/pull/135) and [PR #137](https://github.com/Praneeth0910/RelayX/pull/137) — worker invocation contract and ADDR-01 limitations clarified.
-- [PR #136](https://github.com/Praneeth0910/RelayX/pull/136) — ORCHER’s merged status and engineering-log reconciliation.
-- [PR #140](https://github.com/Praneeth0910/RelayX/pull/140) — least-privilege permission correction for monitor alert publication; the separate post-merge manual dispatch/dedup acceptance remains NOT RUN.
-- [PR #141](https://github.com/Praneeth0910/RelayX/pull/141) — merged 24-hour FORGE/SENTINEL/PIXEL execution playbooks.
-- [Issue #142](https://github.com/Praneeth0910/RelayX/issues/142) — active single Control Tower for M0–M10 sprint coordination.
-- [Merged PR #143](https://github.com/Praneeth0910/RelayX/pull/143) — FORGE's narrow interpreter-use telemetry correction; merged at `4606a30...`. This does not accept M3.
-- [Merged PR #144](https://github.com/Praneeth0910/RelayX/pull/144) — SENTINEL bounded one-shot worker-supervisor foundation; merge commit `a836e5fa...`. Exact-head P0/P1/PostgreSQL 16/Windows/P2/frontend/aggregate checks passed. This integrates the isolated supervisor primitive only; business worker binding, scheduler/runtime activation and operational M2 acceptance remain gated.
-- [Closed PR #145](https://github.com/Praneeth0910/RelayX/pull/145) — closed without merge because its stored base snapshot remained stale after #143 merged.
-- [Closed PR #146](https://github.com/Praneeth0910/RelayX/pull/146) — superseded without merge because its branch remained based on pre-#144 main.
-- [Merged PR #148](https://github.com/Praneeth0910/RelayX/pull/148) — ORCHER's seven-file source-of-truth documentation reconciliation; merge commit `ab5168a...`, tested head `c74b543...`. Exact-head P0/P1/P2 and aggregate `required-pr-gate` all passed; the post-merge main Frontend Validation also passed.
-- [Merged PR #149](https://github.com/Praneeth0910/RelayX/pull/149) — SENTINEL's test-only Windows supervisor startup-budget fix; merge commit `57a987d...`, tested head `ba476844...`; P0/P1/P2/frontend/aggregate passed. Production supervisor implementation was unchanged.
-- [Merged PR #151](https://github.com/Praneeth0910/RelayX/pull/151) — ORCHER post-#148/#149 canonical-status reconciliation; merge commit `37a74624...`, tested head `f180a8c...`; exact-head P0/P1/P2/aggregate all passed.
-- [PR #152 — Ready for review](https://github.com/Praneeth0910/RelayX/pull/152) — SENTINEL's read-only M3 PostgreSQL/RLS/STOP evidence map. Its first exact-head P0/P1/P2/aggregate runs failed only at `git diff --check` due trailing whitespace on report lines 3–5; SENTINEL has been asked to sync to current main, remove those spaces and rerun. The report marks STOP-01..10 as partial/not proven and does not accept M3.
-
-For exact milestone gates, blockers and evidence, read the [current project status](docs/execution/current-status.md) and [Master Implementation Plan](docs/execution/master-implementation-plan.md).
+The exact PR-head validation and remaining restrictions are recorded in the [submission packet](docs/submission/README.md) and [current project status](docs/execution/current-status.md). **Merged code, green PR CI, milestone acceptance, benchmark readiness and production authorization are different things.**
 
 ## Architecture at a glance
 
