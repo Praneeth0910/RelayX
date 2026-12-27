@@ -40,17 +40,6 @@ class ActionExecutor(Protocol):
 SessionFactory = Callable[[], Session]
 
 
-def _is_trusted_tms_adapter(executor: ActionExecutor) -> bool:
-    """Trust only a concrete TMS adapter that actually opened TmsWriteClient."""
-    from app.services.actions.executor import TmsActionExecutor
-
-    # Exact type comparisons fail closed for mocks, wrappers and test writers.
-    return (
-        type(executor) is TmsActionExecutor
-        and executor.last_execution_used_tms_write_client is True
-    )
-
-
 def dispatch_next_action(
     session_factory: SessionFactory,
     tenant_id: UUID,
@@ -139,7 +128,6 @@ def dispatch_next_action(
             evidence_redacted={"reason_code": "UNEXPECTED_EXECUTOR_FAILURE"},
         )
 
-    trusted_tms_adapter_result = _is_trusted_tms_adapter(executor)
     with session_factory() as session:
         with session.begin():
             set_tenant_context(session, tenant_id)
@@ -148,7 +136,7 @@ def dispatch_next_action(
                 tenant_id,
                 lease,
                 result,
-                trusted_tms_adapter_result=trusted_tms_adapter_result,
+                trusted_executor=executor,
                 now=now,
             )
             action_status_value = session.scalar(
