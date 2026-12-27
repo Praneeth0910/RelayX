@@ -431,6 +431,11 @@ def test_customer_turn_claim_reclaim_and_stale_fence_rejection(
         "You can come to 12 Krishna, Arakkonam.",
         "I'll be at 12 Krishna, Arakkonam after 6.",
         "The gate is green. Please deliver to 12 Krishna, Arakkonam. I will wait there.",
+        "I'm at 12 Krishna, Arakkonam.",
+        "We are located at 12 Krishna, Arakkonam.",
+        "You can visit 12 Krishna, Arakkonam.",
+        "You can come to 12 Krishna Arakkonam.",
+        "I'll be there at 12 Krishna, Arakkonam.",
     ],
 )
 def test_claim_time_rescreens_wrapped_address_clause_before_interpreter(
