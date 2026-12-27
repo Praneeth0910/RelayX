@@ -1375,3 +1375,16 @@ Issuer-side rotation/revocation and rejection of the old two DB credentials and 
 **M3 readback design:** SENTINEL posted a typed readback/freshness and PG16 regression proposal [#8110738345](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110738345). ORCHER accepted it only as a design proposal, with conditions recorded in [#8110763897](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8110763897). No implementation, migration or test was authorized or performed. Current TMS GET has no provider operation correlation; date/slot equality is projection evidence only. UNKNOWN_OUTCOME remains HUMAN_REVIEW absent stable exact-operation provider correlation.
 
 **Gate / safety disposition:** OD-17 monitor sub-gate PASS; OD-12 branch governance BLOCKED; M0 HOLD; M3 FAIL/HOLD; M4 NOT RUN; M5 privacy gate remains outstanding; M6 design-only. No production customer traffic, provider/TMS call or write, worker/scheduler activation, deployment, secret rotation, branch deletion or history rewrite was performed.
+
+
+## 2026-12-27 — PR #177/#176 merged; submission readiness packet prepared
+
+**Verified baseline:** current `main` is `a0215d6b7551ad5422ca5ea8702e2b28c7ca7686`, the merge commit for PR #176. The mainline includes PR #177's read-only evaluation simulation and PR #176's PostgreSQL evaluation HTTP-to-dispatch test.
+
+- PR #177 exact tested head: `08a5c0102cff2349cc5c13fe8dadef2ed82de358`. Exact-head P0, P1/PostgreSQL 16, P2, frontend and aggregate required PR gate succeeded; P1 recorded 808 passed / 3 warnings, P2 recorded 610 passed / 10 optional platform-idempotency skips, and the evaluation brief/pilot-pack suite recorded 24 passed. The simulation is REATTEMPT-only, read-only, returns `SIMULATED_ONLY`, leaves the proposal PENDING and creates no Action/Outbox/Attempt/Permit/provider event/timeline.
+- PR #176 exact tested head: `a8abe2d460647afdfbc45ff67efc197b374cdf60`. Its PostgreSQL 16 suite recorded 809 passed; P2 recorded 609 passed / 10 skipped; evaluation brief/pilot-pack recorded 24 passed; P0, Windows supervisor, frontend and aggregate required PR gate succeeded. This is a test-only fake-executor integration journey, not provider acceptance.
+- The persistent customer-chat E2E already on main remains `test_real_customer_chat_to_fake_dispatcher_vertical_slice`; PR #176 adds a separate evaluation route trace. Neither closes the canonical STOP-01…STOP-10 matrix or authoritative post-ACK TMS readback/reconciliation.
+- A final push-triggered Frontend Validation run on current main [#52062670515](https://github.com/Praneeth0910/RelayX/actions/runs/52062670515) succeeded. The combined commit-status endpoint returned no entries; do not claim a complete aggregate rerun on the final merge commit.
+- M0 remains HOLD because OD-12 branch-protection evidence is outstanding. M3 remains HOLD; M4 is NOT RUN; M5 remains privacy-gated; M6 live integration remains held. No provider/TMS request or write, customer traffic, worker/scheduler activation, deployment, or credential rotation was performed.
+- Prepared `docs/submission/README.md` as a reviewer packet and refreshed the README status entrypoint, current-status overlay and benchmark overlay. This is documentation-only and does not change implementation or gate disposition.
+
