@@ -7,7 +7,7 @@
 
 ## Process containment
 
-The supervisor starts one trusted configured command and contains its descendants.
+The supervisor starts one caller-supplied argument sequence and contains its descendants. It does not enforce an executable or argv allowlist; the caller/launcher must be trusted to select the command. The CLI accepts the child command after `--`, so do not expose this interface to an untrusted caller.
 
 - **POSIX:** the child starts a new session and is supervised through its process group. On timeout, output overflow, retained stdout, interruption, or a descendant remaining after leader exit, the supervisor signals the original process group with `SIGTERM`, waits the configured grace period, then escalates to `SIGKILL`. It checks the group even after the direct child exits and before accepting a success envelope.
 - **Windows:** the supervisor creates a kill-on-close Job Object. A gated Python bootstrap waits until it has been assigned to the Job Object before launching the configured worker; the worker and its descendants inherit the Job Object. Before accepting a success result, the supervisor queries the Job Object's active process count. Remaining processes cause failure and Job Object termination.
@@ -18,7 +18,7 @@ The supervisor starts one trusted configured command and contains its descendant
 
 - Child stdout is read incrementally in fixed-size chunks, retaining no more than **65,536 bytes (64 KiB)**. The hard ceiling cannot be raised by configuration.
 - Overflow fails closed, terminates the full contained process tree, and never stores the output in the health record.
-- Child stderr is discarded, stdin is disabled unless used by the gated Windows bootstrap, and the command is an argument sequence with `shell=False`.
+- Child stderr is discarded, stdin is disabled unless used by the gated Windows bootstrap, and the command is an argument sequence with `shell=False`. This prevents shell interpretation but does not restrict which executable or arguments a caller selects.
 - The child receives an explicit environment allowlist. `PYTHONPATH` and `PYTHONHOME` are excluded to prevent parent-controlled import-path changes.
 - The result envelope must be valid UTF-8 JSON with a known status, bounded operation ID, timezone-aware completion timestamp, valid processed count, and an exit code matching the declared status.
 
@@ -26,7 +26,7 @@ The supervisor starts one trusted configured command and contains its descendant
 
 A non-blocking exclusive lock is held from before the prior state read through heartbeat writes, child execution, and finalization. POSIX uses `flock`; Windows uses `msvcrt.locking`. A second independent process using the same state file returns `WORKER_ALREADY_RUNNING` before its configured child is launched and cannot overwrite the first process's heartbeat/result. JSON state updates remain atomic.
 
-Health records contain only lane/process timing, process status, PID/heartbeat and run identifiers. Child stdout, stderr, operation payloads, customer identifiers and secrets are not persisted. Process completion is not proof of a durable business operation; only a trusted adapter may emit `SUCCEEDED` after its own durable commit.
+Health records contain only lane/process timing, process status, PID/heartbeat and run identifiers. Child stdout, stderr, operation payloads, customer identifiers and secrets are not persisted. The CLI emits one structured result JSON object, but the supervisor does not retain a durable run history or capture worker diagnostic stderr; operators must not mistake the latest state file for an audit log. Process completion is not proof of a durable business operation; only a trusted adapter may emit `SUCCEEDED` after its own durable commit.
 
 ## Explicit exclusions and acceptance
 
