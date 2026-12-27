@@ -40,4 +40,24 @@ describe("CustomerMessageSubmissionCoordinator", () => {
       message_id: "message-2", status: "QUEUED", request_id: "request-2",
     }))).resolves.toMatchObject({ message_id: "message-2" });
   });
+  it("retains the original key for the one recoverable CSRF rejection", async () => {
+    const coordinator = new CustomerMessageSubmissionCoordinator(() => "csrf-replay-key");
+    const payload = { text: "same logical request" };
+    await expect(coordinator.submit(payload, "stale-csrf", async () => {
+      throw new CustomerApiError({
+        status: 403,
+        code: "CSRF_TOKEN_INVALID",
+        message: "Refresh the CSRF token.",
+        retryable: false,
+      });
+    })).rejects.toMatchObject({ code: "CSRF_TOKEN_INVALID" });
+
+    expect(coordinator.pendingIdempotencyKey).toBe("csrf-replay-key");
+    await expect(coordinator.submit(payload, "fresh-csrf", async (_body, options) => {
+      expect(options).toEqual({ idempotencyKey: "csrf-replay-key", csrfToken: "fresh-csrf" });
+      return { message_id: "message-3", status: "QUEUED", request_id: "request-3" };
+    })).resolves.toMatchObject({ message_id: "message-3" });
+    expect(coordinator.pendingIdempotencyKey).toBeNull();
+  });
+
 });
