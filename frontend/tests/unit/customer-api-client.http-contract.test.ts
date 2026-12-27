@@ -74,7 +74,7 @@ describe("CustomerApiClient local HTTP contract", () => {
               expires_at: "2026-12-27T13:00:00Z",
               idle_expires_at: "2026-12-27T12:30:00Z",
               absolute_expires_at: "2026-12-27T13:00:00Z",
-              csrf_token: "local-csrf",
+              csrf_token: "local-csrf-token-that-is-long-enough-0001",
               csrf_expires_at: "2026-12-27T12:30:00Z",
               request_id: "session-request",
             });
@@ -153,19 +153,19 @@ describe("CustomerApiClient local HTTP contract", () => {
     await client.getConversation();
     await client.submitMessage(
       { text: "Please reattempt tomorrow afternoon.", language_hint: "en" },
-      { idempotencyKey: "message-operation-key", csrfToken: "local-csrf" },
+      { idempotencyKey: "message-operation-key", csrfToken: "local-csrf-token-that-is-long-enough-0001" },
     );
     await client.acknowledgeRenderedMessage("message-local", {
       idempotencyKey: "render-operation-key",
-      csrfToken: "local-csrf",
+      csrfToken: "local-csrf-token-that-is-long-enough-0001",
     });
     await client.confirmProposal("proposal-local", {
       idempotencyKey: "proposal-operation-key",
-      csrfToken: "local-csrf",
+      csrfToken: "local-csrf-token-that-is-long-enough-0001",
     });
     await client.submitMessage(
       { text: "STOP" },
-      { idempotencyKey: "stop-operation-key", csrfToken: "local-csrf" },
+      { idempotencyKey: "stop-operation-key", csrfToken: "local-csrf-token-that-is-long-enough-0001" },
     );
 
     expect(captured.map(({ method, url }) => [method, url])).toEqual([
@@ -184,22 +184,22 @@ describe("CustomerApiClient local HTTP contract", () => {
       language_hint: "en",
     });
     expect(message.headers["idempotency-key"]).toBe("message-operation-key");
-    expect(message.headers["x-csrf-token"]).toBe("local-csrf");
+    expect(message.headers["x-csrf-token"]).toBe("local-csrf-token-that-is-long-enough-0001");
     expect(message.headers["content-type"]).toContain("application/json");
 
     const renderAck = captured[4];
     expect(renderAck.headers["idempotency-key"]).toBe("render-operation-key");
-    expect(renderAck.headers["x-csrf-token"]).toBe("local-csrf");
+    expect(renderAck.headers["x-csrf-token"]).toBe("local-csrf-token-that-is-long-enough-0001");
 
     const confirmation = captured[5];
     expect(confirmation.body).toEqual({});
     expect(confirmation.headers["idempotency-key"]).toBe("proposal-operation-key");
-    expect(confirmation.headers["x-csrf-token"]).toBe("local-csrf");
+    expect(confirmation.headers["x-csrf-token"]).toBe("local-csrf-token-that-is-long-enough-0001");
 
     const stop = captured[6];
     expect(stop.body).toEqual({ text: "STOP" });
     expect(stop.headers["idempotency-key"]).toBe("stop-operation-key");
-    expect(stop.headers["x-csrf-token"]).toBe("local-csrf");
+    expect(stop.headers["x-csrf-token"]).toBe("local-csrf-token-that-is-long-enough-0001");
 
     // The client requests browser-managed credentials on every call. This
     // Node harness verifies that fetch contract; browser cookie persistence is
