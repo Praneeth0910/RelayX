@@ -248,14 +248,16 @@ def test_action_and_outbox_are_enqueued_atomically(
         }
 
 
-def test_live_dispatch_commits_attempt_and_permit_before_executor(
+def test_fake_executor_ack_is_excluded_from_authoritative_progress_and_metrics(
     postgres_engine: Engine,
     scenario: ActionScenario,
     live_controls: WriteControlSnapshot,
 ) -> None:
+    """A fake positive ACK is local test evidence, never a TMS receipt or recovery metric."""
+
     def executor(lease):
         # This independent session can only see the claim if the claim transaction
-        # committed before the executor (network boundary) was invoked.
+        # committed before the executor was invoked.
         with Session(postgres_engine) as observer, observer.begin():
             set_tenant_context(observer, lease.tenant_id)
             action = observer.get(Action, lease.action_id)
@@ -286,6 +288,7 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
             assert permits[0].outbox_id == lease.outbox_id
             assert permits[0].action_version == lease.action_version
 
+        # Deliberately mimic a test fake claiming that TMS accepted the action.
         return ActionExecutionResult(
             status=ActionStatus.ACCEPTED,
             provider_acknowledged=True,
@@ -293,7 +296,6 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
             evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
         )
 
-    # Import in the test body to keep the worker surface explicit.
     from app.workers.process_outbox import dispatch_next_action
 
     result = dispatch_next_action(
@@ -308,17 +310,36 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
 
     assert result.status == DispatchRecordStatus.RECORDED.value
     assert result.action_id == scenario.action_id
-    assert result.action_status is ActionStatus.ACCEPTED
+    assert result.action_status is ActionStatus.HUMAN_REVIEW
 
     with Session(postgres_engine) as session, session.begin():
         set_tenant_context(session, scenario.tenant_id)
         action = session.get(Action, scenario.action_id)
         outbox = session.get(OutboxEvent, scenario.outbox_id)
-        assert action is not None and action.status == ActionStatus.ACCEPTED.value
+        assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
+        assert action.tms_response_redacted is None
         assert outbox is not None and outbox.status == "PUBLISHED"
         assert _count(session, ActionAttempt, scenario.tenant_id) == 1
         assert _count(session, ActionDispatchPermit, scenario.tenant_id) == 1
-        assert _count(session, ActionAttemptEvent, scenario.tenant_id) == 1
+
+        attempt_events = list(
+            session.scalars(
+                select(ActionAttemptEvent).where(
+                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                )
+            ).all()
+        )
+        assert len(attempt_events) == 1
+        assert attempt_events[0].event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        assert attempt_events[0].response_hash is None
+        assert attempt_events[0].evidence_redacted == {
+            "evidence_source": "UNVERIFIED_EXECUTOR",
+            "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+            "result_status": ActionStatus.HUMAN_REVIEW.value,
+            "provider_acknowledged": False,
+            "definitive_rejection": False,
+        }
+
         timeline = list(
             session.scalars(
                 select(ShipmentTimelineEvent)
@@ -332,10 +353,21 @@ def test_live_dispatch_commits_attempt_and_permit_before_executor(
         )
         assert [item.event_type for item in timeline] == [
             "ACTION_ENQUEUED",
-            "REATTEMPT_ACCEPTED",
+            "REATTEMPT_HUMAN_REVIEW",
         ]
-        assert timeline[-1].source == "TMS"
-        assert timeline[-1].detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
+        assert timeline[-1].source == "RELAYX"
+        assert "provider_status" not in timeline[-1].detail_redacted
+
+        # Mirror the recovery-progress metric's authoritative source filter.
+        authoritative_recovery_count = session.scalar(
+            select(func.count()).select_from(ShipmentTimelineEvent).where(
+                ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                ShipmentTimelineEvent.conversation_id == scenario.conversation_id,
+                ShipmentTimelineEvent.source == "TMS",
+                ShipmentTimelineEvent.event_type == "REATTEMPT_ACCEPTED",
+            )
+        )
+        assert authoritative_recovery_count == 0
 
 
 def test_global_dry_run_does_not_claim_or_create_permit(
@@ -470,6 +502,7 @@ def test_stale_worker_result_is_appended_but_does_not_change_projection(
                 response_hash=b"b" * 64,
                 evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
             ),
+            provider_receipt_verified=True,
             now=now + timedelta(seconds=3),
         )
         assert recorded is DispatchRecordStatus.STALE_RESULT
@@ -1163,6 +1196,7 @@ def test_concurrent_workers_same_shipment_only_one_claims_permit(
                 response_hash=b"r" * 64,
                 evidence_redacted={"provider_status": "SYNTHETIC_ACK"},
             ),
+            provider_receipt_verified=True,
             now=now + timedelta(seconds=1),
         )
         assert recorded is DispatchRecordStatus.RECORDED
