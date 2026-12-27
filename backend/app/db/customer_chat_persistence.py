@@ -52,13 +52,6 @@ from app.domain.customer_chat_contracts import (
 )
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
-from app.services.conversations.address_safety import (
-    ADDRESS_BLOCKED_HANDOFF_REPLIES,
-    ADDRESS_CONTENT_CLASSIFICATION,
-    ADDRESS_CONTENT_PLACEHOLDER,
-    ADDRESS_HANDOFF_MESSAGE_INTENT,
-    contains_address_content,
-)
 from app.schemas.customer_chat import (
     CustomerConversationResponse,
     CustomerConversationView,
@@ -78,6 +71,13 @@ from app.services.actions.customer_proposal import (
     PreparedCustomerAction,
 )
 from app.services.actions.dispatcher import enqueue_action_intent
+from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
+    ADDRESS_CONTENT_CLASSIFICATION,
+    ADDRESS_CONTENT_PLACEHOLDER,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
+    contains_address_content,
+)
 from app.services.conversations.engine import DecisionKind, ReplyTemplate
 from app.services.conversations.policy import detect_opt_out, validate_reattempt
 from app.services.conversations.state_machine import (
