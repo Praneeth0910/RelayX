@@ -155,3 +155,43 @@ def test_deterministic_extraction_does_not_authorize_disallowed_action() -> None
     assert result.interpreter_used is False
     assert result.decision.action_ready is False
     assert result.decision.proposed_action is None
+
+def test_deterministic_first_supports_strict_multilingual_reattempt_commands() -> None:
+    cases = (
+        ("REATTEMPT 2026-12-26 morning", "en", "LATIN", "en", ReattemptSlot.MORNING),
+        ("REATTEMPT 2026-12-26 dopahar", "en", "LATIN", "hinglish", ReattemptSlot.AFTERNOON),
+        (
+            "REATTEMPT 2026-12-26 दोपहर",
+            "en",
+            "DEVANAGARI",
+            "hi",
+            ReattemptSlot.AFTERNOON,
+        ),
+        (
+            "REATTEMPT 2026-12-26 மதியம்",
+            "en",
+            "TAMIL",
+            "ta",
+            ReattemptSlot.AFTERNOON,
+        ),
+    )
+    provider = FakeProvider(VALID_TAMIL_REATTEMPT)
+
+    for command, language_hint, expected_script, expected_language, expected_slot in cases:
+        result = process_customer_turn(
+            _context(),
+            command,
+            interpreter=ConversationInterpreter(provider),
+            language_hint=language_hint,
+            now=NOW,
+            deterministic_first=True,
+        )
+        assert provider.calls == []
+        assert result.interpreter_used is False
+        assert result.extraction is not None
+        assert result.extraction.language.value == expected_language
+        assert result.extraction.script.value == expected_script
+        assert result.extraction.fields.reattempt_slot is expected_slot
+        assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
+        assert result.decision.action_ready is False
+
