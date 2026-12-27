@@ -12,20 +12,17 @@
 
 > This report is a source-level engineering privacy assessment. It is not a qualified legal/privacy sign-off, does not authorize a provider, and does not close OD-18 or OD-20. The repository's PRIVACY-REVIEW playbook requires a human or qualified independent reviewer for final privacy approval.
 
-## Latest checkpoint — ADDR-01 branch delivery and exact CI refresh (2026-12-27 12:57 IST)
+## Latest checkpoint — exact-head aggregate and ADDR-01 status refresh (2026-12-27 13:00 IST)
 
-This supersedes the prior latest checkpoint and references current `main` and exact candidate heads.
+- Main remains `2172b8b564865d9591697c6b36cdb80ccc36a773`.
+- PR #181 remains at `171b075e5da8e943206622636263d8e6eb8ffe95`, 49 ahead / 0 behind main.
+- Phase 1 PostgreSQL 16 #52074437183: **822 passed, 0 failed, 0 skipped, 6 warnings**; migration 0018 one-way terminalization/downgrade and `relayx_app` Message DELETE revoke/privilege assertion both passed. Windows supervisor 24 passed / 1 expected POSIX-only skip.
+- Phase 2 #52074437148: **610 passed, 10 PostgreSQL-only skips, 1 warning**, plus evaluation/pilot-pack 24 passed. Phase 0 #52074437194 passed on Windows and Ubuntu.
+- PR #181 Frontend validation #52074437053 **FAILED** in browser tests: **6 failed, 60 passed**. Home test expected a title matching `/RelayX/` but got `Delivery recovery overview`; Operations expected `Operations overview · RelayX` but got `Operations overview`. Its aggregate #52074437104 **FAILED closed** because the required frontend stage failed, though aggregate P1/P2 completed successfully.
+- PR #188 title/metadata follow-up head `13cfce880e76e828ff4fff4fe5e590761a18f66e` Frontend run #52074527578 also **FAILED**: 9 failed, 57 passed; same class of RelayX title assertions. Aggregate #52074527727 failed closed. PR #188 is not yet a verified fix.
+- ADDR-01 delivery check: current branch/PR inventory still shows no new address/detector/privacy/PII/redaction implementation branch or ADDR-01 PR. Old `feature/eval-address-correction-20261227` is 0 ahead / 102 behind main; old `forge/eval-no-network-confirmation-20261227` is 0 ahead / 89 behind. The FORGE handoff is planned work, not implemented/evidenced.
 
-- Current main: `2172b8b564865d9591697c6b36cdb80ccc36a773`.
-- PR #181 current SENTINEL head: `171b075e5da8e943206622636263d8e6eb8ffe95`, 49 commits ahead / 0 behind main.
-- PR #186 current PRIVACY-REVIEW report head: `084281f8fd8669410c39f5820ef9cb8a34400a95`, 4 commits ahead / 0 behind main, one report path only.
-- PR #181 exact-head Phase 1 PG16 #52074437183: **822 passed, 0 failed, 0 skipped, 6 warnings**; both actual Alembic migration/downgrade regression and `relayx_app` message DELETE privilege assertion passed. Windows supervisor: 24 passed, 1 expected POSIX-only skip.
-- PR #181 exact-head Phase 2 #52074437148: **610 passed, 10 PostgreSQL-only skips, 1 warning** plus evaluation/pilot-pack **24 passed**. Phase 0 #52074437194 passed on Windows and Ubuntu.
-- PR #181 Frontend #52074437053: browser tests in progress at last check. Aggregate #52074437104: P1/P2/frontend duplicate jobs in progress; no aggregate PASS yet.
-- ADDR-01 delivery audit after FORGE announcement #8114619535: branch searches for `address`, `detector`, `privacy`, `pii`, `addr01` and `redaction` found no new implementation branch. `feature/eval-address-correction-20261227` is 0 ahead / 102 behind current main; `forge/eval-no-network-confirmation-20261227` is 0 ahead / 89 behind. Open PR inventory has no ADDR-01 implementation PR. PR #183 is test-only and does not implement the customer-chat detector/worker bypass.
-- Therefore ADDR-01 is **ANNOUNCED / NOT DELIVERED / NOT VERIFIED**. The required current-main implementation and end-to-end PostgreSQL/API canaries remain a hard M5 dependency.
-
-M5 remains HIGH PRIVACY HOLD. The database containment tests and Message DELETE privilege correction are now exact-head PG16-verified. They do not close ADDR-01, encrypt inbound customer free text, remediate historical address JSONB, implement audited erasure/backup lifecycle or establish external-provider controls.
+M5 remains HIGH PRIVACY HOLD. The candidate database containment and app-role least-privilege changes have exact-head PG16 proof, but no upstream address detector/bypass, encrypted inbound customer text, historic-row remediation, audited erasure/backup lifecycle or provider-processing acceptance exists.
 
 ## 1. Executive disposition
 
@@ -61,17 +58,17 @@ No customer dataset or address was accessed. No external model/provider call, TM
 
 | Check | Exact run | Result |
 |---|---|---|
-| Phase 1 backend + PostgreSQL 16 | [#52074437183](https://github.com/Praneeth0910/RelayX/actions/runs/52074437183) | PASS — **822 passed, 0 failed, 0 skipped, 6 warnings**, PostgreSQL 16.16. Includes actual Alembic 0017→0018 synthetic legacy-row test, irreversible downgrade proof and message DELETE privilege assertion. |
+| Phase 1 backend + PostgreSQL 16 | [#52074437183](https://github.com/Praneeth0910/RelayX/actions/runs/52074437183) | PASS — 822 passed, 0 failed, 0 skipped, 6 warnings on PostgreSQL 16.16. Includes actual Alembic 0017→0018 synthetic legacy-row test and `relayx_app` Message DELETE privilege assertion. |
 | Windows supervisor | Included in Phase 1 #52074437183 | PASS — 24 passed, 1 expected POSIX-only skip. |
-| Phase 2 TMS/unit/contract/platform | [#52074437148](https://github.com/Praneeth0910/RelayX/actions/runs/52074437148) | PASS — **610 passed, 10 skipped, 1 warning**. The ten skips are PostgreSQL-only cases in the non-PG lane. |
-| Evaluation brief/pilot-pack | Included in Phase 2 #52074437148 | PASS — **24 passed, 0 failed, 3 warnings**. |
+| Phase 2 TMS/unit/contract/platform | [#52074437148](https://github.com/Praneeth0910/RelayX/actions/runs/52074437148) | PASS — 610 passed, 10 PostgreSQL-only skips, 1 warning. |
+| Evaluation brief/pilot-pack | Included in Phase 2 #52074437148 | PASS — 24 passed, 0 failed, 3 warnings. |
 | Phase 0 offline Windows/Ubuntu | [#52074437194](https://github.com/Praneeth0910/RelayX/actions/runs/52074437194) | PASS — both OS jobs succeeded. |
-| Frontend validation | [#52074437053](https://github.com/Praneeth0910/RelayX/actions/runs/52074437053) | IN PROGRESS at last refresh. |
-| Aggregate required PR gate | [#52074437104](https://github.com/Praneeth0910/RelayX/actions/runs/52074437104) | PENDING at last refresh; wait for the final required gate. |
+| Frontend validation | [#52074437053](https://github.com/Praneeth0910/RelayX/actions/runs/52074437053) | FAIL — 6 failed, 60 passed; Playwright title assertions, expected RelayX-branded titles, received `Delivery recovery overview` / `Operations overview`. |
+| Aggregate required PR gate | [#52074437104](https://github.com/Praneeth0910/RelayX/actions/runs/52074437104) | FAIL-CLOSED — required frontend stage failed; P1 and P2 passed. |
 
-**Predecessor fixture failure / repair:** P1 on predecessor `79a0a7f...` had 821 passed / 1 failed: the synthetic rejected new-address insert reused a `source_message_id` already used by the legacy proposal. The 171b075e fixture allocates an additional unique synthetic Message ID for the valid REATTEMPT proposal; no production uniqueness constraint was weakened. On 171b075e, the full migration test and DELETE privilege test both pass.
+**Related title follow-up:** PR #188 head `13cfce880e76e828ff4fff4fe5e590761a18f66e` also fails its Frontend run [#52074527578](https://github.com/Praneeth0910/RelayX/actions/runs/52074527578) with 9 failed / 57 passed, the same title assertion family; aggregate [#52074527727](https://github.com/Praneeth0910/RelayX/actions/runs/52074527727) fails closed. It is not yet evidence of a title-metadata fix.
 
-Do not call the PR's aggregate required gate green until #52074437104 completes. These tests establish candidate database containment, not ADDR-01 or M5 privacy acceptance.
+The database containment/least-privilege changes have exact-head PG16 proof on 171b075e. The PR is still not merge-ready because frontend/aggregate checks fail, and M3's separate REDTEAM acceptance remains open. M5 privacy is independently HIGH HOLD.
 
 ## 3. Data-flow review
 
@@ -230,6 +227,7 @@ A qualified independent human/privacy reviewer and the owner must make the final
 - [Issue #142 — exact-head CI/privacy recheck, #8114572578](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114572578)
 - [Issue #142 — PG16 privilege/migration fixture recheck, #8114747175](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114747175)
 - [Issue #142 — ADDR-01 branch-delivery check, #8114813005](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114813005)
+- [Issue #142 — frontend/aggregate merge-gate and M5 follow-up, #8114841125](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114841125)
 - [Phase 1 PostgreSQL 16 CI #52073077422](https://github.com/Praneeth0910/RelayX/actions/runs/52073077422)
 - [Phase 2 CI #52073077433](https://github.com/Praneeth0910/RelayX/actions/runs/52073077433)
 - [Phase 0 offline CI #52073077577](https://github.com/Praneeth0910/RelayX/actions/runs/52073077577)
