@@ -1,7 +1,7 @@
 # RelayX — AI / LLM Usage Log
 
-**Disclosure date:** 27 December 2026  
-**Scope:** engineering assistance and product runtime are recorded separately.  
+**Disclosure date:** 27 December 2026
+**Scope:** engineering assistance and product runtime are recorded separately.
 **Owner:** RelayX project owner.
 
 ## 1. AI-assisted engineering
