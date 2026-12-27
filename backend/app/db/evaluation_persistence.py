@@ -36,7 +36,7 @@ from app.db.models import (
 )
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
-from app.integrations.tms.write_client import AddressCorrectionWriteRequest, ReattemptWriteRequest
+from app.integrations.tms.write_client import ReattemptWriteRequest
 from app.services.actions.customer_opt_out import (
     CustomerOptOutActionError,
     CustomerOptOutActionFactory,
@@ -55,31 +55,16 @@ from app.services.conversations.state_machine import (
 logger = logging.getLogger(__name__)
 
 
-#: Each enabled proposal action type's inbound-message intent label, its
-#: ShipmentTimelineEvent event_type at proposal time, and its AuditEvent
-#: event_type at confirmation time. Proposal capture currently supports
-#: REATTEMPT and ADDRESS_CORRECTION. CustomerProposalActionFactory still builds
-#: confirmed Actions only for REATTEMPT; the evaluation dry-run controls reject
-#: non-test confirmation before that factory is reached.
+#: Proposal capture is deliberately REATTEMPT-only. ADDRESS_CORRECTION remains
+#: blocked at this persistence boundary until purpose-separated encryption,
+#: tenant-bound key custody and an approved retention/erasure path exist.
 _PROPOSAL_INTENTS: dict[ActionType, tuple[str, str, str]] = {
     ActionType.REATTEMPT: (
         "REATTEMPT_REQUEST",
         "CUSTOMER_REATTEMPT_PROPOSED",
         "CUSTOMER_REATTEMPT_CONFIRMED",
     ),
-    ActionType.ADDRESS_CORRECTION: (
-        "ADDRESS_CORRECTION_REQUEST",
-        "CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
-        "CUSTOMER_ADDRESS_CORRECTION_CONFIRMED",
-    ),
 }
-
-# line1/landmark/city/pincode is the full allowlisted field set for an address
-# correction proposal; AddressCorrectionWriteRequest's own Field() constraints
-# (a strict 6-digit pincode pattern, length caps) are the only validity check
-# performed here — this is syntactic/shape validation, not a serviceability
-# or geocoding lookup against the carrier network.
-_ADDRESS_CORRECTION_PROPOSAL_FIELDS = frozenset({"line1", "landmark", "city", "pincode"})
 
 
 def _canonical_proposal_payload(
@@ -93,13 +78,9 @@ def _canonical_proposal_payload(
             raise EvaluationPersistenceError("reattempt proposal payload is invalid")
         return canonical
     if action_type is ActionType.ADDRESS_CORRECTION:
-        if not isinstance(payload, Mapping) or set(payload) != _ADDRESS_CORRECTION_PROPOSAL_FIELDS:
-            raise EvaluationPersistenceError("address-correction proposal payload is invalid")
-        request = AddressCorrectionWriteRequest.model_validate(dict(payload))
-        canonical = request.model_dump(mode="json", exclude_none=True)
-        if set(canonical) != _ADDRESS_CORRECTION_PROPOSAL_FIELDS:
-            raise EvaluationPersistenceError("address-correction proposal payload is invalid")
-        return canonical
+        raise EvaluationPersistenceError(
+            "address-correction proposal persistence is disabled pending protected storage and retention approval"
+        )
     raise EvaluationPersistenceError(
         "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
     )
@@ -328,10 +309,12 @@ class EvaluationPersistence:
             normalized_action_type = ActionType(action_type)
         except (TypeError, ValueError):
             raise EvaluationPersistenceError("proposal action type is invalid") from None
-        if normalized_action_type not in _PROPOSAL_INTENTS:
+        if normalized_action_type is ActionType.ADDRESS_CORRECTION:
             raise EvaluationPersistenceError(
-                "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
+                "address-correction proposal persistence is disabled pending protected storage and retention approval"
             )
+        if normalized_action_type not in _PROPOSAL_INTENTS:
+            raise EvaluationPersistenceError("only REATTEMPT proposals are enabled in this pilot")
         if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
             raise EvaluationPersistenceError("proposal identity is invalid")
         if not isinstance(source_message_id, UUID) or source_message_id.int == 0:
