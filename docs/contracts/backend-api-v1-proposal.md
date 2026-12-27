@@ -1,608 +1,349 @@
-# RelayX Backend API v1 — Contract Proposal
+# RelayX Backend API v1 — Contract and Implementation Crosswalk
 
-- **Status:** OWNER-APPROVED API SHAPE / CONDITIONAL IMPLEMENTATION — route families and common semantics were approved by the project owner on 2026-12-24; no route is implemented by this document.
-- **Version:** `v1` proposal, 2026-12-24.
-- **Owner:** FORGE (application/API semantics).
+- **Contract version:** v1; owner-approved route-family and semantic baseline dated 2026-12-24.
+- **Document owner:** FORGE (application/API semantics).
 - **Consumer review:** PIXEL.
 - **Platform/security review:** SENTINEL.
-- **Current main head at this reconciliation:** `9323e712cbe960bd631155e2c3c9d1bec51741d4` (PR #66 docs reconciliation, PR #68 operator conversation detail GET and PR #69 tenant read-isolation tests are merged on top of PR #67; operator takeover/release routes were merged in PR #65 at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`).
-- **Related:** [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [control tower #32](https://github.com/Praneeth0910/RelayX/issues/32), [ADR-004](../execution/adr-004-canonical-conversation-states.md).
+- **Source snapshot reviewed:** `main` at `3564d99cc8d6d648be873bb4a48b9643a1739693` (PR #169 merge; PR #167 is its parent).
+- **Contract approval:** [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618).
+- **Related decisions:** [ADR-004 canonical conversation states](../execution/adr-004-canonical-conversation-states.md), [FORGE #27](https://github.com/Praneeth0910/RelayX/issues/27), [PIXEL #28](https://github.com/Praneeth0910/RelayX/issues/28), [SENTINEL #30](https://github.com/Praneeth0910/RelayX/issues/30), [Control Tower #142](https://github.com/Praneeth0910/RelayX/issues/142).
 
-> **Decision record:** The project owner approved the v1 route shapes and common API semantics in the Phase 4 authorization recorded at [FORGE #27 comment #8040975618](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8040975618). This approves the contract baseline, not blanket implementation or deployment. On current `main`, the operator-token verifier, immutable `OperatorPrincipal`, closed permission enum and tenant-scoped session primitive are accepted via [SENTINEL PR #40](https://github.com/Praneeth0910/RelayX/pull/40); read-only `brand:read` GET routes via [FORGE PR #48](https://github.com/Praneeth0910/RelayX/pull/48); row-locked human-ownership service primitives/Action guards via [FORGE PR #49](https://github.com/Praneeth0910/RelayX/pull/49); the operation-scoped operator-request idempotency store via [SENTINEL PR #61](https://github.com/Praneeth0910/RelayX/pull/61); the two operator takeover/release POST routes via [FORGE PR #65](https://github.com/Praneeth0910/RelayX/pull/65), merged at `8fda9219353a9b9fe55be324d8eed6a3d935da1d`, and the operator conversation detail GET via [FORGE PR #68](https://github.com/Praneeth0910/RelayX/pull/68), merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`. The customer conversation API, customer grant issuance/lifetime/revocation and browser transport/session remain unimplemented and require separate owner decisions. Message idempotency/delivery, effective consent/suppression and provider receipt behavior remain limited to the repository-backed state below and must not be inferred from the operator routes. Persistence assessments are recorded in [SENTINEL #30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773) and the human ownership lock-order clarification in [FORGE #27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
+> **Purpose.** This document keeps the owner-approved v1 product-contract baseline while distinguishing it from the API that exists in the reviewed source tree. It is not a deployment manifest or a claim that every route is mounted in every environment. Route code, application-factory mounting, configured authentication, product acceptance and production enablement are separate facts.
 
-## 1. Goals and boundaries
+## Status vocabulary
 
-Define a stable backend interface for the customer conversation surface and the operator console without coupling PIXEL to ORM models or allowing the UI/LLM to become an authorization boundary.
-
-The contract preserves these separate domains:
-
-1. **Conversation lifecycle:** the twelve statuses in ADR-004.
-2. **Action lifecycle:** `PENDING`, `DISPATCHING`, `RETRY_SCHEDULED`, `UNKNOWN_OUTCOME`, `RECONCILING`, `ACCEPTED`, `REJECTED`, `HUMAN_REVIEW`, `CANCELLED`.
-3. **Communication consent:** customer- or shipment-scoped opt-in/out.
-4. **TMS shipment state:** TMS remains authoritative; a local projection is not a provider acknowledgement.
-
-Phase 3B PR #37 is accepted and merged. Any future operational action must use the accepted durable dispatcher contract and its authorization requirements. No route, worker, UI control or LLM may call the TMS writer directly.
-
-### Out of scope for this proposal
-
-- Customer grant issuance, OTP/link verification, grant revocation channel and browser session/cookie transport. SENTINEL's workstream leaves these as owner decisions.
-- Operator IdP selection, token issuance, browser BFF/session and CORS deployment details. PR #40 implements token verification/principal validation only; it does not provide these user-facing flows.
-- Direct TMS action-submission routes, action policy implementation and Phase 5 orchestration. These require a separately authorized implementation slice.
-- WebSocket/SSE/live event transport. Initial reads may use explicit refresh/polling; no reconnect protocol is invented here.
-- Evaluation APIs as a production integration path. Evaluation hooks remain feature-flagged and separately authenticated.
-
-## 2. Common HTTP conventions
-
-- Base path: `/api/v1`.
-- Request/response content type: `application/json`, UTF-8.
-- IDs: UUID strings. Timestamps: RFC 3339 UTC with an explicit offset (normally `Z`).
-- Every response carries `X-Request-ID`; a caller-supplied `X-Request-ID` is accepted only if it matches the backend's bounded safe-character/length rule, otherwise the backend generates one.
-- Tenant identity is derived only from a verified server-side principal/grant and the transaction-local RLS context. Never accept a tenant ID in a public request as authority.
-- Unknown request fields are rejected for mutation payloads. The backend returns generic/sanitized errors; raw provider bodies, credentials, encrypted payloads and unmasked PII never appear in errors or logs.
-- All read lists use stable ordering and opaque cursors. A cursor is bound to tenant, filter set and sort order; a cursor from another scope/filter is rejected.
-- Mutations that may be retried require `Idempotency-Key`. The key is scoped to the authenticated tenant/principal and operation. Same key + same canonical payload returns the original result; same key + different payload returns `409 IDEMPOTENCY_KEY_REUSED`. Retention/expiry must be documented by the implementation before clients rely on it.
-- Server-side state is authoritative. The frontend must not show a message as sent, a TMS action as accepted, a payment as completed, or a shipment as delivered merely because a request was queued.
-
-### 2.1 Proposed principal boundaries
-
-**Operator principal — ACCEPTED PLATFORM PRIMITIVE; ROUTE INTEGRATION DEFERRED**
-
-The application route dependency should consume a verified immutable operator principal with:
-- `principal_type = "operator"`;
-- `tenant_id: UUID`, derived only from a trusted signed claim;
-- `subject: str`, derived from verified `sub`;
-- `permissions: frozenset[OperatorPermission]`, mapped from a closed allowlist;
-- `expires_at: datetime`, derived from verified `exp`.
-
-Candidate permissions (from SENTINEL's #30 coordination thread):
-`dashboard:read`, `queue:read`, `conversation:read`, `message:send`, `conversation:takeover`, `conversation:release`, `brand:read`, `brand:write`, `audit:read`.
-
-Unknown permission claims fail closed. A client-supplied operator ID, role, permission or tenant ID is never trusted. The matching verifier and immutable principal are implemented and merged on `main` via PR #40. This does not mean an API route, browser login, BFF session, or production identity provider has been implemented.
-
-**Customer conversation grant — PROPOSED, owner decision required**
-
-Customer access must be distinct from operator access and scoped to exactly one conversation. A verified grant should identify its tenant and conversation server-side and permit only customer operations such as `conversation:read` and `message:send`. It must not permit tenant-wide search, operator APIs or action authorization.
-
-The issuance channel, grant format/lifetime/revocation and browser delivery mechanism remain unresolved in SENTINEL #30. For the route shape below, the proposal assumes a short-lived bearer grant in the Authorization header and deliberately avoids putting credentials in URLs. Do not implement this assumption until SENTINEL and the owner accept the transport/lifecycle contract.
-
-## 3. Canonical enums and common response shapes
-
-### 3.1 Conversation status
-
-Only these twelve values are conversation statuses:
-
-```text
-NDR_RECEIVED
-CONTACT_PENDING
-ACTIVE
-REMINDER_SENT
-NEEDS_CLARIFICATION
-AWAITING_CONFIRMATION
-ACTION_PENDING
-HUMAN_QUEUE
-HUMAN_ACTIVE
-RESOLVED
-CLOSED_REFUSED
-OPTED_OUT
-```
-
-### 3.2 Action status
-
-Action status is a separate field and may be one of:
-
-```text
-PENDING
-DISPATCHING
-RETRY_SCHEDULED
-UNKNOWN_OUTCOME
-RECONCILING
-ACCEPTED
-REJECTED
-HUMAN_REVIEW
-CANCELLED
-```
-
-Do not coerce `UNKNOWN_OUTCOME`, `RECONCILING`, `RETRY_SCHEDULED` or `HUMAN_REVIEW` into a conversation status.
-
-### 3.3 Error envelope
-
-Proposed shared error envelope:
-
-```json
-{
-  "error": {
-    "code": "CONVERSATION_NOT_ACTIVE",
-    "message": "This conversation cannot accept the requested operation.",
-    "retryable": false,
-    "request_id": "7f58cc8a-4d32-4af5-9a52-...",
-    "field_errors": []
-  }
-}
-```
-
-`message` is safe for display and must not contain provider response bodies, credentials, AWBs, phone numbers or addresses. `field_errors` is optional and contains only safe field names/codes, never rejected raw values.
-
-## 4. Customer API — proposed
-
-All customer endpoints require the single-conversation grant described in §2.1. The grant resolves the conversation server-side. The caller does not submit `tenant_id` or `conversation_id` as an authority selector.
-
-### 4.1 Read the scoped conversation (bootstrap/read)
-
-`GET /api/v1/customer/conversation`
-
-- Auth: scoped customer grant; no operator permission.
-- Scope: exactly one bound conversation. This avoids an enumerable customer conversation-ID lookup.
-- Response `200`:
-
-```json
-{
-  "conversation": {
-    "id": "uuid",
-    "status": "ACTIVE",
-    "language": "ta",
-    "script": "Tamil",
-    "started_at": "2026-12-24T10:00:00Z",
-    "last_message_at": "2026-12-24T10:03:00Z",
-    "opted_out": false,
-    "pending_prompt": {
-      "kind": "REATTEMPT_SLOT",
-      "text": "Please choose a valid delivery slot.",
-      "allowed_values": ["morning", "afternoon", "evening"]
-    }
-  },
-  "messages": [
-    {
-      "id": "uuid",
-      "direction": "OUTBOUND",
-      "text": "We could not complete your delivery. Would you like to reschedule?",
-      "language": "en",
-      "created_at": "2026-12-24T10:01:00Z",
-      "processing_state": "PROVIDER_ACCEPTED"
-    }
-  ],
-  "request_id": "..."
-}
-```
-
-The text above is a synthetic shape example only. Customer response content must be sourced from persisted messages; do not expose internal prompts, policy rules, hidden model reasoning or raw shipment/customer data.
-
-Proposed `processing_state` values are `ACCEPTED_FOR_PROCESSING`, `PROVIDER_ACCEPTED`, `PROVIDER_REJECTED`, `UNKNOWN`, `SUPPRESSED`. These describe communication delivery only, not conversation or Action state. The exact persisted delivery-state model needs SENTINEL review; until then the field is provisional.
-
-### 4.2 Submit a customer message
-
-`POST /api/v1/customer/messages`
-
-- Auth: same scoped customer grant.
-- Required header: `Idempotency-Key`.
-- Body:
-
-```json
-{
-  "text": "நாளை மாலை முயற்சி செய்யுங்கள்",
-  "client_message_id": "client-generated-uuid"
-}
-```
-
-- Accepted response `202`:
-
-```json
-{
-  "message": {
-    "id": "uuid",
-    "direction": "INBOUND",
-    "processing_state": "ACCEPTED_FOR_PROCESSING",
-    "created_at": "2026-12-24T10:05:00Z"
-  },
-  "conversation": {
-    "id": "uuid",
-    "status": "ACTIVE"
-  },
-  "request_id": "..."
-}
-```
-
-`202` means RelayX durably accepted the inbound message for processing; it does not mean an agent reply was generated or delivered. The backend must check grant scope, conversation terminal state, opt-out semantics, message size/rate limits and duplicate identity before acceptance. **Implementation gate:** the current Message schema does not persist a client idempotency key or canonical request hash. Same-key replay and changed-payload conflict behavior are therefore **NOT IMPLEMENTED** and this endpoint must remain blocked until SENTINEL publishes an accepted persistence/service contract (and any owner-approved migration). The proposed semantics, once implemented, are: same key + same payload returns the original accepted result; same key + changed payload returns `409 IDEMPOTENCY_KEY_REUSED`.
-
-A conversation already in `OPTED_OUT`, `RESOLVED` or `CLOSED_REFUSED` must not silently resume. Reopening policy is not part of this endpoint.
-
-## 5. Operations API — proposed
-
-All operations endpoints require an authenticated operator principal and explicit permission. Tenant scope comes from the verified principal.
-
-### 5.1 Dashboard metrics
-
-`GET /api/v1/ops/dashboard?from=2026-12-01T00:00:00Z&to=2026-12-25T00:00:00Z&timezone=Asia%2FKolkata`
-
-- Permission: `dashboard:read`.
-- `from` and `to` are required, timezone-aware, and define a half-open interval `[from, to)`.
-- Response `200`:
-
-```json
-{
-  "window": {
-    "from": "2026-12-01T00:00:00Z",
-    "to": "2026-12-25T00:00:00Z",
-    "timezone": "Asia/Kolkata"
-  },
-  "metrics": {
-    "open_ndrs": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "METRIC_QUERY_NOT_IMPLEMENTED", "definition": "Non-terminal NDR conversations in the selected window."},
-    "contacted": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "PROVIDER_ACCEPTANCE_RECEIPT_NOT_IMPLEMENTED", "definition": "First outbound message accepted by the channel provider; queued is not contacted."},
-    "resolved": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_PROJECTION_NOT_IMPLEMENTED", "definition": "Terminal conversation with required operational action accepted/recorded."},
-    "rescued": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "OWNER_RESCUE_DEFINITION_AND_PROVIDER_EVIDENCE_PENDING", "definition": "Confirmed recovery action under the owner-approved rescue definition; payment-link creation is not payment completion."},
-    "rescue_rate": {"value": null, "numerator": null, "denominator": null, "unit": "ratio", "availability": "UNAVAILABLE", "unavailable_reason": "ELIGIBLE_NDR_COHORT_AND_RESCUE_DEFINITION_PENDING", "definition": "Rescued / eligible NDRs in the same owner-approved cohort and time window."},
-    "median_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_TIMESTAMPS_NOT_IMPLEMENTED", "definition": "Median confirmed resolution minus NDR ingestion time."},
-    "p90_time_to_resolve_seconds": {"value": null, "numerator": null, "denominator": null, "unit": "seconds", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_RESOLUTION_TIMESTAMPS_NOT_IMPLEMENTED", "definition": "90th percentile confirmed resolution duration."},
-    "rto_confirmed": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "AUTHORITATIVE_PROVIDER_RTO_RECEIPT_NOT_IMPLEMENTED", "definition": "Actions with authoritative RTO confirmation."},
-    "opt_outs": {"value": null, "numerator": null, "denominator": null, "unit": "count", "availability": "UNAVAILABLE", "unavailable_reason": "EFFECTIVE_CONSENT_RESOLVER_NOT_IMPLEMENTED", "definition": "Effective customer- or shipment-scoped communication opt-outs."},
-    "estimated_rto_cost_avoided_inr": {"value": null, "numerator": null, "denominator": null, "unit": "INR", "availability": "UNAVAILABLE", "unavailable_reason": "RESCUE_DEFINITION_AND_COST_ASSUMPTIONS_PENDING", "is_estimate": true, "assumptions": []}
-  },
-  "request_id": "..."
-}
-```
-
-Definitions must be implemented from an owner-approved metric specification. For this API baseline, every metric is explicitly **UNAVAILABLE** and returns `null` until its authoritative source and calculation are implemented. In particular, `contacted` requires provider acceptance evidence (not Message creation or Outbox `PUBLISHED`); `rescued` and `rescue_rate` require an owner-approved rescue definition and eligible-NDR cohort/window; `resolved` and duration metrics require an authoritative resolution event/timestamp; `rto_confirmed` requires provider evidence; `opt_outs` requires an effective consent resolver. Do not substitute counts or infer success from local Action or Outbox state. Estimated savings must be visibly labelled as estimates, include approved assumptions and never be presented as realized savings. Every available rate displays numerator and denominator.
-
-### 5.2 NDR queue
-
-`GET /api/v1/ops/queue`
-
-- Permission: `queue:read`.
-- Proposed query parameters:
-  - `status`: repeated canonical conversation status filter.
-  - `action_status`: repeated Action status filter, separate from `status`.
-  - `brand_id`, `reason_code`, `language`, `owner`.
-  - `min_age_seconds`, `max_age_seconds`, `min_attempt_no`, `max_attempt_no`.
-  - `min_confidence`, `max_confidence`, `opted_out`.
-  - `q`: optional search term. If it can contain an AWB or customer identifier, rate-limit it, never log/echo the raw term, and return masked identifiers only.
-  - `sort`: `oldest_first` (default) or `newest_first`.
-  - `limit`: 1–100 (default 50); `cursor`: opaque server cursor.
-- Stable ordering must include a unique tie-breaker (for example, timestamp + conversation UUID).
-- Response `200`:
-
-```json
-{
-  "items": [
-    {
-      "conversation_id": "uuid",
-      "status": "HUMAN_QUEUE",
-      "action_status": "UNKNOWN_OUTCOME",
-      "brand": {"id": "uuid", "name": "Brand A"},
-      "shipment": {"masked_awb": "********1234", "tms_status": "NDR"},
-      "ndr": {"reason_code": "ADDRESS_ISSUE", "attempt_no": 1, "occurred_at": "2026-12-24T09:00:00Z"},
-      "language": "ta",
-      "script": "Tamil",
-      "age_seconds": 1800,
-      "confidence": 0.72,
-      "opted_out": false,
-      "owner": {"operator_ref": "opaque-operator-ref", "is_current_operator": false},
-      "last_message_at": "2026-12-24T09:10:00Z"
-    }
-  ],
-  "page": {"next_cursor": null, "limit": 50, "has_more": false},
-  "request_id": "..."
-}
-```
-
-The example record is synthetic. AWBs are masked by default. Full identifiers, phone numbers and addresses are not returned in the queue payload. An unknown/ambiguous Action state remains visible as a distinct Action field and must never appear as the conversation status.
-
-### 5.3 Conversation detail
-
-`GET /api/v1/ops/conversations/{conversation_id}`
-
-**IMPLEMENTED / ACCEPTED ON MAIN via FORGE PR #68** (merged at `e62ee5da05f0d99d1306447449fe4a185736ef2f`; final tested PR head `bb104f34ea958a2ba78b6937c3c9d1bec51741d4`). PR-event Phase 1/PostgreSQL #51731143463 passed with 417 tests; Phase 2 #51731143854 passed with 336 tests and 10 PostgreSQL-only skips; stable `RelayX / required-pr-gate` #51731143437 passed. The endpoint requires the verified `conversation:read` principal and tenant RLS session, and returns the same 404 for missing and cross-tenant IDs.
-
-- Permission: `conversation:read`.
-- Tenant-scoped lookup; a cross-tenant ID must not disclose existence.
-- Response `200` includes:
-  - `conversation`: id, canonical status, language/script, started/last-message/closed timestamps, reminder count, informational `updated_at`, safe human-owner reference and latest intervention status. There is no optimistic-concurrency token or CAS field.
-  - `shipment`: allow-listed TMS status snapshot (with observation timestamp) and payment mode. `masked_awb` is currently `null` with `awb_display_state=UNAVAILABLE` because no reviewed display/decryption resolver exists; this route never decrypts AWB.
-  - `ndr`: reason code, attempt number, attempted/occurred timestamps and redacted courier remark where approved.
-  - `messages`: bounded keyset-paginated transcript with direction, channel, language, creation timestamp and redaction state. Body text is included only when `pii_scrubbed=true` and is capped at 4,000 characters. `processing_state` remains `UNAVAILABLE`; there is no authoritative provider delivery-state implementation.
-  - `latest_outcome`: structured redacted fields, validation status and confidence; no raw model output.
-  - `actions`: separate action ID/type/status, accepted timestamp if proven, and safe reason code. Never expose canonical payload, ciphertext, idempotency key or payment-link secret to an operator detail response by default.
-  - `human_owner`: masked/pseudonymous operator reference and intervention status.
-- Large transcripts should use a bounded page or a separately paginated messages resource; do not load unbounded history.
-
-Proposed detail response shape:
-
-```json
-{
-  "conversation": {
-    "id": "uuid",
-    "status": "HUMAN_ACTIVE",
-    "language": "en",
-    "script": "Latin",
-    "started_at": "2026-12-24T09:00:00Z",
-    "last_message_at": "2026-12-24T10:10:00Z",
-    "closed_at": null,
-    "reminder_count": 1,
-    "updated_at": "2026-12-24T10:10:00Z",
-    "human_owner": {"operator_ref": "opaque-operator-ref"}
-  },
-  "shipment": {
-    "masked_awb": "********1234",
-    "tms_status": "NDR",
-    "payment_mode": "COD"
-  },
-  "ndr": {
-    "reason_code": "CUSTOMER_NOT_REACHABLE",
-    "attempt_no": 1,
-    "occurred_at": "2026-12-24T08:30:00Z",
-    "courier_remark_redacted": null
-  },
-  "latest_outcome": {
-    "action_type": "REATTEMPT",
-    "validation_status": "VALIDATED",
-    "confidence": 0.91,
-    "fields": {"date": "2026-12-26", "slot": "afternoon"}
-  },
-  "actions": [
-    {"id": "uuid", "type": "REATTEMPT", "status": "UNKNOWN_OUTCOME", "reason_code": "PROVIDER_OUTCOME_UNKNOWN"}
-  ],
-  "request_id": "..."
-}
-```
-
-The `updated_at` value is informational only; it is **not** an optimistic-concurrency token. SENTINEL confirms there is no Conversation version column or enforced compare-and-set contract. Takeover/release must lock the tenant-scoped row and validate current status/owner inside the same transaction. Do not send or rely on `expected_updated_at`, `If-Match` or a stale-version token until an owner-approved version field/CAS mechanism exists.
-
-- **Privacy boundary:** raw operator subjects are absent from the detail response and redacted audit before/after maps. The human-ownership service records owner presence as a boolean; restricted `AuditEvent.actor_id` attribution remains separate.
-- **Transcript paging:** hard limit 1–100 (default 50), deterministic `(created_at DESC, id DESC)` keyset order, tenant/conversation-scoped canonical cursor and oldest-to-newest order within each page.
-- **RLS regression coverage:** SENTINEL PR #69 adds PostgreSQL tests across Conversation, Message, Shipment, NdrEvent, ConversationOutcome, HumanIntervention, Action and ConsentRecord. The tests prove independent-session isolation, absent-context zero rows, and transaction-local context reset after commit/rollback. PR #69 merged at current main `9323e712cbe960bd631155e2c3c9d1bec51741d4`; tested head `7185127b03dff674ae599f4e854186bc80000254`, Phase 1/PostgreSQL #51730891932 (414 passed), Phase 2 #51730891893 (336 passed, 10 PostgreSQL-only skips) and stable gate #51730891911 all passed.
-### 5.4 Conversation timeline
-
-`GET /api/v1/ops/conversations/{conversation_id}/timeline?limit=50&cursor=...`
-
-- Permissions: `conversation:read` + `audit:read`.
-- Response entries use a typed `source` discriminator:
-  - `TMS` — authoritative provider event.
-  - `CUSTOMER_COMMUNICATION` — inbound/outbound channel event.
-  - `ACTION` — RelayX action lifecycle event.
-  - `HUMAN_INTERVENTION` — operator claim/release/intervention.
-  - `RELAYX_AUDIT` — other security/workflow audit event.
-- Each item carries `id`, `source`, `event_type`, `occurred_at`, safe `summary`, optional `actor` and optional redacted `attributes`. Provider data remains sanitized; do not mix RelayX observation time with provider occurrence time without exposing both.
-- Stable ordering is ascending `occurred_at`, then a fixed source rank (`TMS=0`, `CUSTOMER_COMMUNICATION=1`, `ACTION=2`, `HUMAN_INTERVENTION=3`, `RELAYX_AUDIT=4`), then the source entity UUID, then the event UUID. The same tuple must be used in cursor encoding and SQL ordering. This makes equal-timestamp entries stable across refreshes; it does not imply global event ordering by the TMS.
-
-Proposed response:
-
-```json
-{
-  "items": [
-    {
-      "id": "uuid",
-      "source": "ACTION",
-      "event_type": "ACTION_OUTCOME_UNKNOWN",
-      "occurred_at": "2026-12-24T10:12:00Z",
-      "summary": "The provider outcome could not be confirmed; human review is required.",
-      "actor": {"type": "SYSTEM", "ref": null},
-      "attributes": {"action_type": "REATTEMPT", "action_status": "UNKNOWN_OUTCOME"}
-    }
-  ],
-  "page": {"next_cursor": null, "limit": 50, "has_more": false},
-  "request_id": "..."
-}
-```
-
-The sample event is synthetic. The service may join the provider timeline with Message, Action, HumanIntervention and AuditEvent records, but must preserve each source discriminator and must not synthesize provider facts from RelayX audit events.
-
-### 5.5 Operator message send
-
-`POST /api/v1/ops/conversations/{conversation_id}/messages`
-
-- Permission: `message:send`.
-- Requires `Idempotency-Key` in the future implementation.
-- **BLOCKED:** strict client-key replay/conflict storage, provider delivery-state tracking and effective-consent suppression are not implemented. Do not expose this endpoint until SENTINEL/owner accepts those persistence/worker contracts.
-- Proposed preconditions: conversation is `HUMAN_ACTIVE`; the verified operator is the current human owner; communication consent is effective; message channel is configured. The operator ID is taken from the verified principal, never the request body.
-- Body: `{"text":"..."}`. The current implementation contract must not include `expected_updated_at`; the `updated_at` timestamp is not a version token.
-- Response `202` would mean durably accepted for channel processing, not delivered. **This endpoint is blocked until strict idempotency, consent suppression and provider delivery-state behavior are implemented.** Provider acceptance/delivery must never be inferred from Outbox `PUBLISHED`.
-- If another operator owns the case, return `409 CONVERSATION_OWNED_BY_OTHER`. If consent is opted out or revoked before enqueue, return `409 OUTBOUND_SUPPRESSED`; do not create an outbound message job.
-
-Proposed `202` response:
-
-```json
-{
-  "message": {"id": "uuid", "direction": "OUTBOUND", "processing_state": "ACCEPTED_FOR_PROCESSING", "created_at": "2026-12-24T10:15:00Z"},
-  "conversation": {"id": "uuid", "status": "HUMAN_ACTIVE"},
-  "request_id": "..."
-}
-```
-
-### 5.6 Human takeover
-
-`POST /api/v1/ops/conversations/{conversation_id}/takeover`
-
-- Permission: `conversation:takeover`.
-- Requires `Idempotency-Key`.
-- Body: `{"reason":"CUSTOMER_REQUEST"}`. No client version token is currently supported.
-- Proposed allowed reason codes: `CUSTOMER_REQUEST`, `NO_REPLY`, `LOW_CONFIDENCE`, `REPEATED_TMS_FAILURE`, `COMPLAINT_OR_ABUSE`, `COMPLEX_CASE`, `OTHER`.
-- Preconditions: non-terminal conversation; current status is eligible for `HUMAN_QUEUE` → `HUMAN_ACTIVE` (or already in `HUMAN_QUEUE`); no different operator currently owns the case.
-- Required transaction: lock the tenant-scoped Conversation row first, then active `HumanIntervention` rows ordered by `created_at, id`; validate status and owner while locked; write the Conversation, intervention and AuditEvent in one caller-owned transaction. Do not use `updated_at` as a version token. SENTINEL's lock-order decision is recorded in [FORGE #27 comment #8041652232](https://github.com/Praneeth0910/RelayX/issues/27#issuecomment-8041652232).
-- **Accepted FORGE service (PR #49 merged):** `backend/app/services/conversations/human_ownership.py` implements this row-lock service, requires the verified operator permission and matching transaction-local RLS tenant, writes intervention/audit records atomically, and rejects a takeover while an Action is already `DISPATCHING`. The action dispatcher uses Conversation-before-Action locking and defers/blocks Action creation or claim while the conversation is `HUMAN_QUEUE` or `HUMAN_ACTIVE`. Exact tested source head: `171d4cbb5854b46306c7cf2a09dcb45a221cf4a9`; Phase 0/1/2 passed (Phase 1: 387 tests; Phase 2: 331 tests).
-- **Implemented / accepted on main via FORGE PR #65:** `POST /api/v1/ops/conversations/{conversation_id}/takeover` uses the verified operator principal/permission, tenant RLS session, the PR #49 row-lock service and the merged PR #61 P0 idempotency store. Reservation, domain mutation and completion remain in the caller-owned transaction. P0 uniqueness remains operation-scoped; same-key cross-operation use is independently valid, while same-scope changed-payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`. Exact PR-head Phase 0/1/2 and stable-gate evidence is recorded in [PR #65](https://github.com/Praneeth0910/RelayX/pull/65).
-- Response `200` returns the authoritative conversation status, owner reference and informational `updated_at`. A same-key replay returns that result.
-- Another active owner, stale state, or terminal conversation returns `409` with a safe conflict code. The client must refresh after a conflict; no stale-version token is implied.
-
-Proposed `200` response:
-
-```json
-{
-  "conversation": {"id": "uuid", "status": "HUMAN_ACTIVE", "human_owner": {"operator_ref": "opaque-operator-ref"}, "updated_at": "2026-12-24T10:20:00Z"},
-  "intervention": {"id": "uuid", "status": "ACTIVE", "reason_code": "CUSTOMER_REQUEST"},
-  "request_id": "..."
-}
-```
-- Human ownership pauses automated messages/reminders and new bot-originated actions at backend authorization/state transitions, not only in the UI.
-
-### 5.7 Explicit release to automation
-
-`POST /api/v1/ops/conversations/{conversation_id}/release`
-
-- Permission: `conversation:release`.
-- Requires `Idempotency-Key`.
-- Body: `{"reason":"OPERATOR_RELEASED"}`. No client version token is currently supported.
-- Preconditions: conversation is `HUMAN_ACTIVE` and owned by the current operator; no unresolved or conflicting in-flight Action requires human review; the conversation is not terminal/opted out.
-- Required transaction: lock Conversation first, then the active HumanIntervention row(s) in stable `created_at, id` order; require `HUMAN_ACTIVE`, the authenticated operator as current owner and exactly one matching active intervention; reject if an Action is `DISPATCHING`, `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`; update the conversation to `ACTIVE`, close the intervention and append AuditEvent in the same transaction.
-- **Accepted FORGE service (PR #49 merged):** the row-lock release service does not use `updated_at` as CAS/version evidence and never commits independently. It is transaction-local and requires the caller-owned transaction.
-- **Implemented / accepted on main via FORGE PR #65:** `POST /api/v1/ops/conversations/{conversation_id}/release` uses the same verified-principal, tenant-RLS, caller-owned transaction and P0 operation-scoped idempotency boundary as takeover, plus the PR #49 release transition. The persisted `HumanIntervention` record provides the authoritative release timestamp during exact replay. No expiry/navigation-based implicit release is implemented.
-- If an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, do not resume automation; return `409 ACTION_REQUIRES_HUMAN_REVIEW`.
-- Response `200` returns the authoritative new status and informational `updated_at`. A release is never inferred from session expiry or a UI navigation event.
-
-Proposed `200` response:
-
-```json
-{
-  "conversation": {"id": "uuid", "status": "ACTIVE", "human_owner": null, "updated_at": "2026-12-24T10:25:00Z"},
-  "intervention": {"id": "uuid", "status": "RELEASED", "released_at": "2026-12-24T10:25:00Z"},
-  "request_id": "..."
-}
-```
-
-### 5.8 Brand configuration
-
-- `GET /api/v1/ops/brands` and `GET /api/v1/ops/brands/{brand_id}` — permission `brand:read`.
-- **Read-only FORGE implementation candidate:** branch `agent/forge-27-operator-brand-read`, tested head `ea209bd8151589ae3fbfb5af48952beaff794880`. These routes are not on `main` until the separate review PR is merged.
-- Both GET routes require a verified immutable `OperatorPrincipal`; tenant scope is derived exclusively from its `tenant_id`, enforced by the explicit SQL predicate and the accepted transaction-local RLS session. Cross-tenant or absent `brand_id` returns the same `404 Brand not found` response.
-- Response projection is allowlisted: `id`, `name`, `tone`, `supported_languages`, `allowed_actions`, `updated_at`, plus the request ID. The database `config` JSON is intentionally excluded; no secret, arbitrary JSON, or mutation is exposed.
-- List ordering is deterministic by `name ASC, id ASC`; pagination is not currently part of the approved brand-read contract. Keep brand-list cardinality operationally bounded before expanding this endpoint to tenants with large catalogs.
-- `PATCH /api/v1/ops/brands/{brand_id}` — **BLOCKED / NOT IMPLEMENTABLE YET**. The current Brand model has `updated_at` but no accepted version/CAS contract. Do not expose this mutation until the owner approves a version token or another safe lost-update prevention mechanism.
-- Initial editable allowlist proposed only for persisted/enforced fields: `tone`, `supported_languages` and `allowed_actions`. Supported languages are currently `en`, `hi`, `hinglish`, `ta`; action values are canonical Action types.
-- Do not expose arbitrary `config` JSON or promise reminder/escalation controls until each field has typed persistence, deterministic enforcement and owner-approved semantics.
-- All changes append an audit event. Cross-tenant brand IDs do not disclose existence. The GET-only implementation creates no audit record because it does not mutate state.
-
-Proposed `PATCH` body:
-
-```json
-{
-  "tone": "clear, calm and concise",
-  "supported_languages": ["en", "hi", "hinglish", "ta"],
-  "allowed_actions": ["REATTEMPT", "ADDRESS_CORRECTION", "PREPAID"]
-}
-```
-
-Proposed `200` response:
-
-```json
-{
-  "brand": {
-    "id": "uuid",
-    "name": "Brand A",
-    "tone": "clear, calm and concise",
-    "supported_languages": ["en", "hi", "hinglish", "ta"],
-    "allowed_actions": ["REATTEMPT", "ADDRESS_CORRECTION", "PREPAID"],
-    "updated_at": "2026-12-24T10:05:00Z"
-  },
-  "request_id": "..."
-}
-```
-
-If a future owner-approved version/CAS mechanism is added, stale updates must return `409 BRAND_VERSION_CONFLICT`; until then, this PATCH is not exposed. A field outside the editable allowlist returns `422 FIELD_NOT_EDITABLE` once writes are enabled.
-
-## 6. Common status and error mapping
-
-| HTTP | Error code | Meaning / client behaviour |
-|---|---|---|
-| 400 | `INVALID_REQUEST` | Malformed JSON or invalid shape; do not retry unchanged. |
-| 401 | `UNAUTHENTICATED` | Missing, expired, invalid or wrong-principal credential. Do not disclose which validation failed. |
-| 403 | `PERMISSION_DENIED` | Valid operator but missing permission. |
-| 404 | `NOT_FOUND` | Resource is absent or deliberately hidden for anti-enumeration. |
-| 409 | `CONVERSATION_CONFLICT` | Stale version, competing owner, terminal state, action conflict or idempotency-key mismatch. Use a specific safe `error.code`. |
-| 422 | `POLICY_VALIDATION_FAILED` | Structurally valid but semantically disallowed input; safe field codes may be returned. |
-| 429 | `RATE_LIMITED` | Honour `Retry-After`; do not retry before it. |
-| 503 | `DEPENDENCY_UNAVAILABLE` | Required DB, authorization or messaging dependency unavailable; retry only under endpoint-specific rules and idempotency. |
-| 500 | `INTERNAL_ERROR` | Generic request ID only; do not echo exception/provider content. |
-
-Customer auth failures for a grant that does not bind to the requested resource must not reveal whether another tenant's conversation exists. Do not let customer error bodies distinguish cross-tenant IDs.
-
-## 7. Application persistence and service contract requested from SENTINEL
-
-This section is a FORGE application requirement, not a schema-change request. SENTINEL owns models/migrations/RLS. FORGE owns route/service semantics.
-
-### 7.1 Existing mainline entities to reuse
-
-The accepted main after PR #37 already contains tenant-scoped models for:
-- `Conversation` and the ADR-004 active-conversation partial unique index.
-- `Message` and `ConversationOutcome`.
-- `Action`, `ActionAttempt`, attempt events, dispatch permits and `OutboxEvent`.
-- `ShipmentTimelineEvent`, `ConsentRecord`, `HumanIntervention` and `AuditEvent`.
-
-FORGE will not create parallel entities or edit SENTINEL-owned files. The existing model inventory is not proof that API/application repositories or delivery workers are implemented.
-
-### 7.2 Required application-facing transactional operations
-
-Please provide or agree stable, tenant-scoped interfaces for:
-
-1. **Conversation read:** find one conversation and its shipment/NDR context under already-verified principal/grant and RLS transaction. Customer grant resolution must bind to one conversation; no caller-selected tenant.
-2. **Message accept:** write an inbound/operator message and its outbound-processing intent atomically in one tenant transaction; record a dedupe identity that supports same-key replay and rejects key reuse with changed payload. Return a stable message ID and `ACCEPTED_FOR_PROCESSING` only after commit.
-3. **Consent guard:** read effective customer- and shipment-scoped consent on the same server-side transaction immediately before creating any outbound communication intent. A STOP/opt-out must suppress pending communications atomically. Operational Action authorization remains separate.
-4. **Human claim/release:** use a row lock or compare-and-set on Conversation; persist owner/status + `HumanIntervention` + `AuditEvent` in one transaction. Return an explicit conflict when another operator owns the case or the expected version is stale.
-5. **Action-intent creation:** create action only after explicit confirmation, deterministic policy validation and immutable authorization evidence. Call the accepted `enqueue_action_intent(session, action)` service within the same tenant-scoped transaction; never call TMS writer directly. The accepted dispatcher requires protected canonical payload, payload hash/key reference, policy version, actor and redacted authorization evidence.
-6. **Timeline read:** assemble TMS provider events separately from RelayX audit, message, action and human-intervention facts, with deterministic ordering and clear source authority.
-7. **Brand config:** tenant-scoped read/update with an explicit field allowlist and audit event; do not expose arbitrary JSON config.
-
-### 7.3 Transaction and tenant guarantees
-
-- Each service must receive a session whose transaction has already set `relayx.tenant_id` from the verified principal/grant through the approved dependency. Never set tenant context from a request field/header.
-- Related writes commit atomically: Message + processing Outbox; Conversation + HumanIntervention + AuditEvent; Action + Action dispatch Outbox.
-- Do not hold a database transaction open while calling LLM, messaging providers or TMS. Persist intent, commit, perform external I/O through the proper worker/adapter, then persist sanitized result in a new transaction.
-- RLS and tenant composite foreign keys remain the authority; app-level tenant filters are additional defence, not a replacement.
-- No cross-tenant list, identifier enumeration, unmasked AWB lookup or raw PII in generic logs/traces.
-- Consent and human takeover gates are checked server-side immediately before outbound message execution. UI disablement is not a security control.
-- Preserve append-only attempt, consent and audit evidence. Never rewrite an old Action to represent a new logical request.
-
-### 7.4 Open persistence questions for SENTINEL
-
-Please answer in #30 before implementation:
-- Does the accepted model/outbox shape support an idempotent Message create + processing intent and retrieval of the original Message on replay, or is a schema addition required? Identify the stable unique/dedupe key and changed-payload conflict path.
-- What is the authoritative delivery-state projection for Message? The current Message model's core fields do not by themselves establish provider accepted/delivered states. What should the API expose before a channel provider is integrated?
-- What is the effective-consent query contract for CUSTOMER and SHIPMENT scopes, including channel and latest-effective ordering?
-- Can `HumanIntervention` plus `Conversation.human_owner_id` safely enforce one current operator owner under concurrent claims? What compare-and-set/lock and stale-version token should services use?
-- Which persisted timestamp/event is canonical for first-contact, contacted, resolved, rescued and time-to-resolution metrics?
-- Does the accepted timeline projection include message/action/human/audit events, or must the application service join the separate tables?
-- What customer-grant persistence/lookup abstraction is planned? It must not introduce an unscoped global customer token table or trust a conversation ID submitted by the browser.
-- Confirm how the operator principal from the proposed SENTINEL verifier is injected into FORGE route dependencies, including the closed permission enum and tenant-safe DB session boundary.
-
-## 8. PIXEL handoff checklist
-
-PIXEL may build typed client/view models from these proposed schemas, but must keep all routes in explicit "not connected" state until the API and auth contracts are accepted and implemented.
-
-Before API integration, FORGE and PIXEL should jointly confirm:
-- Customer grant delivery/session transport and route bootstrap flow.
-- Exact message submission accepted/queued semantics and the refresh strategy while there is no SSE contract.
-- Queue filter values, stable pagination and masked display fields.
-- Detail/timeline fields and how Action status differs from Conversation status.
-- Whether dashboard metrics are available or should remain unavailable/empty.
-- Takeover/release conflict responses and which permission controls each action.
-- Brand fields that are persisted and enforced, not merely configurable in a form.
-
-## 9. Evidence and disposition
-
-| Claim | Status |
+| Status | Meaning |
 |---|---|
-| Route families, request/response shapes and common API semantics | **OWNER-APPROVED CONTRACT BASELINE** (approval in FORGE #27 comment #8040975618); runtime implementation is per-route and summarized below, not implied by this contract alone |
-| Customer conversation grant, issuer, lifetime and revocation | **BLOCKED / SEPARATE OWNER DECISION REQUIRED**; no customer grant model exists |
-| Customer browser transport/session/BFF | **BLOCKED / NOT SELECTED** |
-| Operator principal and permission vocabulary | **ACCEPTED ON MAIN via PR #40**; read-only brand GET routes are accepted via PR #48 and row-locked human-ownership service primitives via PR #49; other route integration remains gated as shown below |
-| Message + processing Outbox atomic insert | **SUPPORTED BY CURRENT SCHEMA**; strict client idempotency, canonical request hash and changed-payload conflict behavior are **NOT IMPLEMENTED** |
-| Provider message accepted/delivered/failed/suppressed states | **NOT IMPLEMENTED**; Outbox `PUBLISHED` is not provider acceptance |
-| Effective consent resolver and pending-message suppression worker | **NOT IMPLEMENTED**; do not infer opt-in when no record exists |
-| Human takeover/release service | **ACCEPTED ON MAIN via PR #49**; tenant-scoped Conversation-first locking, caller-owned transaction atomicity, AuditEvent/HumanIntervention writes and Action/dispatcher guards are implemented. No optimistic version/CAS token exists; `updated_at` remains informational. |
-| Timeline and metric projection | **NOT IMPLEMENTED**; source tie order is proposed in §5.4; metric values remain unavailable until authoritative provider receipts, resolution events and owner-approved cohort/rescue definitions exist |
-| Conversation/brand optimistic concurrency token | **NOT IMPLEMENTED**; `updated_at` is informational only; no accepted version/CAS field exists |
-| Operator message submission | **BLOCKED** on message idempotency, provider delivery evidence and effective-consent/suppression semantics. |
-| Operator takeover/release HTTP handlers | **IMPLEMENTED / ACCEPTED ON MAIN via PR #65**; both POST routes use the PR #49 row-locked service and PR #61 P0 operation-scoped idempotency/replay. |
-| Operator conversation detail read | **IMPLEMENTED / ACCEPTED ON MAIN via PR #68**; read-only tenant-scoped GET with safe 404, bounded redacted transcript and allowlisted fields. |
-| Conversation graph tenant isolation tests | **ACCEPTED / MERGED via PR #69**; three PostgreSQL RLS regression tests cover eight existing tenant-owned graph tables, with no policy/schema change. |
-| Phase 3B durable action dispatcher | **IMPLEMENTED / MERGED** at PR #37; exact-head Phase 0/1/2 CI passed |
-| Customer API implementation | **NOT IMPLEMENTED** on main; customer grant/BFF/session lifecycle remains an owner decision. |
-| Operations API implementation | Read-only operator brand GET routes are **IMPLEMENTED / MERGED** via PR #48; takeover/release POST routes via PR #65; conversation detail GET via PR #68. Queue, timeline, message-send, metrics and other operator routes remain separately gated. |
-| FORGE Phase 4 pure conversation core | **ACCEPTED / MERGED via PR #44**; exact tested head `85d5bb07a3613d37302a5bddd2fa86d83c7b0314`; Phase 0/1/2 passed (Phase 1: 358 tests; Phase 2: 315 tests) |
-| Live TMS writes/customer messaging from this proposal | **NOT PERFORMED / NOT AUTHORIZED** |
+| **IMPLEMENTED** | A handler, DTO and required application/service behavior exist in the reviewed source. Runtime authentication, configuration and deployment still apply. |
+| **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | The persistent customer web-chat route and persistence stack exist, but the application mounts them only under an explicit non-production acceptance flag and safety settings. |
+| **PARTIAL** | A route exists, but it implements only a subset of the originally proposed projection, filters, evidence or semantics. |
+| **BLOCKED** | No public route or complete implementation is exposed because required persistence, policy, provider, concurrency or owner decisions remain incomplete. |
+| **PROPOSED** | An owner-approved or previously proposed future shape that is not a current route. Treat it as a design contract, not an endpoint to call. |
 
-Message/delivery/consent persistence statuses above reflect SENTINEL's repository-backed assessment in [#30 comment #8041273773](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8041273773). The separate operator-request idempotency store for takeover/release handlers is owner-authorized in [#30 comment #8043273555](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8043273555) and tracked by the direct implementation request [#8043334614](https://github.com/Praneeth0910/RelayX/issues/30#issuecomment-8043334614). FORGE will not invent the missing message idempotency, delivery, consent, CAS or customer-grant behavior.
+A source route does not imply production availability, external provider readiness, live TMS write authorization, or M3 acceptance.
 
-## 10. Review and handoff status
+## 1. Security and common HTTP rules
 
-1. **Owner/orchestrator:** route families and common semantics are approved as the v1 baseline. Further owner decisions are still required for the customer grant/session lifecycle and any schema changes for message idempotency/delivery events. Runtime endpoints must not be labelled implemented until code and exact-head tests exist.
-2. **SENTINEL #30:** P0 operator idempotency is accepted via PR #61; its conversation graph RLS test coverage is accepted via PR #69. The operator verifier/principal and permission vocabulary are accepted via PR #40. Consent, message idempotency/delivery and provider receipts remain unimplemented and require their own accepted contracts.
-3. **PIXEL #28:** review request/response fields, message semantics, timeline source labels/order, masked fields, queue filters/pagination and metric denominator/window. Keep all surfaces disconnected until the corresponding runtime endpoints and authentication contracts are implemented.
+### 1.1 Tenant and request boundaries
 
-The approved API shape is the baseline for Phase 4 implementation; conditional security and persistence behavior remains explicitly blocked.
+- Tenant identity must come from a verified server-side principal or the customer session/grant binding. A browser-supplied tenant ID, role, operator subject or permission is never authority.
+- Operator routes use the verified immutable `OperatorPrincipal`; its tenant scope is applied through the operator database-session dependency and tenant RLS. Operator permissions are a closed enum.
+- Customer web-chat routes resolve the opaque session cookie to one server-side conversation and tenant. The browser does not choose a conversation ID for the customer conversation read or message submit routes.
+- The application request middleware accepts an inbound `X-Request-ID` only when it matches `[A-Za-z0-9._-]{1,64}`; otherwise it generates a UUID. It returns `X-Request-ID` on the response.
+- JSON is used for the request/response contracts. Public Pydantic DTOs reject unknown fields where configured. Do not echo submitted PII, raw tokens, idempotency keys, provider bodies or secrets in errors or logs.
+
+### 1.2 Operator authentication
+
+**Status: IMPLEMENTED PLATFORM PRIMITIVE; route availability depends on trusted issuer configuration.**
+
+The operator verifier accepts a Bearer token, resolves its signing key from the configured JWKS endpoint, validates the configured issuer/audience and the allowed asymmetric algorithm, then constructs an immutable `OperatorPrincipal` from verified claims. The closed permission vocabulary currently includes:
+
+`dashboard:read`, `queue:read`, `conversation:read`, `message:send`, `conversation:takeover`, `conversation:release`, `brand:read`, `brand:write`, and `audit:read`.
+
+The source requires the JWKS URL, issuer and audience configuration before `operator_auth_enabled` is true. This primitive does not provide an operator identity-provider tenant, browser login, BFF/session, UI token-verification workflow or production issuer deployment. A non-empty token in a frontend field is not evidence that the server has verified it.
+
+**Important permission distinction:** the current conversations list and metrics handlers use `conversation:read`, not the vocabulary entries `queue:read` or `dashboard:read`. Timeline access also uses `conversation:read`; AuditEvent rows are added only when the principal additionally has `audit:read`. Brand GET uses `brand:read`; takeover and release use their dedicated permissions.
+
+### 1.3 Retryable mutations and idempotency
+
+The v1 principle remains: a retried mutation must be scoped to its authenticated actor/tenant and operation; a same-key, same-canonical-payload replay returns the original persisted result; a same-key, changed-payload attempt conflicts. Do not mint a new key merely because a response was lost or timed out.
+
+There are two distinct implemented idempotency systems:
+
+- **Customer web-chat:** customer-message keys are HMAC-digested and scoped to tenant, customer reference and operation namespace. The message acceptance record stores a canonical request hash and the original response projection for up to 24 hours. Same payload replays the original acceptance; changed payload returns a conflict. STOP and ordinary inbound text intentionally share the `customer-message` namespace. Render acknowledgements have their own operation namespace/store; proposal confirmation uses proposal-scoped confirmation idempotency.
+- **Operator ownership:** takeover/release keys are HMAC-digested and scoped to tenant, verified operator subject and operation. The request hash covers the canonical operation and payload. Same-payload replay returns the stored response; changed-payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`. The implementation caps retention at 24 hours. This store is not the customer-message idempotency store.
+
+The current settings model exposes one configured operator idempotency HMAC secret. Do not rotate that key without an owner-reviewed compatibility/expiry plan for still-live idempotency rows.
+
+### 1.4 Queue acceptance is not delivery
+
+- HTTP `202` with customer message status `QUEUED` means RelayX accepted the inbound message and its durable processing intent. It does not mean an outbound response was generated, delivered to a channel provider, rendered, or that a shipment was recovered.
+- `DISPLAYED` is an authenticated customer-session render acknowledgement recorded after the client says the matching outbound bubble actually rendered. It is not a WhatsApp/SMS carrier receipt.
+- `CONFIRMED` records an explicit customer confirmation of a pending proposal. It does not mean the carrier accepted or completed the proposed action.
+- An Action `ACCEPTED`, Outbox publication, or local shipment snapshot must not be described as delivered/rescued without the separate authoritative evidence required by the product contract.
+
+## 2. Customer web-chat API
+
+**Overall status: IMPLEMENTED (OPT-IN NON-PRODUCTION).** The persistent customer router, grant/session provider, customer-chat service, PostgreSQL persistence and public DTOs exist. They are not always mounted and are not production-enabled by this setting.
+
+### 2.1 Mounting and enablement
+
+- `CUSTOMER_CHAT_ACCEPTANCE_ENABLED` defaults to `false`.
+- `create_app` mounts `customer_web_chat.router` only when that flag is true. The in-memory customer-chat fixture router is mounted only in test mode when the persistent router is not enabled.
+- When enabled, configuration restricts the acceptance path to `local`, `test` or `staging`, requires `TMS_WRITES_ENABLED=false` and `TMS_DRY_RUN=true`, and requires a valid, unique exact-origin allowlist in `CUSTOMER_CHAT_ALLOWED_ORIGINS`.
+- This is a non-production acceptance capability; it is not a public production customer-chat deployment.
+
+The persistent session provider consumes a one-time grant in a transaction and creates a cookie-backed session. Session policy is a 30-minute sliding idle lifetime with an 8-hour absolute maximum. The cookie is set Secure, HttpOnly and SameSite=Lax. The server stores token digests, not raw cookie bearer values.
+
+**Initial grant issuance/delivery:** the reviewed router exposes grant exchange but no public endpoint that creates and sends the initial customer grant. The upstream process that issues/delivers that one-time link remains a separate integration/owner decision. Do not invent an issuance endpoint.
+
+### 2.2 Implemented customer routes
+
+All paths below are under `/api/v1/customer`.
+
+| Method and path | Status | Authentication / headers | Actual behavior and response |
+|---|---|---|---|
+| `POST /session/exchange` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | One-time grant in JSON body; allowlisted Origin | Consumes the active grant and sets the session cookie. JSON response contains `conversation_id`, effective `expires_at`, `idle_expires_at`, `absolute_expires_at` and `request_id`; the cookie value is not returned in JSON. |
+| `GET /session` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie | Resolves/touches the session idle expiry and returns `conversation_id`, expiry fields, stable `csrf_token`, `csrf_expires_at` and `request_id`. GET does not rotate the CSRF token. |
+| `POST /session/csrf/rotate` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie, `X-CSRF-Token`, allowlisted Origin | Explicitly rotates CSRF material; the previous token has no grace window. This route does not require an `Idempotency-Key`. |
+| `GET /conversation` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie | Reads only the conversation bound to the session. Response is `conversation`, `messages`, `request_id`. |
+| `POST /conversation/messages` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie, `X-CSRF-Token`, `Idempotency-Key`, allowlisted Origin | Accepts inbound text or deterministic STOP. HTTP 202 response is `message_id`, `status: "QUEUED"`, `request_id`. |
+| `POST /conversation/messages/{message_id}/render-ack` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie, `X-CSRF-Token`, `Idempotency-Key`, allowlisted Origin | Records `DISPLAYED` only for the matching outbound message after the client reports an actual render. Response is `message_id`, `status: "DISPLAYED"`, `displayed_at`, `request_id`. |
+| `POST /conversation/proposals/{proposal_id}/confirm` | **IMPLEMENTED (OPT-IN NON-PRODUCTION)** | Session cookie, `X-CSRF-Token`, `Idempotency-Key`, allowlisted Origin | Persists explicit confirmation of a pending proposal. Response is `proposal_id`, `status: "CONFIRMED"`, `confirmed_at`, `replayed`, `request_id`. This is not a provider/TMS receipt. |
+| `GET /pincodes/{pin}` | **IMPLEMENTED (OPT-IN NON-PRODUCTION ROUTER)** | No customer session is read by this handler | Accepts exactly six decimal digits and calls the existing local policy validator. Response is `serviceable` and `message`. It is not a live Delhivery/TMS serviceability lookup or a provider API receipt. |
+
+The pincode handler is part of the same persistent customer router, so it is subject to the same router-mount flag even though the handler itself does not resolve a customer session.
+
+### 2.3 Customer DTOs and state semantics
+
+**Session exchange request:** `{"token":"…"}`; the token must be 32–256 characters. The response contains expiry metadata and request ID. The secure session cookie is set via the response headers.
+
+**Customer message request:** `{"text":"…","language_hint":"en|hi|hinglish|ta"}`; `text` is non-blank and 1–2,000 characters. There is no `client_message_id` field. The actual 202 response is not the originally proposed nested `message` + `conversation` object.
+
+**Conversation read response:**
+- `conversation`: `id`, canonical `status`, `language`, `script`, `started_at`, `last_message_at`, `opted_out`, `pending_prompt`, `pending_proposal`.
+- Each message: `id`, `direction`, `text`, `language`, `created_at`, `display_state`, `displayed_at`.
+- Customer message display states are `NOT_APPLICABLE`, `QUEUED`, `AVAILABLE`, `DISPLAYED`, `SUPPRESSED`, `UNKNOWN_OUTCOME` and `FAILED`, or null where not applicable. These are not channel-provider delivery states.
+
+### 2.4 Customer idempotency and STOP behavior
+
+- A customer `Idempotency-Key` is required for message submit, render acknowledgement and proposal confirmation. The service rejects missing/too-short keys; the raw key is converted to a versioned HMAC digest before persistence.
+- Customer message idempotency is stored for up to 24 hours. The same key and canonical request returns the original message ID/acceptance projection; a different request hash conflicts. The service reports the changed-payload case as `IDEMPOTENCY_CONFLICT` (HTTP 409). An expired stored key is reported as `IDEMPOTENCY_KEY_EXPIRED` (HTTP 409).
+- STOP is recognized deterministically and goes through the same `customer-message` idempotency namespace as ordinary inbound messages. Customer-chat persistence maintains customer-reference-wide suppression, cancels applicable queued customer outbound work, and enqueues an OPT_OUT Action intent through the dispatcher boundary.
+- That STOP implementation does not make the HTTP 202 response a carrier-side opt-out receipt. An integrated STOP HTTP→real-service→PostgreSQL→dispatcher ACK/readback proof remains a separate M3 acceptance item.
+
+### 2.5 Customer mutations: required boundary
+
+For unsafe customer routes, the handler requires one allowlisted Origin. Customer message, render-ACK and proposal confirmation mutations use the session cookie plus `X-CSRF-Token`; the session exchange uses the one-time grant plus Origin and creates the cookie. The CSRF-rotate route uses the cookie, CSRF token and Origin. Do not put customer credentials in URLs.
+
+Do not add a route that accepts a caller-selected `tenant_id` or arbitrary customer `conversation_id` as an authority selector.
+
+## 3. Operator API
+
+The operator router is under `/api/v1/ops`. Endpoints use a verified `OperatorPrincipal` and tenant-scoped operator database session. The current concrete handlers are listed below; a route existing in source does not prove a production identity provider or a live deployment is configured.
+
+### 3.1 Current route inventory
+
+| Method and path | Status | Permission | Actual response / important behavior |
+|---|---|---|---|
+| `GET /brands` | **IMPLEMENTED** | `brand:read` | `brands` + `request_id`; each brand exposes only `id`, `name`, `tone`, `supported_languages`, `allowed_actions`, `updated_at`. Ordered by name then ID; not paginated. |
+| `GET /brands/{brand_id}` | **IMPLEMENTED** | `brand:read` | `brand` + `request_id`; tenant-scoped lookup, same 404 for absent/cross-tenant ID. |
+| `GET /conversations` | **PARTIAL** (current queue/list) | `conversation:read` | `items`, `limit`, `next_cursor`, `has_more`, `request_id`; see §3.2. |
+| `GET /metrics` | **PARTIAL** (current metrics) | `conversation:read` | `total_conversations`, `contacted`, `resolved`, `rescued`, `median_time_to_resolve_seconds`, `cost_per_rescued_inr`, `request_id`; see §3.3. |
+| `GET /conversations/{conversation_id}` | **PARTIAL** (bounded detail projection) | `conversation:read` | Conversation, shipment, NDR, paginated redacted messages, latest outcome and bounded Action summaries; see §3.4. |
+| `GET /conversations/{conversation_id}/timeline` | **PARTIAL** (TMS/RelayX/audit projection) | `conversation:read`; AuditEvent rows additionally require `audit:read` | Timeline events and a conservative progress label; see §3.5. |
+| `POST /conversations/{conversation_id}/takeover` | **IMPLEMENTED** | `conversation:takeover` | Requires `Idempotency-Key` and a closed `reason` enum; durable row-locked ownership transition and replay. |
+| `POST /conversations/{conversation_id}/release` | **IMPLEMENTED** | `conversation:release` | Requires `Idempotency-Key` and a closed `reason` enum; explicit release to automation, blocked while unresolved/conflicting Action state requires human review. |
+
+The current router does **not** expose `GET /api/v1/ops/dashboard`, `GET /api/v1/ops/queue`, `POST /api/v1/ops/conversations/{conversation_id}/messages` or `PATCH /api/v1/ops/brands/{brand_id}`. The implemented list/metrics paths are `/conversations` and `/metrics`, not the older proposal paths `/queue` and `/dashboard`.
+
+### 3.2 Current conversation list / queue
+
+**Route:** `GET /api/v1/ops/conversations`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`.
+
+Supported query parameters:
+- `status`: one optional canonical ConversationStatus value (not a repeated multi-value filter).
+- `owner`: `ALL` (default), `ASSIGNED` or `UNASSIGNED`.
+- `query`: optional string, maximum 120 characters.
+- `limit`: 1–100, default 50.
+- `cursor`: opaque keyset cursor, maximum 512 characters.
+- `offset`: 0–10,000. Cursor and positive offset cannot be supplied together.
+
+Search matches the conversation UUID, NDR reason code, last-recorded TMS status when a TMS sync timestamp exists, and payment mode. It does **not** search AWB, customer name, phone number or address. Do not display “search by AWB/customer” as a supported capability.
+
+The response item fields are exactly: `id`, `status`, `language`, `script`, `ndr_reason_code`, `tms_status`, `payment_mode`, `human_owner`, `started_at`, `last_message_at`, `updated_at`. There is no Action status, brand, masked AWB, NDR nested object, age, confidence or `opted_out` field in this list response.
+
+**Cursor limitation:** the cursor payload binds version, tenant, fixed sort key, activity timestamp and conversation UUID. It does not bind `status`, `owner` or `query`. The server does not reject a cursor reused with changed filters. Clients should preserve the filter set while paging; filter-bound cursors are a future correctness improvement, not current behavior. The list sort is activity timestamp descending, then conversation ID descending. Offset pagination does not return a next cursor.
+
+### 3.3 Current metrics
+
+**Route:** `GET /api/v1/ops/metrics`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`.
+**Window:** no `from`, `to` or `timezone` query parameters exist; this is not a date-windowed dashboard.
+
+The response DTO is `total_conversations`, `contacted`, `resolved`, `rescued`, `median_time_to_resolve_seconds`, `cost_per_rescued_inr`, `request_id`.
+
+Current calculations:
+- `total_conversations`: all tenant conversations counted by the handler.
+- `contacted`: distinct tenant conversations with an outbound Message in `DISPLAYED` state or a matching RelayX timeline event (`CUSTOMER_MESSAGE_DELIVERED` / `OUTBOUND_MESSAGE_DELIVERED`). This is not an external channel-provider acceptance receipt.
+- `resolved`: conversations whose status is `RESOLVED` or which have a TMS `FINAL_OUTCOME_CONFIRMED` timeline event.
+- `rescued`: conversations with a TMS `SHIPMENT_DELIVERED` or `DELIVERY_CONFIRMED` timeline event.
+- `median_time_to_resolve_seconds`: median of `closed_at - started_at` for conversations currently in `RESOLVED` with a non-null, valid close timestamp. It is null when no such duration exists.
+- `cost_per_rescued_inr`: currently always null.
+
+There is no p90 duration, numerator/denominator, cohort window, `as_of` metadata, unavailable-reason field or estimated-savings output in this DTO. Do not relabel these all-time counts as the proposed windowed dashboard metrics. A future dashboard should use an owner-approved metric definition, explicit cohort/window, authoritative event source, freshness and null/unavailable semantics.
+
+### 3.4 Conversation detail
+
+**Route:** `GET /api/v1/ops/conversations/{conversation_id}`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`.
+**Pagination parameters:** `message_limit` (1–100, default 50) and `message_cursor`.
+
+Response fields: `conversation`, `shipment`, `ndr`, `messages`, `latest_outcome`, `actions`, `actions_truncated`, `request_id`.
+
+- Conversation includes ID, canonical status, language/script, start/last-message/closed timestamps, reminder count, informational `updated_at`, opaque human-owner reference and latest intervention status. `updated_at` is not a version/CAS token.
+- Shipment includes TMS status only as a last-recorded snapshot plus `tms_status_as_of`, and allowlisted payment mode. `masked_awb` is currently null and `awb_display_state` is `UNAVAILABLE`; no AWB display/decryption resolver is exposed by this route.
+- NDR contains reason code, attempt number, attempted/occurred timestamps and a redacted remark field (currently null in this projection).
+- Message page is bounded and paginated. Text is returned only when the stored PII-scrub flag is true; otherwise text is null with an explicit redaction state. Message `processing_state` is always `UNAVAILABLE` in this operator detail DTO.
+- Action summaries expose ID, type, Action status, accepted timestamp (only when accepted) and a safe reason code. Action lifecycle status is separate from Conversation status.
+
+A TMS snapshot shown here is not a live GET/readback and does not establish provider delivery, reattempt completion or shipment rescue.
+
+### 3.5 Conversation timeline
+
+**Route:** `GET /api/v1/ops/conversations/{conversation_id}/timeline`
+**Status:** PARTIAL.
+**Permission:** `conversation:read`; AuditEvent rows are included only when the verified principal also has `audit:read`.
+**Pagination:** `limit` 1–100, default 50; `cursor` maximum 512 characters.
+
+Current event-source discriminator is exactly `TMS`, `RELAYX` or `AUDIT`. Each event exposes `id`, `source`, `event_type`, `title`, `action_id`, `occurred_at`, `observed_at`, and allowlisted `details`. The response additionally contains `conversation_id`, `progress_status`, `progress_label`, `items`, pagination fields and `request_id`.
+
+The handler reads tenant/conversation-scoped ShipmentTimelineEvent rows and conditionally joins AuditEvent rows. It does not expose separate `CUSTOMER_COMMUNICATION`, `ACTION`, `HUMAN_INTERVENTION` and `RELAYX_AUDIT` source families, actor data, arbitrary summary/attributes, or a full five-source chronological lifecycle. Do not present the proposed five-source timeline as implemented.
+
+The current sort is `occurred_at DESC, id DESC`. Its cursor binds version, tenant, conversation, sort, timestamp and event ID. Timeline progress is one of `CONTACTED`, `RECOVERY_SECURED`, `RESOLVED`, `RESCUED`, `NOT_YET_KNOWN`; it is derived from the current allowlisted timeline event set and is not a substitute for the canonical Conversation or Action status.
+
+### 3.6 Brand read and ownership mutations
+
+**Brand GET:** `GET /api/v1/ops/brands` and `GET /api/v1/ops/brands/{brand_id}` are IMPLEMENTED with `brand:read`. The response is allowlisted (`id`, `name`, `tone`, `supported_languages`, `allowed_actions`, `updated_at`) and excludes arbitrary Brand config JSON. The list is not currently paginated.
+
+**Brand PATCH:** `PATCH /api/v1/ops/brands/{brand_id}` is BLOCKED. The current model has no accepted optimistic version/CAS token. Do not expose writes until a reviewed lost-update prevention mechanism and audit contract are accepted.
+
+**Takeover / release:** both POST routes are IMPLEMENTED. They require the corresponding closed permission and an `Idempotency-Key`, accept a strict body with a closed `reason` value, and use the caller-owned transaction with the tenant-scoped ownership service and operation-scoped idempotency reservation/replay. Same-key/same-payload retries return the stored result; same-key/different-payload use returns a conflict. `updated_at` remains informational, not a stale-write token. Release is explicit; navigation or session expiry does not release ownership. Release must not resume automation when an Action is `UNKNOWN_OUTCOME`, `RECONCILING` or `HUMAN_REVIEW`, or otherwise blocked by the ownership service.
+
+The current ownership response contains a safe conversation projection (`id`, status, opaque human-owner reference, `updated_at`), an intervention projection (`id`, `ACTIVE|RELEASED`, reason code, `released_at`) and request ID.
+
+## 4. Blocked and proposed capabilities
+
+These capabilities remain part of the approved future product direction where applicable, but must not be called or described as current routes/behavior.
+
+| Capability | Status | Current boundary / missing acceptance |
+|---|---|---|
+| Operator outbound message send (`POST /ops/conversations/{id}/messages`) | **BLOCKED** | No current route. Requires accepted strict idempotency, effective consent/suppression at execution time, channel configuration and provider delivery-state behavior. |
+| Brand mutation (`PATCH /ops/brands/{id}`) | **BLOCKED** | No current route; no accepted version/CAS contract. |
+| Customer grant issuance/delivery endpoint | **BLOCKED / NOT EXPOSED** | The one-time exchange route exists; no public route creates or delivers the initial grant. |
+| Full effective consent resolver across customer/shipment scopes for all outbound channels | **PARTIAL / BLOCKED FOR GENERAL OUTBOUND SEND** | Customer STOP suppression exists; a complete generic outbound consent resolution and pending-message suppression path is not proven for all channels/flows. |
+| Provider message accepted/delivered/failed receipts | **BLOCKED** | Outbox publication and browser `DISPLAYED` are not provider acceptance/delivery receipts. |
+| Full five-source conversation timeline | **PROPOSED** | Current timeline only exposes `TMS|RELAYX|AUDIT` from the existing projection. |
+| Date-windowed dashboard metrics with denominators, provenance, freshness and unavailable reasons | **PROPOSED** | Current `/metrics` has all-time counts and a limited median duration; no window parameters or p90. |
+| Filter-bound queue cursors | **PROPOSED** | Current queue cursor does not bind `status`, `owner` or `query`. |
+| Conversation/brand optimistic concurrency version token | **BLOCKED / PROPOSED** | `updated_at` is informational only; no accepted CAS/version field exists. |
+| SSE/WebSocket/reconnect delivery protocol | **PROPOSED** | No live event transport is exposed by these routes. |
+| Operator message send / general provider receipt API | **BLOCKED** | No such route is implemented. |
+| Direct TMS action-submit route | **BLOCKED / OUT OF SCOPE** | Operational actions continue through the durable Action/Outbox/dispatcher authorization boundary; no customer or operator route may write directly to the TMS adapter. |
+
+The previously proposed paths `GET /api/v1/ops/dashboard`, `GET /api/v1/ops/queue` and `POST /api/v1/customer/messages` are not current route aliases. The implemented equivalents, where available, are `GET /api/v1/ops/metrics`, `GET /api/v1/ops/conversations` and `POST /api/v1/customer/conversation/messages`.
+
+## 5. Route-specific error and response handling
+
+There is no universal error envelope across every current route.
+
+### 5.1 Customer web-chat
+
+The customer service's structured errors generally use:
+
+`{"error":{"code":"…","message":"…","retryable":false,"request_id":"…","field_errors":[]}}`
+
+Examples include:
+- `CUSTOMER_GRANT_INVALID` and `CUSTOMER_SESSION_EXPIRED` (401).
+- `CUSTOMER_ORIGIN_NOT_ALLOWED`, `CSRF_TOKEN_REQUIRED` and `CSRF_TOKEN_INVALID` (403).
+- `IDEMPOTENCY_KEY_REQUIRED` (400), `IDEMPOTENCY_CONFLICT` and `IDEMPOTENCY_KEY_EXPIRED` (409).
+- `CUSTOMER_OPTED_OUT` (409) and `PERSISTENCE_UNAVAILABLE` (503).
+- Request-validation failures under customer routes are normalized to `VALIDATION_ERROR` (422), or `IDEMPOTENCY_KEY_REQUIRED` (400) when the required header is missing.
+
+The pincode format handler raises an HTTPException containing a customer error object in its detail; it is not an example of a single envelope shared by all routes.
+
+### 5.2 Operator and general API routes
+
+Takeover/release use the structured `{"error":{...}}` ownership error DTO. The application sanitizes ownership permission and validation failures on those mutation paths. Other operator read routes and general HTTPException handlers commonly retain FastAPI's `{"detail":...}` response shape. Operator auth failures also use their current route/dependency HTTP status and safe detail text (401 invalid/missing token, 403 missing permission, 503 verifier not configured/unavailable).
+
+Do not make client code assume that all errors from every operator route use the ownership mutation schema. Preserve the request ID and handle each endpoint's documented status/body.
+
+## 6. Canonical domain state
+
+Conversation and Action are distinct state machines. Do not coerce an Action state into a Conversation state.
+
+### 6.1 Conversation status
+
+The twelve canonical conversation values are:
+
+`NDR_RECEIVED`, `CONTACT_PENDING`, `ACTIVE`, `REMINDER_SENT`, `NEEDS_CLARIFICATION`, `AWAITING_CONFIRMATION`, `ACTION_PENDING`, `HUMAN_QUEUE`, `HUMAN_ACTIVE`, `RESOLVED`, `CLOSED_REFUSED`, `OPTED_OUT`.
+
+### 6.2 Action status
+
+The Action lifecycle values are:
+
+`PENDING`, `DISPATCHING`, `RETRY_SCHEDULED`, `UNKNOWN_OUTCOME`, `RECONCILING`, `ACCEPTED`, `REJECTED`, `HUMAN_REVIEW`, `CANCELLED`.
+
+A positive fake-executor ACK or Action acceptance does not, by itself, mark shipment delivered or Conversation resolved/rescued. An ambiguous write is not reconciled by matching only a snapshot date/slot.
+
+## 7. Application, persistence and operational guarantees
+
+The accepted architecture remains:
+
+1. Resolve a verified principal/customer session and tenant RLS context.
+2. Validate the domain transition, current owner/consent/STOP status and idempotency identity within the server-side transaction.
+3. Persist related local facts atomically (for example Message + idempotency + processing Outbox; or Conversation + HumanIntervention + AuditEvent; or Action + dispatch Outbox).
+4. Commit before external network I/O. Do not hold a database transaction or row lock across LLM, channel-provider or TMS calls.
+5. Use the proper worker/adapter and fenced dispatcher boundary for external action execution.
+6. Persist sanitized evidence in a new tenant-scoped transaction. Provider receipts and local projections must retain their actual source and authority.
+
+Current code has some of these primitives and routes, but the blocked capabilities in §4 must not be inferred from their existence. In particular, full consent enforcement for every outbound channel, channel-provider delivery receipts, authoritative post-ACK TMS readback freshness/correlation and complete PII-minimal lifecycle acceptance remain separate gates.
+
+## 8. Source and test references
+
+All source references below are pinned to reviewed main snapshot `3564d99cc8d6d648be873bb4a48b9643a1739693`. This reference is deliberately explicit so a future reviewer can re-run the crosswalk against a different main SHA.
+
+### 8.1 Application mount, configuration and auth
+
+- [`backend/app/main.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/main.py#L316-L327) — persistent customer router mount and test-only fixture mount.
+- [`backend/app/core/config.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/core/config.py#L28-L52) — opt-in flag and dry-run/write defaults.
+- [`backend/app/core/config.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/core/config.py#L140-L181) — non-production customer acceptance and operator-auth configuration checks.
+- [`backend/app/core/operator_auth.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/core/operator_auth.py#L17-L65) — closed permission enum and immutable principal.
+- [`backend/app/core/operator_auth.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/core/operator_auth.py#L215-L266) — bearer verification dependency and permission guard.
+
+### 8.2 Customer routes, schemas and persistence
+
+- [`backend/app/api/routes/customer_web_chat.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/customer_web_chat.py#L245-L420) — grant exchange, cookie, session read, CSRF rotation and conversation GET.
+- [`backend/app/api/routes/customer_web_chat.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/customer_web_chat.py#L477-L720) — customer message, render-ACK, proposal-confirm and pincode handlers.
+- [`backend/app/schemas/customer_chat.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/schemas/customer_chat.py#L10-L187) — strict session, conversation, message, render and confirmation DTOs.
+- [`backend/app/db/customer_sessions.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/db/customer_sessions.py#L124-L242) — one-time grant exchange and session creation; 30-minute idle / 8-hour absolute policy.
+- [`backend/app/services/customer_chat.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/services/customer_chat.py#L380-L576) — message submit, STOP dispatch selection, render acknowledgement and explicit proposal confirmation.
+- [`backend/app/db/customer_chat_persistence.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/db/customer_chat_persistence.py#L349-L516) — 24-hour message idempotency replay/conflict and atomic message/Outbox persistence.
+- [`backend/app/db/models.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/db/models.py#L1118-L1235) — grant/session models and constraints.
+- [`backend/app/db/models.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/db/models.py#L1276-L1387) — customer-message and render-ACK idempotency models.
+
+### 8.3 Operator routes and DTOs
+
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L358-L392) — brand GET.
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L643-L802) — conversation list filters, projection and cursor.
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L804-L910) — current metrics calculation.
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L912-L1196) — conversation detail, safe projection and message cursor.
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L1197-L1390) — takeover/release endpoints.
+- [`backend/app/api/routes/operations.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/api/routes/operations.py#L1420-L1779) — timeline cursor, event source, projection and progress calculation.
+- [`backend/app/schemas/__init__.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/schemas/__init__.py#L25-L125) and [L150-L327](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/schemas/__init__.py#L150-L327) — brand, ownership, detail, timeline, list and metrics response DTOs.
+- [`backend/app/core/operator_idempotency.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/app/core/operator_idempotency.py#L244-L420) — operation-scoped idempotency reservation, replay and payload-conflict handling.
+
+### 8.4 Contract and regression tests
+
+- [`backend/tests/unit/test_api_contracts.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/tests/unit/test_api_contracts.py#L33-L93) — frozen customer/operator router path set and customer mutation headers.
+- [`backend/tests/unit/test_api_contracts.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/tests/unit/test_api_contracts.py#L139-L270) — public DTO field allowlists.
+- [`backend/tests/unit/test_customer_web_chat_routes.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/tests/unit/test_customer_web_chat_routes.py#L246-L410) — session cookie/CSRF behavior and STOP route-unit contract.
+- [`backend/tests/integration/test_customer_chat_persistence.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/tests/integration/test_customer_chat_persistence.py#L1230-L1345) — PostgreSQL customer-message idempotency replay, changed-payload conflict and HMAC key rotation.
+- [`backend/tests/integration/test_human_ownership.py`](https://github.com/Praneeth0910/RelayX/blob/3564d99cc8d6d648be873bb4a48b9643a1739693/backend/tests/integration/test_human_ownership.py#L2549-L2769) — selected PostgreSQL STOP suppression, OPT_OUT Action/Outbox, replay/conflict and STOP-first outbound-claim evidence. These are persistence/claim tests, not a single public HTTP→real-service→PG16 integration scenario.
+
+**Test limitation:** `test_api_contracts.py::_openapi()` manually includes the customer and operations routers in a fresh FastAPI object. It verifies the router route set and DTO/header schema, but it does not call `create_app` and does not prove application-factory feature-flag mounting or production availability. The route-level STOP unit test uses a fake persistence adapter; it is not the integrated customer HTTP→real CustomerChatService→PostgreSQL STOP journey.
+
+## 9. Acceptance and deployment caveats
+
+- The customer web-chat API is implemented as an opt-in non-production acceptance surface only. The default flag is off; its application-factory safety guard requires dry-run and TMS writes disabled.
+- The operator router has concrete handlers, but operator auth depends on configured JWKS/issuer/audience and runtime deployment. The existence of the verifier does not create an operator identity provider or browser login.
+- Current operator metrics, list and timeline are intentionally partial against the fuller product contract. Their missing filters, windows, event sources and freshness must remain visible to consumers.
+- No route in this document authorizes live customer traffic, external LLM invocation, provider calls, TMS writes, recurring workers/schedulers or deployment.
+- The PR #164 fake-executor customer journey and current route/test inventory do not mean the full M3 acceptance has passed. At this reviewed project checkpoint M3 remained NOT ACCEPTED; independent REDTEAM findings and the authoritative readback/freshness/correlation, integrated STOP and PII lifecycle criteria remain separate acceptance gates.
+- A documentation change or green documentation PR gate does not change any of those runtime/product gates.
+
+The owner-approved v1 API shape remains the product baseline. The implemented route inventory and gaps above are the truthful source contract at the pinned SHA; update this crosswalk whenever handlers, schemas, runtime mounting or accepted gates change.
