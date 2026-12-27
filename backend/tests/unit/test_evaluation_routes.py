@@ -446,6 +446,7 @@ def test_address_issue_canaries_never_reach_turn_processor_or_persisted_session(
         assert canary not in repr(saved)
         assert canary not in repr(app.state.evaluation_sessions._sessions)
 
+
 @pytest.mark.parametrize(
     "message",
     [
