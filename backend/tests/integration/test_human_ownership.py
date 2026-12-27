@@ -3768,6 +3768,7 @@ def test_customer_stop_cancels_pending_proposal_before_action_creation(
         assert len(suppressions) == 1
         assert actions == []
 
+
 def test_shipment_timeline_event_delete_and_parent_cascade_are_rejected(
     postgres_engine: Engine,
 ) -> None:
