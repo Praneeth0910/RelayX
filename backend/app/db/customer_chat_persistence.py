@@ -1157,7 +1157,12 @@ class PostgresCustomerChatPersistence:
             )
             is not None
         )
-        human_owned = conversation.human_owner_id is not None or active_intervention
+        human_owned = (
+            conversation.human_owner_id is not None
+            or active_intervention
+            or conversation.status
+            in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
+        )
         return customer_suppressed, shipment_opted_out, human_owned
 
     def claim_next_customer_turn(
@@ -1291,6 +1296,22 @@ class PostgresCustomerChatPersistence:
                     ConversationStatus.CLOSED_REFUSED.value,
                     ConversationStatus.OPTED_OUT.value,
                 }
+                # Classification is server-derived when the message is first
+                # persisted. Unknown non-null intent metadata fails closed.
+                if message.intent not in (None, ADDRESS_CONTENT_CLASSIFICATION):
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
+                address_blocked = message.intent == ADDRESS_CONTENT_CLASSIFICATION
+                if address_blocked and (
+                    message.body_redacted != ADDRESS_CONTENT_PLACEHOLDER
+                    or message.body_ciphertext is not None
+                ):
+                    outbox.status = "CANCELLED"
+                    outbox.lease_owner = None
+                    outbox.lease_expires_at = None
+                    return None
                 # Literal opt-out is handled synchronously by record_customer_stop.
                 # An unsanitized row must never cross the worker boundary.
                 literal_stop = detect_opt_out(message.body_redacted)
@@ -1362,6 +1383,11 @@ class PostgresCustomerChatPersistence:
                     fencing_token=outbox.fencing_token,
                     lease_expires_at=outbox.lease_expires_at,
                     customer_text_redacted=message.body_redacted,
+                    safety_classification=(
+                        CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                        if address_blocked
+                        else CustomerMessageSafetyClassification.CLEAR
+                    ),
                     language_hint=message.language,
                     reason_code=ndr_event.reason_code,
                     conversation_status=conversation.status,
@@ -1448,6 +1474,20 @@ class PostgresCustomerChatPersistence:
                     or message.direction != "INBOUND"
                     or not message.pii_scrubbed
                     or message.body_redacted != claim.customer_text_redacted
+                    or (
+                        claim.safety_classification
+                        is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                        and (
+                            message.intent != ADDRESS_CONTENT_CLASSIFICATION
+                            or message.body_redacted != ADDRESS_CONTENT_PLACEHOLDER
+                            or message.body_ciphertext is not None
+                        )
+                    )
+                    or (
+                        claim.safety_classification
+                        is CustomerMessageSafetyClassification.CLEAR
+                        and message.intent == ADDRESS_CONTENT_CLASSIFICATION
+                    )
                 ):
                     raise CustomerChatRequestError(
                         "CUSTOMER_TURN_CLAIM_STALE",
@@ -1513,6 +1553,12 @@ class PostgresCustomerChatPersistence:
                         policy_suppressed = True
                         decision_kind = DecisionKind.PAUSE_FOR_HUMAN.value
 
+                address_blocked = (
+                    claim.safety_classification
+                    is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+                )
+                if address_blocked and not policy_suppressed:
+                    conversation.current_intent = "ADDRESS_BLOCKED"
                 safe_fields: dict[str, str] = {}
                 confidence: Decimal | None = None
                 language_value = conversation.language or SupportedLanguage.ENGLISH.value
@@ -1626,16 +1672,18 @@ class PostgresCustomerChatPersistence:
                             db.add(proposal)
                             db.flush()
 
-                suppress_reply = (
-                    policy_suppressed
-                    or decision.suppress_outbound
-                    or decision.kind
-                    in {
-                        DecisionKind.SUPPRESS_OUTBOUND,
-                        DecisionKind.PAUSE_FOR_HUMAN,
-                        DecisionKind.ESCALATE_TO_HUMAN,
-                        DecisionKind.NO_OP_TERMINAL,
-                    }
+                suppress_reply = policy_suppressed or (
+                    not address_blocked
+                    and (
+                        decision.suppress_outbound
+                        or decision.kind
+                        in {
+                            DecisionKind.SUPPRESS_OUTBOUND,
+                            DecisionKind.PAUSE_FOR_HUMAN,
+                            DecisionKind.ESCALATE_TO_HUMAN,
+                            DecisionKind.NO_OP_TERMINAL,
+                        }
+                    )
                 )
                 reply_message: Message | None = None
                 if not suppress_reply and decision.reply_template is not ReplyTemplate.NONE:
@@ -1654,7 +1702,11 @@ class PostgresCustomerChatPersistence:
                             body_redacted=reply_body,
                             body_ciphertext=None,
                             language=language_value,
-                            intent="CUSTOMER_CHAT_REPLY",
+                            intent=(
+                                ADDRESS_HANDOFF_MESSAGE_INTENT
+                                if address_blocked
+                                else "CUSTOMER_CHAT_REPLY"
+                            ),
                             pii_scrubbed=True,
                             display_state="QUEUED",
                         )
