@@ -176,9 +176,7 @@ def _seed_active_customer_grant(
                 id=customer_reference_id,
                 tenant_id=tenant_id,
                 identity_hmac=identity_hmac
-                or hashlib.sha512(
-                    f"synthetic-customer-{customer_reference_id}".encode()
-                ).digest(),
+                or hashlib.sha512(f"synthetic-customer-{customer_reference_id}".encode()).digest(),
                 encrypted_contact_ref="synthetic://m3-customer-chat-e2e",
             )
         )
