@@ -253,6 +253,17 @@ def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
     assert bypass_rls is False
 
 
+def test_application_role_cannot_delete_customer_messages(engine: Engine) -> None:
+    with engine.connect() as connection:
+        can_delete_messages = connection.scalar(
+            text(
+                "SELECT has_table_privilege("
+                "'relayx_app', 'public.messages', 'DELETE')"
+            )
+        )
+    assert can_delete_messages is False
+
+
 def test_forced_row_level_security_is_enabled_on_tenant_tables(engine: Engine) -> None:
     expected = [
         "tenants",
@@ -1214,10 +1225,7 @@ def test_alembic_0017_to_0018_preserves_synthetic_legacy_rows_and_guard_on_downg
                 with pytest.raises(DBAPIError):
                     with connection.begin_nested():
                         connection.execute(
-                            text(
-                                "UPDATE customer_proposals SET status = 'PENDING' "
-                                "WHERE id = :id"
-                            ),
+                            text("UPDATE customer_proposals SET status = 'PENDING' WHERE id = :id"),
                             {"id": proposal_id},
                         )
 
