@@ -291,7 +291,20 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_name, path)
+        if os.name == "nt":
+            # Windows readers may briefly hold the destination without
+            # FILE_SHARE_DELETE while polling health. Retry only transient
+            # sharing/permission failures, with a bounded total wait.
+            for attempt in range(20):
+                try:
+                    os.replace(temporary_name, path)
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.01 * min(attempt + 1, 10))
+        else:
+            os.replace(temporary_name, path)
     except Exception:
         try:
             os.unlink(temporary_name)

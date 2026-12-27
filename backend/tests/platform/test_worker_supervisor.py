@@ -824,3 +824,34 @@ def test_pre_go_stale_state_is_interrupted_and_safe_to_retry(tmp_path: Path) -> 
     assert recovered.recovery_required is False
     assert recovered.last_interrupted_run_id == "pre-go-run"
     assert recovered.last_interrupted_at is not None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing-violation retry contract")
+def test_atomic_state_replace_retries_transient_windows_reader_lock(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    state = tmp_path / "health.json"
+    original_replace = supervisor_module.os.replace
+    attempts = []
+
+    def transient_replace(source: str, destination: str) -> None:
+        if len(attempts) < 2:
+            attempts.append((source, destination))
+            raise PermissionError("simulated transient Windows reader lock")
+        original_replace(source, destination)
+
+    monkeypatch.setattr(supervisor_module.os, "replace", transient_replace)
+    supervisor_module._atomic_write_json(
+        state,
+        {
+            "schema_version": 2,
+            "lane": "windows-atomic-probe",
+            "supervisor_alive": False,
+        },
+    )
+
+    assert len(attempts) == 2
+    assert json.loads(state.read_text(encoding="utf-8"))["lane"] == "windows-atomic-probe"
+    assert list(tmp_path.glob(".health.json.*.tmp")) == []
