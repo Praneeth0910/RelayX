@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event
 from uuid import UUID, uuid4
 
-import pytest
 import app.workers.publish_customer_chat as customer_chat_publisher
+import pytest
 from app.core.config import get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
