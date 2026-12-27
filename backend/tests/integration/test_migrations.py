@@ -26,7 +26,7 @@ from app.db.models import (
     Tenant,
 )
 from app.db.session import build_engine, set_tenant_context
-from sqlalchemy import CheckConstraint, inspect, text
+from sqlalchemy import CheckConstraint, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
