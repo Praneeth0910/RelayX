@@ -37,3 +37,18 @@ M2 operational acceptance remains separate and requires the complete adapter/lea
 ## Regression coverage
 
 The platform suite includes output-overflow fail-closed behavior; a leader that exits with a valid success envelope while a long-lived descendant redirects stdout/stderr to `DEVNULL`; a stubborn descendant retaining stdout; same-lane contention from both threads and an independent Python process; environment filtering; timeout/signal handling; malformed result and health records; and Windows Job Object behavior on the dedicated Windows test runner.
+
+
+## Restart and ambiguous outcomes
+
+Once the durable state records `launch_committed=true`, the configured command may have begun. A timeout, supervisor SIGINT/SIGTERM, missing or malformed result envelope, process-tree cleanup failure, or explicit `UNKNOWN_OUTCOME` is therefore recorded as `UNKNOWN_OUTCOME` and latches the lane for reconciliation. Killing the process tree is not evidence that a TMS or database-side effect did not commit.
+
+The latch survives clean process exit and blocks every subsequent invocation. When cleanup could not be verified, the recorded child/process-group identity is retained; later invocations may retry containment cleanup while the lane remains blocked. They must not clear the outcome latch or replay the command. Only a run whose durable state proves that GO was never released may be recorded as `INTERRUPTED` and retried automatically. A bootstrap-level `CHILD_START_FAILED` is retained as a known start failure.
+
+## Stop and observability limits
+
+SIGINT/SIGTERM to the one-shot supervisor requests shutdown of that invocation; after launch commit, the business outcome is quarantined as unknown. This primitive does **not** provide an independent persisted global or per-lane operator kill switch. `ENABLE_WORKER_SCHEDULER=false` prevents a future scheduler tick only; it is not an in-flight cancellation mechanism.
+
+The supervisor exposes structured one-shot JSON output and an atomic latest-state file with process liveness, heartbeat, run identifiers, outcome status and reconciliation latch. It does not export metrics, retain a run history, publish queue-age/backlog telemetry, or provide alert delivery. The scheduler scaffold's heartbeat is in-memory and its structured logs do not constitute durable worker observability.
+
+The repository currently has no worker or scheduler Compose service. No business callable is bound to this supervisor, and no recurring schedule is configured. The deployment/observability architecture document is a target design, not evidence that these runtime components are deployed.
