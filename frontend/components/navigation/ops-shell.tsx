@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, Boxes, ChevronRight, CircleHelp, KeyRound, LayoutDashboard, ListFilter, Settings2, ShieldAlert, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useOperatorSession } from "@/components/ops/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,18 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
   const pathname = usePathname();
   const currentTitle = getCurrentTitle(pathname);
   const { isConnected, setAccessToken, clearSession } = useOperatorSession();
+
+  useEffect(() => {
+    const titles: Record<string, string> = {
+      "/dashboard": "Operations overview",
+      "/queue": "NDR queue",
+      "/settings/brands": "Brand settings",
+    };
+    const pageTitle = pathname.startsWith("/conversations")
+      ? "Conversation workspace"
+      : titles[pathname] ?? "Operations";
+    document.title = `${pageTitle} · RelayX`;
+  }, [pathname]);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
 
