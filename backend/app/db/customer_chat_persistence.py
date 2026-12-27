@@ -1417,6 +1417,10 @@ class PostgresCustomerChatPersistence:
             raise ValueError("customer turn result is invalid")
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("customer turn completion timestamp must be timezone-aware")
+        if not isinstance(
+            claim.safety_classification, CustomerMessageSafetyClassification
+        ):
+            raise ValueError("customer turn safety classification is invalid")
         if not isinstance(result.redaction_replacements, int) or result.redaction_replacements < 0:
             raise ValueError("customer turn redaction count is invalid")
 
@@ -1487,7 +1491,7 @@ class PostgresCustomerChatPersistence:
                     or (
                         claim.safety_classification
                         is CustomerMessageSafetyClassification.CLEAR
-                        and message.intent == ADDRESS_CONTENT_CLASSIFICATION
+                        and message.intent is not None
                     )
                 ):
                     raise CustomerChatRequestError(
