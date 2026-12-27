@@ -3,9 +3,10 @@
 The request-supplied TMS credential is used once to perform the start-time NDR
 GET and the reader is closed before the credential leaves the request scope.
 It is never placed in app state, a session, a writer, or a later reader. Only
-a separately composed trusted evaluation adapter may persist proposals,
-confirm REATTEMPT actions, or record local-only STOP suppression. No route
-constructs a TMS writer or performs a provider write.
+a separately composed trusted evaluation adapter may persist REATTEMPT and
+ADDRESS_CORRECTION proposals, attempt confirmation under the existing write
+controls, or record local-only STOP suppression. No route constructs a TMS
+writer or performs a provider write.
 """
 
 from __future__ import annotations
@@ -41,7 +42,8 @@ from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import TmsRequestError, TmsTransportError
 from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrRecord
-from app.integrations.tms.write_client import ReattemptWriteRequest
+from app.integrations.tms.write_client import AddressCorrectionWriteRequest, ReattemptWriteRequest
+from app.services.actions.dispatcher import ActionIntentError
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import (
     BUSINESS_TIMEZONE,
@@ -149,16 +151,61 @@ _REATTEMPT_CONFIRMED_REPLIES: dict[SupportedLanguage, str] = {
 
 _PINCODE_REJECTED_REPLIES: dict[SupportedLanguage, str] = {
     SupportedLanguage.ENGLISH: (
-        "That pincode is invalid or not serviceable. Please share a valid six-digit pincode."
+        "That pincode format is invalid. Please share a valid six-digit pincode."
     ),
     SupportedLanguage.HINGLISH: (
-        "Yeh pincode invalid ya unserviceable hai. Please ek valid six-digit pincode share karein."
+        "Yeh pincode format valid nahi hai. Please ek valid six-digit pincode share karein."
+    ),
+    SupportedLanguage.HINDI: ("पिनकोड का प्रारूप अमान्य है। कृपया छह अंकों का सही पिनकोड बताएं।"),
+    SupportedLanguage.TAMIL: ("பின்கோடு வடிவம் தவறாக உள்ளது. சரியான ஆறு இலக்க பின்கோடைப் பகிரவும்."),
+}
+
+_ADDRESS_CORRECTION_CONFIRMED_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: "Your corrected address has been submitted.",
+    SupportedLanguage.HINGLISH: "Aapka corrected address submit ho gaya hai.",
+    SupportedLanguage.HINDI: "आपका सही किया हुआ पता दर्ज कर दिया गया है।",
+    SupportedLanguage.TAMIL: "உங்கள் திருத்தப்பட்ட முகவரி சமர்ப்பிக்கப்பட்டுள்ளது.",
+}
+
+_CONFIRMATION_BLOCKED_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "I cannot submit this change in the current evaluation environment. "
+        "No change has been made to your shipment. Please contact support for help."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Main is evaluation environment mein yeh change submit nahi kar sakta/sakti. "
+        "Aapke shipment mein koi badlav nahi hua hai. Madad ke liye support se sampark karein."
     ),
     SupportedLanguage.HINDI: (
-        "यह पिनकोड अमान्य है या सेवा योग्य नहीं है। कृपया सही छह अंकों का पिनकोड बताएं।"
+        "मैं इस evaluation environment में यह बदलाव जमा नहीं कर सकता/सकती। "
+        "आपकी shipment में कोई बदलाव नहीं किया गया है। कृपया सहायता के लिए support से संपर्क करें।"
     ),
     SupportedLanguage.TAMIL: (
-        "அந்தப் பின்கோடு செல்லாதது அல்லது சேவை இல்லை. சரியான ஆறு இலக்க பின்கோடைப் பகிரவும்."
+        "இந்த evaluation சூழலில் இந்த மாற்றத்தைச் சமர்ப்பிக்க முடியாது. "
+        "உங்கள் சரக்கில் எந்த மாற்றமும் செய்யப்படவில்லை. உதவிக்கு ஆதரவு குழுவைத் தொடர்புகொள்ளவும்."
+    ),
+}
+
+_PENDING_PROPOSAL_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "There is already a request awaiting your confirmation. "
+        "Reply 'yes correct' to confirm that request, or say STOP to opt out. "
+        "I will not replace it with a different request."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Aapka ek request confirmation ka intezar kar raha hai. "
+        "Uski pushti ke liye 'yes correct' likhein, ya opt out ke liye STOP likhein. "
+        "Main usse kisi doosre request se replace nahi karunga/karungi."
+    ),
+    SupportedLanguage.HINDI: (
+        "आपका एक अनुरोध पुष्टि की प्रतीक्षा में है। "
+        "उसकी पुष्टि के लिए 'yes correct' लिखें या opt out करने के लिए STOP कहें। "
+        "मैं इसे किसी दूसरे अनुरोध से नहीं बदलूँगा/बदलूँगी।"
+    ),
+    SupportedLanguage.TAMIL: (
+        "உங்கள் ஒரு கோரிக்கை உறுதிப்படுத்தலுக்காக காத்திருக்கிறது. "
+        "அதை உறுதிப்படுத்த 'yes correct' என்று பதிலளிக்கவும் அல்லது விலக STOP என்று கூறவும். "
+        "அந்தக் கோரிக்கையை வேறு கோரிக்கையால் மாற்றமாட்டேன்."
     ),
 }
 
@@ -470,8 +517,12 @@ class _EvaluationSession:
     language_hint: SupportedLanguage
     created_at: datetime
     pending_reattempt: ReattemptWriteRequest | None = None
+    pending_address_correction: AddressCorrectionWriteRequest | None = None
     pending_extraction: ConversationExtraction | None = None
     pending_proposal_id: UUID | None = None
+    #: The action type of whichever of pending_reattempt/pending_address_correction
+    #: is currently set (at most one is ever set at a time). None when neither is.
+    pending_action_type: ActionType | None = None
     opted_out: bool = False
     action_completed: bool = False
     closed_politely: bool = False
@@ -817,6 +868,50 @@ def _session_store(request: Request) -> EvaluationSessionStore:
     return store
 
 
+def _has_pending_proposal(session: _EvaluationSession) -> bool:
+    """Return whether any part of a proposal is present in session state."""
+    return any(
+        value is not None
+        for value in (
+            session.pending_reattempt,
+            session.pending_address_correction,
+            session.pending_extraction,
+            session.pending_proposal_id,
+            session.pending_action_type,
+        )
+    )
+
+
+def _pending_proposal_state_is_consistent(session: _EvaluationSession) -> bool:
+    """Fail closed unless the pending ID, action type and exact payload agree."""
+    has_reattempt = session.pending_reattempt is not None
+    has_address = session.pending_address_correction is not None
+    has_any_state = _has_pending_proposal(session)
+    if not has_any_state:
+        return True
+    if (
+        session.pending_proposal_id is None
+        or session.pending_action_type is None
+        or session.pending_extraction is None
+        or has_reattempt == has_address
+    ):
+        return False
+    if session.pending_action_type is ActionType.REATTEMPT:
+        return has_reattempt and not has_address
+    if session.pending_action_type is ActionType.ADDRESS_CORRECTION:
+        return has_address and not has_reattempt
+    return False
+
+
+def _clear_pending_proposal(session: _EvaluationSession) -> None:
+    """Clear every in-memory field that belongs to the pending proposal."""
+    session.pending_proposal_id = None
+    session.pending_reattempt = None
+    session.pending_address_correction = None
+    session.pending_action_type = None
+    session.pending_extraction = None
+
+
 def _tms_reader(request: Request, api_key: SecretStr):
     """Create only the request-scoped, read-only start-time TMS client."""
     settings: Settings = request.app.state.settings
@@ -984,9 +1079,11 @@ def start_evaluation_conversation(
         human_owner_active=trusted.human_owner_active,
         customer_has_replied=True,
         minimum_confidence=trusted.minimum_confidence,
-        allowed_actions=frozenset({ActionType.REATTEMPT})
-        if ActionType.REATTEMPT in trusted.allowed_action_types
-        else frozenset(),
+        allowed_actions=frozenset(
+            action_type
+            for action_type in (ActionType.REATTEMPT, ActionType.ADDRESS_CORRECTION)
+            if action_type in trusted.allowed_action_types
+        ),
     )
     item = _EvaluationSession(
         context=context,
@@ -1023,7 +1120,7 @@ def evaluate_customer_message(
     payload: EvaluationMessageRequest,
     request: Request,
 ) -> EvaluationTurnResponse:
-    """Evaluate one turn; durable writes are a distinct confirmed REATTEMPT path."""
+    """Evaluate one turn; durable proposals support REATTEMPT and ADDRESS_CORRECTION."""
     store = _session_store(request)
     input_hash = hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
     try:
@@ -1063,9 +1160,7 @@ def evaluate_customer_message(
                         detail="Customer suppression could not be persisted safely.",
                     ) from None
                 saved.opted_out = True
-                saved.pending_proposal_id = None
-                saved.pending_reattempt = None
-                saved.pending_extraction = None
+                _clear_pending_proposal(saved)
                 saved.context = replace(
                     saved.context,
                     status=ConversationStatus.OPTED_OUT,
@@ -1076,26 +1171,54 @@ def evaluate_customer_message(
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
 
-            # Only a deliberate confirmation phrase can confirm this exact
-            # persisted proposal. Other action intents remain conversational only.
-            if (
-                saved.pending_proposal_id is not None
-                and saved.pending_reattempt is not None
-                and _is_explicit_confirmation(payload.text)
-            ):
+            # A pending proposal locks the action slot. Only an explicit
+            # confirmation of that exact action or STOP can advance the session.
+            # Never classify a second action while an earlier proposal is pending.
+            if _has_pending_proposal(saved):
+                if not _pending_proposal_state_is_consistent(saved):
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="The pending evaluation proposal state is inconsistent.",
+                    )
+                if not _is_explicit_confirmation(payload.text):
+                    response = _safe_text_response(_PENDING_PROPOSAL_REPLIES[turn_language])
+                    saved.last_input_hash, saved.last_response = input_hash, response
+                    return response
+
+                pending_action_type = saved.pending_action_type
+                pending_proposal_id = saved.pending_proposal_id
+                assert pending_action_type is not None
+                assert pending_proposal_id is not None
                 request_id = str(getattr(request.state, "request_id", "") or uuid4())
                 try:
-                    result = dispatcher.confirm_reattempt_proposal(
+                    # The non-test path is intentionally blocked by the
+                    # evaluation startup invariant (writes disabled + dry-run).
+                    # This is a pre-existing dispatcher ceiling; do not bypass it.
+                    result = dispatcher.confirm_proposal(
+                        action_type=pending_action_type,
                         trusted_context=persistence_identity,
-                        proposal_id=saved.pending_proposal_id,
+                        proposal_id=pending_proposal_id,
                         request_id=request_id,
                         now=now,
                     )
+                except ActionIntentError as exc:
+                    # The dispatcher rejects before mutating the proposal when
+                    # runtime writes are disabled/dry-run. Keep pending state so
+                    # the customer request is not falsely marked complete.
+                    if str(exc) == "TMS writes are disabled by runtime configuration":
+                        response = _safe_text_response(_CONFIRMATION_BLOCKED_REPLIES[turn_language])
+                        saved.last_input_hash, saved.last_response = input_hash, response
+                        return response
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="The confirmation could not be completed safely.",
+                    ) from None
                 except Exception:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="The reattempt confirmation could not be completed safely.",
+                        detail="The confirmation could not be completed safely.",
                     ) from None
+
                 if result.acknowledged and result.status is ActionStatus.ACCEPTED:
                     saved.action_completed = True
                     saved.context = replace(
@@ -1103,14 +1226,29 @@ def evaluate_customer_message(
                         status=ConversationStatus.RESOLVED,
                         customer_message="",
                     )
-                    response = _safe_text_response(_REATTEMPT_CONFIRMED_REPLIES[turn_language])
+                    confirmed_replies = (
+                        _REATTEMPT_CONFIRMED_REPLIES
+                        if pending_action_type is ActionType.REATTEMPT
+                        else _ADDRESS_CORRECTION_CONFIRMED_REPLIES
+                    )
+                    _clear_pending_proposal(saved)
+                    response = _safe_text_response(confirmed_replies[turn_language])
                 else:
-                    if result.status in {
+                    terminal_statuses = {
                         ActionStatus.UNKNOWN_OUTCOME,
                         ActionStatus.REJECTED,
                         ActionStatus.HUMAN_REVIEW,
-                    }:
+                        ActionStatus.CANCELLED,
+                        ActionStatus.ACCEPTED,
+                    }
+                    if result.status in terminal_statuses:
                         saved.action_completed = True
+                        saved.context = replace(
+                            saved.context,
+                            status=ConversationStatus.HUMAN_QUEUE,
+                            customer_message="",
+                        )
+                        _clear_pending_proposal(saved)
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
                     )
@@ -1150,9 +1288,9 @@ def evaluate_customer_message(
                     )
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
-            # The first durable evaluation action is REATTEMPT only.
+            # Durable evaluation actions are REATTEMPT and ADDRESS_CORRECTION.
             # Preserve the other deterministic reason paths as clarification
-            # or human-handoff outcomes; never create address/prepaid/RTO Actions.
+            # or human-handoff outcomes; never create prepaid/RTO Actions.
             if action_label == "address_update":
                 if has_bad_pin:
                     response = _safe_text_response(_PINCODE_REJECTED_REPLIES[turn_language])
@@ -1160,9 +1298,66 @@ def evaluate_customer_message(
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.ASK_PINCODE, turn_language)
                     )
-                else:
+                elif ActionType.ADDRESS_CORRECTION not in saved.context.allowed_actions:
+                    # Brand/tenant policy has not enabled address correction for
+                    # this conversation; never silently promote to a human-handoff
+                    # that implies the agent will act -- ask for a human instead.
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
+                    )
+                else:
+                    # NOTE: pincode validity here is a 6-digit format check only
+                    # (AddressCorrectionWriteRequest's own constraint), not a
+                    # carrier serviceability lookup. No TMS reader is available
+                    # at this point in the conversation (the request-scoped key
+                    # supplied at conversation-start is discarded immediately
+                    # after the NDR read, by design -- see module docstring).
+                    # A serviceability check is a tracked follow-up, not done here.
+                    proposal = AddressCorrectionWriteRequest(
+                        line1=addr_fields.address_line1 or "",
+                        landmark=addr_fields.landmark or "",
+                        city=addr_fields.city or "",
+                        pincode=addr_fields.pincode,
+                    )
+                    proposal_id = uuid5(conversation_id, f"evaluation-proposal:{input_hash}")
+                    source_id = uuid5(conversation_id, f"evaluation-source:{input_hash}")
+                    redacted = redact_customer_text(
+                        payload.text,
+                        sensitive_values=(
+                            saved.awb,
+                            addr_fields.address_line1,
+                            addr_fields.landmark,
+                            addr_fields.city,
+                            addr_fields.pincode,
+                        ),
+                    )
+                    try:
+                        dispatcher.record_proposal(
+                            action_type=ActionType.ADDRESS_CORRECTION,
+                            trusted_context=persistence_identity,
+                            proposal_id=proposal_id,
+                            source_message_id=source_id,
+                            proposal_payload=proposal.model_dump(mode="json", exclude_none=True),
+                            redacted_message=redacted.value,
+                            now=now,
+                        )
+                    except Exception:
+                        raise HTTPException(
+                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="The address-correction proposal could not be persisted safely.",
+                        ) from None
+                    saved.pending_reattempt = None
+                    saved.pending_address_correction = proposal
+                    saved.pending_action_type = ActionType.ADDRESS_CORRECTION
+                    saved.pending_extraction = det_extraction
+                    saved.pending_proposal_id = proposal_id
+                    saved.context = replace(
+                        saved.context,
+                        status=ConversationStatus.AWAITING_CONFIRMATION,
+                        customer_message="",
+                    )
+                    response = _safe_text_response(
+                        render_reply(ReplyTemplate.CONFIRM_ADDRESS_CORRECTION, turn_language)
                     )
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
@@ -1222,6 +1417,7 @@ def evaluate_customer_message(
                 # A non-literal/model-inferred STOP suppresses this evaluation
                 # conversation only; it never creates a provider write.
                 saved.opted_out = True
+                _clear_pending_proposal(saved)
                 saved.context = replace(
                     saved.context,
                     status=ConversationStatus.OPTED_OUT,
@@ -1260,7 +1456,9 @@ def evaluate_customer_message(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="The reattempt proposal could not be persisted safely.",
                         ) from None
+                    saved.pending_address_correction = None
                     saved.pending_reattempt = proposal
+                    saved.pending_action_type = ActionType.REATTEMPT
                     saved.pending_extraction = turn.extraction
                     saved.pending_proposal_id = proposal_id
                 saved.context = replace(

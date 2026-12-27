@@ -36,7 +36,7 @@ from app.db.models import (
 )
 from app.db.session import set_tenant_context
 from app.domain.enums import ActionStatus, ActionType, ConversationStatus
-from app.integrations.tms.write_client import ReattemptWriteRequest
+from app.integrations.tms.write_client import AddressCorrectionWriteRequest, ReattemptWriteRequest
 from app.services.actions.customer_opt_out import (
     CustomerOptOutActionError,
     CustomerOptOutActionFactory,
@@ -53,6 +53,56 @@ from app.services.conversations.state_machine import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+#: Each enabled proposal action type's inbound-message intent label, its
+#: ShipmentTimelineEvent event_type at proposal time, and its AuditEvent
+#: event_type at confirmation time. Proposal capture currently supports
+#: REATTEMPT and ADDRESS_CORRECTION. CustomerProposalActionFactory still builds
+#: confirmed Actions only for REATTEMPT; the evaluation dry-run controls reject
+#: non-test confirmation before that factory is reached.
+_PROPOSAL_INTENTS: dict[ActionType, tuple[str, str, str]] = {
+    ActionType.REATTEMPT: (
+        "REATTEMPT_REQUEST",
+        "CUSTOMER_REATTEMPT_PROPOSED",
+        "CUSTOMER_REATTEMPT_CONFIRMED",
+    ),
+    ActionType.ADDRESS_CORRECTION: (
+        "ADDRESS_CORRECTION_REQUEST",
+        "CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
+        "CUSTOMER_ADDRESS_CORRECTION_CONFIRMED",
+    ),
+}
+
+# line1/landmark/city/pincode is the full allowlisted field set for an address
+# correction proposal; AddressCorrectionWriteRequest's own Field() constraints
+# (a strict 6-digit pincode pattern, length caps) are the only validity check
+# performed here — this is syntactic/shape validation, not a serviceability
+# or geocoding lookup against the carrier network.
+_ADDRESS_CORRECTION_PROPOSAL_FIELDS = frozenset({"line1", "landmark", "city", "pincode"})
+
+
+def _canonical_proposal_payload(
+    action_type: ActionType, payload: Mapping[str, object]
+) -> dict[str, object]:
+    """Validate and canonicalize a proposal payload for one enabled action type."""
+    if action_type is ActionType.REATTEMPT:
+        request = ReattemptWriteRequest.model_validate(dict(payload))
+        canonical = request.model_dump(mode="json", exclude_none=True)
+        if set(canonical) != {"date", "slot"}:
+            raise EvaluationPersistenceError("reattempt proposal payload is invalid")
+        return canonical
+    if action_type is ActionType.ADDRESS_CORRECTION:
+        if not isinstance(payload, Mapping) or set(payload) != _ADDRESS_CORRECTION_PROPOSAL_FIELDS:
+            raise EvaluationPersistenceError("address-correction proposal payload is invalid")
+        request = AddressCorrectionWriteRequest.model_validate(dict(payload))
+        canonical = request.model_dump(mode="json", exclude_none=True)
+        if set(canonical) != _ADDRESS_CORRECTION_PROPOSAL_FIELDS:
+            raise EvaluationPersistenceError("address-correction proposal payload is invalid")
+        return canonical
+    raise EvaluationPersistenceError(
+        "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
+    )
 
 
 class EvaluationPersistenceError(RuntimeError):
@@ -100,6 +150,9 @@ class EvaluationConfirmationReceipt:
     outbox_id: UUID
     status: str
     replayed: bool
+    #: Defaults to REATTEMPT so existing callers/test fakes that construct this
+    #: by keyword without the field keep working unchanged.
+    action_type: ActionType = ActionType.REATTEMPT
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,12 +257,16 @@ class EvaluationPersistence:
         return customer, shipments, conversations, shipment, conversation, brand
 
     @staticmethod
-    def _require_reattempt_policy(identity: TrustedEvaluationIdentity, brand: Brand) -> None:
-        if ActionType.REATTEMPT not in identity.allowed_action_types:
-            raise EvaluationPersistenceError("reattempt is not in the trusted runtime allowlist")
-        if ActionType.REATTEMPT.value not in (brand.allowed_actions or []):
+    def _require_action_policy(
+        action_type: ActionType, identity: TrustedEvaluationIdentity, brand: Brand
+    ) -> None:
+        if action_type not in identity.allowed_action_types:
             raise EvaluationPersistenceError(
-                "reattempt is not enabled by the persisted brand policy"
+                f"{action_type.value.lower()} is not in the trusted runtime allowlist"
+            )
+        if action_type.value not in (brand.allowed_actions or []):
+            raise EvaluationPersistenceError(
+                f"{action_type.value.lower()} is not enabled by the persisted brand policy"
             )
         if not identity.tenant_writes_enabled:
             raise EvaluationPersistenceError("tenant TMS writes are disabled")
@@ -237,8 +294,44 @@ class EvaluationPersistence:
         message_redacted: str,
         now: datetime | None = None,
     ) -> EvaluationProposalReceipt:
+        """Thin REATTEMPT-only wrapper over record_proposal, kept for existing callers."""
+        return self.record_proposal(
+            action_type=ActionType.REATTEMPT,
+            identity=identity,
+            proposal_id=proposal_id,
+            source_message_id=source_message_id,
+            payload=payload,
+            message_redacted=message_redacted,
+            now=now,
+        )
+
+    def record_proposal(
+        self,
+        *,
+        action_type: ActionType,
+        identity: TrustedEvaluationIdentity,
+        proposal_id: UUID,
+        source_message_id: UUID,
+        payload: Mapping[str, object],
+        message_redacted: str,
+        now: datetime | None = None,
+    ) -> EvaluationProposalReceipt:
+        """Record a durable customer proposal for one of the enabled action types.
+
+        Scope matches CustomerProposalActionFactory's _ENABLED_ACTION_POLICY_VERSIONS:
+        REATTEMPT and ADDRESS_CORRECTION only. Every other ActionType is rejected here,
+        before any row is written.
+        """
         self._identity(identity)
         current = self._validate_time(now)
+        try:
+            normalized_action_type = ActionType(action_type)
+        except (TypeError, ValueError):
+            raise EvaluationPersistenceError("proposal action type is invalid") from None
+        if normalized_action_type not in _PROPOSAL_INTENTS:
+            raise EvaluationPersistenceError(
+                "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
+            )
         if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
             raise EvaluationPersistenceError("proposal identity is invalid")
         if not isinstance(source_message_id, UUID) or source_message_id.int == 0:
@@ -250,18 +343,17 @@ class EvaluationPersistence:
         ):
             raise EvaluationPersistenceError("proposal message must be redacted text")
         try:
-            request = ReattemptWriteRequest.model_validate(dict(payload))
-            canonical = request.model_dump(mode="json", exclude_none=True)
-            if set(canonical) != {"date", "slot"}:
-                raise ValueError("unexpected proposal fields")
+            canonical = _canonical_proposal_payload(normalized_action_type, payload)
+        except EvaluationPersistenceError:
+            raise
         except Exception:
-            raise EvaluationPersistenceError("reattempt proposal payload is invalid") from None
+            raise EvaluationPersistenceError("proposal payload is invalid") from None
 
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
             customer, shipments, _conversations, shipment, conversation, brand = self._lock_scope(
                 db, identity
             )
-            self._require_reattempt_policy(identity, brand)
+            self._require_action_policy(normalized_action_type, identity, brand)
             if self._suppressed(db, identity):
                 raise EvaluationPersistenceError("customer communication is permanently suppressed")
             if conversation.human_owner_id is not None or conversation.status in {
@@ -304,6 +396,9 @@ class EvaluationPersistence:
             if pending is not None:
                 raise EvaluationPersistenceError("another pending proposal already exists")
 
+            intent_name, timeline_event_type, _confirmed_event_type = _PROPOSAL_INTENTS[
+                normalized_action_type
+            ]
             message = Message(
                 id=source_message_id,
                 tenant_id=identity.tenant_id,
@@ -313,7 +408,7 @@ class EvaluationPersistence:
                 body_redacted=message_redacted,
                 body_ciphertext=None,
                 language=None,
-                intent="REATTEMPT_REQUEST",
+                intent=intent_name,
                 pii_scrubbed=True,
                 display_state="NOT_APPLICABLE",
             )
@@ -327,7 +422,7 @@ class EvaluationPersistence:
                 conversation_id=conversation.id,
                 shipment_id=shipment.id,
                 source_message_id=message.id,
-                action_type=ActionType.REATTEMPT.value,
+                action_type=normalized_action_type.value,
                 payload_redacted=canonical,
                 status="PENDING",
                 expires_at=expires_at,
@@ -387,10 +482,10 @@ class EvaluationPersistence:
                     ndr_event_id=conversation.ndr_event_id,
                     conversation_id=conversation.id,
                     source="RELAYX",
-                    event_type="CUSTOMER_REATTEMPT_PROPOSED",
+                    event_type=timeline_event_type,
                     detail_redacted={
                         "proposal_id": str(proposal.id),
-                        "action_type": ActionType.REATTEMPT.value,
+                        "action_type": normalized_action_type.value,
                         "status": "PENDING",
                     },
                     occurred_at=current,
@@ -407,10 +502,29 @@ class EvaluationPersistence:
         identity: TrustedEvaluationIdentity,
         proposal_id: UUID,
         request_id: str,
+        expected_action_type: ActionType = ActionType.REATTEMPT,
         now: datetime | None = None,
     ) -> EvaluationConfirmationReceipt:
+        """Confirm a pending proposal.
+
+        expected_action_type defaults to REATTEMPT so every pre-existing caller
+        is unaffected. A caller confirming any other enabled action type must
+        pass it explicitly; it is checked against the proposal's own stored
+        action_type below and confirmation fails closed on any mismatch --
+        the caller cannot widen scope, and cannot confirm a different
+        proposal than the one it believes it is confirming, just by naming a
+        type that happens to also be enabled.
+        """
         self._identity(identity)
         current = self._validate_time(now)
+        try:
+            normalized_expected_action_type = ActionType(expected_action_type)
+        except (TypeError, ValueError):
+            raise EvaluationPersistenceError("expected proposal action type is invalid") from None
+        if normalized_expected_action_type not in _PROPOSAL_INTENTS:
+            raise EvaluationPersistenceError(
+                "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
+            )
         if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
             raise EvaluationPersistenceError("proposal identity is invalid")
         if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 160:
@@ -429,7 +543,24 @@ class EvaluationPersistence:
                 )
             )
             if proposal_view is None:
-                raise EvaluationPersistenceError("pending reattempt proposal was not found")
+                raise EvaluationPersistenceError("pending proposal was not found")
+            try:
+                proposal_action_type = ActionType(proposal_view.action_type)
+            except ValueError:
+                raise EvaluationPersistenceError("stored proposal action type is invalid") from None
+            if proposal_action_type not in _PROPOSAL_INTENTS:
+                raise EvaluationPersistenceError(
+                    "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
+                )
+            if proposal_action_type is not normalized_expected_action_type:
+                # The caller's write-controls were resolved against
+                # expected_action_type before this read ever happened; if the
+                # stored proposal is actually a different type, confirming it
+                # would dispatch under the wrong type's write-controls
+                # decision. Fail closed rather than silently proceeding.
+                raise EvaluationPersistenceError(
+                    "proposal action type does not match the expected confirmation type"
+                )
             proposal_payload = dict(proposal_view.payload_redacted)
             proposal_status = proposal_view.status
             proposal_expiry = proposal_view.expires_at
@@ -439,7 +570,7 @@ class EvaluationPersistence:
 
         canonical_confirmation = json.dumps(
             {
-                "operation": "CONFIRM_REATTEMPT",
+                "operation": f"CONFIRM_{proposal_action_type.value}",
                 "proposal_id": str(proposal_id),
                 "payload": proposal_payload,
                 "schema_version": 1,
@@ -452,13 +583,13 @@ class EvaluationPersistence:
         prepared: PreparedCustomerAction | None = None
         if proposal_status == "PENDING":
             if proposal_expiry <= current:
-                raise EvaluationPersistenceError("reattempt proposal has expired")
+                raise EvaluationPersistenceError("proposal has expired")
             try:
                 prepared = self.proposal_action_factory.prepare_confirmed_proposal(
                     tenant_id=identity.tenant_id,
                     customer_reference_id=identity.customer_reference_id,
                     proposal_id=proposal_id,
-                    action_type=ActionType.REATTEMPT,
+                    action_type=proposal_action_type,
                     proposal_payload=proposal_payload,
                 )
             except CustomerProposalActionError:
@@ -477,7 +608,7 @@ class EvaluationPersistence:
             customer, _shipments, _conversations, shipment, conversation, brand = self._lock_scope(
                 db, identity
             )
-            self._require_reattempt_policy(identity, brand)
+            self._require_action_policy(proposal_action_type, identity, brand)
             if self._suppressed(db, identity):
                 raise EvaluationPersistenceError("customer communication is permanently suppressed")
             if conversation.human_owner_id is not None or conversation.status in {
@@ -573,6 +704,9 @@ class EvaluationPersistence:
                     ).value
                 except InvalidConversationTransition:
                     raise EvaluationPersistenceError("confirmation transition is invalid") from None
+                _confirm_intent, _confirm_timeline, confirmed_event_type = _PROPOSAL_INTENTS[
+                    proposal_action_type
+                ]
                 db.add(
                     AuditEvent(
                         tenant_id=identity.tenant_id,
@@ -580,10 +714,10 @@ class EvaluationPersistence:
                         actor_id="EVALUATION_PIPELINE",
                         entity_type="ACTION",
                         entity_id=action_intent.action_id,
-                        event_type="CUSTOMER_REATTEMPT_CONFIRMED",
+                        event_type=confirmed_event_type,
                         after_redacted={
                             "proposal_id": str(proposal.id),
-                            "action_type": ActionType.REATTEMPT.value,
+                            "action_type": proposal_action_type.value,
                         },
                     )
                 )
@@ -619,6 +753,7 @@ class EvaluationPersistence:
                 outbox_id=outbox_id,
                 status="PENDING",
                 replayed=replayed,
+                action_type=proposal_action_type,
             )
 
     def dispatch_confirmed_reattempt(
@@ -682,7 +817,12 @@ class EvaluationPersistence:
                     .where(
                         Action.tenant_id == identity.tenant_id,
                         Action.shipment_id.in_([s.id for s in shipments]),
-                        Action.action_type == ActionType.REATTEMPT.value,
+                        # STOP must cancel any pending/retry-scheduled Action
+                        # regardless of action type -- a customer opting out
+                        # via STOP is not opting out of REATTEMPT specifically.
+                        Action.action_type.in_(
+                            [action_type.value for action_type in _PROPOSAL_INTENTS]
+                        ),
                         Action.status.in_(
                             [
                                 ActionStatus.PENDING.value,
