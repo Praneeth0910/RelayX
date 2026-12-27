@@ -610,17 +610,24 @@ def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
     tmp_path: Path,
 ) -> None:
     state = tmp_path / "health.json"
-    command = (
-        "import json,os; from datetime import datetime,timezone; "
-        "denied=0; "
-        "try: os.setpgid(0,0); "
-        "except PermissionError: denied+=1; "
-        "try: os.setsid(); "
-        "except PermissionError: denied+=1; "
-        "print(json.dumps({'status':'NO_WORK','operation_id':'seccomp-probe',"
-        "'completed_at':datetime.now(timezone.utc).isoformat(),"
-        "'processed_count':denied,'reason_code':'PROCESS_GROUP_SYSCALLS_DENIED'}));"
-        "raise SystemExit(0 if denied==2 else 50)"
+    command = "\\n".join(
+        [
+            "import json, os",
+            "from datetime import datetime, timezone",
+            "denied = 0",
+            "try:",
+            "    os.setpgid(0, 0)",
+            "except PermissionError:",
+            "    denied += 1",
+            "try:",
+            "    os.setsid()",
+            "except PermissionError:",
+            "    denied += 1",
+            "print(json.dumps({'status':'NO_WORK','operation_id':'seccomp-probe',"
+            "'completed_at':datetime.now(timezone.utc).isoformat(),"
+            "'processed_count':denied,'reason_code':'PROCESS_GROUP_SYSCALLS_DENIED'}))",
+            "raise SystemExit(0 if denied == 2 else 50)",
+        ]
     )
     supervisor = OneShotWorkerSupervisor(
         SupervisorConfig("seccomp-probe", state, timeout_seconds=5)
