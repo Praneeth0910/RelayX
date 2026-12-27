@@ -11,6 +11,7 @@ from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
+import app.workers.publish_customer_chat as customer_chat_publisher
 from app.core.config import get_settings
 from app.core.operator_auth import OperatorPermission, OperatorPrincipal
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
@@ -48,7 +49,6 @@ from app.services.conversations.human_ownership import (
 )
 from app.services.conversations.turn_processor import process_customer_turn
 from app.services.customer_chat import CustomerChatRequestError, CustomerSessionContext
-import app.workers.publish_customer_chat as customer_chat_publisher
 from app.workers.process_customer_turns import CustomerTurnWorker
 from app.workers.process_outbox import dispatch_next_action
 from sqlalchemy import event, func, select, text
