@@ -450,7 +450,12 @@ def test_claim_time_rescreens_wrapped_address_clause_before_interpreter(
     with Session(postgres_engine) as db, db.begin():
         set_tenant_context(db, scenario.tenant_id)
         message = db.get(Message, accepted.message_id)
+        conversation = db.get(Conversation, scenario.conversation_id)
         assert message is not None
+        assert conversation is not None
+        ndr_event = db.get(NdrEvent, conversation.ndr_event_id)
+        assert ndr_event is not None
+        ndr_event.reason_code = "CUSTOMER_NOT_REACHABLE"
         message.body_redacted = customer_text
         message.body_ciphertext = b"legacy-address-ciphertext"
         message.intent = None
