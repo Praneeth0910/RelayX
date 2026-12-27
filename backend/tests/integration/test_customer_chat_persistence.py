@@ -465,7 +465,6 @@ def test_stop_first_serializes_against_customer_web_chat_publisher_claim(
                 intent="CUSTOMER_CHAT_REPLY",
                 pii_scrubbed=True,
                 display_state="QUEUED",
-                available_at=scenario.now,
             )
         )
         db.flush()
@@ -563,7 +562,6 @@ def test_publish_revalidates_human_ownership_after_candidate_discovery(
                 intent="CUSTOMER_CHAT_REPLY",
                 pii_scrubbed=True,
                 display_state="QUEUED",
-                available_at=scenario.now,
             )
         )
         db.flush()
