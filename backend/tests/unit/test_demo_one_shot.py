@@ -81,7 +81,10 @@ def test_demo_batch_rejects_invalid_turn_bounds(max_turns: object) -> None:
     worker = FakeTurnWorker(successful_turns=0)
     with pytest.raises(ValueError, match="max_turns"):
         run_bounded_demo_batch(
-            worker, lambda: None, uuid4(), max_turns=max_turns  # type: ignore[arg-type]
+            worker,
+            lambda: None,
+            uuid4(),
+            max_turns=max_turns,  # type: ignore[arg-type]
         )
     assert worker.calls == 0
 
