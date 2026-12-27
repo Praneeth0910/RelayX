@@ -18,12 +18,13 @@ from threading import Event, local
 from uuid import UUID, uuid4
 
 import pytest
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.evaluation_persistence import (
     EvaluationPersistenceError,
     TrustedEvaluationIdentity,
 )
+from app.api.routes.evaluation import EvaluationTrustedContext
 from app.db.models import (
     Action,
     ActionAttempt,
@@ -50,10 +51,14 @@ from app.services.actions.dispatcher import (
 )
 from app.services.actions.evaluation_dispatcher import DurableEvaluationActionDispatcher
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
+from app.main import create_app
 from app.workers.process_outbox import dispatch_next_action
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
 
 
@@ -1322,3 +1327,253 @@ def test_stop_cancels_pending_address_correction_proposal(
         set_tenant_context(db, scenario.tenant_id)
         proposal = db.get(CustomerProposal, proposal_id)
         assert proposal is not None and proposal.status == "CANCELLED"
+
+
+class _PostgresFakeNdrReader:
+    """A request-scoped fake start reader; it never performs network I/O."""
+
+    def __init__(self, *, api_key: SecretStr, awb: str) -> None:
+        self.received_key = bool(api_key.get_secret_value())
+        self.awb = awb
+        self.closed = False
+        self.read_calls = 0
+
+    def get_ndr_page(self, *, status: str, page: int, per_page: int) -> TmsNdrPage:
+        assert status == "open"
+        assert page == 1
+        assert per_page == 500
+        self.read_calls += 1
+        return TmsNdrPage(
+            data=[
+                TmsNdrRecord(
+                    ndr_id="SYNTHETIC-M3-HTTP-NDR",
+                    awb=self.awb,
+                    brand="Synthetic M3 Brand",
+                    reason_code="FUTURE_DELIVERY_REQUESTED",
+                    attempt_no=1,
+                )
+            ],
+            next_page=None,
+            page=1,
+            per_page=500,
+            total=1,
+        )
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    "confirmation",
+    ["Yes correct", "haan sahi hai", "हाँ सही है", "ஆம் சரி"],
+)
+def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
+    postgres_engine: Engine,
+    scenario: EvaluationScenario,
+    confirmation: str,
+) -> None:
+    """Prove the complete multilingual HTTP journey while runtime TMS writes stay off."""
+    readers: list[_PostgresFakeNdrReader] = []
+    expected: dict[str, str] = {}
+    fake_executor_calls: list[tuple[str, UUID]] = []
+    forbidden_adapter_calls: list[str] = []
+    synthetic_response_hash = hashlib.sha256(b"m3-http-test-fake-response").hexdigest()
+
+    def reader_factory(*, base_url: str, api_key: SecretStr) -> _PostgresFakeNdrReader:
+        del base_url
+        reader = _PostgresFakeNdrReader(api_key=api_key, awb="SYNTHETIC-M3-AWB")
+        readers.append(reader)
+        return reader
+
+    def context_resolver(*, awb: str, ndr_record: TmsNdrRecord, conversation_id: UUID):
+        assert awb == "SYNTHETIC-M3-AWB"
+        assert ndr_record.awb == awb
+        assert readers and readers[-1].closed
+        now = datetime.now(UTC).replace(microsecond=0)
+        ndr_event_id = uuid4()
+        with Session(postgres_engine, expire_on_commit=False) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            db.add(
+                NdrEvent(
+                    id=ndr_event_id,
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=scenario.shipment_ids[0],
+                    external_ndr_id=f"m3-http-{uuid4()}",
+                    dedupe_fingerprint=hashlib.sha512(uuid4().bytes).digest(),
+                    fingerprint_key_version=1,
+                    reason_code="FUTURE_DELIVERY_REQUESTED",
+                    courier_remark_redacted=None,
+                    attempt_no=2,
+                    attempted_at=now,
+                    occurred_at=now,
+                    source="POLL",
+                    payload_hash=hashlib.sha512(uuid4().bytes).digest(),
+                )
+            )
+            db.flush()
+            db.add(
+                Conversation(
+                    id=conversation_id,
+                    tenant_id=scenario.tenant_id,
+                    shipment_id=scenario.shipment_ids[0],
+                    ndr_event_id=ndr_event_id,
+                    status=ConversationStatus.ACTIVE.value,
+                    language="en",
+                    script="LATIN",
+                    reminder_count=0,
+                    started_at=now,
+                )
+            )
+        return EvaluationTrustedContext(
+            tenant_id=scenario.tenant_id,
+            customer_reference_id=scenario.customer_reference_id,
+            brand_id=scenario.brand_id,
+            shipment_id=scenario.shipment_ids[0],
+            conversation_id=conversation_id,
+            allowed_action_types=frozenset({ActionType.REATTEMPT}),
+            tenant_writes_enabled=True,
+        )
+
+    def fake_executor(lease):
+        expected_date = expected["date"]
+        assert lease.worker_id == "evaluation-api-test"
+        fake_executor_calls.append((lease.worker_id, lease.action_id))
+        return ActionExecutionResult(
+            status=ActionStatus.ACCEPTED,
+            provider_acknowledged=True,
+            response_hash=synthetic_response_hash.encode("ascii"),
+            evidence_redacted={
+                "provider_status": "REATTEMPT_SCHEDULED",
+                "next_attempt_date": expected_date,
+                "next_attempt_slot": "afternoon",
+                "response_sha256": synthetic_response_hash,
+                "executor_mode": "TEST_FAKE",
+            },
+        )
+
+    def forbidden_adapter(name: str):
+        def invoke(*_args, **_kwargs):
+            forbidden_adapter_calls.append(name)
+            raise AssertionError(f"{name} must never be invoked in this test")
+
+        return invoke
+
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=postgres_engine.url.render_as_string(hide_password=False),
+        auth_jwt_secret=SecretStr("m3-test-only-auth-signing-secret-at-least-32-chars"),
+        enable_eval_endpoints=True,
+        tms_writes_enabled=False,
+        tms_dry_run=True,
+    )
+    app = create_app(
+        settings,
+        customer_chat_keys=deterministic_customer_chat_key_providers(),
+        evaluation_context_resolver=context_resolver,
+        evaluation_payload_decryptor=forbidden_adapter("payload_decryptor"),
+        evaluation_awb_resolver=forbidden_adapter("awb_resolver"),
+        evaluation_writer_factory=forbidden_adapter("tms_writer_factory"),
+        evaluation_controls_resolver=lambda *_args: WriteControlSnapshot(
+            global_enabled=False,
+            dry_run=True,
+            tenant_enabled=False,
+            allowed_action_types=frozenset(),
+        ),
+        evaluation_executor_factory=lambda: fake_executor,
+    )
+    app.state.evaluation_tms_client_factory = reader_factory
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/eval/conversations",
+            json={
+                "awb": "SYNTHETIC-M3-AWB",
+                "tms_api_key": "synthetic-request-scoped-key",
+            },
+        )
+        assert created.status_code == 200, created.text
+        conversation_id = UUID(created.json()["conversation_id"])
+        assert readers and readers[0].received_key
+        assert readers[0].read_calls == 1
+        assert readers[0].closed
+
+        proposal_response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Please reattempt tomorrow afternoon."},
+        )
+        assert proposal_response.status_code == 200, proposal_response.text
+        assert "confirm" in proposal_response.json()["messages"][0]["text"].lower()
+        session = app.state.evaluation_sessions.get(conversation_id)
+        assert session is not None and session.pending_reattempt is not None
+        expected["date"] = session.pending_reattempt.date.isoformat()
+        assert session.action_completed is False
+
+        with Session(postgres_engine) as db, db.begin():
+            set_tenant_context(db, scenario.tenant_id)
+            pending = db.scalar(
+                select(CustomerProposal).where(
+                    CustomerProposal.tenant_id == scenario.tenant_id,
+                    CustomerProposal.conversation_id == conversation_id,
+                )
+            )
+            assert pending is not None and pending.status == "PENDING"
+            assert _count(db, Action, scenario.tenant_id) == 0
+            assert (
+                _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH")
+                == 0
+            )
+
+        confirmed_response = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": confirmation},
+        )
+        assert confirmed_response.status_code == 200, confirmed_response.text
+        assert confirmed_response.json()["messages"]
+        session = app.state.evaluation_sessions.get(conversation_id)
+        assert session is not None and session.action_completed is True
+        assert session.pending_proposal_id is None
+        assert fake_executor_calls and len(fake_executor_calls) == 1
+        assert forbidden_adapter_calls == []
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        proposal = db.scalar(
+            select(CustomerProposal).where(
+                CustomerProposal.tenant_id == scenario.tenant_id,
+                CustomerProposal.conversation_id == conversation_id,
+            )
+        )
+        assert proposal is not None and proposal.status == "CONFIRMED"
+        assert proposal.action_id is not None
+        action = db.get(Action, proposal.action_id)
+        assert action is not None and action.action_type == ActionType.REATTEMPT.value
+        assert action.status == ActionStatus.ACCEPTED.value
+        assert action.tms_response_redacted["executor_mode"] == "TEST_FAKE"
+        assert action.tms_response_redacted["next_attempt_date"] == expected["date"]
+        outbox = db.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.tenant_id == scenario.tenant_id,
+                OutboxEvent.action_id == action.id,
+                OutboxEvent.event_type == "TMS_ACTION_DISPATCH",
+            )
+        )
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert _count(db, ActionAttempt, scenario.tenant_id, action_id=action.id) == 1
+        assert _count(db, ActionDispatchPermit, scenario.tenant_id, action_id=action.id) == 1
+        timeline = list(
+            db.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.action_id == action.id,
+                )
+            ).all()
+        )
+        assert {row.event_type for row in timeline} == {
+            "ACTION_ENQUEUED",
+            "REATTEMPT_ACCEPTED",
+        }
+        assert len(timeline) == 2
+        accepted = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
+        assert accepted.detail_redacted["executor_mode"] == "TEST_FAKE"
+        assert accepted.detail_redacted["next_attempt_slot"] == "afternoon"
