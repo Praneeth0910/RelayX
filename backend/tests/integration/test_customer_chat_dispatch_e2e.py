@@ -57,6 +57,7 @@ from app.services.actions.dispatcher import (
     DispatchRecordStatus,
 )
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.services.customer_chat import VersionedCustomerMessageKeyDigester
 from app.services.conversations.address_safety import (
     ADDRESS_BLOCKED_HANDOFF_MESSAGES,
     ADDRESS_BLOCKED_HANDOFF_REPLIES,
@@ -73,7 +74,10 @@ from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
-from tests.support.customer_chat_keys import deterministic_customer_chat_key_providers
+from tests.support.customer_chat_keys import (
+    DeterministicMessageHmacKeys,
+    deterministic_customer_chat_key_providers,
+)
 
 CUSTOMER_ORIGIN = "https://testserver"
 ACTIONABLE_DELIVERY_EVENTS = {
@@ -898,8 +902,16 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
                 ).all()
             )
             assert len(idempotency_rows) == 1
-            # The persisted request fingerprint is keyed/domain-separated, not
-            # the former offline-guessable SHA-256 of the raw message body.
+            receipt = idempotency_rows[0]
+            assert receipt.status == "COMPLETED"
+            assert receipt.response_status_code == 202
+            assert receipt.completed_at is not None
+            assert receipt.expires_at <= receipt.created_at + timedelta(hours=24)
+
+            # Recompute both independently namespaced HMACs with the injected
+            # deterministic test key. The stored request fingerprint must use
+            # customer-message-request-hash, never raw text or the idempotency
+            # key's customer-message namespace.
             legacy_canonical = json.dumps(
                 {
                     "conversation_id": str(scenario.conversation_id),
@@ -910,7 +922,26 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode("utf-8")
-            assert idempotency_rows[0].request_hash != hashlib.sha256(legacy_canonical).digest()
+            digester = VersionedCustomerMessageKeyDigester(DeterministicMessageHmacKeys())
+            expected_idempotency_key = digester.digest(
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                operation_namespace="customer-message",
+                raw_key=idempotency_key,
+            )
+            expected_request_fingerprint = digester.digest(
+                tenant_id=scenario.tenant_id,
+                customer_reference_id=scenario.customer_reference_id,
+                operation_namespace="customer-message-request-hash",
+                raw_key=legacy_canonical.hex(),
+            )
+            assert receipt.key_version == expected_idempotency_key.key_version
+            assert receipt.key_version == expected_request_fingerprint.key_version
+            assert receipt.key_digest == expected_idempotency_key.key_digest
+            assert receipt.request_hash == expected_request_fingerprint.key_digest
+            assert len(receipt.key_digest) == 32
+            assert len(receipt.request_hash) == 32
+            assert receipt.request_hash != hashlib.sha256(legacy_canonical).digest()
 
         worker = CustomerTurnWorker(
             persistence=application.state.customer_chat_persistence,
