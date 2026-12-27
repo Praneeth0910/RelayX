@@ -17,6 +17,20 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.config import Settings
 
 
+class OperatorPermission(StrEnum):
+    """Closed permission vocabulary accepted from a verified operator token."""
+
+    DASHBOARD_READ = "dashboard:read"
+    QUEUE_READ = "queue:read"
+    CONVERSATION_READ = "conversation:read"
+    MESSAGE_SEND = "message:send"
+    CONVERSATION_TAKEOVER = "conversation:takeover"
+    CONVERSATION_RELEASE = "conversation:release"
+    BRAND_READ = "brand:read"
+    BRAND_WRITE = "brand:write"
+    AUDIT_READ = "audit:read"
+
+
 DEMO_OPERATOR_ISSUER = "relayx-local-demo"
 DEMO_OPERATOR_KID = "relayx-demo-operator-v1"
 DEMO_OPERATOR_MAX_TTL_SECONDS = 900
@@ -30,20 +44,6 @@ DEMO_OPERATOR_PERMISSIONS = frozenset(
         OperatorPermission.BRAND_READ,
     }
 )
-
-
-class OperatorPermission(StrEnum):
-    """Closed permission vocabulary accepted from a verified operator token."""
-
-    DASHBOARD_READ = "dashboard:read"
-    QUEUE_READ = "queue:read"
-    CONVERSATION_READ = "conversation:read"
-    MESSAGE_SEND = "message:send"
-    CONVERSATION_TAKEOVER = "conversation:takeover"
-    CONVERSATION_RELEASE = "conversation:release"
-    BRAND_READ = "brand:read"
-    BRAND_WRITE = "brand:write"
-    AUDIT_READ = "audit:read"
 
 
 @dataclass(frozen=True, slots=True)
