@@ -63,6 +63,7 @@ def test_env_example_documents_distinct_blank_customer_key_placeholders() -> Non
     assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED=false" in env_example
     assert "CUSTOMER_CHAT_ALLOWED_ORIGINS=[]" in env_example
 
+
 def test_demo_worker_is_explicitly_profiled_and_has_no_external_write_or_ai_provider() -> None:
     compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     worker = _service_section(compose, "demo-worker", "migrate")
