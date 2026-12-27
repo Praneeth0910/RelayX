@@ -85,5 +85,5 @@ def test_demo_profile_has_no_persistent_worker_or_scheduler() -> None:
 
     assert "127.0.0.1:8000:8000" in api
     assert "127.0.0.1:5432:5432" in db
-    one_shot = (PROJECT_ROOT / "backend" / "app" / "cli" / "run_demo_once.py")
+    one_shot = PROJECT_ROOT / "backend" / "app" / "cli" / "run_demo_once.py"
     assert one_shot.exists()
