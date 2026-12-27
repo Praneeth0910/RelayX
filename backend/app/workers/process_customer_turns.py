@@ -11,16 +11,27 @@ import math
 from datetime import datetime
 from uuid import UUID
 
-from app.domain.conversation import NdrReasonCode
+from app.domain.conversation import NdrReasonCode, SupportedLanguage
 from app.domain.customer_chat_contracts import (
+    CustomerMessageSafetyClassification,
     CustomerTurnCompletion,
     CustomerTurnPersistence,
     CustomerTurnWorkClaim,
 )
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
-from app.services.conversations.engine import ConversationContext
-from app.services.conversations.turn_processor import process_customer_turn
+from app.services.conversations.engine import (
+    ConversationContext,
+    ConversationDecision,
+    DecisionKind,
+    ReplyTemplate,
+)
+from app.services.conversations.templates import render_reply
+from app.services.conversations.turn_processor import (
+    ConversationTurnResult,
+    process_customer_turn,
+)
+from app.services.conversations.address_safety import ADDRESS_CONTENT_PLACEHOLDER
 
 
 class CustomerTurnWorkerError(RuntimeError):
@@ -100,6 +111,15 @@ class CustomerTurnWorker:
             ConversationStatus(claim.conversation_status)
         except (TypeError, ValueError):
             raise CustomerTurnWorkerError("customer turn policy snapshot is invalid") from None
+        try:
+            classification = CustomerMessageSafetyClassification(claim.safety_classification)
+        except (TypeError, ValueError):
+            raise CustomerTurnWorkerError("customer turn safety classification is invalid") from None
+        if (
+            classification is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
+            and claim.customer_text_redacted != ADDRESS_CONTENT_PLACEHOLDER
+        ):
+            raise CustomerTurnWorkerError("blocked customer text is not the fixed safe placeholder")
         for name in ("human_owned", "customer_suppressed", "shipment_opted_out"):
             if not isinstance(getattr(claim, name), bool):
                 raise CustomerTurnWorkerError("customer turn safety flags are invalid")
@@ -154,6 +174,29 @@ class CustomerTurnWorker:
             address_fields=None,
         )
 
+    @staticmethod
+    def _address_blocked_result(claim: CustomerTurnWorkClaim) -> ConversationTurnResult:
+        """Build the fixed human-handoff response without entering the interpreter."""
+        try:
+            language = SupportedLanguage(claim.language_hint)
+        except (TypeError, ValueError):
+            language = SupportedLanguage.ENGLISH
+        decision = ConversationDecision(
+            kind=DecisionKind.ESCALATE_TO_HUMAN,
+            reply_template=ReplyTemplate.ADDRESS_BLOCKED_HANDOFF,
+            next_status=ConversationStatus.HUMAN_QUEUE,
+            suppress_outbound=False,
+            reason="server-side address-content screening requires human review",
+        )
+        return ConversationTurnResult(
+            extraction=None,
+            decision=decision,
+            reply_text=render_reply(decision.reply_template, language),
+            redaction_replacements=0,
+            interpreter_used=False,
+            prompt_version=None,
+        )
+
     def run_once(
         self,
         *,
@@ -185,15 +228,20 @@ class CustomerTurnWorker:
             return None
 
         self._validate_claim(claim, tenant_id=tenant_id, worker_id=owner, now=now)
-        result = process_customer_turn(
-            self._conversation_context(claim),
-            claim.customer_text_redacted,
-            interpreter=self._interpreter,
-            language_hint=claim.language_hint,
-            sensitive_values=(),
-            now=now,
-            deterministic_first=self._deterministic_first,
-        )
+        if claim.safety_classification is CustomerMessageSafetyClassification.ADDRESS_BLOCKED:
+            # The persisted classification is checked before any turn processor
+            # or provider call. Only a fixed safe reply and human handoff are built.
+            result = self._address_blocked_result(claim)
+        else:
+            result = process_customer_turn(
+                self._conversation_context(claim),
+                claim.customer_text_redacted,
+                interpreter=self._interpreter,
+                language_hint=claim.language_hint,
+                sensitive_values=(),
+                now=now,
+                deterministic_first=self._deterministic_first,
+            )
         # This adapter call persists outcomes/proposals/replies and completes the
         # inbound event atomically. This worker never creates an Action.
         return self._persistence.complete_customer_turn(
