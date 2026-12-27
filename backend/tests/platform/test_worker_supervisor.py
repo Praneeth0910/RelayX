@@ -94,13 +94,31 @@ def test_business_failure_classifications_remain_distinct(
         assert result.exit_code != 0
 
 
+def test_explicit_unknown_outcome_latches_lane_until_reconciliation(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    result = supervisor.run(_child(_envelope("UNKNOWN_OUTCOME", 31)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    health = supervisor.health()
+    assert health.recovery_required is True
+    assert health.run_in_progress is False
+    assert health.last_unknown_outcome_run_id == result.run_id
+
+    marker = tmp_path / "must-not-replay-unknown"
+    blocked = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started')"))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
 def test_result_envelope_exit_code_mismatch_fails_closed(tmp_path: Path) -> None:
     supervisor = OneShotWorkerSupervisor(
         SupervisorConfig("offline-probe", tmp_path / "health.json")
     )
     result = supervisor.run(_child(_envelope("SUCCEEDED", 31)))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_INVALID_RESULT_ENVELOPE"
+    assert supervisor.health().recovery_required is True
 
 
 def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
@@ -108,8 +126,9 @@ def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
         SupervisorConfig("offline-probe", tmp_path / "health.json")
     )
     result = supervisor.run(_child("print('not a result')"))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_INVALID_RESULT_ENVELOPE"
+    assert supervisor.health().recovery_required is True
 
 
 def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> None:
@@ -119,6 +138,7 @@ def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> No
     result = supervisor.run([str(tmp_path / "missing-executable")])
     assert result.status is InvocationStatus.PROCESS_FAILURE
     assert result.reason_code == "CHILD_START_FAILED"
+    assert supervisor.health().recovery_required is False
 
 
 def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -> None:
@@ -134,11 +154,19 @@ def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -
     first = supervisor.run(_child(_envelope()))
     assert first.status is InvocationStatus.SUCCEEDED
     second = supervisor.run(_child("import time; time.sleep(5)"))
-    assert second.status is InvocationStatus.TIMED_OUT
-    assert second.exit_code == int(WorkerExitCode.TIMED_OUT)
+    assert second.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert second.exit_code == int(WorkerExitCode.UNKNOWN_OUTCOME)
+    assert second.reason_code == "OUTCOME_UNKNOWN_AFTER_INVOCATION_TIMEOUT"
     health = supervisor.health()
-    assert health.last_status is InvocationStatus.TIMED_OUT
+    assert health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert health.recovery_required is True
+    assert health.last_unknown_outcome_run_id == second.run_id
     assert health.last_success_at == first.finished_at
+    marker = tmp_path / "must-not-replay-timeout"
+    blocked = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started')"))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
 
 
 def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
@@ -273,8 +301,9 @@ def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Pat
         time.sleep(0.02)
     worker.join(timeout=3)
     assert observed_live is True
-    assert result_holder[0].status is InvocationStatus.PROCESS_FAILURE
+    assert result_holder[0].status is InvocationStatus.UNKNOWN_OUTCOME
     assert supervisor.health().supervisor_alive is False
+    assert supervisor.health().recovery_required is True
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX signal delivery is required")
@@ -315,11 +344,13 @@ def test_cli_sigterm_terminates_child_and_records_interrupted_state(tmp_path: Pa
 
     parent.send_signal(signal.SIGTERM)
     stdout, stderr = parent.communicate(timeout=5)
-    assert parent.returncode == int(WorkerExitCode.INTERRUPTED), (stdout, stderr)
+    assert parent.returncode == int(WorkerExitCode.UNKNOWN_OUTCOME), (stdout, stderr)
 
     final_health = read_worker_health(state, lane="signal-probe")
     assert final_health.supervisor_alive is False
-    assert final_health.last_status is InvocationStatus.INTERRUPTED
+    assert final_health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert final_health.recovery_required is True
+    assert final_health.last_unknown_outcome_run_id == health.last_run_id
     assert final_health.last_success_at is None
     time.sleep(1.7)
     assert marker.exists() is False
@@ -361,8 +392,9 @@ def test_stdout_overflow_fails_closed_and_is_bounded(tmp_path: Path) -> None:
     )
     started = time.monotonic()
     result = supervisor.run(_child(code))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "STDOUT_LIMIT_EXCEEDED"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_STDOUT_LIMIT_EXCEEDED"
+    assert supervisor.health().recovery_required is True
     assert time.monotonic() - started < 4
     assert MAX_STDOUT_BYTES == 64 * 1024
 
@@ -393,15 +425,13 @@ def test_leader_exit_with_sigterm_resistant_descendant_is_bounded(tmp_path: Path
     )
     started = time.monotonic()
     result = supervisor.run(_child(parent))
-    assert result.status in {
-        InvocationStatus.PROCESS_FAILURE,
-        InvocationStatus.TIMED_OUT,
-    }
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
     assert result.reason_code in {
-        "PROCESS_TREE_RETAINED_STDOUT",
-        "PROCESS_TREE_CLEANUP_FAILED",
-        "INVOCATION_TIMEOUT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_RETAINED_STDOUT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_CLEANUP_FAILED",
+        "OUTCOME_UNKNOWN_AFTER_INVOCATION_TIMEOUT",
     }
+    assert supervisor.health().recovery_required is True
     assert time.monotonic() - started < 4
     time.sleep(2.2)
     assert marker.exists() is False
@@ -495,11 +525,12 @@ def test_success_is_rejected_when_redirected_descendant_survives(tmp_path: Path)
 
     result = supervisor.run(_child(parent))
 
-    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
     assert result.reason_code in {
-        "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT",
-        "PROCESS_TREE_CLEANUP_FAILED",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_CLEANUP_FAILED",
     }
+    assert supervisor.health().recovery_required is True
     time.sleep(1.7)
     assert marker.exists() is False
 
@@ -855,3 +886,80 @@ def test_atomic_state_replace_retries_transient_windows_reader_lock(
     assert len(attempts) == 2
     assert json.loads(state.read_text(encoding="utf-8"))["lane"] == "windows-atomic-probe"
     assert list(tmp_path.glob(".health.json.*.tmp")) == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process-group recovery required")
+def test_unknown_outcome_retries_cleanup_but_never_replays_business_command(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    state = tmp_path / "health.json"
+    state.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "lane": "cleanup-probe",
+                "supervisor_alive": False,
+                "supervisor_pid": None,
+                "heartbeat_at": None,
+                "heartbeat_stale_after_seconds": 5.0,
+                "last_started_at": "2026-12-27T00:00:00+00:00",
+                "last_finished_at": None,
+                "last_success_at": None,
+                "last_status": None,
+                "last_exit_code": None,
+                "last_run_id": "uncertain-run",
+                "run_in_progress": True,
+                "launch_committed": True,
+                "child_pid": 23456,
+                "process_group_id": 23456,
+                "child_start_ticks": 123,
+                "last_interrupted_run_id": None,
+                "last_interrupted_at": None,
+                "recovery_required": False,
+                "last_unknown_outcome_run_id": None,
+                "last_unknown_outcome_at": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "_linux_process_identity",
+        lambda _pid: (23456, 123),
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "_terminate_stale_process_group",
+        lambda _pgid, _grace: False,
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("cleanup-probe", state, terminate_grace_seconds=0.1)
+    )
+    marker = tmp_path / "must-not-start-during-unverified-cleanup"
+    command = _child(f"open({str(marker)!r}, 'w').write('started')")
+
+    first = supervisor.run(command)
+    assert first.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert first.reason_code == "STALE_WORKER_CONTAINMENT_UNVERIFIED"
+    first_health = supervisor.health()
+    assert first_health.recovery_required is True
+    assert first_health.run_in_progress is True
+    assert first_health.child_pid == 23456
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_terminate_stale_process_group",
+        lambda _pgid, _grace: True,
+    )
+    second = supervisor.run(command)
+    assert second.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert second.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    second_health = supervisor.health()
+    assert second_health.recovery_required is True
+    assert second_health.run_in_progress is False
+    assert second_health.child_pid is None
+    assert second_health.last_unknown_outcome_run_id == "uncertain-run"
+    assert marker.exists() is False
