@@ -1,5 +1,8 @@
 """Database schema and migration invariants."""
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 from app.core.config import get_settings
 from app.db.models import (
@@ -14,6 +17,7 @@ from app.db.models import (
 from app.db.session import build_engine
 from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 
 
 @pytest.fixture(scope="module")
@@ -69,6 +73,175 @@ def test_alembic_head_and_required_tables_exist(engine: Engine) -> None:
         "customer_turn_completions",
     }
     assert expected.issubset(tables)
+
+
+
+def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_reattempt_only(
+    engine: Engine,
+) -> None:
+    """Migration preserves historic row compatibility; ORM metadata rejects new address rows."""
+    model_constraint = next(
+        constraint
+        for constraint in CustomerProposal.__table__.constraints
+        if constraint.name == "action_type_proposal_allowlisted"
+    )
+    assert "action_type = 'REATTEMPT'" in str(model_constraint.sqltext)
+    assert "ADDRESS_CORRECTION" not in str(model_constraint.sqltext)
+
+    with engine.connect() as connection:
+        database_constraint = connection.scalar(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'customer_proposals'::regclass "
+                "AND conname = 'action_type_proposal_allowlisted'"
+            )
+        )
+    assert database_constraint is not None
+    assert "ADDRESS_CORRECTION" in database_constraint
+
+
+def test_address_proposal_guard_preserves_legacy_status_only_transition_without_exposing_rows(
+    engine: Engine,
+) -> None:
+    """Exercise the production trigger function with a synthetic legacy row, not customer data."""
+    tenant_id, customer_id, conversation_id, shipment_id, message_id, proposal_id = (
+        __import__("uuid").uuid4() for _ in range(6)
+    )
+    synthetic_payload = {
+        "line1": "SYNTHETIC-ADDRESS-CANARY-ONLY",
+        "landmark": "SYNTHETIC-LANDMARK-CANARY-ONLY",
+        "city": "Synthetic City",
+        "pincode": "600001",
+    }
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TEMP TABLE sentinel_legacy_proposal_fixture (
+                    id uuid PRIMARY KEY,
+                    tenant_id uuid NOT NULL,
+                    customer_reference_id uuid NOT NULL,
+                    conversation_id uuid NOT NULL,
+                    shipment_id uuid NOT NULL,
+                    source_message_id uuid NOT NULL,
+                    action_type text NOT NULL,
+                    payload_redacted jsonb NOT NULL,
+                    status text NOT NULL
+                ) ON COMMIT DROP
+                """
+            )
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO sentinel_legacy_proposal_fixture
+                    (id, tenant_id, customer_reference_id, conversation_id, shipment_id,
+                     source_message_id, action_type, payload_redacted, status)
+                VALUES
+                    (:id, :tenant, :customer, :conversation, :shipment, :message,
+                     'ADDRESS_CORRECTION', CAST(:payload AS jsonb), 'PENDING')
+                """
+            ),
+            {
+                "id": proposal_id,
+                "tenant": tenant_id,
+                "customer": customer_id,
+                "conversation": conversation_id,
+                "shipment": shipment_id,
+                "message": message_id,
+                "payload": __import__("json").dumps(synthetic_payload),
+            },
+        )
+        connection.execute(
+            text(
+                """
+                CREATE TRIGGER sentinel_legacy_proposal_guard
+                BEFORE INSERT OR UPDATE ON sentinel_legacy_proposal_fixture
+                FOR EACH ROW EXECUTE FUNCTION public.relayx_reject_unprotected_address_proposal()
+                """
+            )
+        )
+
+        # STOP/expiry may terminalize an old row without rewriting its payload.
+        connection.execute(
+            text(
+                "UPDATE sentinel_legacy_proposal_fixture SET status = 'CANCELLED' WHERE id = :id"
+            ),
+            {"id": proposal_id},
+        )
+
+        for statement, params in (
+            (
+                "UPDATE sentinel_legacy_proposal_fixture "
+                "SET payload_redacted = CAST(:payload AS jsonb) WHERE id = :id",
+                {
+                    "id": proposal_id,
+                    "payload": __import__("json").dumps(
+                        {**synthetic_payload, "line1": "TAMPERED"}
+                    ),
+                },
+            ),
+            (
+                "UPDATE sentinel_legacy_proposal_fixture "
+                "SET action_type = 'REATTEMPT' WHERE id = :id",
+                {"id": proposal_id},
+            ),
+            (
+                "UPDATE sentinel_legacy_proposal_fixture "
+                "SET customer_reference_id = :customer WHERE id = :id",
+                {"id": proposal_id, "customer": __import__("uuid").uuid4()},
+            ),
+            (
+                """
+                INSERT INTO sentinel_legacy_proposal_fixture
+                    (id, tenant_id, customer_reference_id, conversation_id, shipment_id,
+                     source_message_id, action_type, payload_redacted, status)
+                VALUES
+                    (:id, :tenant, :customer, :conversation, :shipment, :message,
+                     'ADDRESS_CORRECTION', CAST(:payload AS jsonb), 'PENDING')
+                """,
+                {
+                    "id": __import__("uuid").uuid4(),
+                    "tenant": tenant_id,
+                    "customer": customer_id,
+                    "conversation": conversation_id,
+                    "shipment": shipment_id,
+                    "message": message_id,
+                    "payload": __import__("json").dumps(synthetic_payload),
+                },
+            ),
+        ):
+            with pytest.raises(DBAPIError):
+                with connection.begin_nested():
+                    connection.execute(text(statement), params)
+
+        status, payload_line = connection.execute(
+            text(
+                "SELECT status, payload_redacted->>'line1' "
+                "FROM sentinel_legacy_proposal_fixture WHERE id = :id"
+            ),
+            {"id": proposal_id},
+        ).one()
+        assert status == "CANCELLED"
+        assert payload_line == "SYNTHETIC-ADDRESS-CANARY-ONLY"
+
+
+def test_address_payload_guard_migration_downgrade_is_irreversible() -> None:
+    migration_path = (
+        Path(__file__).resolve().parents[2]
+        / "app"
+        / "db"
+        / "migrations"
+        / "versions"
+        / "0018_block_unprotected_address_correction.py"
+    )
+    spec = importlib.util.spec_from_file_location("relayx_migration_0018", migration_path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with pytest.raises(RuntimeError, match="intentionally irreversible"):
+        migration.downgrade()
 
 
 def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
