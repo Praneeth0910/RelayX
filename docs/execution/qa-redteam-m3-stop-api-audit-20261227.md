@@ -1,0 +1,212 @@
+# QA-REDTEAM — M3 customer STOP/API acceptance audit
+
+**Date:** 2026-12-27 (IST)  
+**Disposition:** **BLOCKED / NOT ACCEPTED**  
+**Scope:** Independent, read-only review of the M3 STOP-01..STOP-10 matrix, authenticated persistent customer-chat API, PostgreSQL locking/RLS evidence, durable OPT_OUT dispatch, and fake-executor journey.  
+**No external effects:** No customer traffic, production data access, live TMS/provider calls, deployment, worker/scheduler activation, source implementation edits, merge, or gate decision was performed by QA-REDTEAM.
+
+## 1. Candidate and evidence boundary
+
+| Item | Exact value |
+|---|---|
+| Current main at review | `2172b8b564865d9591697c6b36cdb80ccc36a773` (PR #182 merge) |
+| SENTINEL candidate | PR [#181](https://github.com/Praneeth0910/RelayX/pull/181), branch `fix/m3-postgres-safety-gates-20261227`, head `72a41866122139eceb113ae543f8e8fb8cc4d7f3`, Draft/open |
+| FORGE evaluation-only candidate | PR [#183](https://github.com/Praneeth0910/RelayX/pull/183), branch `fix/m3-verified-rescue-lifecycle-20261227`, head `9c371255992582eed3d0a7cbc37037552cbcfa3f`, Draft/open |
+| #181 vs current main | 44 commits ahead / 73 behind; merge base `7f17e58d2a0c84cfff80a989e880317315e1c467` |
+| #183 vs current main | 2 commits ahead / 73 behind; merge base `7f17e58d2a0c84cfff80a989e880317315e1c467` |
+
+**Exact-head CI for #181 `72a41866`:**
+- [Phase 0 #52073503508](https://github.com/Praneeth0910/RelayX/actions/runs/52073503508): PASS.
+- [Phase 1 #52073503523](https://github.com/Praneeth0910/RelayX/actions/runs/52073503523): FAIL before migration/tests at Ruff format, `backend/tests/integration/test_migrations.py:1213:34`.
+- [Phase 2 #52073503533](https://github.com/Praneeth0910/RelayX/actions/runs/52073503533): FAIL at the same Ruff-format check, before its test suite.
+- Windows supervisor sub-job in Phase 1: PASS.
+- [Frontend #52073503504](https://github.com/Praneeth0910/RelayX/actions/runs/52073503504) and [aggregate #52073503595](https://github.com/Praneeth0910/RelayX/actions/runs/52073503595) were still running at the last inspection; no result is claimed here.
+
+A prior, different #181 head (`37f52eed073de4648b49b1d7d8c814fe2f154613`) had a PostgreSQL 16.16 run with 821 passed, 0 failed, 0 skipped. This is historical evidence only; it **must not** be transferred to `72a41866`. The current candidate stopped at formatting before the PostgreSQL tests.
+
+**Exact-head CI for #183 `9c371255`:** Phase 0 #52073336514, Phase 1 #52073336487, Phase 2 #52073336480, Frontend #52073336482 and aggregate #52073336506 all concluded SUCCESS. #183 is nevertheless a one-file evaluation-route test-only change, not the customer-chat STOP/dispatch implementation; it overlaps the M3 evaluation test file being changed in #181. It remains Draft and is not a substitute for the customer-chat acceptance path.
+
+## 2. Executive assessment
+
+There is meaningful PostgreSQL-backed customer-chat work on #181. It proves deterministic STOP detection at the service entry, customer-reference lock ordering, publisher/STOP race behavior, cancellation of queued web-chat work, proposal-confirmation/STOP serialization, rejection after opt-out, tenant-bound idempotency key derivation, and cancellation before an unclaimed reattempt can enter the executor.
+
+There is also one real PostgreSQL-backed persistent HTTP customer-chat happy-path test: grant exchange → session/CSRF → inbound message → turn worker → outbound publication → render acknowledgement → explicit proposal confirmation → durable REATTEMPT Action/Outbox → in-process fake executor. That is useful positive-path coverage.
+
+Those facts do **not** yet satisfy M3. The positive HTTP journey does not submit STOP. The STOP regressions are primarily direct service/persistence calls, not calls through the authenticated persistent `/api/v1/customer` router. The customer STOP path creates an OPT_OUT Action/Outbox, but no end-to-end customer STOP test drives that Action through the accepted dispatcher and fake executor. The positive REATTEMPT fake executor deliberately returns `HUMAN_REVIEW` with `provider_acknowledged=False`; it does not return an authoritative synthetic shipment readback or demonstrate the required authoritative internal timeline projection.
+
+The MIP requires every STOP-01..STOP-10 case to run through actual customer-chat services and PostgreSQL-backed persistence, plus one PostgreSQL 16 fake-executor journey whose inbound-to-authoritative-fake-shipment-result lifecycle is represented in an append-only, PII-minimal timeline. ADR-009 separately requires customer-message/STOP replay and changed-payload conflicts, one logical opt-out Action across duplicate STOPs, and two-worker STOP/send serialization.
+
+**Overall verdict: BLOCKED / NOT ACCEPTED.** No claim is made that the implementation is broadly broken; the blockers are exact acceptance evidence that is currently missing or not verified on the latest exact head.
+
+## 3. Findings
+
+### HIGH — QA-M3-01: No complete persistent customer-chat HTTP STOP matrix
+
+**Observed**
+- The persistent route is the opt-in `customer_web_chat_router`, mounted when `customer_chat_acceptance_enabled` is true. In `APP_ENV=test` without that flag, a separate in-memory fixture router is mounted instead. See [main.py at current main](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/main.py#L319-L322).
+- The dedicated unit route test `test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply` uses injected fake session/persistence objects; its file header explicitly says “no DB or provider calls”. It checks request mapping and the shared `customer-message` namespace, not PostgreSQL route behavior. See [route test](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/tests/unit/test_customer_web_chat_routes.py#L386-L405).
+- #181's PostgreSQL STOP suite calls `CustomerChatService`/persistence operations directly for the STOP tests. Its one persistent HTTP TestClient test is `test_real_customer_chat_to_fake_dispatcher_vertical_slice`; that test sends a REATTEMPT request and never submits STOP. See [#181 E2E test](https://github.com/Praneeth0910/RelayX/blob/72a41866122139eceb113ae543f8e8fb8cc4d7f3/backend/tests/integration/test_customer_chat_dispatch_e2e.py#L249-L673).
+
+**Required**
+For the STOP cases that exercise the public customer path, use `TestClient(create_app(... customer_chat_acceptance_enabled=True))`, real grant/session/CSRF/origin controls and PostgreSQL 16. Submit STOP through `POST /api/v1/customer/conversation/messages`; inspect committed message, idempotency, suppression, pending proposal cancellation, Action/Outbox and timeline; then exercise follow-up writes and publisher/dispatcher behavior through the same trusted session. Do not count the in-memory fixture or fake-persistence route contract as PostgreSQL proof.
+
+**Impact**
+A route adapter, cookie/session/CSRF/origin or response-contract defect could bypass or misreport a service-level invariant without the existing STOP suite detecting it. This is an acceptance gap, not a demonstrated exploitable bypass.
+
+### HIGH — QA-M3-02: STOP-05 does not traverse the accepted OPT_OUT dispatcher boundary
+
+**Observed**
+- The persistent customer STOP transaction calls the opt-out Action factory and `enqueue_action_intent`, creating a durable OPT_OUT Action/dispatch Outbox atomically with suppression and queued-message cancellation. The factory derives a stable tenant/customer HMAC identity and protects its canonical payload before the DB transaction.
+- The shared executor has an `ActionType.OPT_OUT` branch calling `writer.record_opt_out`; generic dispatcher tests exercise OPT_OUT claim/intent behavior.
+- However, the customer-chat E2E fake-executor test exercises only `ActionType.REATTEMPT`. The STOP persistence tests verify no executor entry for a STOP-cancelled REATTEMPT, or only that an OPT_OUT Action exists; they do not dispatch the OPT_OUT Action with a fake executor and verify its Attempt/Permit/result projection.
+
+**Required**
+Add a PostgreSQL 16 test starting from an authenticated customer STOP on the persistent API, then run the accepted dispatcher against that exact OPT_OUT Outbox using a local fake executor. Assert one stable logical OPT_OUT Action and one dispatch Outbox across same-key replay and distinct-key repeated STOP; prove the claim transaction committed before fake-executor entry; record a clearly synthetic, internal-only result and append-only RelayX timeline; assert no real TMS client, credential, network request or provider evidence was used. If operational dispatch of customer STOP is intentionally deferred, state the owner-approved scope explicitly rather than treating Action construction as proof of dispatch.
+
+**Impact**
+STOP-05's explicit MIP requirement—one logical opt-out Action through the accepted Action/Outbox/dispatcher path—is not demonstrated end-to-end.
+
+### HIGH — QA-M3-03: REATTEMPT fake-executor E2E stops at HUMAN_REVIEW, not authoritative synthetic readback
+
+**Observed**
+- #181's `test_real_customer_chat_to_fake_dispatcher_vertical_slice` reaches the accepted dispatcher and verifies that Attempt and Permit are committed and visible from an independent DB session before fake-executor entry.
+- Its fake executor returns `ActionExecutionResult(status=HUMAN_REVIEW, provider_acknowledged=False, error_class="TEST_FAKE_EXECUTOR_NO_PROVIDER_PROOF", evidence_source="TEST_FAKE_EXECUTOR")`. The test then confirms a RelayX `REATTEMPT_HUMAN_REVIEW` event and explicitly asserts that no TMS event or actionable-delivery event was emitted.
+- This is an excellent no-false-success safety check. It is **not** the MIP's completed fake-executor journey with an authoritative synthetic shipment snapshot/readback and its internal timeline projection.
+
+**Required**
+Keep this conservative HUMAN_REVIEW case as a negative control. Add a separate test-only fake readback path with server-derived, immutable synthetic shipment state bound to tenant, shipment, Action, Attempt, Permit and fencing token. Verify the result is recorded as internal synthetic evidence only, the timeline is append-only and PII-minimal, and no UI/operator/customer projection can mistake it for TMS/provider acceptance, delivery or a real rescued shipment. Keep live TMS access disabled.
+
+**Impact**
+The M3 exit criterion requiring the lifecycle through an authoritative fake shipment result remains unproven. A fake executor entry alone is not the complete acceptance journey.
+
+### HIGH — QA-M3-04: Current #181 exact-head required checks have not reached tests, and branch is stale against main
+
+**Observed**
+- At #181 head `72a41866122139eceb113ae543f8e8fb8cc4d7f3`, P1 and P2 failed at Ruff formatting in `backend/tests/integration/test_migrations.py:1213:34`. The failure occurs before PostgreSQL migration/integration tests and before Phase 2 tests. P0 passed; Windows supervisor passed. Frontend and aggregate were still running at the last observation.
+- Current main is `2172b8b564865d9591697c6b36cdb80ccc36a773` after PR #182. The compare API reports #181 44 ahead / 73 behind main; #183 is 2 ahead / 73 behind. The shared base is `7f17e58d...`.
+- The prior 821-pass PG16 receipt was on a different #181 head and cannot validate `72a41866`.
+
+**Required**
+Resolve the formatter failure, synchronize/rebase the implementation branch on current main under ORCHER's coordination, then rerun exact-head P0, P1/PostgreSQL16 with `RELAYX_REQUIRE_POSTGRES_TESTS=1` and zero required DB skips, P2, frontend/platform and aggregate `required-pr-gate`. Review only the resulting exact candidate SHA. Do not combine old-head green receipts with the new SHA.
+
+**Impact**
+Current #181 cannot be marked acceptance-ready. This is a verified CI/branch-state blocker, not a failing application test result.
+
+### MEDIUM — QA-M3-05: STOP-02 cross-shipment evidence is on the evaluation-persistence seam, not CustomerChatService
+
+**Observed**
+- The two-shipment test in the evaluation security suite, `test_stop_suppresses_two_shipments_cancels_queued_work_and_emits_one_local_only_event`, calls `EvaluationPersistence.record_stop`.
+- The #181 CustomerChatService STOP persistence fixtures exercise one shipment per seeded customer scenario. The STOP implementation itself scopes and locks the customer reference and associated shipments, but the exact cross-shipment STOP behavior is not directly asserted through this service.
+
+**Required**
+Create two shipments/conversations for one tenant/customer reference; submit STOP through the persistent customer-chat API/service; verify both conversations, pending proposals and queued outbound messages are suppressed, and no later claim/confirmation can proceed. Add a second tenant with the same synthetic customer identity material and verify zero cross-tenant effect.
+
+### MEDIUM — QA-M3-06: STOP-specific duplicate and changed-payload replay semantics are not asserted at PostgreSQL route/service level
+
+**Observed**
+- ADR-009 requires same idempotency key + same payload to replay the original response, same key + different payload to return 409, and different request keys for repeated STOPs to converge on one suppression row and one logical TMS OPT_OUT Action.
+- #181 has a general customer-message idempotency replay/changed-payload test and a fake-persistence route test that checks STOP's shared namespace. The PostgreSQL integration suite does not contain a specific repeated-STOP test covering same-key replay, changed-payload conflict, distinct-key duplicate STOP, and exact Action/Outbox cardinality.
+
+**Required**
+Run the three STOP replay forms through the customer API against PostgreSQL and assert one suppression row, one logical OPT_OUT Action and one dispatch Outbox, with stable response identity for replay and 409 for changed payload. Include concurrent duplicate requests and key-rotation behavior if accepted by the 24-hour idempotency contract.
+
+### MEDIUM — QA-M3-07: STOP-04 claim-first/in-flight customer-channel behavior needs a held-claim case
+
+**Observed**
+- #181 does cover both basic orderings for a queued web-chat publisher: STOP-first after candidate discovery but before customer-reference lock prevents publication; publisher-first commits `PUBLISHED`/`AVAILABLE` and later STOP does not recall it.
+- The publisher-first test commits publication before STOP; there is no test in the persistent customer-chat E2E that holds a customer-message claim/in-flight send boundary open while STOP commits, then records the actual completion/receipt state. The TMS Action dispatch in-flight tests are a different channel.
+
+**Required**
+Use barriers and independent PostgreSQL transactions to make the message publisher claim first, keep the synthetic delivery operation blocked, commit STOP, then release the send. Assert no recall claim, actual claim/outcome/ACK projection and suppression of every later send. This must not introduce an external messaging provider or imply browser publication equals display; `DISPLAYED` remains dependent on authenticated render ACK.
+
+### MEDIUM — QA-M3-08: STOP-09 does not yet prove zero post-STOP outbound response via the persistent API
+
+**Observed**
+- The service race test rejects a later inbound message with `CUSTOMER_OPTED_OUT` and confirms no later turn claim.
+- The queued outbound test proves pending web-chat Message/Outbox cancellation.
+- The combined persistent HTTP STOP → later POST → publisher assertions are not present; no test demonstrates the complete route-level absence of automated acknowledgement, reminder or service message after STOP.
+
+**Required**
+After an authenticated HTTP STOP, attempt another customer message and run all one-shot customer turn/publisher entry points against PostgreSQL; assert rejection/no claim and zero post-STOP outbound Message/Outbox/publication/display ACK, including reminders if/when a reminder worker is authorized.
+
+## 4. STOP-01..STOP-10 evidence matrix
+
+| Case | Evidence observed on #181 candidate | QA disposition |
+|---|---|---|
+| STOP-01 multilingual opt-out | PG-backed CustomerChatService test covers English, Hindi, Hinglish and Tamil variants and persists normalized STOP/suppression/OPT_OUT key versions. No corresponding full persistent HTTP matrix. | **PARTIAL** — useful service proof; route-level integration and full accepted vocabulary still needed. |
+| STOP-02 customer-wide shipment A → B | Two-shipment test exists on evaluation persistence; CustomerChatService suite is single-shipment per scenario. | **PARTIAL** — wrong persistence seam for the mandatory customer-chat proof. |
+| STOP-03 STOP vs queued outbound claim | PG tests exercise publisher-first and STOP-first serialization with CustomerReference lock and outbox/message state checks. | **PASS at service/DB publisher seam** — add the authenticated HTTP wrapper to complete route acceptance. |
+| STOP-04 STOP after send claim/in flight | Publish-first is not recalled; STOP-first prevents claim. No held claim/in-flight customer channel test. | **PARTIAL** — TMS Action in-flight tests do not substitute for customer web-chat send behavior. |
+| STOP-05 durable TMS opt-out Action | Customer STOP creates OPT_OUT Action/Outbox; shared dispatcher/executor support exists. No full customer STOP → OPT_OUT fake-dispatch E2E. | **PARTIAL / NOT ACCEPTED**. |
+| STOP-06 duplicate/repeated STOP | Shared customer-message namespace; stable tenant/customer OPT_OUT key; generic message idempotency test. No STOP-specific PG replay/change-payload/cardinality matrix. | **PARTIAL**. |
+| STOP-07 queued reminder/outbound cancellation | PG service test suppresses queued web-chat Message, cancels Outbox and pending proposal. Reminder scheduler is not an accepted active capability. | **PASS for queued web-chat; reminder lane NOT RUN / out of scope**. |
+| STOP-08 human takeover + STOP | PG service/operator test starts HUMAN_ACTIVE, commits STOP and rejects later takeover. No persistent customer HTTP test. | **PASS at service/DB ownership seam; route wrapper outstanding**. |
+| STOP-09 post-STOP customer write | Later inbound service message is rejected; no turn claim; pending outbound cancellation exists. No combined post-STOP HTTP/publisher zero-response test. | **PARTIAL**. |
+| STOP-10 cross-tenant/customer identity collision | PG customer-table/session/grant/suppression isolation and tenant-scoped STOP HMAC tests exist. No full same-identity adversarial HTTP STOP fixture. | **PARTIAL**. |
+
+## 5. Useful passing evidence — retain it
+
+These tests are valuable and should remain as positive regressions:
+- `test_stop_and_send_race_is_customer_reference_serialized`.
+- `test_published_customer_message_is_not_recalled_by_later_stop`.
+- `test_stop_first_serializes_against_customer_web_chat_publisher_claim`.
+- `test_customer_stop_cancels_unclaimed_reattempt_before_dispatch`.
+- `test_customer_stop_does_not_recall_previously_permitted_reattempt`.
+- `test_stop_and_proposal_confirmation_race_is_customer_reference_serialized`.
+- `test_stop_cancels_pending_proposal_and_queued_message_and_rejects_post_stop_takeover`.
+- `test_multilingual_stop_persists_suppression_and_v2_action_key_versions`.
+- `test_real_customer_chat_to_fake_dispatcher_vertical_slice` (positive REATTEMPT path with fake HUMAN_REVIEW outcome).
+- #183 `test_http_to_postgres_confirmation_is_read_only_simulation` (evaluation-route safety test only; keep separate from the persistent customer-chat path).
+
+## 6. Reproduction commands for the next exact-head run
+
+Run from repository root with a PostgreSQL 16 test database configured; set `RELAYX_REQUIRE_POSTGRES_TESTS=1` so DB unavailability fails the run rather than skips it.
+
+```bash
+# Current customer-chat persistence/STOP cases
+RELAYX_REQUIRE_POSTGRES_TESTS=1 python -m pytest -c backend/pyproject.toml \
+  backend/tests/integration/test_customer_chat_persistence.py
+
+# The existing persistent customer-chat HTTP → worker → fake-dispatcher path
+RELAYX_REQUIRE_POSTGRES_TESTS=1 python -m pytest -c backend/pyproject.toml \
+  backend/tests/integration/test_customer_chat_dispatch_e2e.py::test_real_customer_chat_to_fake_dispatcher_vertical_slice
+
+# Route contract only (not PostgreSQL proof)
+python -m pytest -c backend/pyproject.toml \
+  backend/tests/unit/test_customer_web_chat_routes.py::test_stop_uses_same_message_idempotency_namespace_and_has_no_outbound_reply
+
+# MIP STOP and HTTP simulation test file (evaluation scope; not customer-chat STOP E2E)
+RELAYX_REQUIRE_POSTGRES_TESTS=1 python -m pytest -c backend/pyproject.toml \
+  backend/tests/integration/test_m3_evaluation_customer_security.py
+```
+
+These are reproduction commands, not commands executed by this QA review. The current #181 exact-head workflow did not pass the formatting gate and therefore did not execute the PG16 suite.
+
+## 7. Required handoff
+
+**FORGE**
+1. Add the persistent customer-chat HTTP STOP matrix and the customer STOP → OPT_OUT dispatcher fake-executor journey.
+2. Add a separate positive synthetic internal readback result to the customer REATTEMPT E2E; preserve the existing HUMAN_REVIEW negative-control case.
+3. Add deterministic held-claim STOP/send barrier coverage and post-STOP zero-outbound assertions.
+
+**SENTINEL**
+1. Add/extend PG16-backed multi-shipment customer STOP, STOP-specific replay/change-payload/concurrency, and same-identity cross-tenant adversarial fixtures.
+2. Preserve CustomerReference-first lock order, transaction boundaries, RLS and append-only PII-minimal event checks.
+3. Resolve the current Ruff formatting failure and run exact-head PG16 with zero required DB skips after syncing with current main.
+
+**ORCHER**
+1. Keep M3 **HOLD** pending all required exact-head checks and independent review; do not combine historical green CI across different SHAs.
+2. Keep PR #183 Draft while its overlapping evaluation test assertions are coordinated into the canonical #181 path; it is not the STOP/API/dispatch acceptance increment.
+3. Do not treat an OPT_OUT Action row, a read-only `SIMULATED_ONLY` receipt, or a fake executor entry as provider acceptance, shipment recovery, delivery, or rescue.
+
+## 8. References
+
+- [MIP — mandatory STOP-01..STOP-10 and M3 exit criteria](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/docs/execution/master-implementation-plan.md#L524-L548)
+- [ADR-009 — STOP scope, idempotency, lock order and acceptance](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/docs/execution/adr-009-phase5-customer-chat-suppression-and-idempotency.md)
+- [SENTINEL M3 DB/RLS/STOP evidence map](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/docs/execution/sentinel-m3-db-rls-stop-evidence.md#L70-L112)
+- [Persistent customer-chat router](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/api/routes/customer_web_chat.py)
+- [PR #181 customer-chat persistence tests at reviewed SHA](https://github.com/Praneeth0910/RelayX/blob/72a41866122139eceb113ae543f8e8fb8cc4d7f3/backend/tests/integration/test_customer_chat_persistence.py)
+- [PR #181 customer-chat dispatcher E2E at reviewed SHA](https://github.com/Praneeth0910/RelayX/blob/72a41866122139eceb113ae543f8e8fb8cc4d7f3/backend/tests/integration/test_customer_chat_dispatch_e2e.py)
+- [PR #183 evaluation-route test at reviewed SHA](https://github.com/Praneeth0910/RelayX/blob/9c371255992582eed3d0a7cbc37037552cbcfa3f/backend/tests/integration/test_m3_evaluation_customer_security.py)
+
+**Final QA-REDTEAM disposition: M3 BLOCKED / NOT ACCEPTED.** This is an independent evidence verdict only; ORCHER retains milestone gate authority and the owner retains merge/release authority.
