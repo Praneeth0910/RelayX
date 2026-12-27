@@ -2274,3 +2274,86 @@
     transform: none;
   }
 }
+
+
+.previewBoundary {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  margin-top: -20px;
+  padding: 15px 18px;
+  border: 1px solid #eadfc8;
+  border-radius: 14px;
+  background: #fff9ec;
+}
+.previewBoundaryIcon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: #f4ead1;
+  color: #95703b;
+}
+.previewBoundary strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #74582e;
+  font-size: 12px;
+  font-weight: 780;
+}
+.previewBoundary p {
+  margin: 0;
+  color: #806d4d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.previewBoundaryTag {
+  color: #987846;
+  font-size: 8px;
+  font-weight: 830;
+  letter-spacing: .7px;
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  .previewBoundary {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 10px;
+    margin-top: -9px;
+    padding: 12px;
+  }
+  .previewBoundaryIcon {
+    width: 30px;
+    height: 30px;
+  }
+  .previewBoundaryTag {
+    grid-column: 2;
+  }
+}
+@media (max-width: 420px) {
+  .previewBadge {
+    display: none;
+  }
+  .header .container {
+    gap: 8px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brandMark {
+    width: 32px;
+    height: 32px;
+  }
+  .brandName {
+    font-size: 19px;
+  }
+  .headerActions {
+    gap: 6px;
+  }
+  .headerCta {
+    min-height: 36px;
+    padding-inline: 10px;
+    font-size: 9px;
+  }
+}

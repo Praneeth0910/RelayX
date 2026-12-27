@@ -94,7 +94,7 @@ export default function HomePage() {
                 <ArrowRight size={17} aria-hidden="true" />
               </Link>
               <Link className={styles.secondaryAction} href="/chat">
-                Try the chat <ArrowUpRight size={16} aria-hidden="true" />
+                Explore customer chat <ArrowUpRight size={16} aria-hidden="true" />
               </Link>
             </div>
 
@@ -226,6 +226,19 @@ export default function HomePage() {
               <span>ILLUSTRATIVE CASE · NOT LIVE DATA</span>
             </div>
           </div>
+        </section>
+
+        <section className={styles.previewBoundary} aria-label="Preview limitations">
+          <span className={styles.previewBoundaryIcon}><ShieldCheck size={18} aria-hidden="true" /></span>
+          <div>
+            <strong>{localJudgeDemo ? "Local judge demo · synthetic PostgreSQL records" : "Synthetic preview · no live operations"}</strong>
+            <p>
+              {localJudgeDemo
+                ? "This local demo uses synthetic records. It does not contact real customers, access real shipment records, or write to the TMS."
+                : "This preview does not contact customers, access real shipment records, change a delivery, call the TMS, or invoke an external AI provider."}
+            </p>
+          </div>
+          <span className={styles.previewBoundaryTag}>NO LIVE CARRIER ACTIONS</span>
         </section>
 
         <section className={styles.principles} aria-label="RelayX principles">
@@ -498,7 +511,7 @@ export default function HomePage() {
               and trusted carrier evidence.
             </p>
             <Link className={styles.textLink} href="/queue">
-              Browse the queue <ArrowUpRight size={16} aria-hidden="true" />
+              See the case queue <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
           </div>
 
@@ -554,7 +567,7 @@ export default function HomePage() {
               <span className={styles.destinationTag}>OPERATIONS</span>
               <strong>Operations overview</strong>
               <p>See the workspace, sample case view, and evidence-aware metric states.</p>
-              <span className={styles.destinationAction}>Open operations overview <ArrowRight size={15} aria-hidden="true" /></span>
+              <span className={styles.destinationAction}>Open dashboard <ArrowRight size={15} aria-hidden="true" /></span>
             </Link>
 
             <Link className={styles.destinationCard} href="/queue">
