@@ -103,7 +103,7 @@ def test_seed_demo_case_creates_only_synthetic_persisted_records(
         assert grant is not None
         assert grant.status == "ACTIVE"
         assert grant.ttl_seconds == 86400
-        assert grant.token_digest == hashlib.sha256(token.encode("utf-8")).digest()
+        assert grant.token_digest == hashlib.sha256(token.encode()).digest()
 
         welcome = session.scalar(
             select(Message).where(
