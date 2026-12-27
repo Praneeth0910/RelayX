@@ -424,7 +424,22 @@ def _replay_message_idempotency(
             "This Idempotency-Key has expired; submit a new key.",
             409,
         )
-    if not hmac.compare_digest(bytes(existing.request_hash), command.request_hash):
+    request_hash_candidates = command.request_hash_candidates or (
+        (command.key_version, command.request_hash),
+    )
+    matching_request_hash = next(
+        (
+            candidate_digest
+            for version, candidate_digest in request_hash_candidates
+            if version == existing.key_version
+        ),
+        None,
+    )
+    if (
+        not isinstance(matching_request_hash, bytes)
+        or len(matching_request_hash) != 32
+        or not hmac.compare_digest(bytes(existing.request_hash), matching_request_hash)
+    ):
         raise CustomerChatRequestError(
             "IDEMPOTENCY_KEY_CONFLICT",
             "This Idempotency-Key was already used with a different request.",
