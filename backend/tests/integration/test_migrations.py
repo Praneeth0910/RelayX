@@ -406,6 +406,23 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
                 """
             )
         ).one()
+        cleanup_public_execute = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_proc AS proc
+                    CROSS JOIN LATERAL aclexplode(
+                        COALESCE(proc.proacl, acldefault('f', proc.proowner))
+                    ) AS acl
+                    WHERE proc.oid =
+                        'public.relayx_purge_operator_request_idempotency(integer)'::regprocedure
+                      AND acl.grantee = 0
+                      AND acl.privilege_type = 'EXECUTE'
+                )
+                """
+            )
+        )
         trigger_exists = connection.scalar(
             text(
                 """
@@ -434,6 +451,7 @@ def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine
     assert maintenance_can_update_digest is False
     assert maintenance_can_update_hash is False
     assert cleanup_function == ("relayx_maintenance", True)
+    assert cleanup_public_execute is False
     assert trigger_exists is True
 
     foreign_keys = inspect(engine).get_foreign_keys("operator_request_idempotency")
@@ -523,6 +541,23 @@ def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
                 "'relayx_maintenance', 'customer_token_bootstrap_index', 'SELECT')"
             )
         )
+        lookup_public_execute = connection.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_proc AS proc
+                    CROSS JOIN LATERAL aclexplode(
+                        COALESCE(proc.proacl, acldefault('f', proc.proowner))
+                    ) AS acl
+                    WHERE proc.oid =
+                        'public.relayx_customer_token_lookup(text,bytea)'::regprocedure
+                      AND acl.grantee = 0
+                      AND acl.privilege_type = 'EXECUTE'
+                )
+                """
+            )
+        )
         rls_enabled, rls_forced = connection.execute(
             text(
                 """
@@ -558,6 +593,7 @@ def test_customer_token_bootstrap_lookup_is_restricted(engine: Engine) -> None:
     assert app_can_lookup is True
     assert app_can_purge is False
     assert owner == "relayx_maintenance"
+    assert lookup_public_execute is False
     assert security_definer is True
     assert search_path == ["search_path=pg_catalog, public"]
     assert maintenance == (False, False, False)
