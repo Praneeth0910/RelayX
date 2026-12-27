@@ -113,7 +113,6 @@ _ACKNOWLEDGMENT_CHECKS: dict[ActionType, Callable[[dict[str, object], dict[str, 
 }
 
 
-
 @dataclass(frozen=True, slots=True)
 class EvaluationSimulationReceipt:
     """Read-only simulation receipt; deliberately has no provider/action status."""
@@ -244,7 +243,9 @@ class DurableEvaluationActionDispatcher:
         # ADDRESS_CORRECTION remains disabled here until the exact-payload,
         # serviceability, encryption and retention contracts are accepted.
         if normalized_action_type is not ActionType.REATTEMPT:
-            raise ActionIntentError("read-only evaluation simulation currently supports REATTEMPT only")
+            raise ActionIntentError(
+                "read-only evaluation simulation currently supports REATTEMPT only"
+            )
         if normalized_action_type not in trusted_context.allowed_action_types:
             raise ActionIntentError("reattempt is not in the trusted evaluation allowlist")
         if not isinstance(proposal_id, UUID) or proposal_id.int == 0:
@@ -264,8 +265,7 @@ class DurableEvaluationActionDispatcher:
                 select(CustomerProposal).where(
                     CustomerProposal.tenant_id == trusted_context.tenant_id,
                     CustomerProposal.id == proposal_id,
-                    CustomerProposal.customer_reference_id
-                    == trusted_context.customer_reference_id,
+                    CustomerProposal.customer_reference_id == trusted_context.customer_reference_id,
                     CustomerProposal.conversation_id == trusted_context.conversation_id,
                     CustomerProposal.shipment_id == trusted_context.shipment_id,
                 )
