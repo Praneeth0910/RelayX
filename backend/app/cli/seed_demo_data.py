@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import secrets
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ def seed_demo_case(
     *,
     tenant_id: UUID,
     origin: str,
+    language: str = "en",
     now: datetime | None = None,
 ) -> SeededDemoCase:
     """Insert a fresh synthetic shipment/NDR/conversation and one-time grant."""
@@ -68,6 +70,37 @@ def seed_demo_case(
         raise ValueError("demo seed time must be timezone-aware")
     current = current.astimezone(UTC).replace(microsecond=0)
     suggested_date = next_demo_reattempt_date(current)
+    language = language.strip().casefold() if isinstance(language, str) else ""
+    if language not in {"en", "hi", "hinglish", "ta"}:
+        raise ValueError("demo language must be one of en, hi, hinglish or ta")
+
+    greetings = {
+        "en": (
+            "Hello! I can help with your delivery exception. "
+            f"For this local demo, reply exactly: REATTEMPT {suggested_date} afternoon. "
+            "You will review the proposed slot before confirming it. "
+            "A confirmation is not a TMS acceptance; the shipment outcome remains unverified."
+        ),
+        "hi": (
+            "नमस्ते! मैं आपकी डिलीवरी में मदद करूँगा। "
+            f"इस डेमो के लिए ठीक यही लिखें: REATTEMPT {suggested_date} दोपहर। "
+            "पहले आप प्रस्तावित समय की समीक्षा करेंगे और फिर स्पष्ट पुष्टि करेंगे। "
+            "पुष्टि का अर्थ TMS की स्वीकृति नहीं है।"
+        ),
+        "hinglish": (
+            "Namaste! Main aapki delivery mein madad karunga. "
+            f"Is demo ke liye exactly reply karein: REATTEMPT {suggested_date} dopahar. "
+            "Aap pehle slot review karenge, phir confirm karenge. "
+            "Confirmation ka matlab TMS acceptance nahi hota."
+        ),
+        "ta": (
+            "வணக்கம்! உங்கள் டெலிவரிக்கு உதவுகிறேன். "
+            f"இந்த டெமோவிற்கு இதையே பதிலளிக்கவும்: REATTEMPT {suggested_date} மதியம். "
+            "முதலில் நேரத்தைப் பார்த்து, பின்னர் நீங்கள் உறுதிப்படுத்தலாம். "
+            "உறுதிப்படுத்தல் TMS ஏற்றுக்கொண்டது என்று அர்த்தமல்ல."
+        ),
+    }
+    welcome = greetings[language]
 
     brand_id = uuid5(tenant_id, "relayx-local-demo-brand-v1")
     customer_reference_id = uuid5(tenant_id, "relayx-local-demo-customer-v1")
@@ -77,13 +110,6 @@ def seed_demo_case(
     welcome_message_id = uuid4()
     grant_id = uuid4()
     grant_token = secrets.token_urlsafe(32)
-
-    welcome = (
-        "Hello! I can help with your delivery exception. "
-        f"For this local demo, reply exactly: REATTEMPT {suggested_date} afternoon. "
-        "You will review the proposed slot before confirming it. "
-        "A confirmation is not a TMS acceptance; the shipment outcome remains unverified."
-    )
 
     with Session(engine, expire_on_commit=False) as session, session.begin():
         set_tenant_context(session, tenant_id)
@@ -178,8 +204,8 @@ def seed_demo_case(
                 shipment_id=shipment_id,
                 ndr_event_id=ndr_event_id,
                 status="CONTACT_PENDING",
-                language="en",
-                script="LATIN",
+                language=language,
+                script={"en": "LATIN", "hi": "DEVANAGARI", "hinglish": "LATIN", "ta": "TAMIL"}[language],
                 reminder_count=0,
                 started_at=current,
                 last_message_at=current,
@@ -196,7 +222,7 @@ def seed_demo_case(
                 channel="RELAYX_WEB_CHAT",
                 body_redacted=welcome,
                 body_ciphertext=None,
-                language="en",
+                language=language,
                 intent="DEMO_GREETING",
                 display_state="QUEUED",
                 available_at=None,
@@ -263,6 +289,15 @@ def seed_demo_case(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed one synthetic RelayX local judge-demo case.")
+    parser.add_argument(
+        "--language",
+        choices=("en", "hi", "hinglish", "ta"),
+        default="en",
+        help="Customer conversation language for the one-time demo link.",
+    )
+    args = parser.parse_args()
+
     settings = get_settings()
     if not settings.demo_mode or settings.demo_tenant_id is None:
         raise SystemExit("Refusing to seed: DEMO_MODE=true and DEMO_TENANT_ID are required.")
@@ -278,14 +313,16 @@ def main() -> None:
             engine,
             tenant_id=settings.demo_tenant_id,
             origin=settings.customer_chat_allowed_origins[0],
+            language=args.language,
         )
     finally:
         engine.dispose()
 
     print("Created one synthetic PostgreSQL-backed RelayX judge-demo case.")
     print(f"Conversation ID: {seeded.conversation_id}")
+    print(f"Language: {args.language}")
     print(f"Suggested command date: {seeded.suggested_date}")
-    print("One-time customer link (open once in a private/incognito window):")
+    print("One-time customer link (open once in a private/incognito browser window):")
     print(seeded.grant_url)
 
 
