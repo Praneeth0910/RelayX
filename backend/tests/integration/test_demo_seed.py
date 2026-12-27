@@ -141,9 +141,7 @@ def test_seed_demo_case_creates_only_synthetic_persisted_records(
 
         assert (
             session.scalar(
-                select(func.count())
-                .select_from(Action)
-                .where(Action.tenant_id == tenant_id)
+                select(func.count()).select_from(Action).where(Action.tenant_id == tenant_id)
             )
             == 0
         )
