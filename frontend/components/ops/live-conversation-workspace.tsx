@@ -107,8 +107,8 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
         readDetail: () => client.getConversationDetail(detail.conversation.id),
         execute: (idempotencyKey) =>
           action === "TAKEOVER"
-            ? client.takeover(detail.conversation.id, reason, idempotencyKey)
-            : client.release(detail.conversation.id, reason, idempotencyKey),
+            ? client.takeover(detail.conversation.id, "COMPLEX_CASE", idempotencyKey)
+            : client.release(detail.conversation.id, "OPERATOR_RELEASED", idempotencyKey),
       });
       setViewState({
         key: requestKey,
