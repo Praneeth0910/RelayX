@@ -147,3 +147,15 @@ Each prediction row uses this shape:
 The evaluator reports action accuracy, field accuracy, macro F1, per-action precision/recall/F1, a confusion matrix, and explicit safety-check coverage. Missing safety evidence is **not** counted as a pass. Applicable checks cover STOP suppression, the single-reminder/no-reply handoff, no discount/refund promises, invalid pincode rejection, reattempt-window and confirmation checks, RTO confirmation, prepaid-pending wording, idempotency, and success messaging only after TMS acceptance.
 
 Reports intentionally omit customer turns, raw prediction values, AWBs, phone numbers, and addresses. Case-level failures contain only conversation IDs and failure codes. The evaluator is not itself a conversation engine; it provides a reproducible acceptance harness for that engine once implemented.
+
+
+## 7. Offline deterministic scorecard runner — source identity
+
+The standalone deterministic runner accepts either the original pilot-pack ZIP or an extracted directory containing `sample_conversations.jsonl`:
+
+```bash
+python eval/run_eval.py --dataset /path/to/dellivery_pack_v1.1.zip
+python eval/run_eval.py --dataset /path/to/extracted-pilot-pack
+```
+
+Both modes read the conversation member without extracting files. The aggregate JSON and Markdown reports record the actual `dataset_read_mode`, the ZIP-only `archive_sha256` (null for directory input), and `conversation_member_sha256` for the exact JSONL bytes scored. The legacy `dataset_sha256` field remains as an alias of `conversation_member_sha256`, so the scored dataset identity is stable when the same member is supplied through either input mode.
