@@ -81,9 +81,7 @@ def _canonical_proposal_payload(
         raise EvaluationPersistenceError(
             "address-correction proposal persistence is disabled pending protected storage and retention approval"
         )
-    raise EvaluationPersistenceError(
-        "only REATTEMPT or ADDRESS_CORRECTION proposals are enabled in this pilot"
-    )
+    raise EvaluationPersistenceError("only REATTEMPT proposal payloads are supported")
 
 
 class EvaluationPersistenceError(RuntimeError):
@@ -297,11 +295,11 @@ class EvaluationPersistence:
         message_redacted: str,
         now: datetime | None = None,
     ) -> EvaluationProposalReceipt:
-        """Record a durable customer proposal for one of the enabled action types.
+        """Record a durable REATTEMPT proposal.
 
-        Scope matches CustomerProposalActionFactory's _ENABLED_ACTION_POLICY_VERSIONS:
-        REATTEMPT and ADDRESS_CORRECTION only. Every other ActionType is rejected here,
-        before any row is written.
+        ADDRESS_CORRECTION is intentionally rejected before any database mutation
+        until its payload has purpose-separated encryption and an approved
+        retention/erasure path. Every other ActionType is also rejected here.
         """
         self._identity(identity)
         current = self._validate_time(now)
