@@ -16,7 +16,7 @@ from app.services.actions.dispatcher import (
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.workers.process_outbox import _is_verified_tms_executor
+from app.workers.process_outbox import _is_trusted_tms_adapter
 from pydantic import SecretStr
 
 
@@ -260,5 +260,5 @@ def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> Non
     def fake_executor(_lease):
         return None
 
-    assert _is_verified_tms_executor(reviewed_adapter) is True
-    assert _is_verified_tms_executor(fake_executor) is False
+    assert _is_trusted_tms_adapter(reviewed_adapter) is True
+    assert _is_trusted_tms_adapter(fake_executor) is False
