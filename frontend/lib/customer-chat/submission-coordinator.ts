@@ -77,7 +77,8 @@ export class CustomerMessageSubmissionCoordinator {
       if (
         cause instanceof CustomerApiError &&
         !cause.retryable &&
-        cause.code !== "CSRF_TOKEN_INVALID"
+        cause.code !== "CSRF_TOKEN_INVALID" &&
+        cause.code !== "IDEMPOTENCY_KEY_REUSED"
       ) {
         this.resolve(idempotencyKey);
       }
