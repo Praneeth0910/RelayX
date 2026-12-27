@@ -111,10 +111,11 @@ class CustomerTurnWorker:
             ConversationStatus(claim.conversation_status)
         except (TypeError, ValueError):
             raise CustomerTurnWorkerError("customer turn policy snapshot is invalid") from None
-        try:
-            classification = CustomerMessageSafetyClassification(claim.safety_classification)
-        except (TypeError, ValueError):
-            raise CustomerTurnWorkerError("customer turn safety classification is invalid") from None
+        if not isinstance(
+            claim.safety_classification, CustomerMessageSafetyClassification
+        ):
+            raise CustomerTurnWorkerError("customer turn safety classification is invalid")
+        classification = claim.safety_classification
         if (
             classification is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
             and claim.customer_text_redacted != ADDRESS_CONTENT_PLACEHOLDER
