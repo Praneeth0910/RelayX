@@ -212,3 +212,35 @@ def test_record_proposal_preserves_action_type_and_delegates_to_persistence() ->
     )
     assert persistence.recorded is not None
     assert persistence.recorded["action_type"] is ActionType.ADDRESS_CORRECTION
+
+
+def test_read_only_simulation_rejects_address_correction_before_database_access() -> None:
+    identity = TrustedEvaluationIdentity(
+        tenant_id=uuid4(),
+        customer_reference_id=uuid4(),
+        brand_id=uuid4(),
+        shipment_id=uuid4(),
+        conversation_id=uuid4(),
+        allowed_action_types=frozenset({ActionType.ADDRESS_CORRECTION}),
+        tenant_writes_enabled=True,
+    )
+    dispatcher = _dispatcher()
+    with pytest.raises(ActionIntentError, match="currently supports REATTEMPT only"):
+        dispatcher.simulate_pending_confirmation(
+            action_type=ActionType.ADDRESS_CORRECTION,
+            trusted_context=identity,
+            proposal_id=uuid4(),
+        )
+
+
+def test_read_only_simulation_cannot_share_the_test_fake_executor_path() -> None:
+    dispatcher = _dispatcher(
+        fake_executor=lambda: lambda _lease: None,
+        worker_id="evaluation-api-test",
+    )
+    with pytest.raises(ActionIntentError, match="cannot use the test fake executor"):
+        dispatcher.simulate_pending_confirmation(
+            action_type=ActionType.REATTEMPT,
+            trusted_context=_identity(),
+            proposal_id=uuid4(),
+        )

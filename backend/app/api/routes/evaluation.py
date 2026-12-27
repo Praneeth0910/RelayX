@@ -1,12 +1,12 @@
 """Gated non-production evaluation API.
 
-The request-supplied TMS credential is used once to perform the start-time NDR
-GET and the reader is closed before the credential leaves the request scope.
-It is never placed in app state, a session, a writer, or a later reader. Only
-a separately composed trusted evaluation adapter may persist REATTEMPT and
-ADDRESS_CORRECTION proposals, attempt confirmation under the existing write
-controls, or record local-only STOP suppression. No route constructs a TMS
-writer or performs a provider write.
+The request-supplied TMS credential is used once for the start-time NDR GET
+and the reader is closed before the credential leaves request scope. It is
+never retained in app state, a session, a writer, or a later reader. The
+evaluation route may persist a REATTEMPT proposal and run a read-only
+SIMULATED_ONLY confirmation; it never calls an Action dispatcher or TMS
+writer. ADDRESS_CORRECTION capture is held until its privacy, retention,
+serviceability and exact-payload consent contracts are approved.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from app.domain.conversation import (
     SupportedLanguage,
     TextScript,
 )
-from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
 from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import TmsRequestError, TmsTransportError
@@ -44,6 +44,7 @@ from app.integrations.tms.pagination import iter_ndr_records
 from app.integrations.tms.schemas import TmsNdrRecord
 from app.integrations.tms.write_client import AddressCorrectionWriteRequest, ReattemptWriteRequest
 from app.services.actions.dispatcher import ActionIntentError
+from app.services.actions.evaluation_dispatcher import EvaluationSimulationReceipt
 from app.services.conversations.engine import ConversationContext, DecisionKind, ReplyTemplate
 from app.services.conversations.policy import (
     BUSINESS_TIMEZONE,
@@ -206,6 +207,68 @@ _PENDING_PROPOSAL_REPLIES: dict[SupportedLanguage, str] = {
         "உங்கள் ஒரு கோரிக்கை உறுதிப்படுத்தலுக்காக காத்திருக்கிறது. "
         "அதை உறுதிப்படுத்த 'yes correct' என்று பதிலளிக்கவும் அல்லது விலக STOP என்று கூறவும். "
         "அந்தக் கோரிக்கையை வேறு கோரிக்கையால் மாற்றமாட்டேன்."
+    ),
+}
+
+
+_SIMULATION_ONLY_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "Evaluation simulation complete. Your confirmation was simulated only; "
+        "no carrier request was sent and no shipment change was made."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Evaluation simulation poori hui. Aapki confirmation sirf simulate hui; "
+        "carrier ko koi request nahi bheji gayi aur shipment mein koi badlav nahi hua."
+    ),
+    SupportedLanguage.HINDI: (
+        "मूल्यांकन सिमुलेशन पूरा हुआ। आपकी पुष्टि केवल सिमुलेट की गई; "
+        "carrier को कोई अनुरोध नहीं भेजा गया और shipment में कोई बदलाव नहीं हुआ।"
+    ),
+    SupportedLanguage.TAMIL: (
+        "மதிப்பீட்டு ஒத்திகை முடிந்தது. உங்கள் உறுதிப்படுத்தல் ஒத்திகையாக மட்டுமே செய்யப்பட்டது; "
+        "கேரியருக்கு எந்தக் கோரிக்கையும் அனுப்பப்படவில்லை, சரக்கில் மாற்றமும் செய்யப்படவில்லை."
+    ),
+}
+
+_SIMULATION_ALREADY_COMPLETED_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "This evaluation request was already simulated. No carrier request was sent; "
+        "your shipment remains unchanged."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Yeh evaluation request pehle hi simulate ho chuki hai. Carrier ko request nahi bheji gayi; "
+        "aapka shipment unchanged hai."
+    ),
+    SupportedLanguage.HINDI: (
+        "यह evaluation अनुरोध पहले ही सिमुलेट किया जा चुका है। carrier को कोई अनुरोध नहीं भेजा गया; "
+        "आपकी shipment में कोई बदलाव नहीं हुआ है।"
+    ),
+    SupportedLanguage.TAMIL: (
+        "இந்த மதிப்பீட்டு கோரிக்கை ஏற்கனவே ஒத்திகை செய்யப்பட்டது. கேரியருக்கு எந்தக் கோரிக்கையும் அனுப்பப்படவில்லை; "
+        "உங்கள் சரக்கில் மாற்றமில்லை."
+    ),
+}
+
+_ADDRESS_CORRECTION_UNAVAILABLE_REPLIES: dict[SupportedLanguage, str] = {
+    SupportedLanguage.ENGLISH: (
+        "I cannot safely prepare an address correction in this evaluation flow yet. "
+        "Support must verify the complete address and pincode serviceability first. "
+        "No address change has been made."
+    ),
+    SupportedLanguage.HINGLISH: (
+        "Main is evaluation flow mein abhi address correction ko safely prepare nahi kar sakta/sakti. "
+        "Support team ko pehle poora address aur pincode serviceability verify karni hogi. "
+        "Abhi koi address change nahi hua hai."
+    ),
+    SupportedLanguage.HINDI: (
+        "मैं इस evaluation flow में अभी पते का बदलाव सुरक्षित रूप से तैयार नहीं कर सकता/सकती। "
+        "पहले सहायता टीम को पूरा पता और पिनकोड की serviceability जाँचनी होगी। "
+        "अभी पते में कोई बदलाव नहीं किया गया है।"
+    ),
+    SupportedLanguage.TAMIL: (
+        "இந்த மதிப்பீட்டு செயல்பாட்டில் முகவரி திருத்தத்தை இப்போது பாதுகாப்பாகத் தயாரிக்க முடியாது. "
+        "முதலில் ஆதரவு குழு முழு முகவரியையும் பின்கோடு சேவைத் தகுதியையும் சரிபார்க்க வேண்டும். "
+        "முகவரியில் எந்த மாற்றமும் செய்யப்படவில்லை."
     ),
 }
 
@@ -525,6 +588,7 @@ class _EvaluationSession:
     pending_action_type: ActionType | None = None
     opted_out: bool = False
     action_completed: bool = False
+    simulation_completed: bool = False
     closed_politely: bool = False
     last_input_hash: str | None = None
     last_response: EvaluationTurnResponse | None = None
@@ -1174,6 +1238,16 @@ def evaluate_customer_message(
             # A pending proposal locks the action slot. Only an explicit
             # confirmation of that exact action or STOP can advance the session.
             # Never classify a second action while an earlier proposal is pending.
+            if saved.simulation_completed:
+                response = _safe_text_response(_SIMULATION_ALREADY_COMPLETED_REPLIES[turn_language])
+                saved.last_input_hash, saved.last_response = input_hash, response
+                return response
+
+            # A pending proposal locks the action slot. Only an explicit
+            # confirmation of that exact REATTEMPT simulation or STOP can advance
+            # this evaluation session. ADDRESS_CORRECTION stays blocked until its
+            # exact-payload consent, serviceability, encryption and retention
+            # contracts are accepted.
             if _has_pending_proposal(saved):
                 if not _pending_proposal_state_is_consistent(saved):
                     raise HTTPException(
@@ -1189,75 +1263,55 @@ def evaluate_customer_message(
                 pending_proposal_id = saved.pending_proposal_id
                 assert pending_action_type is not None
                 assert pending_proposal_id is not None
-                request_id = str(getattr(request.state, "request_id", "") or uuid4())
+
+                if pending_action_type is ActionType.ADDRESS_CORRECTION:
+                    response = _safe_text_response(
+                        _ADDRESS_CORRECTION_UNAVAILABLE_REPLIES[turn_language]
+                    )
+                    saved.last_input_hash, saved.last_response = input_hash, response
+                    return response
+
                 try:
-                    # The non-test path is intentionally blocked by the
-                    # evaluation startup invariant (writes disabled + dry-run).
-                    # This is a pre-existing dispatcher ceiling; do not bypass it.
-                    result = dispatcher.confirm_proposal(
+                    result = dispatcher.simulate_pending_confirmation(
                         action_type=pending_action_type,
                         trusted_context=persistence_identity,
                         proposal_id=pending_proposal_id,
-                        request_id=request_id,
                         now=now,
                     )
-                except ActionIntentError as exc:
-                    # The dispatcher rejects before mutating the proposal when
-                    # runtime writes are disabled/dry-run. Keep pending state so
-                    # the customer request is not falsely marked complete.
-                    if str(exc) == "TMS writes are disabled by runtime configuration":
-                        response = _safe_text_response(_CONFIRMATION_BLOCKED_REPLIES[turn_language])
-                        saved.last_input_hash, saved.last_response = input_hash, response
-                        return response
+                except ActionIntentError:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="The confirmation could not be completed safely.",
+                        detail="The evaluation simulation could not be completed safely.",
                     ) from None
                 except Exception:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="The confirmation could not be completed safely.",
+                        detail="The evaluation simulation could not be completed safely.",
                     ) from None
 
-                if result.acknowledged and result.status is ActionStatus.ACCEPTED:
-                    saved.action_completed = True
-                    saved.context = replace(
-                        saved.context,
-                        status=ConversationStatus.RESOLVED,
-                        customer_message="",
+                if (
+                    not isinstance(result, EvaluationSimulationReceipt)
+                    or result.proposal_id != pending_proposal_id
+                    or result.action_type is not pending_action_type
+                    or result.outcome != "SIMULATED_ONLY"
+                    or result.provider_request_sent is not False
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="The evaluation simulation result was invalid.",
                     )
-                    confirmed_replies = (
-                        _REATTEMPT_CONFIRMED_REPLIES
-                        if pending_action_type is ActionType.REATTEMPT
-                        else _ADDRESS_CORRECTION_CONFIRMED_REPLIES
-                    )
-                    _clear_pending_proposal(saved)
-                    response = _safe_text_response(confirmed_replies[turn_language])
-                else:
-                    terminal_statuses = {
-                        ActionStatus.UNKNOWN_OUTCOME,
-                        ActionStatus.REJECTED,
-                        ActionStatus.HUMAN_REVIEW,
-                        ActionStatus.CANCELLED,
-                        ActionStatus.ACCEPTED,
-                    }
-                    if result.status in terminal_statuses:
-                        saved.action_completed = True
-                        saved.context = replace(
-                            saved.context,
-                            status=ConversationStatus.HUMAN_QUEUE,
-                            customer_message="",
-                        )
-                        _clear_pending_proposal(saved)
-                    response = _safe_text_response(
-                        render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
-                    )
+
+                # This is deliberately ephemeral. The durable CustomerProposal
+                # remains PENDING; no Action/Outbox/Attempt/Permit or provider
+                # acknowledgement is written, and the conversation is not RESOLVED.
+                saved.simulation_completed = True
+                response = _safe_text_response(_SIMULATION_ONLY_REPLIES[turn_language])
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response
 
             # M3 deliberately uses only the deterministic, in-process classifier.
             # An app-state/provider interpreter is not an authorized M3 execution seam.
-            action_label, det_extraction, addr_fields, has_bad_pin = _classify_deterministic_turn(
+            action_label, det_extraction, _addr_fields, has_bad_pin = _classify_deterministic_turn(
                 payload.text,
                 NdrReasonCode(saved.context.reason_code),
                 turn_language,
@@ -1294,70 +1348,19 @@ def evaluate_customer_message(
             if action_label == "address_update":
                 if has_bad_pin:
                     response = _safe_text_response(_PINCODE_REJECTED_REPLIES[turn_language])
-                elif addr_fields is None or addr_fields.pincode is None:
-                    response = _safe_text_response(
-                        render_reply(ReplyTemplate.ASK_PINCODE, turn_language)
-                    )
                 elif ActionType.ADDRESS_CORRECTION not in saved.context.allowed_actions:
-                    # Brand/tenant policy has not enabled address correction for
-                    # this conversation; never silently promote to a human-handoff
-                    # that implies the agent will act -- ask for a human instead.
                     response = _safe_text_response(
                         render_reply(ReplyTemplate.HUMAN_HANDOFF, turn_language)
                     )
                 else:
-                    # NOTE: pincode validity here is a 6-digit format check only
-                    # (AddressCorrectionWriteRequest's own constraint), not a
-                    # carrier serviceability lookup. No TMS reader is available
-                    # at this point in the conversation (the request-scoped key
-                    # supplied at conversation-start is discarded immediately
-                    # after the NDR read, by design -- see module docstring).
-                    # A serviceability check is a tracked follow-up, not done here.
-                    proposal = AddressCorrectionWriteRequest(
-                        line1=addr_fields.address_line1 or "",
-                        landmark=addr_fields.landmark or "",
-                        city=addr_fields.city or "",
-                        pincode=addr_fields.pincode,
-                    )
-                    proposal_id = uuid5(conversation_id, f"evaluation-proposal:{input_hash}")
-                    source_id = uuid5(conversation_id, f"evaluation-source:{input_hash}")
-                    redacted = redact_customer_text(
-                        payload.text,
-                        sensitive_values=(
-                            saved.awb,
-                            addr_fields.address_line1,
-                            addr_fields.landmark,
-                            addr_fields.city,
-                            addr_fields.pincode,
-                        ),
-                    )
-                    try:
-                        dispatcher.record_proposal(
-                            action_type=ActionType.ADDRESS_CORRECTION,
-                            trusted_context=persistence_identity,
-                            proposal_id=proposal_id,
-                            source_message_id=source_id,
-                            proposal_payload=proposal.model_dump(mode="json", exclude_none=True),
-                            redacted_message=redacted.value,
-                            now=now,
-                        )
-                    except Exception:
-                        raise HTTPException(
-                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="The address-correction proposal could not be persisted safely.",
-                        ) from None
-                    saved.pending_reattempt = None
-                    saved.pending_address_correction = proposal
-                    saved.pending_action_type = ActionType.ADDRESS_CORRECTION
-                    saved.pending_extraction = det_extraction
-                    saved.pending_proposal_id = proposal_id
-                    saved.context = replace(
-                        saved.context,
-                        status=ConversationStatus.AWAITING_CONFIRMATION,
-                        customer_message="",
-                    )
+                    # Do not persist or simulate the current address proposal:
+                    # source parsing may infer missing fields, the exact final
+                    # payload is not echoed for informed approval, no positive
+                    # serviceability result is available, and the DB currently
+                    # retains clear address JSON after STOP/expiry. Keep this
+                    # evaluation action blocked until those contracts are closed.
                     response = _safe_text_response(
-                        render_reply(ReplyTemplate.CONFIRM_ADDRESS_CORRECTION, turn_language)
+                        _ADDRESS_CORRECTION_UNAVAILABLE_REPLIES[turn_language]
                     )
                 saved.last_input_hash, saved.last_response = input_hash, response
                 return response

@@ -14,11 +14,10 @@ from app.api.routes.evaluation import (
 )
 from app.core.config import Settings
 from app.db.evaluation_persistence import TrustedEvaluationIdentity
-from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.tms.schemas import TmsNdrPage, TmsNdrRecord
 from app.main import create_app
-from app.services.actions.dispatcher import ActionIntentError
-from app.services.actions.evaluation_dispatcher import EvaluationActionResult
+from app.services.actions.evaluation_dispatcher import EvaluationSimulationReceipt
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -71,16 +70,14 @@ class _FakeTmsReader:
 
 
 class _DurableFakeDispatcher:
-    """Route adapter contract; PostgreSQL/worker integration is tested separately."""
+    """Route adapter test double for read-only simulation, never provider acceptance."""
 
-    def __init__(self, *, acknowledge: bool = True) -> None:
-        self.acknowledge = acknowledge
+    def __init__(self) -> None:
         self.proposals: list[dict[str, object]] = []
-        self.confirmations: list[dict[str, object]] = []
+        self.simulations: list[dict[str, object]] = []
         self.stops: list[dict[str, object]] = []
         self.calls: list[str] = []
         self.proposal_id: UUID | None = None
-        self.confirmation_exception: Exception | None = None
 
     def record_reattempt_proposal(self, **kwargs):
         return self.record_proposal(action_type=ActionType.REATTEMPT, **kwargs)
@@ -98,21 +95,13 @@ class _DurableFakeDispatcher:
             replayed=False,
         )
 
-    def confirm_reattempt_proposal(self, **kwargs):
-        return self.confirm_proposal(action_type=ActionType.REATTEMPT, **kwargs)
-
-    def confirm_proposal(self, *, action_type: ActionType, **kwargs):
-        self.calls.append("confirm")
+    def simulate_pending_confirmation(self, **kwargs):
+        self.calls.append("simulate")
         assert isinstance(kwargs["trusted_context"], TrustedEvaluationIdentity)
-        if self.confirmation_exception is not None:
-            raise self.confirmation_exception
-        self.confirmations.append({"action_type": action_type, **kwargs})
-        return EvaluationActionResult(
-            action_id=uuid4(),
-            outbox_id=uuid4(),
-            status=ActionStatus.ACCEPTED if self.acknowledge else ActionStatus.UNKNOWN_OUTCOME,
-            acknowledged=self.acknowledge,
-            replayed=False,
+        self.simulations.append(kwargs)
+        return EvaluationSimulationReceipt(
+            proposal_id=kwargs["proposal_id"],
+            action_type=kwargs["action_type"],
         )
 
     def record_stop(self, **kwargs):
@@ -137,7 +126,6 @@ def _build_client(
     monkeypatch,
     *,
     reason_code: str = "FUTURE_DELIVERY_REQUESTED",
-    acknowledge: bool = True,
     allowed_action_types: frozenset[ActionType] = frozenset(
         {ActionType.REATTEMPT, ActionType.ADDRESS_CORRECTION}
     ),
@@ -174,7 +162,7 @@ def _build_client(
             tenant_writes_enabled=True,
         )
 
-    dispatcher = _DurableFakeDispatcher(acknowledge=acknowledge)
+    dispatcher = _DurableFakeDispatcher()
     app.state.evaluation_tms_client_factory = reader_factory
     app.state.evaluation_context_resolver = context_resolver
     app.state.evaluation_interpreter_factory = lambda: interpreter_calls.append("called")
@@ -246,16 +234,44 @@ def test_proposal_is_persisted_before_confirmation_and_does_not_create_action(mo
 
 
 @pytest.mark.parametrize(
-    "confirmation",
+    ("confirmation", "expected_phrases"),
     [
-        "Yes correct",
-        "haan sahi hai",
-        "हाँ सही है",
-        "ஆம் சரி",
+        (
+            "Yes correct",
+            (
+                "simulated only",
+                "no carrier request was sent",
+                "no shipment change was made",
+            ),
+        ),
+        (
+            "haan sahi hai",
+            (
+                "sirf simulate hui",
+                "koi request nahi bheji gayi",
+                "koi badlav nahi hua",
+            ),
+        ),
+        (
+            "हाँ सही है",
+            (
+                "केवल सिमुलेट की गई",
+                "कोई अनुरोध नहीं भेजा गया",
+                "कोई बदलाव नहीं हुआ",
+            ),
+        ),
+        (
+            "ஆம் சரி",
+            (
+                "ஒத்திகையாக மட்டுமே செய்யப்பட்டது",
+                "எந்தக் கோரிக்கையும் அனுப்பப்படவில்லை",
+                "மாற்றமும் செய்யப்படவில்லை",
+            ),
+        ),
     ],
 )
-def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(
-    monkeypatch, confirmation
+def test_explicit_multilingual_confirmation_is_read_only_simulation(
+    monkeypatch, confirmation, expected_phrases
 ):
     client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
     with client:
@@ -270,31 +286,44 @@ def test_explicit_multilingual_confirmation_uses_the_pending_durable_proposal(
             json={"text": confirmation},
         )
         assert response.status_code == 200, response.text
-        assert dispatcher.calls == ["proposal", "confirm"]
-        assert dispatcher.confirmations[0]["proposal_id"] == dispatcher.proposals[0]["proposal_id"]
-        assert response.json()["messages"][0]["text"].strip()
+        reply = response.json()["messages"][0]["text"].lower()
+        for phrase in expected_phrases:
+            assert phrase in reply
+        assert dispatcher.calls == ["proposal", "simulate"]
+        assert dispatcher.simulations[0]["proposal_id"] == dispatcher.proposals[0]["proposal_id"]
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
-        assert saved is not None and saved.action_completed is True
+        assert saved is not None
+        assert saved.simulation_completed is True
+        assert saved.action_completed is False
+        assert saved.context.status is ConversationStatus.AWAITING_CONFIRMATION
+        assert saved.pending_action_type is ActionType.REATTEMPT
+        assert saved.pending_proposal_id == dispatcher.proposals[0]["proposal_id"]
 
 
-def test_no_authoritative_ack_never_returns_success(monkeypatch):
-    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
-        monkeypatch, acknowledge=False
-    )
+def test_simulation_is_not_repeated_for_later_messages(monkeypatch):
+    client, app, dispatcher, _readers, _interpreter_calls = _build_client(monkeypatch)
     with client:
         conversation_id = _start(client)
-        client.post(
+        proposal = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
             json={"text": "Please reattempt tomorrow afternoon."},
         )
-        response = client.post(
+        assert proposal.status_code == 200
+        first = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
             json={"text": "Yes correct"},
         )
-        assert response.status_code == 200
-        assert "support team" in response.json()["messages"][0]["text"].lower()
-        assert "scheduled" not in response.json()["messages"][0]["text"].lower()
-        assert dispatcher.calls == ["proposal", "confirm"]
+        second = client.post(
+            f"/api/eval/conversations/{conversation_id}/messages",
+            json={"text": "Thanks"},
+        )
+        assert first.status_code == second.status_code == 200
+        assert "simulated only" in first.json()["messages"][0]["text"].lower()
+        assert "already simulated" in second.json()["messages"][0]["text"].lower()
+        assert dispatcher.calls == ["proposal", "simulate"]
+        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
+        assert saved is not None and saved.simulation_completed is True
+        assert saved.action_completed is False
 
 
 def test_stop_is_persisted_before_any_interpreter_or_confirmation_and_suppresses_followups(
@@ -381,7 +410,12 @@ def test_five_reason_codes_take_their_deterministic_clarification_path(monkeypat
             json={"text": "I am not sure what happened."},
         )
         assert response.status_code == 200, response.text
-        assert response.json()["messages"][0]["text"] == initial_prompt
+        response_text = response.json()["messages"][0]["text"].lower()
+        if reason_code == "ADDRESS_ISSUE":
+            assert "support must verify" in response_text
+            assert "no address change has been made" in response_text
+        else:
+            assert response.json()["messages"][0]["text"] == initial_prompt
         assert dispatcher.calls == []
         assert interpreter_calls == []
 
@@ -435,24 +469,14 @@ def test_address_issue_canaries_never_reach_turn_processor_or_persisted_session(
         assert canary not in caplog.text
         assert processor_calls == []
         assert interpreter_calls == []
+        assert dispatcher.calls == []
+        assert dispatcher.proposals == []
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None
         assert saved.context.customer_message == ""
-        if "631001" in message:
-            assert dispatcher.calls == ["proposal"]
-            assert len(dispatcher.proposals) == 1
-            assert dispatcher.proposals[0]["action_type"] is ActionType.ADDRESS_CORRECTION
-            assert canary not in dispatcher.proposals[0]["redacted_message"]
-            assert saved.pending_address_correction is not None
-            assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
-            assert saved.pending_proposal_id == dispatcher.proposals[0]["proposal_id"]
-            assert saved.pending_extraction is not None
-        else:
-            assert dispatcher.calls == []
-            assert dispatcher.proposals == []
-            assert saved.pending_address_correction is None
-            assert saved.pending_extraction is None
-        assert saved.pending_reattempt is None
+        assert saved.pending_address_correction is None
+        assert saved.pending_action_type is None
+        assert saved.pending_proposal_id is None
         assert canary not in repr(saved)
         assert canary not in repr(app.state.evaluation_sessions._sessions)
 
@@ -477,71 +501,32 @@ def test_prepaid_and_rto_never_create_durable_actions(monkeypatch, message):
         assert dispatcher.proposals == []
 
 
-def test_address_correction_creates_one_durable_proposal_and_asks_confirmation(monkeypatch):
+def test_address_correction_is_not_persisted_or_simulated_before_privacy_gate(monkeypatch):
     client, app, dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch, reason_code="ADDRESS_ISSUE"
     )
-    message = "Please update my address to 29 Green Road, in Chennai 600001."
     with client:
         conversation_id = _start(client)
         response = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": message},
-        )
-        assert response.status_code == 200, response.text
-        assert response.json()["messages"]
-        assert "confirm" in response.json()["messages"][0]["text"].lower()
-        assert dispatcher.calls == ["proposal"]
-        proposal = dispatcher.proposals[0]
-        assert proposal["action_type"] is ActionType.ADDRESS_CORRECTION
-        assert proposal["proposal_payload"] == {
-            "line1": "Please update my address to 29 Green Road",
-            "landmark": "Near main road",
-            "city": "Chennai",
-            "pincode": "600001",
-        }
-        assert "AWB-EVAL-001" not in proposal["redacted_message"]
-        saved = app.state.evaluation_sessions.get(UUID(conversation_id))
-        assert saved is not None
-        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
-        assert saved.pending_address_correction is not None
-        assert saved.pending_reattempt is None
-        assert saved.pending_proposal_id == proposal["proposal_id"]
-        assert saved.action_completed is False
-
-
-def test_address_correction_confirmation_stays_pending_when_dry_run_blocks_it(monkeypatch):
-    client, app, dispatcher, _readers, _interpreter_calls = _build_client(
-        monkeypatch, reason_code="ADDRESS_ISSUE"
-    )
-    dispatcher.confirmation_exception = ActionIntentError(
-        "TMS writes are disabled by runtime configuration"
-    )
-    with client:
-        conversation_id = _start(client)
-        proposal = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
             json={"text": "Please update my address to 29 Green Road, in Chennai 600001."},
         )
-        assert proposal.status_code == 200
-        confirmed = client.post(
-            f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "Yes correct"},
-        )
-        assert confirmed.status_code == 200, confirmed.text
-        reply = confirmed.json()["messages"][0]["text"].lower()
-        assert "no change has been made" in reply
-        assert dispatcher.calls == ["proposal", "confirm"]
+        assert response.status_code == 200, response.text
+        reply = response.json()["messages"][0]["text"].lower()
+        assert "support must verify" in reply
+        assert "no address change has been made" in reply
+        assert dispatcher.calls == []
+        assert dispatcher.proposals == []
+        assert dispatcher.simulations == []
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None
+        assert saved.pending_address_correction is None
+        assert saved.pending_action_type is None
+        assert saved.pending_proposal_id is None
         assert saved.action_completed is False
-        assert saved.context.status is not ConversationStatus.RESOLVED
-        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
-        assert saved.pending_address_correction is not None
-        assert saved.pending_proposal_id == dispatcher.proposals[0]["proposal_id"]
 
 
-def test_pending_address_proposal_cannot_be_replaced_by_reattempt(monkeypatch):
+def test_address_confirmation_text_cannot_create_or_simulate_a_proposal(monkeypatch):
     client, app, dispatcher, _readers, _interpreter_calls = _build_client(
         monkeypatch, reason_code="ADDRESS_ISSUE"
     )
@@ -553,16 +538,18 @@ def test_pending_address_proposal_cannot_be_replaced_by_reattempt(monkeypatch):
         )
         second = client.post(
             f"/api/eval/conversations/{conversation_id}/messages",
-            json={"text": "Please reattempt tomorrow afternoon."},
+            json={"text": "Yes correct"},
         )
         assert first.status_code == second.status_code == 200
-        assert dispatcher.calls == ["proposal"]
-        assert len(dispatcher.proposals) == 1
-        assert "already a request" in second.json()["messages"][0]["text"].lower()
+        assert dispatcher.calls == []
+        assert dispatcher.proposals == []
+        assert dispatcher.simulations == []
         saved = app.state.evaluation_sessions.get(UUID(conversation_id))
         assert saved is not None
-        assert saved.pending_action_type is ActionType.ADDRESS_CORRECTION
-        assert saved.pending_address_correction is not None
+        assert saved.pending_action_type is None
+        assert saved.pending_address_correction is None
+        assert saved.simulation_completed is False
+        assert saved.action_completed is False
 
 
 def test_address_correction_requires_trusted_action_allowlist(monkeypatch):
