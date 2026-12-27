@@ -158,4 +158,4 @@ python eval/run_eval.py --dataset /path/to/dellivery_pack_v1.1.zip
 python eval/run_eval.py --dataset /path/to/extracted-pilot-pack
 ```
 
-Both modes read the conversation member without extracting files. The aggregate JSON and Markdown reports record the actual `dataset_read_mode`, the ZIP-only `archive_sha256` (null for directory input), and `conversation_member_sha256` for the exact JSONL bytes scored. The legacy `dataset_sha256` field remains as an alias of `conversation_member_sha256`, so the scored dataset identity is stable when the same member is supplied through either input mode.
+Both modes read the conversation member without extracting files. The aggregate JSON and Markdown reports record the actual `dataset_read_mode`, the ZIP-only `archive_sha256` (null for directory input), and `conversation_member_sha256` for the exact JSONL bytes scored. The legacy `dataset_sha256` field preserves its previous input-specific behavior: it is the full archive hash for ZIP input and the member hash for extracted-directory input. Use `conversation_member_sha256` to compare the exact scored payload across either input mode.
