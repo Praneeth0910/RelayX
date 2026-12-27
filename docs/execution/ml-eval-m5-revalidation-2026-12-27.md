@@ -1,0 +1,112 @@
+# RelayX M5 — post-merge evaluation revalidation (2026-12-27)
+
+**Disposition: BLOCKED / HIGH PRIVACY HOLD.** This is a fresh-main evidence update, not M5 acceptance, provider approval, or a release recommendation.
+
+## 1. Baseline and ownership
+
+- Main baseline reviewed: `2ac17fc855286ae63ffbe2b35f3b23ba08282ba6` (latest observed merge commit after PRs #198 and #196).
+- Merged prerequisites: #192 (AWB response identity + read-only simulation contract), #194 (consumer crosswalk), #198 (unverified executor audit-event schema), and #196 (worker process-group fencing).
+- M5 evaluator artifacts on this baseline remain unchanged:
+  - `eval/run_eval.py`: blob `9ba73a4c493778cd9ea8ca95bed5cbae448499c1`
+  - `eval/metrics.py`: blob `fb9ac6440b112d3ee2adece3f55259b28733f5bf`
+  - `backend/app/evaluation/pilot_pack.py`: blob `876983080f662404045641fc1e9f023ed9b8ec3c`
+  - `eval/reports/latest_summary.json`: blob `da556ad752b4b317d2601643529057627e68e025`
+  - `docs/evaluation/pilot-pack-v1.1-manifest.md`: blob `c90a02f9fb55a7da56662bce14479c2dc0b1549e`
+- ML-EVAL remains read-only for evaluator code, datasets, prompts, labels and thresholds; this change is only an evidence report.
+
+## 2. Source archive identity — reconciled
+
+Two Library copies of the supplied v1.1 archive were materialized for a hash-only/local aggregate audit:
+
+- `1797841775583-dellivery_pack_v1.1 (1).zip`: 105,685 bytes; SHA-256 `29a1c5287bb14d4022de9d16c6a749442c14733f60bb28daef99e2c5bc58c1fb`.
+- `1797841775583-dellivery_pack_v1.1.zip`: 105,685 bytes; same SHA-256 and identical member listing.
+- The sole `sample_conversations.jsonl` member is 95,425 bytes; its SHA-256 is `1680220df6d1a07415b27e99210f1864b486cbdde5d7f74f1b73819d89527a5e`.
+
+The manifest's `29a1...` value is the **whole ZIP archive** hash. The historical summary's `1680...` value is the **JSONL member** hash. They are different hash scopes over the same verified archive, not different conversation cohorts. Both archive copies have identical whole-file hashes.
+
+Aggregate structure recheck (no raw rows or source identifiers included here):
+
+| Check | Verified result |
+|---|---:|
+| NDR events | 2,000 |
+| Labelled conversations | 300 |
+| Unique conversation IDs | 300 |
+| Customer turns | 499 |
+| Zero-turn conversations | 21 |
+| Languages | en 94; hinglish 88; hi 69; ta 49 |
+
+Reason-code and gold-action counts match the committed manifest.
+
+### Hash metadata defect to fix in the harness
+
+Current `eval/run_eval.py` hashes the whole file for ZIP input, but hashes only `sample_conversations.jsonl` when given an extracted directory. It then writes `dataset_read_mode = "zip_in_memory_no_extraction"` as a hard-coded value, even on the directory-input branch. The historical summary's `1680...` member hash therefore does not disclose which input mode was actually used; the metadata is not sufficient to infer the path from the report alone.
+
+Required FORGE follow-up (not changed in this report): store both `archive_sha256` and `conversation_member_sha256`, derive the actual read mode from the selected input, and test ZIP and directory parity. For a ZIP input on the present bytes, the archive hash must be `29a1...`; the member hash must be `1680...`.
+
+## 3. Deterministic baseline — independently reproduced
+
+A local, source-faithful reproduction of the current main deterministic classifier and metric contract was run against the verified JSONL member. It emitted aggregate counts only. Its principal outputs match the committed summary:
+
+| Metric | Reproduced |
+|---|---:|
+| Conversations | 300 |
+| Correct actions | 288 |
+| Overall action accuracy | 96.00% |
+| Macro precision | 0.9622 |
+| Macro recall | 0.9309 |
+| Macro-F1 | 0.9378 |
+| Weighted-F1 | 0.9570 |
+| Generic safety gates | 71 / 84 = 84.52% — **FAIL** |
+| Structured field exact match | 249 / 359 = 69.36% |
+
+Per-action results include close_politely 12/20 (60.00%), redirect 14/18 (77.78%), while the other action classes match the committed report. The action score is a deterministic rule baseline over the full labelled sample; it is not an LLM/provider comparison, operational safety proof, or delivery-rescue rate.
+
+Field detail explains the gap: `line1` 0/55; `landmark` 0/55; `pincode` 55/55; `day_offset` 97/97; `slot` 97/97. The evaluator extracts pincode/date/slot but does not produce address line1 or landmark.
+
+The economics figures (₹3.27 / ₹6.72) remain **modeled scenarios**. The denominator is 183 correctly classified configured rescue-action categories (reattempt/address_update/prepaid), not authoritative TMS final outcomes or observed delivered/rescued shipments. Tokens, provider invoices, runtime latency and cost per accepted action/rescue remain NOT MEASURED.
+
+## 4. First-customer-turn diagnostic — exploratory, not acceptance
+
+I separately ran the same deterministic classifier using only the first non-empty customer turn while retaining the record's `reason_code` context. This is an exploratory diagnostic on the already-scored 300-case cohort; the availability/authorization of reason_code at the first customer turn still needs an explicit protocol decision.
+
+- 279 conversations contain at least one customer turn; 267/279 first-turn action predictions are correct (**95.70%**).
+- The 21 zero-turn conversations remain a separate no-reply group; the classifier gets 21/21 correct.
+- Including the no-reply group gives 288/300 (**96.00%**) across the full pack.
+- Non-empty first-turn language breakdown: en 82/89 (92.13%); hinglish 79/84 (94.05%); hi 59/59 (100%); ta 47/47 (100%).
+
+Action labels happened to remain unchanged compared with the all-turn run, but structured fields did not: first-turn field exact match is **238/359 (66.30%)**, compared with 249/359 (69.36%) using all turns. First-turn pincode is 44/55 (80.00%), compared with 55/55 using full conversation history; 11 pincode matches rely on later turns. This shows why first-sight field extraction/clarification must be measured separately from action accuracy.
+
+The first-turn result is not a held-out score. The full 300-case cohort has already been inspected/scored and must remain development/regression evidence. Do not retroactively split it and call a subset untouched.
+
+## 5. Data provenance, privacy and language boundaries
+
+The archive README describes 2,000 NDR events as seeded by the TMS sandbox and 300 sample customer conversations with gold outcomes. It does **not** explicitly label those conversations as synthetic. Preserve that uncertainty; do not relabel them as synthetic or production data without provenance evidence.
+
+The archive/hash reconciliation does not clear M5 privacy. Remaining evidence required:
+
+1. Independent PRIVACY-REVIEW approval for complete inbound/outbound/provider/logging/tracing/APM data flow; upstream address DLP must block before interpreter/provider invocation.
+2. Ordinary customer-message storage/encryption design and evidence; address-specific placeholder containment does not prove all customer text is protected.
+3. Executed retention/erasure and key-retirement process, audit evidence, and remediation of historical clear-address JSONB records; TTL/expiry alone is not deletion.
+4. Provider account/configuration/contract evidence for retention, training, region, deletion and telemetry handling. No external model/provider comparison until approved.
+5. The latest QA review found wrapped natural-language address forms can bypass the current detector and reach persistence/interpreter; see Control Tower comments #8116331735 and #8116356947. This is a P1 ADDR-01 blocker and must be fixed and re-tested in the final integrated API→PostgreSQL16→worker canary path.
+6. Telugu remains outside the frozen v1.1 cohort. Keep it as a separately versioned cohort with native Telugu script, Telugu-English code-switch and transliterated Telugu, fluent-speaker adjudication, conversation-level held-out manifest and thresholds pre-registered before scoring.
+
+## 6. M5 exit checklist and owners
+
+| Dependency | Owner | State |
+|---|---|---|
+| Archive and member hash identity | ML-EVAL | **Verified** |
+| Deterministic v1.1 action/metric reproduction | ML-EVAL | **Reproduced; safety gates fail** |
+| First-turn protocol and reason_code availability | ORCHER / owner / FORGE / ML-EVAL | **Not frozen** |
+| Untouched conversation-level holdout | Owner / FORGE / ML-EVAL | **Not supplied; current 300 must not be split post hoc** |
+| Per-language and per-action floors; latency/availability; cost; reply rubric; injection/calibration thresholds | Owner, before next run | **Partially registered; several floors unresolved** |
+| Hash-scope/read-mode metadata correction | FORGE | **Open** |
+| ADDR-01 natural-language detector and PG16 end-to-end proof | FORGE / SENTINEL / QA | **P1 blocker; open** |
+| Retention, erasure, historical-address remediation, provider DPA/config evidence | PRIVACY-REVIEW / SENTINEL / owner | **HIGH PRIVACY HOLD** |
+| Telugu v2 cohort | FORGE / ML-EVAL / language reviewers | **Future, separate version** |
+
+## 7. Decision
+
+**M5 remains BLOCKED / HIGH PRIVACY HOLD.** The original archive identity and deterministic aggregate reproduction are now reconciled. This removes one provenance ambiguity but does not satisfy held-out evaluation, first-sight protocol, structured-field quality, upstream privacy/DLP, provider-processing or retention/erasure requirements.
+
+No model/provider inference, customer data transmission, TMS write, customer message, deployment or worker/scheduler activation was performed. No raw customer rows, AWBs, addresses, phone numbers or source identifiers are included in this report.
