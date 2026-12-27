@@ -355,6 +355,95 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
 
 
 
+
+def test_published_customer_message_is_not_recalled_by_later_stop(
+    postgres_engine: Engine,
+) -> None:
+    """Publisher-first ordering preserves the committed QUEUED->AVAILABLE publication."""
+    scenario = _seed_customer_scenario(postgres_engine)
+    message_id = uuid4()
+    outbox_id = uuid4()
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        db.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted="A synthetic delivery update.",
+                body_ciphertext=None,
+                language="en",
+                intent="CUSTOMER_CHAT_REPLY",
+                pii_scrubbed=True,
+                display_state="QUEUED",
+                created_at=scenario.now,
+            )
+        )
+        db.flush()
+        db.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"sentinel-publisher-first:{message_id}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=scenario.now,
+                fencing_token=0,
+            )
+        )
+
+    publication_time = scenario.now + timedelta(seconds=1)
+    published = customer_chat_publisher.publish_customer_outbound_messages(
+        lambda: Session(postgres_engine, expire_on_commit=False),
+        scenario.tenant_id,
+        worker_id="sentinel-publisher-first",
+        now=publication_time,
+        batch_size=10,
+    )
+    assert published == 1
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        assert message is not None and message.display_state == "AVAILABLE"
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert outbox.published_at == publication_time
+
+    # The publisher's transaction committed first. A later STOP cannot claim
+    # this AVAILABLE message was never published or convert PUBLISHED back to
+    # CANCELLED. This is the inverse ordering of the STOP-wins test below.
+    stop = _submit_message(
+        scenario,
+        "STOP",
+        now=scenario.now + timedelta(seconds=2),
+    )
+    assert stop.status == "QUEUED"
+
+    with Session(postgres_engine) as db, db.begin():
+        set_tenant_context(db, scenario.tenant_id)
+        message = db.get(Message, message_id)
+        outbox = db.get(OutboxEvent, outbox_id)
+        suppression = db.scalar(
+            select(CustomerCommunicationSuppression.id).where(
+                CustomerCommunicationSuppression.tenant_id == scenario.tenant_id,
+                CustomerCommunicationSuppression.customer_reference_id
+                == scenario.customer_reference_id,
+            )
+        )
+        assert suppression is not None
+        assert message is not None and message.display_state == "AVAILABLE"
+        assert outbox is not None and outbox.status == "PUBLISHED"
+        assert outbox.published_at == publication_time
+
+
 def test_stop_first_serializes_against_customer_web_chat_publisher_claim(
     postgres_engine: Engine,
     monkeypatch,
