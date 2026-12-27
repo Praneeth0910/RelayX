@@ -1,6 +1,6 @@
 # RelayX — AI / LLM Usage Log
 
-**Disclosure date:** 27 December 2026
+**Disclosure date:** 28 December 2026
 **Scope:** engineering assistance and product runtime are recorded separately.
 **Owner:** RelayX project owner.
 
@@ -17,8 +17,8 @@ This is a disclosure of AI-assisted engineering, not a claim that generated code
 | Component | Current status on main | What is and is not claimed |
 |---|---|---|
 | Local customer judge demo | Deterministic interpreter only | `run_demo_once` constructs `ConversationInterpreter()` without an external provider. Unsupported input fails closed to human review. |
-| Gemini adapter | Not part of merged main runtime; work is in Draft PR #209 | PR #209 adds adapter/configuration code, but it is unmerged and no real provider connectivity test has been performed. |
-| Groq adapter | Not part of merged main runtime; work is in Draft PR #209 | Adapter code and offline tests are not proof of live model connectivity. |
+| Gemini adapter | Adapter/configuration code is merged on main via PR #209; external inference remains disabled/gated | No live provider connectivity test or customer-text transmission is evidenced. Do not claim an active Gemini chatbot. |
+| Groq adapter | Adapter/configuration code is merged on main via PR #209; external inference remains disabled/gated | Adapter code and offline tests are not proof of live model connectivity. Do not claim an active Groq chatbot. |
 | Customer data sent to an external LLM by the documented local demo | None by that demo flow | The local demo runbook explicitly excludes external LLM calls and uses seeded synthetic records. |
 | External LLM activation | Disabled / gated | Requires ADDR-01 privacy/DLP acceptance, OD-20 provider data-handling approval, staging configuration and owner authorization. |
 

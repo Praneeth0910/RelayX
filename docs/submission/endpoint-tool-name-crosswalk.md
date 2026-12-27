@@ -1,6 +1,6 @@
 # RelayX — Exact Endpoint and Tool-Name Crosswalk
 
-**Reviewed source baseline:** main at `9eb980dc3d8979d40b53e71a1a40506c5fd26f59` (27 December 2026).
+**Reviewed source baseline:** main at `c42724b3ca7e084ff8ef6024a5ec9bd18c90d2cf` (28 December 2026).
 **Purpose:** preserve exact source-backed API and adapter names for the submission and judge walkthrough. This file is an implementation crosswalk, not proof that an unavailable external competition brief has been matched line-by-line.
 
 ## 1. RelayX HTTP API
@@ -100,13 +100,24 @@ The read client deliberately exposes no POST/PUT/PATCH/DELETE method. The write 
 - `python -m app.cli.run_demo_once`
 - `python -m app.cli.issue_demo_operator_token`
 
-**Provider composition candidate (not merged/active on main):**
+**Provider composition (merged on main; runtime activation remains gated):**
 
-- `python -m app.cli.check_llm` — synthetic-only connectivity probe proposed in Draft PR #209. Do not claim a real provider connection until an approved credential and an actual synthetic probe are run and recorded.
+- `python -m app.cli.check_llm` — bounded synthetic-only probe added by merged PR #209. No live provider connectivity result is currently evidenced; external inference remains disabled pending privacy approval.
 
-## 4. Exact-brief compliance limitation
+## 4. Competition evaluation contract from supplied source material
 
-The source repository contains the Pilot Pack TMS specification and the implemented API contract, but the original unlocked competition brief with its complete endpoint/tool-name checklist and unlock timestamp was not found in the connected file library. Therefore:
+The supplied project instructions record these exact evaluation hooks and JSON shapes:
+
+| Method | Exact path | Request | Response |
+|---|---|---|---|
+| `POST` | `/api/eval/conversations` | `{"awb":"...","tms_api_key":"..."}` | `{"conversation_id":"...","messages":[{"text":"..."}]}` |
+| `POST` | `/api/eval/conversations/{id}/messages` | `{"text":"..."}` | `{"messages":[{"text":"..."}]}` |
+
+Source implementation uses `APIRouter(prefix="/api/eval")`; `backend/app/main.py` mounts this router only when `ENABLE_EVAL_ENDPOINTS=true`. The tests in `backend/tests/evaluation/test_eval_brief_contract.py` exercise the exact paths and request fields. The current handler deliberately uses a read-only TMS client and simulation-only confirmation: its module docstring explicitly says it never calls the Action dispatcher or TMS writer. Therefore names/request-shapes and flag gating are source-aligned, but the required evaluation write-back semantics are not currently complete. Do not mark this requirement fully satisfied.
+
+## 5. Exact-brief compliance limitation
+
+The source repository and connected project materials contain evaluation-hook requirements, but the authoritative organizer-issued unlocked brief and its exact unlock timestamp were not present in the reviewed source set. Therefore:
 
 - The endpoint and method names above are preserved exactly as recorded in current source/contract docs.
 - This crosswalk is suitable for a source-backed submission review.
