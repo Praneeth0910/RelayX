@@ -1519,8 +1519,7 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
             assert pending is not None and pending.status == "PENDING"
             assert _count(db, Action, scenario.tenant_id) == 0
             assert (
-                _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH")
-                == 0
+                _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
             )
 
         confirmed_response = client.post(
