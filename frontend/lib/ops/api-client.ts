@@ -147,6 +147,17 @@ export interface OperatorConversationDetailResponse {
   request_id: string;
 }
 
+export type OperatorTakeoverReason =
+  | "CUSTOMER_REQUEST"
+  | "NO_REPLY"
+  | "LOW_CONFIDENCE"
+  | "REPEATED_TMS_FAILURE"
+  | "COMPLAINT_OR_ABUSE"
+  | "COMPLEX_CASE"
+  | "OTHER";
+
+export type OperatorReleaseReason = "OPERATOR_RELEASED";
+
 export interface OperatorConversationOwnershipResponse {
   conversation: {
     id: string;
@@ -523,7 +534,7 @@ export class OperatorApiClient {
 
   takeover(
     conversationId: string,
-    reason: string,
+    reason: OperatorTakeoverReason,
     idempotencyKey: string,
   ): Promise<OperatorConversationOwnershipResponse> {
     return this.mutate(
@@ -535,7 +546,7 @@ export class OperatorApiClient {
 
   release(
     conversationId: string,
-    reason: string,
+    reason: OperatorReleaseReason,
     idempotencyKey: string,
   ): Promise<OperatorConversationOwnershipResponse> {
     return this.mutate(
