@@ -62,7 +62,7 @@ The current API proposal is documented in [the backend API v1 proposal](../docs/
 
 ### Operator experience
 
-The shared visual system uses a deep-plum operations rail, a light violet-tinted workspace, an original RelayX R/X vector mark, restrained metric cards, a conversation-first client directory and distinct customer/operator message bubbles. Responsive layouts retain the existing synthetic-preview disclosure and server-backed lifecycle labels.
+The shared visual system uses a deep-forest operations rail, a light warm-paper workspace, an original mint/emerald RelayX R/X vector mark, restrained metric cards, a conversation-first Clients directory and distinct customer/operator message bubbles. Responsive layouts retain the existing synthetic-preview disclosure and server-backed lifecycle labels.
 
 
 - Without an in-memory operator token, the dashboard, queue and conversation detail use the synthetic preview.
