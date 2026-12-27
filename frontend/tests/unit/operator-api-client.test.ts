@@ -9,11 +9,49 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function detailResponse() {
+  return {
+    conversation: {
+      id: "conversation-1",
+      status: "HUMAN_ACTIVE",
+      language: "en",
+      script: "LATIN",
+      started_at: "2026-12-25T08:00:00Z",
+      last_message_at: null,
+      closed_at: null,
+      reminder_count: 0,
+      updated_at: "2026-12-25T08:30:00Z",
+      human_owner: { operator_ref: "operator-1" },
+      intervention_status: "ACTIVE",
+    },
+    shipment: {
+      masked_awb: null,
+      awb_display_state: "UNAVAILABLE",
+      tms_status: null,
+      tms_status_state: "UNAVAILABLE",
+      tms_status_as_of: null,
+      payment_mode: null,
+    },
+    ndr: {
+      reason_code: "CUSTOMER_NOT_REACHABLE",
+      attempt_no: null,
+      attempted_at: null,
+      occurred_at: "2026-12-25T07:55:00Z",
+      courier_remark_redacted: null,
+    },
+    messages: { items: [], limit: 20, next_cursor: null, has_more: false },
+    latest_outcome: null,
+    actions: [],
+    actions_truncated: false,
+    request_id: "r1",
+  };
+}
+
 describe("OperatorApiClient", () => {
   it("uses an injected short-lived bearer for the existing detail route", async () => {
     const tokenProvider = new InMemoryOperatorAccessTokenProvider();
     tokenProvider.setAccessToken("signed-operator-token");
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ request_id: "r1" }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(detailResponse()));
     const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock });
 
     await client.getConversationDetail("conversation/1", { messageLimit: 20 });
