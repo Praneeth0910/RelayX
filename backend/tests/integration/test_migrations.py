@@ -256,10 +256,7 @@ def test_application_role_is_not_superuser_or_bypassrls(engine: Engine) -> None:
 def test_application_role_cannot_delete_customer_messages(engine: Engine) -> None:
     with engine.connect() as connection:
         can_delete_messages = connection.scalar(
-            text(
-                "SELECT has_table_privilege("
-                "'relayx_app', 'public.messages', 'DELETE')"
-            )
+            text("SELECT has_table_privilege('relayx_app', 'public.messages', 'DELETE')")
         )
     assert can_delete_messages is False
 
