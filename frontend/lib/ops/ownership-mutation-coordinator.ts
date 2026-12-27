@@ -1,4 +1,4 @@
-import { OperatorApiError } from "@/lib/ops/api-client";
+import { OperatorApiError, type OperatorConversationDetailResponse } from "@/lib/ops/api-client";
 
 export type OperatorOwnershipAction = "TAKEOVER" | "RELEASE";
 
@@ -74,4 +74,61 @@ export class OperatorOwnershipMutationCoordinator {
   getPendingIdempotencyKey(conversationId: string, action: OperatorOwnershipAction): string | null {
     return this.pending.get(conversationId.trim() + ":" + action)?.idempotencyKey ?? null;
   }
+}
+
+export type ReconciledOwnershipOutcome = "ALREADY_APPLIED" | "CONFIRMED" | "NOT_CONFIRMED";
+
+export function isOwnershipStateSatisfied(
+  detail: OperatorConversationDetailResponse,
+  action: OperatorOwnershipAction,
+): boolean {
+  if (action === "TAKEOVER") {
+    return (
+      detail.conversation.status === "HUMAN_ACTIVE" &&
+      detail.conversation.human_owner !== null &&
+      detail.conversation.intervention_status === "ACTIVE"
+    );
+  }
+
+  return (
+    detail.conversation.status === "ACTIVE" &&
+    detail.conversation.human_owner === null &&
+    detail.conversation.intervention_status !== "ACTIVE"
+  );
+}
+
+/**
+ * Always performs an authenticated read before it can mint a new key. This
+ * reconciles a previous unknown operation after reload/reopen: if the desired
+ * owner state is already authoritative, it skips the POST. After a new POST it
+ * reads again and reports confirmation only when the backend state agrees.
+ */
+export async function runReconciledOwnershipMutation(options: {
+  conversationId: string;
+  action: OperatorOwnershipAction;
+  reason: string;
+  coordinator: OperatorOwnershipMutationCoordinator;
+  readDetail: () => Promise<OperatorConversationDetailResponse>;
+  execute: (idempotencyKey: string) => Promise<unknown>;
+}): Promise<{
+  outcome: ReconciledOwnershipOutcome;
+  detail: OperatorConversationDetailResponse;
+}> {
+  const before = await options.readDetail();
+  if (isOwnershipStateSatisfied(before, options.action)) {
+    return { outcome: "ALREADY_APPLIED", detail: before };
+  }
+
+  await options.coordinator.run({
+    conversationId: options.conversationId,
+    action: options.action,
+    reason: options.reason,
+    execute: options.execute,
+  });
+
+  const after = await options.readDetail();
+  return {
+    outcome: isOwnershipStateSatisfied(after, options.action) ? "CONFIRMED" : "NOT_CONFIRMED",
+    detail: after,
+  };
 }
