@@ -744,11 +744,7 @@ ADDR01_ADDRESS_CANARIES = [
 
 
 def _tenant_model_rows(session: Session, model, tenant_id: UUID):
-    return list(
-        session.scalars(
-            select(model).where(model.tenant_id == tenant_id)
-        ).all()
-    )
+    return list(session.scalars(select(model).where(model.tenant_id == tenant_id)).all())
 
 
 @pytest.mark.parametrize(
@@ -894,9 +890,7 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode("utf-8")
-            assert idempotency_rows[0].request_hash != hashlib.sha256(
-                legacy_canonical
-            ).digest()
+            assert idempotency_rows[0].request_hash != hashlib.sha256(legacy_canonical).digest()
 
         worker = CustomerTurnWorker(
             persistence=application.state.customer_chat_persistence,
@@ -974,30 +968,22 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             assert inbound.intent == ADDRESS_CONTENT_CLASSIFICATION
             assert reply is not None
             assert reply.body_redacted in ADDRESS_BLOCKED_HANDOFF_REPLIES
-            assert reply.body_redacted == ADDRESS_BLOCKED_HANDOFF_MESSAGES[
-                expected_reply_language
-            ]
+            assert reply.body_redacted == ADDRESS_BLOCKED_HANDOFF_MESSAGES[expected_reply_language]
             assert reply.intent == ADDRESS_HANDOFF_MESSAGE_INTENT
             assert reply.body_ciphertext is None
             assert reply.pii_scrubbed is True
             assert reply.display_state == "AVAILABLE"
             assert generic is not None and generic.display_state == "QUEUED"
 
-            outcomes = _tenant_model_rows(
-                session, ConversationOutcome, scenario.tenant_id
-            )
+            outcomes = _tenant_model_rows(session, ConversationOutcome, scenario.tenant_id)
             assert len(outcomes) == 1
             assert outcomes[0].interpreter_used is False
             assert outcomes[0].prompt_version is None
             assert outcomes[0].structured_payload_redacted["fields"] == {}
-            assert _tenant_model_rows(
-                session, CustomerProposal, scenario.tenant_id
-            ) == []
+            assert _tenant_model_rows(session, CustomerProposal, scenario.tenant_id) == []
             assert _tenant_model_rows(session, Action, scenario.tenant_id) == []
             assert _tenant_model_rows(session, ActionAttempt, scenario.tenant_id) == []
-            assert _tenant_model_rows(
-                session, ActionDispatchPermit, scenario.tenant_id
-            ) == []
+            assert _tenant_model_rows(session, ActionDispatchPermit, scenario.tenant_id) == []
             completions = _tenant_model_rows(
                 session, CustomerTurnCompletionRecord, scenario.tenant_id
             )
@@ -1005,23 +991,18 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             assert completions[0].proposal_id is None
             assert completions[0].reply_message_id == completion.reply_message_id
 
-            outbox_rows = _tenant_model_rows(
-                session, OutboxEvent, scenario.tenant_id
-            )
+            outbox_rows = _tenant_model_rows(session, OutboxEvent, scenario.tenant_id)
             assert not any(row.event_type == "TMS_ACTION_DISPATCH" for row in outbox_rows)
-            assert next(
-                row
-                for row in outbox_rows
-                if row.message_id == generic_message_id
-            ).status == "PENDING"
+            assert (
+                next(row for row in outbox_rows if row.message_id == generic_message_id).status
+                == "PENDING"
+            )
             reply_outbox = next(
                 row for row in outbox_rows if row.message_id == completion.reply_message_id
             )
             assert reply_outbox.status == "PUBLISHED"
 
-            timeline = _tenant_model_rows(
-                session, ShipmentTimelineEvent, scenario.tenant_id
-            )
+            timeline = _tenant_model_rows(session, ShipmentTimelineEvent, scenario.tenant_id)
             assert len(timeline) == 1
             assert timeline[0].event_type == "CUSTOMER_TURN_COMPLETED"
             assert timeline[0].source == "RELAYX"
@@ -1046,10 +1027,7 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
                 rows = _tenant_model_rows(session, model, scenario.tenant_id)
                 serialized = json.dumps(
                     [
-                        {
-                            column.key: getattr(row, column.key)
-                            for column in model.__table__.columns
-                        }
+                        {column.key: getattr(row, column.key) for column in model.__table__.columns}
                         for row in rows
                     ],
                     ensure_ascii=False,
