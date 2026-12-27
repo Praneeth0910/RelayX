@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.domain.enums import ActionStatus, ActionType
+from app.integrations.tms.errors import TmsWriteRejected
 from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
 from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteClient
 from app.services.actions.dispatcher import (
@@ -343,3 +344,21 @@ def test_trusted_tms_provenance_is_bound_to_one_lease_result_and_consumed_once()
     assert copied_result == result and copied_result is not result
     assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, copied_result) is False
     assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, result) is False
+
+
+def test_fake_writer_rejection_does_not_gain_tms_provenance() -> None:
+    def reject(**_kwargs):
+        raise TmsWriteRejected(400)
+
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    executor = make_executor(SimpleNamespace(schedule_reattempt=reject))
+
+    with pytest.raises(TmsWriteRejected):
+        executor(lease)
+
+    fake_rejection = ActionExecutionResult(
+        status=ActionStatus.REJECTED,
+        definitive_rejection=True,
+        http_status=400,
+    )
+    assert _is_trusted_tms_adapter_execution(executor, lease, fake_rejection) is False
