@@ -84,7 +84,7 @@ def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_rea
     model_constraint = next(
         constraint
         for constraint in CustomerProposal.__table__.constraints
-        if constraint.name == "action_type_proposal_allowlisted"
+        if constraint.name.endswith("action_type_proposal_allowlisted")
     )
     assert "action_type = 'REATTEMPT'" in str(model_constraint.sqltext)
     assert "ADDRESS_CORRECTION" not in str(model_constraint.sqltext)
