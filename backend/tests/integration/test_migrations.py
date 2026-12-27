@@ -853,10 +853,24 @@ def test_unverified_attempt_event_insert_and_downgrade_fail_closed(engine: Engin
     migration = importlib.import_module(
         "app.db.migrations.versions.0018_unverified_exec_event"
     )
+    constraint_name = "ck_action_attempt_events_event_type_valid"
+    model_constraint = next(
+        item
+        for item in ActionAttemptEvent.__table__.constraints
+        if isinstance(item, CheckConstraint) and item.name == constraint_name
+    )
+    model_sql = str(model_constraint.sqltext)
 
     with engine.connect() as connection:
         outer_transaction = connection.begin()
         try:
+            database_checks = {
+                item["name"]: item["sqltext"]
+                for item in inspect(connection).get_check_constraints("action_attempt_events")
+            }
+            database_sql = database_checks[constraint_name]
+            assert all(f"'{event_type}'" in model_sql for event_type in event_types)
+            assert all(f"'{event_type}'" in database_sql for event_type in event_types)
             with Session(
                 bind=connection,
                 expire_on_commit=False,
