@@ -168,8 +168,12 @@ class TmsClient:
 
         if not awb or not awb.strip():
             raise ValueError("awb must not be empty")
-        path = f"/v1/shipments/{quote(awb.strip(), safe='')}"
-        return self._validate(TmsShipmentSnapshot, self._get_json(path))
+        requested_awb = awb.strip()
+        path = f"/v1/shipments/{quote(requested_awb, safe='')}"
+        snapshot = self._validate(TmsShipmentSnapshot, self._get_json(path))
+        if snapshot.awb != requested_awb:
+            raise TmsProtocolError("TMS shipment response did not match the requested AWB")
+        return snapshot
 
     def get_pincode(self, pincode: str) -> TmsPincodeResult:
         """Fetch pincode validity and serviceability."""
