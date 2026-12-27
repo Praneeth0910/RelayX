@@ -140,7 +140,9 @@ class Settings(BaseSettings):
         """Constrain the judge demo to a local, synthetic, no-provider profile."""
         if not self.demo_mode:
             if self.demo_operator_token_secret is not None or self.demo_tenant_id is not None:
-                raise ValueError("DEMO_OPERATOR_TOKEN_SECRET and DEMO_TENANT_ID require DEMO_MODE=true")
+                raise ValueError(
+                    "DEMO_OPERATOR_TOKEN_SECRET and DEMO_TENANT_ID require DEMO_MODE=true"
+                )
             return self
 
         if self.app_env != "local":
@@ -172,9 +174,7 @@ class Settings(BaseSettings):
             self.operator_idempotency_hmac_secret is None
             or raw_secret == self.operator_idempotency_hmac_secret.get_secret_value()
         ):
-            raise ValueError(
-                "DEMO_MODE requires a distinct OPERATOR_IDEMPOTENCY_HMAC_SECRET"
-            )
+            raise ValueError("DEMO_MODE requires a distinct OPERATOR_IDEMPOTENCY_HMAC_SECRET")
         return self
 
     @model_validator(mode="after")
