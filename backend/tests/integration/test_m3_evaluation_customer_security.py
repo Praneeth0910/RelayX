@@ -1717,9 +1717,7 @@ def test_http_to_postgres_confirmation_is_read_only_simulation(
         assert proposal.status == "PENDING"
         assert proposal.action_id is None
         assert _count(db, Action, scenario.tenant_id) == 0
-        assert (
-            _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
-        )
+        assert _count(db, OutboxEvent, scenario.tenant_id, event_type="TMS_ACTION_DISPATCH") == 0
         assert _count(db, ActionAttempt, scenario.tenant_id) == 0
         assert _count(db, ActionDispatchPermit, scenario.tenant_id) == 0
         timeline = list(
