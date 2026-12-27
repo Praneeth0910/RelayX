@@ -60,4 +60,36 @@ describe("CustomerMessageSubmissionCoordinator", () => {
     expect(coordinator.pendingIdempotencyKey).toBeNull();
   });
 
+  it("retains IDEMPOTENCY_KEY_REUSED until the caller explicitly abandons that key", async () => {
+    let generated = 0;
+    const createKey = vi.fn(() => "message-key-" + ++generated);
+    const coordinator = new CustomerMessageSubmissionCoordinator(createKey);
+    const rejected = vi.fn(async () => {
+      throw new CustomerApiError({
+        status: 409,
+        code: "IDEMPOTENCY_KEY_REUSED",
+        message: "The idempotency key was already used with a different payload.",
+        retryable: false,
+      });
+    });
+
+    await expect(coordinator.submit({ text: "original payload" }, "csrf", rejected))
+      .rejects.toMatchObject({ status: 409, code: "IDEMPOTENCY_KEY_REUSED" });
+    expect(coordinator.pendingIdempotencyKey).toBe("message-key-1");
+    expect(createKey).toHaveBeenCalledOnce();
+
+    await expect(coordinator.submit({ text: "changed payload" }, "csrf", vi.fn()))
+      .rejects.toMatchObject({ code: "PENDING_SUBMISSION_OUTCOME_UNKNOWN" });
+
+    coordinator.abandon("message-key-1");
+    expect(coordinator.pendingIdempotencyKey).toBeNull();
+
+    await expect(coordinator.submit({ text: "corrected logical request" }, "csrf", async (_body, options) => {
+      expect(options.idempotencyKey).toBe("message-key-2");
+      return { message_id: "message-after-abandon", status: "QUEUED", request_id: "request-after-abandon" };
+    })).resolves.toMatchObject({ message_id: "message-after-abandon", status: "QUEUED" });
+
+    expect(createKey).toHaveBeenCalledTimes(2);
+  });
+
 });
