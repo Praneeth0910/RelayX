@@ -24,8 +24,6 @@ The default experience is a **synthetic preview**, but the current source also c
 
 Use the committed npm lockfile as the install source of truth. Run `npm ci` for local and CI installs; do not validate a checkout with an unconstrained install. The package requires npm `>=11.21.3 <12`; `packageManager` pins the exact npm release to 11.21.3.
 
-The committed `frontend/package-lock.json` is the install source of truth. Use `npm ci` locally and in CI. Do not hand-edit resolved versions or integrity hashes. When `package.json` changes, regenerate the lockfile through the repository's controlled lockfile workflow and validate the resulting exact commit.
-
 ## Quality checks
 
 ~~~bash
@@ -75,6 +73,18 @@ The current API proposal is documented in [the backend API v1 proposal](../docs/
 - `/chat` defaults to the mock preview. `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` selects `LiveCustomerChatPage`; this is an opt-in build/runtime mode, not proof of an approved customer deployment.
 - The backend persistent customer router is mounted only when `customer_chat_acceptance_enabled` is enabled. Application startup also requires the complete trusted customer key-provider composition and safe non-production settings. Enabling only the frontend mode does not satisfy these backend prerequisites.
 - Keep customer live mode disabled until the accepted customer grant/session, CSRF, origin, idempotency, persistence and delivery contracts are independently verified. A live API error must not fall back to a synthetic success.
+
+### Evaluation API and customer web-chat boundary
+
+PR #174 added durable `ADDRESS_CORRECTION` proposal capture to the separate evaluation API. This is not yet a customer-web-chat capability:
+
+- The backend evaluation router uses the `/api/eval` prefix and is included only when `enable_eval_endpoints` is enabled. The evaluation runtime also requires trusted adapters and the existing non-production, writes-disabled/dry-run controls.
+- The evaluation proposal stack now accepts `REATTEMPT` and `ADDRESS_CORRECTION`, but the merged change does not enable non-test TMS confirmation/write-back or establish provider acceptance.
+- The customer browser uses the separate `/api/v1/customer/...` API. Its `CustomerPendingProposal` contract currently contains only `proposal_id`, `status` and `expires_at`; it has no action-type discriminator or address fields.
+- The shared customer `CustomerProposalCard` is explicitly worded “Confirm delivery reattempt”. Do not pass an evaluation ADDRESS_CORRECTION proposal into this component or present it as a customer-confirmable address change.
+- Customer-facing address-correction support requires a separately approved customer API projection and lifecycle contract, typed action discriminator, safely redacted display fields, explicit localized confirmation copy, expiry/conflict/replay behavior, and corresponding browser/accessibility tests.
+
+Keep the evaluation and customer-web-chat surfaces separate until that contract is approved and the M0–M5 gates are satisfied. No frontend address-correction UI or live activation is included in this documentation update.
 
 ### Queue search and preview boundaries
 
