@@ -314,3 +314,22 @@ SENTINEL PR #181 head `171b075e5da8e943206622636263d8e6eb8ffe95` replaces the in
 This is the correct direction. Do not fix main by weakening `simulate_pending_confirmation()`, enabling the fake executor, calling the action dispatcher, or treating a simulated confirmation as successful carrier work. Keep the positive fake-executor journey on the separate persistent customer-chat E2E path.
 
 **Required owner handoff:** FORGE should port the read-only HTTP-test correction to the canonical main candidate (coordinating with SENTINEL to avoid overlapping edits), add the stronger SQL READ ONLY / closed SIMULATED_ONLY receipt / provider_request_sent=false / no-fake-executor / localized-safe-response assertions, and rerun exact-head PG16 + aggregate checks. QA-REDTEAM reviewed and reproduced the stale contract; implementation remains outside QA path ownership.
+
+
+## 13. Latest QA PR exact-head rerun confirms QA-M3-10 (2026-12-27)
+
+The report-only QA PR head is now `91db0156a89b42ca77f4f6043a28546f2fe42ea4`, based on current main `2172b8b564865d9591697c6b36cdb80ccc36a773`. Its exact-head workflows provide a fresh confirmation of the mainline evaluation-test incompatibility:
+
+- [P0 #52075802276](https://github.com/Praneeth0910/RelayX/actions/runs/52075802276): **PASS**, Ubuntu + Windows offline proxy checks.
+- [Phase 1 / PostgreSQL 16 #52075802283](https://github.com/Praneeth0910/RelayX/actions/runs/52075802283): **FAIL**; PostgreSQL 16.16 backend suite reports **808 passed, 4 failed, 3 warnings**. The Windows supervisor sub-job passed.
+- [Phase 2 #52075802308](https://github.com/Praneeth0910/RelayX/actions/runs/52075802308): **PASS**.
+- [Aggregate #52075802284](https://github.com/Praneeth0910/RelayX/actions/runs/52075802284): P0 Ubuntu is green; aggregate P1/P2/Windows jobs were still running at last poll. The dedicated P1 failure above is already sufficient to keep the aggregate fail-closed; no aggregate final conclusion is claimed until its own job settles.
+
+The four PG16 failures are exactly:
+`test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor[Yes correct]`,
+`...[haan sahi hai]`,
+`...[हाँ सही है]`, and
+`...[ஆம் சரி]`.
+All fail at `backend/tests/integration/test_m3_evaluation_customer_security.py:1639` because the route returns HTTP 503 `The evaluation simulation could not be completed safely.` rather than the stale expected 200. The read-only simulation deliberately rejects the test's injected fake executor. This is not a failed RLS/migration assertion and not an application-code regression in the read-only route; it is the checked-in integration test contradicting that route contract.
+
+**Owner handoff unchanged:** FORGE must correct the canonical evaluation test to assert the four-language read-only `SIMULATED_ONLY` behavior, without installing a fake executor or calling dispatch. Preserve the separate persistent customer-chat fake-executor E2E for dispatcher mechanics. Then rerun P1 PostgreSQL 16 and required aggregate on the corrected exact SHA. QA-REDTEAM has reproduced and recorded the defect; it has not edited implementation/test paths.
