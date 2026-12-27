@@ -632,7 +632,8 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             shipment = session.get(Shipment, scenario.shipment_id)
             assert proposal is not None
             assert proposal.confirmed_at == customer_confirmed_at
-            assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
+            assert action is not None
+            assert action.status == ActionStatus.HUMAN_REVIEW.value
             assert action.authorized_at == proposal.confirmed_at
             assert action.confirmed_at is None
             assert action.tms_response_redacted is None
@@ -685,8 +686,12 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 for event in timeline
             )
             assert not any(event.source == "TMS" for event in timeline)
-            assert not any(event.event_type == "REATTEMPT_ACCEPTED" for event in timeline)
-            assert not any(event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline)
+            assert not any(
+                event.event_type == "REATTEMPT_ACCEPTED" for event in timeline
+            )
+            assert not any(
+                event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline
+            )
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
             assert offline_interpreter.calls == 0
