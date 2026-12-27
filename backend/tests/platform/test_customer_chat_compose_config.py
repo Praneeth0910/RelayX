@@ -62,3 +62,28 @@ def test_env_example_documents_distinct_blank_customer_key_placeholders() -> Non
     assert "current env resolver supports version 1 only" in env_example
     assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED=false" in env_example
     assert "CUSTOMER_CHAT_ALLOWED_ORIGINS=[]" in env_example
+
+def test_demo_worker_is_explicitly_profiled_and_has_no_external_write_or_ai_provider() -> None:
+    compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    worker = _service_section(compose, "demo-worker", "migrate")
+    api = _service_section(compose, "api", "volumes")
+
+    assert 'profiles: ["demo"]' in worker
+    assert 'command: ["python", "-m", "app.workers.demo_runner"]' in worker
+    assert 'TMS_WRITES_ENABLED: "false"' in worker
+    assert 'TMS_DRY_RUN: "true"' in worker
+    assert 'ENABLE_EVAL_ENDPOINTS: "false"' in worker
+    for forbidden in (
+        "TMS_API_KEY",
+        "GROQ_API_KEY",
+        "GEMINI_API_KEY",
+        "LLM_PROVIDER",
+        "WHATSAPP_TOKEN",
+        "TWILIO_AUTH_TOKEN",
+    ):
+        assert forbidden not in worker
+
+    assert '127.0.0.1:8000:8000' in api
+    db = _service_section(compose, "db", "demo-worker")
+    assert '127.0.0.1:5432:5432' in db
+
