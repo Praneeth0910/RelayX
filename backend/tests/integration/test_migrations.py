@@ -242,6 +242,7 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
                     WHERE NOT tgisinternal
                       AND tgname IN (
                         'relayx_customer_proposal_transition_guard',
+                        'relayx_customer_proposal_address_payload_guard',
                         'relayx_customer_turn_completions_append_only',
                         'relayx_conversation_outcomes_append_only'
                       )
@@ -259,6 +260,7 @@ def test_customer_turn_and_proposal_metadata_matches_postgres(engine: Engine) ->
     assert outcome_privileges == (True, True, False, False)
     assert {
         "relayx_customer_proposal_transition_guard",
+        "relayx_customer_proposal_address_payload_guard",
         "relayx_customer_turn_completions_append_only",
         "relayx_conversation_outcomes_append_only",
     }.issubset(set(triggers))
@@ -300,7 +302,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0017_prop_addr_corr"
+    assert revision == "0018_addr_payload_block"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
