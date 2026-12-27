@@ -344,7 +344,7 @@ jobs:
             echo "No Compose/Docker/infra paths changed; platform YAML validation completed."
           fi
 
-      - name: Boot the local judge-demo Compose profile and exercise persisted customer/Ops flow
+      - name: Boot local judge-demo Compose dependencies and exercise persisted customer/Ops flow
         run: python scripts/smoke_demo_compose.py
 
       - name: Check patch whitespace
