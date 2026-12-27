@@ -1535,8 +1535,7 @@ class PostgresCustomerChatPersistence:
                         )
                     )
                     or (
-                        claim.safety_classification
-                        is CustomerMessageSafetyClassification.CLEAR
+                        claim.safety_classification is CustomerMessageSafetyClassification.CLEAR
                         and message.intent is not None
                     )
                 ):
