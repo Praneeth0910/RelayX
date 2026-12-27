@@ -12,6 +12,32 @@
 
 ---
 
+## 2026-12-27 — M0 reconciliation packet corrections applied
+
+**Base / branch:** authorized ORCHER branch `orcher/m0-reconciliation-20261227` from `refs/remotes/origin/main` @ `443b3509d48933ebba4dca9023f55026addbdea9` (verified after `git fetch origin main`). Documentation-only changes to `docs/execution/current-status.md` and `docs/execution/engineering-log.md`; no production code, migrations, frontend, workflow or deployment paths changed.
+
+**Corrections applied to the M0 reconciliation packet:**
+1. **PR base clarification** — Only PRs #190, #197, #200, #201 use base `2ac17fc`; PR #193 uses a temporary base `151f4185` (head of `integration/m3-acceptance-base-20261227`), which is not in main's history.
+2. **CI failure descriptions corrected** —
+   - #193: Ruff formatting in `backend/tests/integration/test_customer_chat_persistence.py` ~line 497; behavioral validation has not yet run on that head.
+   - #200: Ruff formatting in `backend/tests/platform/test_worker_supervisor.py` ~line 1477; behavioral validation has not yet run.
+   - Both are preflight formatting failures, not independent behavioral test failures.
+3. **Documentation PR matrix corrected** — `docs/execution/` changes require P0, P1, and P2. Frontend and platform jobs may be path-filtered. P1 PostgreSQL 16 is required and not N/A.
+4. **SENTINEL commit `9e32bc41caf2a6e8950f6c3df1bfbd157bba18be`** — to be inspected; one-file test diff reviewed; only required changes transplanted into a clean candidate. Its divergent branch will not be used as a base.
+5. **M3 accurate reconciliation** —
+   - #176's evaluation HTTP-to-dispatch test was converted to read-only simulation by #192.
+   - Current customer-chat dispatch E2E intentionally excludes post-ACK authoritative read-back.
+   - #192's AWB identity binding is implemented; durable read freshness/correlation remains open.
+   - #197's unverified fake-executor result must remain `HUMAN_REVIEW`; never weakened to fake TMS success.
+   - STOP-01..10 and append-only acceptance remain partial.
+6. **PR #182 and #194** — Frontend API-consumer implementation and crosswalk respectively; M6 remains not accepted until actual backend browser journeys pass.
+7. **Independent review requirement** — Not present on five open PRs. #200's owner-authored review comments are requests, not independent findings. Real independently attributable exact-SHA reviews required before any candidate merge.
+8. **Worktree command corrected** — `git worktree add -b orcher/m0-reconciliation-20261227` from `refs/remotes/origin/main` @ `443b3509`, after fetch verification of the remote-tracking SHA.
+
+**Gate discipline:** M0 remains HOLD; OD-12 branch governance is BLOCKED (`main.protected=false`, rulesets empty) and owner-controlled credential rotation remains open. No GATE PASS, PR merge or external side effect is claimed or authorized.
+
+---
+
 ## 2026-12-25 — Phase 5 core PostgreSQL gate accepted provisionally; vertical slice still open
 
 **Live refs:** Phase 5 branch 61376658edfde6f97b59ea29163921c6964b8f07; main 8ab74649b34c27448a071781882f9f34257149c3; 232 ahead / 4 behind; merge base 053504d590b8c13a1ae88c7d87a166ba0bd345e2.
