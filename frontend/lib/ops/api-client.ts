@@ -411,9 +411,12 @@ function invalidOperatorResponse(): OperatorApiError {
   });
 }
 
+export type OperatorVerificationEvent = "VERIFIED" | "REJECTED" | "PERMISSION_DENIED" | "UNAVAILABLE";
+
 export interface OperatorApiClientOptions {
   tokenProvider: OperatorAccessTokenProvider;
   fetchImpl?: typeof fetch;
+  onVerificationChange?: (token: string, status: OperatorVerificationEvent) => void;
 }
 
 async function parseOperatorError(response: Response): Promise<OperatorApiError> {
@@ -464,10 +467,12 @@ async function parseOperatorError(response: Response): Promise<OperatorApiError>
 export class OperatorApiClient {
   private readonly tokenProvider: OperatorAccessTokenProvider;
   private readonly fetchImpl: typeof fetch;
+  private readonly onVerificationChange?: OperatorApiClientOptions["onVerificationChange"];
 
   constructor(options: OperatorApiClientOptions) {
     this.tokenProvider = options.tokenProvider;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.onVerificationChange = options.onVerificationChange;
   }
 
   listBrands(): Promise<OperatorBrandListResponse> {
@@ -617,6 +622,7 @@ export class OperatorApiClient {
         },
       });
     } catch {
+      this.onVerificationChange?.(token, "UNAVAILABLE");
       throw new OperatorApiError({
         status: 0,
         code: isMutation ? "NETWORK_OUTCOME_UNKNOWN" : "NETWORK_ERROR",
@@ -627,17 +633,28 @@ export class OperatorApiClient {
       });
     }
 
+    if (response.status === 401) {
+      this.onVerificationChange?.(token, "REJECTED");
+    } else if (response.status === 403) {
+      this.onVerificationChange?.(token, "PERMISSION_DENIED");
+    } else if (response.status === 429 || response.status >= 500) {
+      this.onVerificationChange?.(token, "UNAVAILABLE");
+    }
+
     if (!response.ok) throw await parseOperatorError(response);
 
     let payload: unknown;
     try {
       payload = await response.json();
     } catch {
+      this.onVerificationChange?.(token, "UNAVAILABLE");
       throw invalidOperatorResponse();
     }
     if (!hasRequestId(payload) || (validate && !validate(payload))) {
+      this.onVerificationChange?.(token, "UNAVAILABLE");
       throw invalidOperatorResponse();
     }
+    this.onVerificationChange?.(token, "VERIFIED");
     return payload as T;
   }
 }
