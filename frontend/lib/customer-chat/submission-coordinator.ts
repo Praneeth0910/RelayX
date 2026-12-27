@@ -72,8 +72,10 @@ export class CustomerMessageSubmissionCoordinator {
       this.resolve(idempotencyKey);
       return result;
     } catch (cause) {
-      // A definitive non-retryable HTTP response proves this message was not
-      // accepted. Network, 429 and 5xx outcomes retain the key for safe replay.
+      // Definitive rejections release the key, except CSRF_TOKEN_INVALID (the
+      // single same-key refresh path) and IDEMPOTENCY_KEY_REUSED (which must
+      // remain blocked until the caller explicitly abandons the logical request).
+      // Network, 429 and 5xx outcomes also retain the key for safe replay.
       if (
         cause instanceof CustomerApiError &&
         !cause.retryable &&
