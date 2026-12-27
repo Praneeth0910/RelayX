@@ -553,6 +553,65 @@ def test_expired_fake_executor_ack_stays_non_authoritative_after_recovery(
         assert not any(event.event_type == "REATTEMPT_ACCEPTED" for event in timeline)
 
 
+def test_expired_legacy_ack_boolean_without_adapter_provenance_is_not_accepted(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    """A persisted ACK flag from an older result event is not provider proof."""
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="legacy-result-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        lease = claim.lease
+        assert lease is not None
+
+    # Simulate a pre-provenance result event: the boolean is present, but there
+    # is no recorder-minted TMS_WRITE_ADAPTER source marker.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        session.add(
+            ActionAttemptEvent(
+                tenant_id=scenario.tenant_id,
+                attempt_id=lease.attempt_id,
+                event_type="RESPONSE_RECEIVED",
+                response_hash=b"l" * 64,
+                evidence_redacted={
+                    "result_status": ActionStatus.ACCEPTED.value,
+                    "provider_acknowledged": True,
+                },
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        count = recover_expired_action_leases(
+            session,
+            scenario.tenant_id,
+            now=now + timedelta(seconds=3),
+        )
+        assert count == 1
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None
+        assert action.status == ActionStatus.UNKNOWN_OUTCOME.value
+        assert action.confirmed_at is None
+        assert action.tms_response_redacted is None
+        assert outbox is not None and outbox.status == "PUBLISHED"
+
+
 def test_stale_worker_result_is_appended_but_does_not_change_projection(
     postgres_engine: Engine,
     scenario: ActionScenario,
