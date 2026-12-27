@@ -1,3 +1,5 @@
+> Local judge demo instructions: [docs/demo.md](docs/demo.md).
+
 ![Illustration showing RelayX's delivery-recovery route from signal to policy, action and verified outcome.](docs/assets/relayx-banner.svg)
 
 # RelayX

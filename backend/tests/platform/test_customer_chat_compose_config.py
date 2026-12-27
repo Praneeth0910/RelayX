@@ -62,3 +62,28 @@ def test_env_example_documents_distinct_blank_customer_key_placeholders() -> Non
     assert "current env resolver supports version 1 only" in env_example
     assert "CUSTOMER_CHAT_ACCEPTANCE_ENABLED=false" in env_example
     assert "CUSTOMER_CHAT_ALLOWED_ORIGINS=[]" in env_example
+
+
+def test_demo_profile_has_no_persistent_worker_or_scheduler() -> None:
+    compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    api = _service_section(compose, "api", "volumes")
+    db = _service_section(compose, "db", "migrate")
+
+    # Local demo processing is an explicit CLI invocation. Compose must not
+    # start a worker service, even under a named profile or restart policy.
+    assert "demo-worker:" not in compose
+    assert "app.workers.demo_runner" not in compose
+    assert 'profiles: ["demo"]' not in compose
+    assert "restart: unless-stopped" not in compose
+
+    for name, expected in (
+        ("ENABLE_EVAL_ENDPOINTS", "${ENABLE_EVAL_ENDPOINTS:-false}"),
+        ("TMS_WRITES_ENABLED", "${TMS_WRITES_ENABLED:-false}"),
+        ("TMS_DRY_RUN", "${TMS_DRY_RUN:-true}"),
+    ):
+        assert f"{name}: {expected}" in api
+
+    assert "127.0.0.1:8000:8000" in api
+    assert "127.0.0.1:5432:5432" in db
+    one_shot = PROJECT_ROOT / "backend" / "app" / "cli" / "run_demo_once.py"
+    assert one_shot.exists()

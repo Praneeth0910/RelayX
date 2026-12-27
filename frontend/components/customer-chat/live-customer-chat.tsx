@@ -307,6 +307,13 @@ export function LiveCustomerChatPage() {
         <span>Secure RelayX web chat. Your browser session is cookie-backed; the session token is not exposed to JavaScript.</span>
       </div>
 
+      {process.env.NEXT_PUBLIC_RELAYX_DEMO_MODE === "true" ? (
+        <div className="customer-chat-disclosure" role="note">
+          <ShieldCheck size={17} aria-hidden="true" />
+          <span>Local judge demo · this synthetic case is persisted in PostgreSQL. No real TMS write or external AI/provider call occurs.</span>
+        </div>
+      ) : null}
+
       {loading ? (
         <Panel className="customer-chat-panel customer-chat-loading">
           <LoadingState title="Opening your secure conversation" description="Exchanging the one-time link and checking your session." />

@@ -31,6 +31,21 @@ class OperatorPermission(StrEnum):
     AUDIT_READ = "audit:read"
 
 
+DEMO_OPERATOR_ISSUER = "relayx-local-demo"
+DEMO_OPERATOR_KID = "relayx-demo-operator-v1"
+DEMO_OPERATOR_MAX_TTL_SECONDS = 900
+DEMO_OPERATOR_PERMISSIONS = frozenset(
+    {
+        OperatorPermission.DASHBOARD_READ,
+        OperatorPermission.QUEUE_READ,
+        OperatorPermission.CONVERSATION_READ,
+        OperatorPermission.CONVERSATION_TAKEOVER,
+        OperatorPermission.CONVERSATION_RELEASE,
+        OperatorPermission.BRAND_READ,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class OperatorPrincipal:
     """Immutable operator identity derived only from a verified signed token."""
@@ -88,6 +103,134 @@ def _validate_signing_key(key: object, algorithm: str) -> None:
     raise InvalidOperatorToken("Operator token algorithm is not allowed")
 
 
+def issue_demo_operator_token(
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    lifetime_seconds: int = DEMO_OPERATOR_MAX_TTL_SECONDS,
+) -> str:
+    """Issue a short-lived local-only token for the explicitly enabled demo profile."""
+    if not settings.demo_mode or settings.app_env != "local":
+        raise OperatorAuthNotConfigured("local demo operator authentication is not enabled")
+    if settings.demo_tenant_id is None or settings.demo_operator_token_secret is None:
+        raise OperatorAuthNotConfigured("local demo operator authentication is incomplete")
+    if (
+        isinstance(lifetime_seconds, bool)
+        or not isinstance(lifetime_seconds, int)
+        or not 60 <= lifetime_seconds <= DEMO_OPERATOR_MAX_TTL_SECONDS
+    ):
+        raise ValueError("demo operator token lifetime must be between 60 and 900 seconds")
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("demo operator token time must be timezone-aware")
+    issued_at = int(current.timestamp())
+    claims = {
+        "sub": "relayx-demo-operator",
+        "tenant_id": str(settings.demo_tenant_id),
+        "iss": DEMO_OPERATOR_ISSUER,
+        "aud": settings.auth_jwt_audience,
+        "iat": issued_at,
+        "nbf": issued_at,
+        "exp": issued_at + lifetime_seconds,
+        "principal_type": "operator",
+        "permissions": sorted(permission.value for permission in DEMO_OPERATOR_PERMISSIONS),
+        "demo_mode": True,
+    }
+    return jwt.encode(
+        claims,
+        settings.demo_operator_token_secret.get_secret_value(),
+        algorithm="HS256",
+        headers={"kid": DEMO_OPERATOR_KID},
+    )
+
+
+def _verify_demo_operator_token(
+    token: str,
+    settings: Settings,
+    header: dict[str, object],
+) -> OperatorPrincipal:
+    """Verify a token from the local demo issuer without weakening the OIDC path."""
+    if (
+        settings.app_env != "local"
+        or not settings.demo_mode
+        or settings.demo_tenant_id is None
+        or settings.demo_operator_token_secret is None
+        or header.get("alg") != "HS256"
+        or header.get("kid") != DEMO_OPERATOR_KID
+        or {"jku", "x5u", "jwk", "crit"}.intersection(header)
+    ):
+        raise InvalidOperatorToken("Local demo operator token is not accepted")
+    try:
+        claims = jwt.decode(
+            token,
+            settings.demo_operator_token_secret.get_secret_value(),
+            algorithms=["HS256"],
+            audience=settings.auth_jwt_audience,
+            issuer=DEMO_OPERATOR_ISSUER,
+            leeway=settings.auth_jwt_leeway_seconds,
+            options={
+                "require": [
+                    "exp",
+                    "iat",
+                    "nbf",
+                    "sub",
+                    "tenant_id",
+                    "iss",
+                    "aud",
+                    "principal_type",
+                    "permissions",
+                    "demo_mode",
+                ],
+                "verify_nbf": True,
+            },
+        )
+        if (
+            claims["demo_mode"] is not True
+            or claims["principal_type"] != "operator"
+            or claims["sub"] != "relayx-demo-operator"
+            or claims["iss"] != DEMO_OPERATOR_ISSUER
+            or claims["aud"] != settings.auth_jwt_audience
+            or claims["tenant_id"] != str(settings.demo_tenant_id)
+        ):
+            raise ValueError("Local demo operator claims are outside the configured scope")
+        for timestamp_claim in ("iat", "exp", "nbf"):
+            value = claims.get(timestamp_claim)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"Invalid {timestamp_claim} claim")
+        issued_at = float(claims["iat"])
+        expires_at_value = float(claims["exp"])
+        if (
+            expires_at_value <= issued_at
+            or expires_at_value - issued_at > DEMO_OPERATOR_MAX_TTL_SECONDS
+        ):
+            raise ValueError("Local demo operator token lifetime is invalid")
+        raw_permissions = claims["permissions"]
+        if not isinstance(raw_permissions, list) or not all(
+            isinstance(item, str) for item in raw_permissions
+        ):
+            raise ValueError("Invalid demo operator permissions")
+        if len(raw_permissions) != len(set(raw_permissions)):
+            raise ValueError("Duplicate demo operator permissions")
+        permissions = frozenset(OperatorPermission(item) for item in raw_permissions)
+        if permissions != DEMO_OPERATOR_PERMISSIONS:
+            raise ValueError("Demo operator permission set is not the fixed local allowlist")
+        return OperatorPrincipal(
+            tenant_id=settings.demo_tenant_id,
+            subject="relayx-demo-operator",
+            permissions=permissions,
+            expires_at=datetime.fromtimestamp(expires_at_value, tz=UTC),
+            issuer=DEMO_OPERATOR_ISSUER,
+        )
+    except (
+        jwt.InvalidTokenError,
+        KeyError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as exc:
+        raise InvalidOperatorToken from exc
+
+
 def verify_operator_token(
     token: str,
     settings: Settings,
@@ -99,11 +242,15 @@ def verify_operator_token(
     if not settings.operator_auth_enabled:
         raise OperatorAuthNotConfigured("Operator authentication is not configured")
 
-    allowed_algorithms = settings.operator_jwt_algorithms.split(",")
     try:
         header = jwt.get_unverified_header(token)
     except jwt.InvalidTokenError as exc:
         raise InvalidOperatorToken from exc
+
+    if settings.demo_mode:
+        return _verify_demo_operator_token(token, settings, header)
+
+    allowed_algorithms = settings.operator_jwt_algorithms.split(",")
 
     key_id = header.get("kid")
     if not isinstance(key_id, str) or not key_id or len(key_id) > 256:
