@@ -7,12 +7,17 @@ from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from app.domain.enums import ActionStatus, ActionType
-from app.integrations.tms.write_client import TmsWriteAcknowledgement
+from app.integrations.tms.errors import TmsWriteRejected
+from app.integrations.tms.rate_limit import SlidingWindowRateLimiter
+from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteClient
 from app.services.actions.dispatcher import (
     ActionDispatchLease,
+    ActionExecutionResult,
     ActionPreparationError,
+    _is_trusted_tms_adapter_execution,
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
@@ -251,3 +256,107 @@ def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> N
     assert result.response_hash == b"c" * 64
     assert result.evidence_redacted["reason_code"] == "PAYMENT_LINK_PERSISTENCE_FAILED"
     assert payment_link.get_secret_value() not in repr(result)
+
+
+def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> None:
+    """Arbitrary fake callables cannot promote their result to TMS evidence."""
+    fake_writer_adapter = make_executor(SimpleNamespace())
+
+    def fake_executor(_lease):
+        return None
+
+    fake_lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    fake_result = ActionExecutionResult(status=ActionStatus.ACCEPTED)
+    assert _is_trusted_tms_adapter_execution(fake_writer_adapter, fake_lease, fake_result) is False
+    assert _is_trusted_tms_adapter_execution(fake_executor, fake_lease, fake_result) is False
+
+
+def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
+    """A concrete client cannot claim TMS provenance when its transport is injected."""
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "status": "REATTEMPT_SCHEDULED",
+                "next_attempt": {"date": "2026-12-26", "slot": "afternoon"},
+            },
+        )
+
+    writer = TmsWriteClient(
+        base_url="https://tms.example.test",
+        api_key=SecretStr("test-tenant-api-key"),
+        tms_writes_enabled=True,
+        tms_dry_run=False,
+        rate_limiter=SlidingWindowRateLimiter(100, 60, sleeper=lambda _: None),
+        transport=httpx.MockTransport(handler),
+    )
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    try:
+        executor = make_executor(writer)
+        result = executor(lease)
+    finally:
+        writer.close()
+
+    assert calls == 1
+    assert result.status is ActionStatus.ACCEPTED
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+    # The provenance marker is one-shot and cannot be replayed for this result.
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+
+
+def test_provenance_capability_is_lease_result_bound_and_one_shot() -> None:
+    executor = make_executor(SimpleNamespace())
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    result = ActionExecutionResult(
+        status=ActionStatus.ACCEPTED,
+        provider_acknowledged=True,
+        response_hash=b"r" * 64,
+    )
+
+    executor._mark_trusted_tms_result(lease, result, trusted_writer_used=True)
+
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is True
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+
+    wrong_lease_executor = make_executor(SimpleNamespace())
+    wrong_lease_executor._mark_trusted_tms_result(
+        lease,
+        result,
+        trusted_writer_used=True,
+    )
+    wrong_lease = replace(lease, fencing_token=lease.fencing_token + 1)
+    assert _is_trusted_tms_adapter_execution(wrong_lease_executor, wrong_lease, result) is False
+    assert _is_trusted_tms_adapter_execution(wrong_lease_executor, lease, result) is False
+
+    copied_result_executor = make_executor(SimpleNamespace())
+    copied_result_executor._mark_trusted_tms_result(
+        lease,
+        result,
+        trusted_writer_used=True,
+    )
+    copied_result = replace(result)
+    assert copied_result == result and copied_result is not result
+    assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, copied_result) is False
+    assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, result) is False
+
+
+def test_fake_writer_rejection_does_not_gain_tms_provenance() -> None:
+    def reject(**_kwargs):
+        raise TmsWriteRejected(400)
+
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    executor = make_executor(SimpleNamespace(schedule_reattempt=reject))
+
+    with pytest.raises(TmsWriteRejected):
+        executor(lease)
+
+    fake_rejection = ActionExecutionResult(
+        status=ActionStatus.REJECTED,
+        definitive_rejection=True,
+        http_status=400,
+    )
+    assert _is_trusted_tms_adapter_execution(executor, lease, fake_rejection) is False
