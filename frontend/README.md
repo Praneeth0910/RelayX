@@ -76,15 +76,19 @@ The current API proposal is documented in [the backend API v1 proposal](../docs/
 
 ### Evaluation API and customer web-chat boundary
 
-PR #174 added durable `ADDRESS_CORRECTION` proposal capture to the separate evaluation API. This is not yet a customer-web-chat capability:
+PR #174 added durable `ADDRESS_CORRECTION` proposal capture to the separate evaluation API. This is **not** yet a customer-web-chat capability or a privacy-approved workflow:
 
 - The backend evaluation router uses the `/api/eval` prefix and is included only when `enable_eval_endpoints` is enabled. The evaluation runtime also requires trusted adapters and the existing non-production, writes-disabled/dry-run controls.
-- The evaluation proposal stack now accepts `REATTEMPT` and `ADDRESS_CORRECTION`, but the merged change does not enable non-test TMS confirmation/write-back or establish provider acceptance.
+- **HIGH privacy blocker:** post-merge reviews confirmed that the structured address is written in clear application-level form to `CustomerProposal.payload_redacted` (ordinary JSONB). The field name does not mean the address has been redacted or encrypted. STOP currently marks a pending proposal `CANCELLED`; the reviewed paths do not scrub the payload, and expiry is checked before confirmation without an observed TTL-erasure path. Do not enter real residential addresses into this evaluation path or treat it as M5/privacy approved.
+- **Address correctness blocker:** the evaluation extractor can retain instruction wording in `line1` and substitutes fallback values for missing landmark/city. Its confirmation copy asks the customer to confirm their details but does not echo the exact normalized proposal. The existing conversation policy requires all address fields and a positive exact-pincode serviceability result; the evaluation route currently performs only six-digit format validation, not that serviceability check.
+- The evaluation proposal stack accepts `REATTEMPT` and `ADDRESS_CORRECTION`, but the merged change does not establish provider acceptance or safe non-test TMS confirmation/write-back. The customer-proposal Action factory remains REATTEMPT-only and the global writes-disabled/dry-run invariant must not be relaxed to bypass this.
+- Evaluation STOP is local suppression/audit only; it is not evidence that an OPT_OUT was synchronized to the carrier.
 - The customer browser uses the separate `/api/v1/customer/...` API. Its `CustomerPendingProposal` contract currently contains only `proposal_id`, `status` and `expires_at`; it has no action-type discriminator or address fields.
 - The shared customer `CustomerProposalCard` is explicitly worded “Confirm delivery reattempt”. Do not pass an evaluation ADDRESS_CORRECTION proposal into this component or present it as a customer-confirmable address change.
-- Customer-facing address-correction support requires a separately approved customer API projection and lifecycle contract, typed action discriminator, safely redacted display fields, explicit localized confirmation copy, expiry/conflict/replay behavior, and corresponding browser/accessibility tests.
 
-Keep the evaluation and customer-web-chat surfaces separate until that contract is approved and the M0–M5 gates are satisfied. No frontend address-correction UI or live activation is included in this documentation update.
+Before any future customer-facing address-correction work, require: tenant-bound encryption or equivalent approved protected storage before the first durable insert; an explicit retention/cryptographic-erasure lifecycle for pending, confirmed, cancelled and expired proposals; exact-field extraction without synthetic defaults; a complete-address and trusted serviceability decision; a display that echoes the exact allowlisted proposed values before confirmation; and dedicated PostgreSQL/browser/accessibility tests proving no clear address canaries leak to database fields, logs, timeline, outbox or rendered projections.
+
+Keep the evaluation and customer-web-chat surfaces separate. No frontend address-correction UI or live activation is included in this documentation update. M5/privacy remains HOLD.
 
 ### Queue search and preview boundaries
 
