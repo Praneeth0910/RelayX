@@ -44,7 +44,11 @@ def run_bounded_demo_batch(
 
     if not isinstance(tenant_id, UUID):
         raise ValueError("tenant_id must be a UUID")
-    if isinstance(max_turns, bool) or not isinstance(max_turns, int) or not 1 <= max_turns <= _MAX_TURNS:
+    if (
+        isinstance(max_turns, bool)
+        or not isinstance(max_turns, int)
+        or not 1 <= max_turns <= _MAX_TURNS
+    ):
         raise ValueError(f"max_turns must be an integer between 1 and {_MAX_TURNS}")
     if (
         isinstance(publish_limit, bool)
