@@ -517,12 +517,16 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
             proposal = session.get(CustomerProposal, proposal_id)
             assert proposal is not None
             assert proposal.status == "CONFIRMED"
+            assert proposal.confirmed_at is not None
+            customer_confirmed_at = proposal.confirmed_at
             assert proposal.action_id is not None
             action_id = proposal.action_id
             action = session.get(Action, action_id)
             assert action is not None
             assert action.action_type == ActionType.REATTEMPT.value
             assert action.status == ActionStatus.PENDING.value
+            assert action.authorized_at == customer_confirmed_at
+            assert action.confirmed_at is None
             outbox = session.scalar(
                 select(OutboxEvent).where(
                     OutboxEvent.tenant_id == scenario.tenant_id,
@@ -616,20 +620,24 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
         )
         assert dispatch.status == DispatchRecordStatus.RECORDED.value
         assert dispatch.action_id == action_id
-        assert dispatch.action_status is ActionStatus.ACCEPTED
+        assert dispatch.action_status is ActionStatus.HUMAN_REVIEW
         assert executor_calls == [action_id]
 
         with Session(engine) as session, session.begin():
             set_tenant_context(session, scenario.tenant_id)
+            proposal = session.get(CustomerProposal, proposal_id)
             action = session.get(Action, action_id)
             outbox = session.get(OutboxEvent, outbox_id)
             conversation = session.get(Conversation, scenario.conversation_id)
             shipment = session.get(Shipment, scenario.shipment_id)
-            assert action is not None and action.status == ActionStatus.ACCEPTED.value
-            assert action.tms_response_redacted is not None
+            assert proposal is not None
+            assert proposal.confirmed_at == customer_confirmed_at
+            assert action is not None and action.status == ActionStatus.HUMAN_REVIEW.value
+            assert action.authorized_at == proposal.confirmed_at
+            assert action.confirmed_at is None
+            assert action.tms_response_redacted is None
             assert outbox is not None and outbox.status == "PUBLISHED"
             assert conversation is not None
-            # Reattempt acceptance is RECOVERY_SECURED, not delivery completion.
             assert conversation.status == "ACTION_PENDING"
             assert conversation.closed_at is None
             assert shipment is not None and shipment.tms_status == "NDR"
@@ -651,7 +659,17 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 ).all()
             )
             assert len(attempt_events) == 1
-            assert attempt_events[0].event_type == "RESPONSE_RECEIVED"
+            unverified = attempt_events[0]
+            assert unverified.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+            assert unverified.http_status is None
+            assert unverified.response_hash is None
+            assert unverified.evidence_redacted == {
+                "evidence_source": "UNVERIFIED_EXECUTOR",
+                "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+                "result_status": ActionStatus.HUMAN_REVIEW.value,
+                "provider_acknowledged": False,
+                "definitive_rejection": False,
+            }
             timeline = list(
                 session.scalars(
                     select(ShipmentTimelineEvent).where(
@@ -662,9 +680,12 @@ def test_real_customer_chat_to_fake_dispatcher_vertical_slice(
                 ).all()
             )
             assert any(
-                event.source == "TMS" and event.event_type == "REATTEMPT_ACCEPTED"
+                event.source == "RELAYX"
+                and event.event_type == "REATTEMPT_HUMAN_REVIEW"
                 for event in timeline
             )
+            assert not any(event.source == "TMS" for event in timeline)
+            assert not any(event.event_type == "REATTEMPT_ACCEPTED" for event in timeline)
             assert not any(event.event_type in ACTIONABLE_DELIVERY_EVENTS for event in timeline)
             assert _tenant_count(session, ActionDispatchPermit, scenario.tenant_id) == 1
             assert _tenant_count(session, ActionAttempt, scenario.tenant_id) == 1
