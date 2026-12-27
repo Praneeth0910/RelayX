@@ -1,9 +1,8 @@
-"""PostgreSQL 16 security and race tests for the M3 evaluation flow.
+"""PostgreSQL 16 security, race and HTTP-to-dispatch tests for M3.
 
-This file exercises the real trusted persistence and durable Action dispatcher
-seams. It intentionally does not use the evaluation route's in-memory test
-dispatcher. Route-context adaptation is separately tracked with FORGE because
-the route and persistence identity dataclasses must be mapped explicitly.
+The suite exercises trusted persistence, the durable Action dispatcher and the
+evaluation HTTP route using synthetic NDR data and a test-only fake executor.
+No TMS writer or external provider is invoked.
 """
 
 from __future__ import annotations
@@ -18,13 +17,13 @@ from threading import Event, local
 from uuid import UUID, uuid4
 
 import pytest
+from app.api.routes.evaluation import EvaluationTrustedContext
 from app.core.config import Settings, get_settings
 from app.db.customer_runtime import CustomerChatRuntime, build_customer_chat_runtime
 from app.db.evaluation_persistence import (
     EvaluationPersistenceError,
     TrustedEvaluationIdentity,
 )
-from app.api.routes.evaluation import EvaluationTrustedContext
 from app.db.models import (
     Action,
     ActionAttempt,
@@ -1447,7 +1446,7 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
                 "next_attempt_date": expected_date,
                 "next_attempt_slot": "afternoon",
                 "response_sha256": synthetic_response_hash,
-                "executor_mode": "TEST_FAKE",
+                "evidence_source": "TEST_FAKE_EXECUTOR",
             },
         )
 
@@ -1549,7 +1548,7 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
         action = db.get(Action, proposal.action_id)
         assert action is not None and action.action_type == ActionType.REATTEMPT.value
         assert action.status == ActionStatus.ACCEPTED.value
-        assert action.tms_response_redacted["executor_mode"] == "TEST_FAKE"
+        assert action.tms_response_redacted["evidence_source"] == "TEST_FAKE_EXECUTOR"
         assert action.tms_response_redacted["next_attempt_date"] == expected["date"]
         outbox = db.scalar(
             select(OutboxEvent).where(
@@ -1575,5 +1574,5 @@ def test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor(
         }
         assert len(timeline) == 2
         accepted = next(row for row in timeline if row.event_type == "REATTEMPT_ACCEPTED")
-        assert accepted.detail_redacted["executor_mode"] == "TEST_FAKE"
+        assert accepted.detail_redacted["provider_status"] == "REATTEMPT_SCHEDULED"
         assert accepted.detail_redacted["next_attempt_slot"] == "afternoon"
