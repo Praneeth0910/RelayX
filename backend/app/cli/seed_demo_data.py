@@ -148,7 +148,7 @@ def seed_demo_case(
                     id=customer_reference_id,
                     tenant_id=tenant_id,
                     identity_hmac=hashlib.sha512(
-                        f"relayx-local-demo-customer-v1:{tenant_id}".encode("utf-8")
+                        f"relayx-local-demo-customer-v1:{tenant_id}".encode()
                     ).digest(),
                     encrypted_contact_ref="demo://synthetic-customer-no-contact-details",
                 )
@@ -164,7 +164,7 @@ def seed_demo_case(
                 # Opaque demo bytes only. No real AWB is stored or decryptable.
                 awb_ciphertext=secrets.token_bytes(48),
                 awb_lookup_hmac=hashlib.sha512(
-                    f"relayx-local-demo-awb-v1:{shipment_id}".encode("utf-8")
+                    f"relayx-local-demo-awb-v1:{shipment_id}".encode()
                 ).digest(),
                 tms_status="NDR",
                 payment_mode="COD",
@@ -181,7 +181,7 @@ def seed_demo_case(
                 shipment_id=shipment_id,
                 external_ndr_id=f"DEMO-{uuid4().hex[:16]}",
                 dedupe_fingerprint=hashlib.sha512(
-                    f"relayx-local-demo-ndr:{ndr_event_id}".encode("utf-8")
+                    f"relayx-local-demo-ndr:{ndr_event_id}".encode()
                 ).digest(),
                 fingerprint_key_version=1,
                 reason_code="CUSTOMER_NOT_REACHABLE",
@@ -191,7 +191,7 @@ def seed_demo_case(
                 occurred_at=current,
                 source="POLL",
                 payload_hash=hashlib.sha512(
-                    f"relayx-local-demo-payload:{ndr_event_id}".encode("utf-8")
+                    f"relayx-local-demo-payload:{ndr_event_id}".encode()
                 ).digest(),
             )
         )
@@ -271,7 +271,7 @@ def seed_demo_case(
                 id=grant_id,
                 tenant_id=tenant_id,
                 conversation_id=conversation_id,
-                token_digest=hashlib.sha256(grant_token.encode("utf-8")).digest(),
+                token_digest=hashlib.sha256(grant_token.encode()).digest(),
                 status="ACTIVE",
                 ttl_seconds=86400,
                 expires_at=current + timedelta(hours=24),
