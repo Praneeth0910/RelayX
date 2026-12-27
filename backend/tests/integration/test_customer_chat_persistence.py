@@ -354,7 +354,6 @@ def test_stop_and_send_race_is_customer_reference_serialized(postgres_engine: En
     assert blocked.value.code == "CUSTOMER_OPTED_OUT"
 
 
-
 def test_published_customer_message_is_not_recalled_by_later_stop(
     postgres_engine: Engine,
 ) -> None:
@@ -539,6 +538,7 @@ def test_stop_first_serializes_against_customer_web_chat_publisher_claim(
         assert message is not None and message.display_state == "SUPPRESSED"
         assert outbox is not None and outbox.status == "CANCELLED"
         assert outbox.published_at is None
+
 
 def test_publish_revalidates_human_ownership_after_candidate_discovery(
     postgres_engine: Engine,
@@ -1499,6 +1499,7 @@ def test_concurrent_duplicate_proposal_confirmation_replays_one_durable_action(
         assert len(actions) == 1 and actions[0].id == responses[0].action_id
         assert len(outboxes) == 1 and outboxes[0].id == responses[0].outbox_id
         assert len(timeline_events) == 1
+
 
 def test_stop_and_proposal_confirmation_race_is_customer_reference_serialized(
     postgres_engine: Engine,
