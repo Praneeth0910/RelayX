@@ -56,6 +56,7 @@ from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
     contains_address_content,
 )
 from app.schemas.customer_chat import (
@@ -2250,6 +2251,7 @@ def claim_customer_outbound_message(
                 Message.tenant_id == tenant_id,
                 Message.id == message_id,
                 Message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT,
+                Message.body_redacted.in_(ADDRESS_BLOCKED_HANDOFF_REPLIES),
                 Message.body_ciphertext.is_(None),
                 Message.pii_scrubbed.is_(True),
                 Message.body_redacted.is_not(None),
