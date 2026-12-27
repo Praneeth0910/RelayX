@@ -267,10 +267,7 @@ def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> Non
 
     fake_lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
     fake_result = ActionExecutionResult(status=ActionStatus.ACCEPTED)
-    assert (
-        _is_trusted_tms_adapter_execution(fake_writer_adapter, fake_lease, fake_result)
-        is False
-    )
+    assert _is_trusted_tms_adapter_execution(fake_writer_adapter, fake_lease, fake_result) is False
     assert (
         _is_trusted_tms_adapter_execution(fake_executor, fake_lease, fake_result) is False
     )
@@ -334,9 +331,7 @@ def test_provenance_capability_is_lease_result_bound_and_one_shot() -> None:
         trusted_writer_used=True,
     )
     wrong_lease = replace(lease, fencing_token=lease.fencing_token + 1)
-    assert (
-        _is_trusted_tms_adapter_execution(wrong_lease_executor, wrong_lease, result) is False
-    )
+    assert _is_trusted_tms_adapter_execution(wrong_lease_executor, wrong_lease, result) is False
     assert (
         _is_trusted_tms_adapter_execution(wrong_lease_executor, lease, result) is False
     )
@@ -349,9 +344,7 @@ def test_provenance_capability_is_lease_result_bound_and_one_shot() -> None:
     )
     copied_result = replace(result)
     assert copied_result == result and copied_result is not result
-    assert (
-        _is_trusted_tms_adapter_execution(copied_result_executor, lease, copied_result) is False
-    )
+    assert _is_trusted_tms_adapter_execution(copied_result_executor, lease, copied_result) is False
     assert (
         _is_trusted_tms_adapter_execution(copied_result_executor, lease, result) is False
     )
