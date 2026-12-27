@@ -1,12 +1,12 @@
 """Gated non-production evaluation API.
 
-The request-supplied TMS credential is used once to perform the start-time NDR
-GET and the reader is closed before the credential leaves the request scope.
-It is never placed in app state, a session, a writer, or a later reader. Only
-a separately composed trusted evaluation adapter may persist REATTEMPT and
-ADDRESS_CORRECTION proposals, attempt confirmation under the existing write
-controls, or record local-only STOP suppression. No route constructs a TMS
-writer or performs a provider write.
+The request-supplied TMS credential is used once for the start-time NDR GET
+and the reader is closed before the credential leaves request scope. It is
+never retained in app state, a session, a writer, or a later reader. The
+evaluation route may persist a REATTEMPT proposal and run a read-only
+SIMULATED_ONLY confirmation; it never calls an Action dispatcher or TMS
+writer. ADDRESS_CORRECTION capture is held until its privacy, retention,
+serviceability and exact-payload consent contracts are approved.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from app.domain.conversation import (
     SupportedLanguage,
     TextScript,
 )
-from app.domain.enums import ActionStatus, ActionType, ConversationStatus
+from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
 from app.integrations.tms.client import TmsClient
 from app.integrations.tms.errors import TmsRequestError, TmsTransportError
