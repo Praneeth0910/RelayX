@@ -62,9 +62,12 @@ The current API proposal is documented in [the backend API v1 proposal](../docs/
 
 ### Operator experience
 
+The shared visual system uses a deep-plum operations rail, a light violet-tinted workspace, an original RelayX R/X vector mark, restrained metric cards, a conversation-first client directory and distinct customer/operator message bubbles. Responsive layouts retain the existing synthetic-preview disclosure and server-backed lifecycle labels.
+
+
 - Without an in-memory operator token, the dashboard, queue and conversation detail use the synthetic preview.
-- When a non-empty externally issued Bearer token is held by `OperatorSessionProvider`, `isConnected` becomes true immediately. The dashboard then requests brand/metrics data, the queue requests `GET /api/v1/ops/conversations`, and the detail workspace requests conversation detail/timeline and exposes takeover/release POST operations.
-- The current `isConnected` flag proves only that a token string is present in browser memory; it is **not** evidence that the backend has verified the token. The backend independently validates each Bearer-authenticated request and permissions. The UI's “Live session” / “Live API session” labels currently overstate that client-side state and must be corrected before M6 acceptance.
+- Supplying a non-empty externally issued Bearer token selects `isLiveMode`; it selects the protected API path but is not itself authentication. The credential remains in memory only. The dashboard requests metrics, the client directory requests `GET /api/v1/ops/conversations`, and the detail workspace requests conversation detail/timeline and exposes takeover/release POST operations.
+- `verificationStatus` begins as `PENDING` and changes to `VERIFIED` only after a validated protected API response. HTTP 401 clears the token and marks `REJECTED`, but leaves live mode selected so the UI cannot silently fall back to synthetic fixtures. HTTP 403 is `PERMISSION_DENIED`; network/server failures are `UNAVAILABLE`. An explicit “Return to preview” action is required to leave live mode. Backend permissions remain enforced per endpoint.
 - The API client uses relative `/api/v1/...` URLs, sends a Bearer header and sets `credentials: "omit"`. A deployment therefore needs an explicitly approved same-origin reverse-proxy/routing contract, or a deliberately implemented API-origin/CORS strategy. No integrated IdP login, BFF handoff, token refresh flow or approved browser token acquisition is provided by this frontend.
 - Takeover/release currently mint a fresh idempotency key each time the handler is invoked. After an ambiguous transport failure, invoking the action again creates a different key; the frontend does not yet preserve and replay the same logical mutation key.
 

@@ -1,7 +1,7 @@
 # PIXEL — Frontend API Consumer Crosswalk
 
 **Status:** M1/M2 consumer inventory; contract-conformance preparation only. **Not M6 authorization.**
-**Source baseline:** `main` at `70c641646e3a30c241206a8f4304ea8a56167062` (owner-merged PR #188).
+**Source baseline:** `main` at `3534fe183f9d4c34d53f95ad9ee7b431bd04d585` (owner-merged PR #207), with the PIXEL visual/access-state candidate tracked separately in its PR.
 **Scope:** frontend screen → current backend route/DTO → permission → UI truth/failure state.
 **Owners:** PIXEL (consumer mapping); FORGE (API/application semantics); SENTINEL (auth, persistence and platform constraints); ORCHER (gate disposition).
 **Last refreshed:** 2026-12-27.
@@ -15,7 +15,7 @@
 | Customer `/chat` | Defaults to synthetic mock preview. `NEXT_PUBLIC_CUSTOMER_CHAT_MODE=live` selects the live client at build/runtime. | `frontend/lib/customer-chat/live-mode.ts`, `frontend/app/(customer)/chat/page-content.tsx`. Do not enable live mode as part of this work. |
 | Persistent customer API | `customer_web_chat.router` mounts only when `customer_chat_acceptance_enabled` is true; otherwise the legacy in-memory route is mounted only in `APP_ENV=test`. | `backend/app/main.py`. The persistent path requires its trusted key/persistence/origin composition and non-production safety settings. Default is disabled. |
 | Customer grant issuance | The browser can consume a one-time grant from the URL fragment and immediately scrub the fragment before exchange. The reviewed public router has no grant-issuance/delivery endpoint. | `frontend/lib/customer-chat/grant-fragment.ts`; `backend/app/api/routes/customer_web_chat.py`. Do not invent a grant-issuance API. |
-| Operator workspace | No token: synthetic preview. A non-empty pasted Bearer token is held in memory and immediately sets `isConnected`; each API call is independently checked by backend auth. | `frontend/components/ops/operator-session-provider.tsx`, `frontend/components/navigation/ops-shell.tsx`, `frontend/lib/ops/api-client.ts`. `isConnected` means token-present, not verified identity/permission. |
+| Operator workspace | No credential: synthetic preview. Supplying a token selects `isLiveMode` but does not verify it. `verificationStatus` is `PENDING` until a validated protected response, `VERIFIED` after one, `REJECTED` on 401, `PERMISSION_DENIED` on 403, and `UNAVAILABLE` on network/server failure. A 401 clears the token but leaves live mode selected until the user explicitly returns to preview, preventing silent fixture fallback. | `frontend/components/ops/operator-session-provider.tsx`, `frontend/components/navigation/ops-shell.tsx`, `frontend/lib/ops/api-client.ts`. Verification is endpoint evidence, not a blanket grant; every endpoint still enforces its own scope. |
 | API origin | Customer and operator clients currently issue relative `/api/v1/...` requests. Operator requests send Bearer with `credentials: omit`; customer requests use cookie credentials. | A same-origin reverse-proxy/routing contract or an explicitly approved API-origin/CORS design is still required. No integrated IdP login/BFF/token-refresh is supplied. |
 
 Live-mode errors must remain visible. Once a live request is attempted, never substitute preview fixtures or a synthetic success for an API error. The preview must remain visibly labelled synthetic; a valid-looking screen is not proof of a live session.
@@ -59,7 +59,7 @@ Live-mode errors must remain visible. Once a live request is attempted, never su
 
 | Gap | Source-backed observation | Required resolution / owner |
 |---|---|---|
-| Operator verification badge | `OperatorSessionProvider.setAccessToken()` sets `isConnected` from non-empty input; pasted token is not verified until an API call returns. Some shell/queue wording can imply connection too early. | PIXEL: split credential-present from backend-verified; show verified only after a successful protected response and clear it on authorization failure. M6 gate only. |
+| Operator verification badge | Token presence, live-mode selection and backend verification are separate. A validated protected 2xx is required for VERIFIED. A 401 clears the token but holds the live-mode route to prevent fixture fallback; a 403 remains permission-denied. | Implemented by PIXEL's operator-session verification increment; this is UI truthfulness work only and does not authorize M6 live expansion. |
 | Queue search and filters | API supports only status/owner/query; no AWB search or richer facets. | FORGE: add versioned API capability only if product/owner approves; PIXEL: show only implemented filters and exact query semantics. |
 | Recovery Secured metric | Timeline has per-conversation progress, but `/metrics` has no Recovery Secured count. | FORGE/INSIGHTS: define an authoritative server metric including cohort/window/numerator/denominator/source/as-of/unavailable state. PIXEL must not calculate it from fixture data. |
 | Other dashboard metric metadata | Current DTO has aggregate counts without time range, timezone, source, denominator, or as-of metadata; cost remains null. | FORGE/owner: approve versioned metric semantics and availability. Until then present only existing values with caveats or Not yet known. |

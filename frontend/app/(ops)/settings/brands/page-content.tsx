@@ -29,7 +29,7 @@ function formatTimestamp(value: string): string {
 }
 
 export default function BrandSettingsPage() {
-  const { isConnected, client } = useOperatorSession();
+  const { isLiveMode, client } = useOperatorSession();
   const [reloadNonce, setReloadNonce] = useState(0);
   const [state, setState] = useState<BrandListState>({
     requestKey: "",
@@ -40,7 +40,7 @@ export default function BrandSettingsPage() {
   const requestKey = `brands|${reloadNonce}`;
 
   useEffect(() => {
-    if (!isConnected) return;
+    if (!isLiveMode) return;
     let active = true;
     void client
       .listBrands()
@@ -61,11 +61,11 @@ export default function BrandSettingsPage() {
     return () => {
       active = false;
     };
-  }, [isConnected, client, reloadNonce, requestKey]);
+  }, [isLiveMode, client, reloadNonce, requestKey]);
 
-  const loading = isConnected && state.requestKey !== requestKey;
-  const error = isConnected && state.requestKey === requestKey ? state.error : null;
-  const brands = isConnected && state.requestKey === requestKey && !error ? state.brands : [];
+  const loading = isLiveMode && state.requestKey !== requestKey;
+  const error = isLiveMode && state.requestKey === requestKey ? state.error : null;
+  const brands = isLiveMode && state.requestKey === requestKey && !error ? state.brands : [];
 
   return (
     <div className="page-stack">
@@ -73,13 +73,13 @@ export default function BrandSettingsPage() {
         eyebrow="WORKSPACE / CONFIGURATION"
         title="Brand settings."
         description={
-          isConnected
+          isLiveMode
             ? "Live read-only brand policies returned by GET /api/v1/ops/brands for your active tenant."
             : "A controlled place for brand voice and operational policy configuration."
         }
       />
 
-      {!isConnected ? (
+      {!isLiveMode ? (
         <Panel className="empty-panel empty-panel--large">
           <EmptyState
             icon={<SlidersHorizontal size={20} strokeWidth={1.7} />}

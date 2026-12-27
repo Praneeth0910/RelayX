@@ -24,7 +24,7 @@ function formatLabel(value: string): string {
 }
 
 export function LiveConversationWorkspace({ conversationId }: Readonly<{ conversationId: string }>) {
-  const { client } = useOperatorSession();
+  const { client, hasCredential, verificationStatus } = useOperatorSession();
   const ownershipMutations = useMemo(() => new OperatorOwnershipMutationCoordinator(), []);
   const [viewState, setViewState] = useState<{
     key: string;
@@ -141,7 +141,7 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
           <ArrowLeft size={15} aria-hidden="true" /> Back to queue
         </Link>
         <Badge tone={detail && !error ? "success" : "neutral"} dot>
-          {error ? "API access not verified" : detail ? "Backend access verified" : "Checking API access"}
+          {verificationStatus === "REJECTED" ? "Credential rejected" : verificationStatus === "PERMISSION_DENIED" ? "Permission denied" : verificationStatus === "UNAVAILABLE" ? "Verification unavailable" : error ? "API access not verified" : detail ? "Backend access verified" : "Checking API access"}
         </Badge>
       </div>
 
@@ -255,11 +255,11 @@ export function LiveConversationWorkspace({ conversationId }: Readonly<{ convers
                 </p>
                 <div className="ownership-preview-buttons">
                   {detail.conversation.human_owner ? (
-                    <Button size="sm" variant="secondary" disabled={mutating} onClick={() => void runOwnership("RELEASE")}>
+                    <Button size="sm" variant="secondary" disabled={mutating || !hasCredential} onClick={() => void runOwnership("RELEASE")}>
                       {mutating ? "Updating…" : "Release"}
                     </Button>
                   ) : (
-                    <Button size="sm" disabled={mutating} onClick={() => void runOwnership("TAKEOVER")}>
+                    <Button size="sm" disabled={mutating || !hasCredential} onClick={() => void runOwnership("TAKEOVER")}>
                       {mutating ? "Updating…" : "Take over"}
                     </Button>
                   )}

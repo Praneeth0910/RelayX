@@ -22,18 +22,18 @@ test("root entry page routes to the synthetic RelayX workspaces", async ({ page 
 test("operations preview clearly identifies its disconnected state", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveTitle(/RelayX/);
-  await expect(page.getByRole("heading", { name: "Operations, in context." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recovery overview" })).toBeVisible();
   await expect(page.getByText("Preview only.", { exact: false })).toBeVisible();
   await expect(page.locator(".workspace-intro__foot").getByText("Synthetic preview", { exact: true })).toBeVisible();
-  await expect(page.locator(".workspace-intro__foot").getByText("Operational KPIs remain Not yet known until summary endpoints exist.")).toBeVisible();
+  await expect(page.locator(".workspace-intro__foot").getByText("Preview workspace · example records only, no live operational feed.")).toBeVisible();
   await expect(page.getByText("No live operational feed connected", { exact: true })).toBeVisible();
 });
 
 test("operations navigation reaches the typed synthetic queue", async ({ page }) => {
   await page.goto("/dashboard");
-  await page.getByRole("link", { name: "NDR queue" }).click();
+  await page.getByRole("link", { name: "Clients" }).click();
   await expect(page).toHaveURL(new RegExp("/queue$"));
-  await expect(page.getByRole("heading", { name: "The queue." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Clients & conversations" })).toBeVisible();
   await expect(page.getByText("DEMO / SYNTHETIC DATA", { exact: false })).toBeVisible();
   await expect(page.getByText(/local fixtures/)).toBeVisible();
 });
@@ -101,7 +101,7 @@ test("dashboard shows fixture-derived synthetic case count and keeps operational
   const fixtureMetric = page.getByTestId("metric-card").filter({ hasText: "Synthetic cases in preview" });
   await expect(fixtureMetric).toContainText("4");
   await expect(fixtureMetric).toContainText("Synthetic preview");
-  await expect(fixtureMetric).toContainText("not a live queue total");
+  await expect(fixtureMetric).toContainText("not a live client or conversation count");
 
   for (const label of ["Contacted", "Recovery secured", "Resolved", "Rescued", "Cost per rescued shipment"]) {
     const labelNode = page.getByTestId("metric-card-label").getByText(label, { exact: true });
@@ -215,7 +215,7 @@ test("workspace pages keep their own title and stay usable without sideways scro
   expect(Number.parseFloat(focused?.outlineWidth ?? "0")).toBeGreaterThanOrEqual(3);
 
   await page.goto("/queue");
-  await expect(page).toHaveTitle("NDR queue · RelayX");
+  await expect(page).toHaveTitle("Client conversations · RelayX");
   await assertNoHorizontalScroll("/queue");
 
   await page.goto("/settings/brands");
@@ -251,9 +251,9 @@ test("every page has its own server title and a matching branded share preview",
     },
     {
       path: "/queue",
-      title: "NDR queue · RelayX",
-      socialTitle: "RelayX — NDR queue",
-      imageAlt: "RelayX NDR queue page preview",
+      title: "Client conversations · RelayX",
+      socialTitle: "RelayX — Client conversations",
+      imageAlt: "RelayX client conversation directory preview",
     },
     {
       path: "/conversations/demo-conversation-1042",
@@ -282,4 +282,70 @@ test("every page has its own server title and a matching branded share preview",
     await expect(page.locator('meta[property="og:image"]')).toHaveCount(1);
     await expect(page.locator('meta[property="og:image:alt"]')).toHaveAttribute("content", route.imageAlt);
   }
+});
+
+
+test("operator credential remains unverified until a protected API response succeeds", async ({ page }) => {
+  await page.route("**/api/v1/ops/metrics", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        total_conversations: 0,
+        contacted: 0,
+        resolved: 0,
+        rescued: 0,
+        median_time_to_resolve_seconds: null,
+        cost_per_rescued_inr: null,
+        request_id: "pw-metrics",
+      }),
+    }),
+  );
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Connect session" }).click();
+  await page.getByLabel("Externally issued operator Bearer token").fill("synthetic-playwright-token");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByTestId("operator-access-status")).toContainText("Backend access verified");
+});
+
+test("401 rejects the credential without switching to synthetic client fixtures", async ({ page }) => {
+  const body = { error: { code: "OPERATOR_SESSION_EXPIRED", message: "Expired", retryable: false, request_id: "pw-401" } };
+  await page.route("**/api/v1/ops/metrics", (route) =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify(body) }),
+  );
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Connect session" }).click();
+  await page.getByLabel("Externally issued operator Bearer token").fill("expired-playwright-token");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByTestId("operator-access-status")).toContainText("Credential rejected");
+  await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
+  await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Clients" }).click();
+  await expect(page.getByText("Could not load client conversations.")).toBeVisible();
+  await expect(page.getByText("SAMPLE CLIENT CONVERSATION")).toHaveCount(0);
+});
+
+test("403 remains a permission-denied live state", async ({ page }) => {
+  const body = { error: { code: "PERMISSION_DENIED", message: "Forbidden", retryable: false, request_id: "pw-403" } };
+  await page.route("**/api/v1/ops/metrics", (route) =>
+    route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify(body) }),
+  );
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Connect session" }).click();
+  await page.getByLabel("Externally issued operator Bearer token").fill("permission-limited-token");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByTestId("operator-access-status")).toContainText("Permission denied");
+  await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
+  await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);
+});
+
+test("operator API network failure is unavailable, not authenticated or synthetic", async ({ page }) => {
+  await page.route("**/api/v1/ops/metrics", (route) => route.abort());
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Connect session" }).click();
+  await page.getByLabel("Externally issued operator Bearer token").fill("network-token");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByTestId("operator-access-status")).toContainText("Verification unavailable");
+  await expect(page.getByRole("button", { name: "Return to preview" })).toBeVisible();
+  await expect(page.getByText("Synthetic cases in preview", { exact: true })).toHaveCount(0);
 });

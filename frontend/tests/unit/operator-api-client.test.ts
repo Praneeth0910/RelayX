@@ -204,6 +204,41 @@ describe("OperatorApiClient", () => {
     await expect(client.listBrands()).rejects.toMatchObject({ status: 503, retryable: true });
   });
 
+  it("reports validated success, 401, 403 and service failures as separate verification events", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const onVerificationChange = vi.fn();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ brands: [], request_id: "verified" }))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "TOKEN_EXPIRED", message: "Expired", request_id: "r401" } }, 401))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "PERMISSION_DENIED", message: "Forbidden", request_id: "r403" } }, 403))
+      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock, onVerificationChange });
+
+    await client.listBrands();
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 401, code: "TOKEN_EXPIRED" });
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 403, code: "PERMISSION_DENIED" });
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 503 });
+
+    expect(onVerificationChange.mock.calls).toEqual([
+      ["signed-operator-token", "VERIFIED"],
+      ["signed-operator-token", "REJECTED"],
+      ["signed-operator-token", "PERMISSION_DENIED"],
+      ["signed-operator-token", "UNAVAILABLE"],
+    ]);
+  });
+
+  it("reports network failure as unavailable rather than credential rejection", async () => {
+    const tokenProvider = new InMemoryOperatorAccessTokenProvider();
+    tokenProvider.setAccessToken("signed-operator-token");
+    const onVerificationChange = vi.fn();
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("socket closed"));
+    const client = new OperatorApiClient({ tokenProvider, fetchImpl: fetchMock, onVerificationChange });
+
+    await expect(client.listBrands()).rejects.toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect(onVerificationChange).toHaveBeenCalledWith("signed-operator-token", "UNAVAILABLE");
+  });
+
   it("rejects malformed 200 DTOs for every operator read surface", async () => {
     const tokenProvider = new InMemoryOperatorAccessTokenProvider();
     tokenProvider.setAccessToken("signed-operator-token");
