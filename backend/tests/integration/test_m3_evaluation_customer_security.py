@@ -1428,12 +1428,15 @@ def test_customer_proposal_database_trigger_blocks_direct_address_insert(
         set_tenant_context(db, scenario.tenant_id)
         assert db.get(CustomerProposal, proposal_id) is None
         assert db.get(Message, source_message_id) is None
-        assert _count(
-            db,
-            ShipmentTimelineEvent,
-            scenario.tenant_id,
-            event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
-        ) == 0
+        assert (
+            _count(
+                db,
+                ShipmentTimelineEvent,
+                scenario.tenant_id,
+                event_type="CUSTOMER_ADDRESS_CORRECTION_PROPOSED",
+            )
+            == 0
+        )
         assert _count(db, OutboxEvent, scenario.tenant_id) == 0
         assert _count(db, Action, scenario.tenant_id) == 0
 
