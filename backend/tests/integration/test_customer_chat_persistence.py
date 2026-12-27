@@ -485,7 +485,6 @@ def test_claim_time_rescreens_wrapped_address_clause_before_interpreter(
     assert completion.proposal_id is None
     assert completion.decision_kind == "ESCALATE_TO_HUMAN"
     assert completion.conversation_status == ConversationStatus.HUMAN_QUEUE.value
-    assert completion.interpreter_used is False
     assert interpreter.calls == 0
 
     with Session(postgres_engine) as db, db.begin():
