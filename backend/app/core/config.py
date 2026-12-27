@@ -80,6 +80,13 @@ class Settings(BaseSettings):
             )
         return ",".join(algorithms)
 
+    @field_validator("demo_operator_token_secret", "demo_tenant_id", mode="before")
+    @classmethod
+    def normalize_optional_demo_settings(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("operator_idempotency_hmac_secret")
     @classmethod
     def validate_operator_idempotency_hmac_secret(cls, value: SecretStr | None) -> SecretStr | None:
