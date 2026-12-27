@@ -1,7 +1,7 @@
 # PIXEL — Frontend API Consumer Crosswalk
 
 **Status:** M1/M2 consumer inventory; contract-conformance preparation only. **Not M6 authorization.**
-**Source baseline:** `main` at `70c641646e3a30c241206a8f4304ea8a56167062` (owner-merged PR #188).
+**Source baseline:** `main` at `3534fe183f9d4c34d53f95ad9ee7b431bd04d585` (owner-merged PR #207), with the PIXEL visual/access-state candidate tracked separately in its PR.
 **Scope:** frontend screen → current backend route/DTO → permission → UI truth/failure state.
 **Owners:** PIXEL (consumer mapping); FORGE (API/application semantics); SENTINEL (auth, persistence and platform constraints); ORCHER (gate disposition).
 **Last refreshed:** 2026-12-27.
