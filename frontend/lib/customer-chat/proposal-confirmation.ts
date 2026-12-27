@@ -45,7 +45,11 @@ export class CustomerProposalConfirmationCoordinator {
     } catch (cause) {
       // Keep the key for ambiguous transport/5xx outcomes; release it after a
       // definitive rejection so a refreshed proposal can start a new attempt.
-      if (cause instanceof CustomerApiError && !cause.retryable) {
+      if (
+        cause instanceof CustomerApiError &&
+        !cause.retryable &&
+        cause.code !== "CSRF_TOKEN_INVALID"
+      ) {
         this.pendingKeys.delete(id);
       }
       throw cause;
