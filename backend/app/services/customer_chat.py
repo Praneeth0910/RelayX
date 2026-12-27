@@ -195,7 +195,7 @@ class CustomerMessageKeyDigester(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class CustomerMessageCommand:
-    text: str
+    text: str = field(repr=False)
     language_hint: SupportedLanguage | None
     operation_namespace: str
     key_version: int
