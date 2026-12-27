@@ -168,7 +168,7 @@ export default function QueuePage() {
         <Panel className="queue-filters">
           <div className="queue-filters__heading">
             <div><span className="eyebrow">LIVE CONVERSATION LOOKUP</span><h2>Open conversation by ID</h2></div>
-            <Badge tone="success">Live session</Badge>
+            <Badge tone="success">Credential supplied</Badge>
           </div>
           <form
             className="queue-filter-grid"
@@ -214,7 +214,7 @@ export default function QueuePage() {
             <span>Search cases</span>
             <span className="queue-search__control">
               <Search size={15} aria-hidden="true" />
-              <input value={query} onChange={(event) => handleQueryChange(event.target.value)} placeholder="Case ID, masked AWB or NDR reason" aria-label="Search cases" />
+              <input value={query} onChange={(event) => handleQueryChange(event.target.value)} placeholder="Conversation ID, NDR reason, TMS status or payment mode" aria-label="Search cases" />
             </span>
           </label>
           <label>
