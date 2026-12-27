@@ -76,7 +76,9 @@ from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
+    address_blocked_handoff_message,
     contains_address_content,
+    detect_address_handoff_language,
 )
 from app.services.conversations.engine import DecisionKind, ReplyTemplate
 from app.services.conversations.policy import detect_opt_out, validate_reattempt
@@ -341,10 +343,17 @@ def _new_inbound_message(
     if address_blocked:
         safe_body = ADDRESS_CONTENT_PLACEHOLDER
         intent = ADDRESS_CONTENT_CLASSIFICATION
+        message_language = detect_address_handoff_language(
+            body,
+            command.language_hint.value if command.language_hint is not None else None,
+        )
     else:
         redacted = redact_customer_text(body)
         safe_body = redacted.value
         intent = "CUSTOMER_STOP" if body.strip().upper() == "STOP" else None
+        message_language = (
+            command.language_hint.value if command.language_hint is not None else None
+        )
     return Message(
         id=uuid4(),
         tenant_id=tenant_id,
@@ -353,7 +362,7 @@ def _new_inbound_message(
         channel="RELAYX_WEB_CHAT",
         body_redacted=safe_body,
         body_ciphertext=None,
-        language=command.language_hint.value if command.language_hint is not None else None,
+        language=message_language,
         intent=intent,
         pii_scrubbed=True,
         display_state="NOT_APPLICABLE",
@@ -1603,6 +1612,9 @@ class PostgresCustomerChatPersistence:
                 )
                 if address_blocked and not policy_suppressed:
                     conversation.current_intent = "ADDRESS_BLOCKED"
+                    if claim.language_hint in ADDRESS_BLOCKED_HANDOFF_REPLIES:
+                        language_value = claim.language_hint
+                    conversation.language = language_value
                 safe_fields: dict[str, str] = {}
                 confidence: Decimal | None = None
                 language_value = conversation.language or SupportedLanguage.ENGLISH.value
@@ -1731,11 +1743,14 @@ class PostgresCustomerChatPersistence:
                 )
                 reply_message: Message | None = None
                 if not suppress_reply and decision.reply_template is not ReplyTemplate.NONE:
-                    try:
-                        language = SupportedLanguage(language_value)
-                        reply_body = render_reply(decision.reply_template, language)
-                    except (TypeError, ValueError, KeyError):
-                        reply_body = ""
+                    if address_blocked:
+                        reply_body = address_blocked_handoff_message(language_value)
+                    else:
+                        try:
+                            language = SupportedLanguage(language_value)
+                            reply_body = render_reply(decision.reply_template, language)
+                        except (TypeError, ValueError, KeyError):
+                            reply_body = ""
                     if reply_body:
                         reply_message = Message(
                             id=uuid4(),
