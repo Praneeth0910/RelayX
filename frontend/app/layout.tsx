@@ -2,7 +2,12 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 
+const publicSiteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(publicSiteUrl),
   title: { default: "RelayX — Delivery recovery", template: "%s · RelayX" },
   description: "A clear workspace for delivery recovery operations.",
   applicationName: "RelayX",

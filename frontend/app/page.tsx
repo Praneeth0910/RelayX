@@ -11,7 +11,7 @@ import {
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
-  title: "Delivery recovery overview",
+  title: { absolute: "Delivery recovery overview · RelayX" },
   description: "Explore the RelayX delivery recovery workspace and its synthetic operations and customer previews.",
   openGraph: {
     title: "RelayX — Delivery recovery overview",

@@ -814,6 +814,25 @@ samp,
     scroll-behavior: auto;
   }
 
+  .ops-frame {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .ops-sidebar {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+  .ops-main {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
   .ops-sidebar {
     width: 100%;
     padding: 13px var(--page-gutter) 12px;
@@ -979,4 +998,200 @@ samp,
     min-width: 0;
     flex: 1 1 160px;
   }
+}
+
+
+/* Readability floor: metadata and helper text must remain comfortably legible. */
+.ops-frame :is(
+  small,
+  .eyebrow,
+  .sidebar-label,
+  .sidebar-version,
+  .brand-wordmark small,
+  .sidebar-support strong,
+  .sidebar-support span,
+  .sidebar-environment strong,
+  .sidebar-environment span,
+  .topbar-context,
+  .session-indicator,
+  .ops-footer,
+  .muted-inline,
+  .section-heading__note,
+  .foundation-card__meta,
+  .field__label,
+  .field__hint,
+  .field__error,
+  .customer-topbar__label,
+  .customer-topbar__preview,
+  .customer-preview-note,
+  .customer-page__footnote,
+  .demo-disclosure,
+  .case-back-link,
+  .case-updated,
+  .case-overview__top p,
+  .case-fact span,
+  .case-status-card > span,
+  .case-status-card small,
+  .panel-description,
+  .transcript-message__meta,
+  .transcript-bubble__channel,
+  .transcript-pagination > p,
+  .transcript-pagination__complete,
+  .context-list dt,
+  .context-list dd,
+  .outcome-fields dt,
+  .outcome-fields dd,
+  .action-item__header h3,
+  .action-item > p,
+  .action-item__time,
+  .owner-reference strong,
+  .owner-reference div span,
+  .muted-note,
+  .customer-chat-disclosure,
+  .customer-chat-panel__identity div > span,
+  .customer-chat-date-divider,
+  .customer-chat-message__meta,
+  .customer-chat-notice,
+  .customer-chat-error,
+  .customer-chat-confirmation > p,
+  .customer-chat-confirmation__hint,
+  .customer-chat-optout p,
+  .customer-chat-optout strong,
+  .customer-chat-composer__footer > span,
+  .case-milestone > span,
+  .case-milestone strong,
+  .case-milestone small,
+  .case-timeline__disclosure,
+  .case-timeline__meta time,
+  .case-timeline__content h3,
+  .case-timeline__content p,
+  .case-timeline__audit-note,
+  .case-timeline__summary span,
+  .case-timeline__event-code,
+  .case-timeline__details dt,
+  .case-timeline__details dd,
+  .case-timeline__observed,
+  .case-timeline__inline-error,
+  .queue-filter-label,
+  .queue-search > span:first-child,
+  .queue-search__control input,
+  .queue-filter-grid select,
+  .queue-results-heading > span,
+  .queue-case__facts span,
+  .queue-case__facts strong,
+  .queue-case__updated,
+  .queue-case__open,
+  .queue-empty p,
+  .metric-card__label,
+  .metric-card > p,
+  .metric-integrity-note strong,
+  .metric-integrity-note p,
+  .ownership-preview-confirm p,
+  .ownership-preview-notice
+) {
+  font-size: 12px !important;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.page :is(
+  small,
+  .eyebrow,
+  .previewBadge,
+  .heroFootnote,
+  .stepNumber,
+  .stepCopy small,
+  .workflowFooter,
+  .sectionHint,
+  .cardTag,
+  .cardAction,
+  .scopeGrid dt,
+  .scopeGrid dd,
+  .footerState,
+  .footer .container,
+  .headerNav a
+) {
+  font-size: 12px !important;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.page :is(
+  .previewNotice p,
+  .destinationCard p,
+  .scopeIntro
+) {
+  font-size: 13px !important;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+@media (max-width: 640px) {
+  .page .headerNav {
+    gap: 9px;
+  }
+
+  .page .headerNav a {
+    font-size: 12px !important;
+  }
+
+  .ops-frame .nav-link {
+    font-size: 12px !important;
+  }
+
+  .ops-frame .case-timeline__content p,
+  .ops-frame .customer-chat-message__meta {
+    font-size: 12px !important;
+  }
+}
+
+
+/* Keep conversation-panel title and status badge from imposing a wide flex min-content width. */
+@media (max-width: 640px) {
+  .case-panel__heading {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .case-panel__heading > .badge {
+    margin-left: 44px;
+  }
+}
+
+
+/* Conversation detail: allow grid children and timeline values to shrink on narrow screens. */
+.conversation-layout,
+.conversation-main-column,
+.conversation-side-column,
+.case-panel,
+.case-panel__heading,
+.case-panel__title,
+.case-timeline__content,
+.case-timeline__meta {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.conversation-main-column,
+.conversation-side-column {
+  width: 100%;
+}
+
+.case-panel {
+  width: 100%;
+}
+
+.case-timeline__meta {
+  flex-wrap: wrap;
+}
+
+.case-timeline__details > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.case-timeline__details dd,
+.case-timeline__event-code {
+  overflow-wrap: anywhere;
 }
