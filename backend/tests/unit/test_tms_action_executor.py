@@ -16,6 +16,7 @@ from app.services.actions.dispatcher import (
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
+from app.workers.process_outbox import _is_verified_tms_executor
 from pydantic import SecretStr
 
 
@@ -251,3 +252,12 @@ def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> N
     assert result.response_hash == b"c" * 64
     assert result.evidence_redacted["reason_code"] == "PAYMENT_LINK_PERSISTENCE_FAILED"
     assert payment_link.get_secret_value() not in repr(result)
+
+
+def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> None:
+    """Arbitrary fake callables cannot promote their result to TMS evidence."""
+    reviewed_adapter = make_executor(SimpleNamespace())
+    fake_executor = lambda _lease: None
+
+    assert _is_verified_tms_executor(reviewed_adapter) is True
+    assert _is_verified_tms_executor(fake_executor) is False
