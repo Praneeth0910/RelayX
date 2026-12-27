@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the local judge-demo Compose profile and smoke the persisted customer/Ops path.
+"""Boot the local judge-demo Compose stack and smoke the persisted customer/Ops path.
 
 All records and keys are synthetic. The script captures one-time grant links and
 operator JWTs in memory only; they are never printed or uploaded as artifacts.
@@ -22,7 +22,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 API = "http://127.0.0.1:8000"
 CUSTOMER_ORIGIN = "http://localhost:3000"
-COMPOSE = ["docker", "compose", "--env-file", ".env.demo", "--profile", "demo"]
+COMPOSE = ["docker", "compose", "--env-file", ".env.demo"]
 
 
 class SmokeFailure(RuntimeError):
@@ -179,7 +179,24 @@ def wait_for_conversation(
         if isinstance(conversation, dict) and predicate(conversation, result):
             return result
         time.sleep(1)
-    raise SmokeFailure("The local demo worker did not reach the expected conversation state.")
+    raise SmokeFailure("The bounded one-shot processor did not reach the expected conversation state.")
+
+
+def process_one_demo_batch() -> None:
+    result = run_command(
+        COMPOSE
+        + [
+            "exec",
+            "-T",
+            "api",
+            "python",
+            "-m",
+            "app.cli.run_demo_once",
+        ],
+        timeout=60,
+    )
+    if "One-shot execution complete" not in result.stdout:
+        raise SmokeFailure("The bounded demo processing command did not complete cleanly.")
 
 
 def issue_operator_token() -> str:
@@ -206,6 +223,7 @@ def exercise_customer_and_ops_flow() -> None:
         f"REATTEMPT {suggested_date} மதியம்",
         "ta",
     )
+    process_one_demo_batch()
     proposal_response = wait_for_conversation(
         cookie,
         predicate=lambda conversation, _result: isinstance(
@@ -269,6 +287,7 @@ def exercise_customer_and_ops_flow() -> None:
     _date, stop_grant, _stop_conversation_id = seeded_customer("hi")
     stop_cookie, stop_csrf = open_customer_session(stop_grant)
     submit_customer_text(stop_cookie, stop_csrf, "STOP", "hi")
+    process_one_demo_batch()
     opted_out = wait_for_conversation(
         stop_cookie,
         predicate=lambda conversation, _result: (
