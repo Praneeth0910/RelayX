@@ -1157,3 +1157,41 @@ samp,
     margin-left: 44px;
   }
 }
+
+
+/* Conversation detail: allow grid children and timeline values to shrink on narrow screens. */
+.conversation-layout,
+.conversation-main-column,
+.conversation-side-column,
+.case-panel,
+.case-panel__heading,
+.case-panel__title,
+.case-timeline__content,
+.case-timeline__meta {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.conversation-main-column,
+.conversation-side-column {
+  width: 100%;
+}
+
+.case-panel {
+  width: 100%;
+}
+
+.case-timeline__meta {
+  flex-wrap: wrap;
+}
+
+.case-timeline__details > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.case-timeline__details dd,
+.case-timeline__event-code {
+  overflow-wrap: anywhere;
+}
