@@ -18,8 +18,15 @@ def _transfer_to_maintenance(functions: tuple[tuple[str, str], ...]) -> None:
     op.execute("GRANT CREATE ON SCHEMA public TO relayx_maintenance")
     op.execute("GRANT relayx_maintenance TO CURRENT_USER")
     for name, signature in functions:
-        op.execute(f"ALTER FUNCTION public.{name}{signature} OWNER TO relayx_maintenance")
+        # Revoke PUBLIC while the migration role still owns the function.
         op.execute(f"REVOKE ALL ON FUNCTION public.{name}{signature} FROM PUBLIC")
+        if name == "relayx_customer_token_lookup":
+            # Grant the one narrowly-scoped runtime call before ownership transfer.
+            op.execute(
+                "GRANT EXECUTE ON FUNCTION public.relayx_customer_token_lookup(text, bytea) "
+                "TO relayx_app"
+            )
+        op.execute(f"ALTER FUNCTION public.{name}{signature} OWNER TO relayx_maintenance")
     op.execute("REVOKE relayx_maintenance FROM CURRENT_USER")
     op.execute("REVOKE CREATE ON SCHEMA public FROM relayx_maintenance")
 
@@ -349,14 +356,6 @@ def upgrade() -> None:
         ("relayx_purge_customer_token_bootstrap_index", "(integer)"),
     )
     _transfer_to_maintenance(functions)
-    op.execute(
-        """
-        GRANT EXECUTE ON FUNCTION public.relayx_customer_token_lookup(text, bytea)
-            TO relayx_app;
-        GRANT EXECUTE ON FUNCTION public.relayx_purge_customer_token_bootstrap_index(integer)
-            TO relayx_maintenance;
-        """
-    )
 
 
 def downgrade() -> None:
