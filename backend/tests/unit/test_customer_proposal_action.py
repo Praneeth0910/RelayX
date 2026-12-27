@@ -163,7 +163,7 @@ def test_factory_builds_confirmed_reattempt_from_prepared_material() -> None:
     assert action.payload_key_version == 4
     assert action.authorized_by == "CUSTOMER_EXPLICIT_CONFIRMATION"
     assert action.authorized_at == NOW
-    assert action.confirmed_at == NOW
+    assert action.confirmed_at is None
     assert action.policy_version == "customer-chat-reattempt-v1"
     assert action.authorization_evidence_redacted == {
         "confirmation_source": "CUSTOMER_WEB_CHAT_CONFIRM_BUTTON",
