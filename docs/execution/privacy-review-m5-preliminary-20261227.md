@@ -20,9 +20,9 @@
 - Phase 2 #52074437148: **610 passed, 10 PostgreSQL-only skips, 1 warning**, plus evaluation/pilot-pack 24 passed. Phase 0 #52074437194 passed on Windows and Ubuntu.
 - PR #181 Frontend validation #52074437053 **FAILED** in browser tests: **6 failed, 60 passed**. Home test expected a title matching `/RelayX/` but got `Delivery recovery overview`; Operations expected `Operations overview · RelayX` but got `Operations overview`. Its aggregate #52074437104 **FAILED closed** because the required frontend stage failed, though aggregate P1/P2 completed successfully.
 - PR #188 title/metadata follow-up head `13cfce880e76e828ff4fff4fe5e590761a18f66e` Frontend run #52074527578 also **FAILED**: 9 failed, 57 passed; same class of RelayX title assertions. Aggregate #52074527727 failed closed. PR #188 is not yet a verified fix.
-- ADDR-01 delivery check: current branch/PR inventory still shows no new address/detector/privacy/PII/redaction implementation branch or ADDR-01 PR. Old `feature/eval-address-correction-20261227` is 0 ahead / 102 behind main; old `forge/eval-no-network-confirmation-20261227` is 0 ahead / 89 behind. The FORGE handoff is planned work, not implemented/evidenced.
+- ADDR-01 delivery check: current branch/PR inventory still shows no new address/detector/privacy/PII/redaction implementation branch or ADDR-01 PR. Old `feature/eval-address-correction-20261227` is 0 ahead / 102 behind main; old `forge/eval-no-network-confirmation-20261227` is 0 ahead / 89 behind. The FORGE handoff is planned work, not implemented/evidenced. Regex-only replay of the committed pattern set left three synthetic Telugu/Romanized address canaries unmatched; this is a concrete detector gap, but not yet an end-to-end API/worker integration result.
 
-M5 remains HIGH PRIVACY HOLD. The candidate database containment and app-role least-privilege changes have exact-head PG16 proof, but no upstream address detector/bypass, encrypted inbound customer text, historic-row remediation, audited erasure/backup lifecycle or provider-processing acceptance exists.
+M5 remains HIGH PRIVACY HOLD. The candidate database containment and app-role least-privilege changes have exact-head PG16 proof, but no upstream address detector/bypass, encrypted inbound customer text, historic-row remediation, audited erasure/backup lifecycle or provider-processing acceptance exists. A regex-only check against the committed redactor patterns also reproduced three zero-match synthetic Telugu/Romanized address examples (see §3.2 and comment #8114869400).
 
 ## 1. Executive disposition
 
@@ -97,11 +97,19 @@ Observed sequence:
 
 The redactor documents its own limitation: its patterns are not complete NER/DLP and a deployment must not enable an external provider until an approved upstream detector is integrated.
 
-Current pattern families include selected English address forms and selected Tamil and Hindi markers. There is no Telugu-script address family. A Telugu-script address without a numeric pincode/phone signal may be missed by this detector.
+Current pattern families include selected English address forms and selected Tamil and Hindi markers. There is no Telugu-script address family. A Telugu-script address without a numeric pincode/phone signal may be missed.
+
+**Reproduced negative canaries against the committed pattern definitions (regex-only, no provider call):**
+
+- Telugu script: `డెలివరీ చిరునామా: ఇల్లు 12, కృష్ణ వీధి, అరక్కోణం` — zero pattern matches.
+- Romanized/code-switched Telugu: `Mera ghar no 12, Krishna Veedhi, Arakkonam` — zero pattern matches.
+- Plain Romanized address: `12 Krishna Veedhi, Arakkonam` — zero pattern matches.
+
+These examples contain no six-digit pincode, phone, email or long numeric identifier to trigger other patterns. The check re-applied the pattern definitions from `redaction.py`; it did not invoke the full `redact_customer_text()` API or run through PostgreSQL/worker integration. It is a deterministic source-level false-negative demonstration, not a complete integration result.
 
 The repository's future Telugu evaluation request must remain a separately versioned cohort (Telugu script, Telugu-English code-switching and Romanized Telugu), but the upstream address privacy gate cannot wait for model-language rollout. ADDR-01 canaries need Telugu-script and transliterated address examples before any external interpreter is accepted.
 
-**Required positive proof:** on PostgreSQL 16, for synthetic address-bearing messages in English, Hinglish, Hindi, Tamil, Telugu script and transliterated/code-switched Telugu, capture/parse locally and bypass the interpreter. Assert zero interpreter invocations, zero provider `complete_json` invocations, and no raw address in Message, Proposal, Outbox, Action, Timeline, logs, traces, exceptions, evaluation artefacts or rendered projections. Redaction uncertainty must fail closed to a safe clarification/escalation.
+**Required positive proof:** on PostgreSQL 16, for synthetic address-bearing messages in English, Hinglish/Roman Hindi, Hindi script, Tamil, Telugu script and transliterated/code-switched Telugu, capture/parse locally and bypass the interpreter. Assert zero interpreter invocations, zero provider `complete_json` invocations, and no raw address in Message, Proposal, Outbox, Action, Timeline, logs, traces, exceptions, evaluation artefacts or rendered projections. Redaction uncertainty must fail closed to a safe clarification/escalation.
 
 ### 3.3 Separate evaluation address route
 
@@ -228,6 +236,7 @@ A qualified independent human/privacy reviewer and the owner must make the final
 - [Issue #142 — PG16 privilege/migration fixture recheck, #8114747175](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114747175)
 - [Issue #142 — ADDR-01 branch-delivery check, #8114813005](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114813005)
 - [Issue #142 — frontend/aggregate merge-gate and M5 follow-up, #8114841125](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114841125)
+- [Issue #142 — reproducible Telugu/Romanized address redactor false negatives, #8114869400](https://github.com/Praneeth0910/RelayX/issues/142#issuecomment-8114869400)
 - [Phase 1 PostgreSQL 16 CI #52073077422](https://github.com/Praneeth0910/RelayX/actions/runs/52073077422)
 - [Phase 2 CI #52073077433](https://github.com/Praneeth0910/RelayX/actions/runs/52073077433)
 - [Phase 0 offline CI #52073077577](https://github.com/Praneeth0910/RelayX/actions/runs/52073077577)
