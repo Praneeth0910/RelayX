@@ -1134,6 +1134,103 @@ def test_addr01_canary_rows_are_not_visible_under_another_tenant_rls(
         )
 
 
+@pytest.mark.parametrize(
+    ("conversation_status", "human_owner_id", "is_safe_handoff", "expected_claimed"),
+    [
+        pytest.param("HUMAN_QUEUE", None, True, True, id="queue-unassigned-static-handoff-allowed"),
+        pytest.param("HUMAN_QUEUE", None, False, False, id="queue-unassigned-generic-outbound-blocked"),
+        pytest.param("HUMAN_ACTIVE", None, True, False, id="active-static-handoff-blocked"),
+        pytest.param("HUMAN_ACTIVE", None, False, False, id="active-generic-outbound-blocked"),
+        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", True, False, id="queue-assigned-owner-static-handoff-blocked"),
+        pytest.param("HUMAN_QUEUE", "synthetic-human-owner", False, False, id="queue-assigned-owner-generic-outbound-blocked"),
+    ],
+)
+def test_addr01_outbound_claim_rechecks_human_ownership_under_transaction(
+    postgres_engine: Engine,
+    conversation_status: str,
+    human_owner_id: str | None,
+    is_safe_handoff: bool,
+    expected_claimed: bool,
+) -> None:
+    """The final PG claim permits only the exact unowned HUMAN_QUEUE handoff."""
+    scenario = _seed_active_customer_grant(postgres_engine)
+    now = datetime.now(UTC)
+    message_id = uuid4()
+    outbox_id = uuid4()
+    body = (
+        ADDRESS_BLOCKED_HANDOFF_MESSAGES["en"]
+        if is_safe_handoff
+        else "A generic outbound must never bypass active human ownership."
+    )
+    intent = (
+        ADDRESS_HANDOFF_MESSAGE_INTENT
+        if is_safe_handoff
+        else "CUSTOMER_CHAT_REPLY"
+    )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        conversation = session.get(Conversation, scenario.conversation_id)
+        assert conversation is not None
+        conversation.status = conversation_status
+        conversation.human_owner_id = human_owner_id
+        session.add(
+            Message(
+                id=message_id,
+                tenant_id=scenario.tenant_id,
+                conversation_id=scenario.conversation_id,
+                direction="OUTBOUND",
+                channel="RELAYX_WEB_CHAT",
+                body_redacted=body,
+                body_ciphertext=None,
+                language="en",
+                intent=intent,
+                pii_scrubbed=True,
+                display_state="QUEUED",
+            )
+        )
+        session.add(
+            OutboxEvent(
+                id=outbox_id,
+                tenant_id=scenario.tenant_id,
+                action_id=None,
+                message_id=message_id,
+                event_type="CUSTOMER_CHAT_OUTBOUND_READY",
+                dedupe_key=f"addr01-human-claim:{uuid4().hex}",
+                payload_reference={"message_id": str(message_id)},
+                status="PENDING",
+                attempts=0,
+                available_at=now,
+                fencing_token=0,
+            )
+        )
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_customer_outbound_message(
+            session,
+            tenant_id=scenario.tenant_id,
+            customer_reference_id=scenario.customer_reference_id,
+            message_id=message_id,
+            worker_id="m5-addr01-human-claim-regression",
+            now=now,
+        )
+        assert (claim is not None) is expected_claimed
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        outbox = session.get(OutboxEvent, outbox_id)
+        message = session.get(Message, message_id)
+        assert outbox is not None
+        assert message is not None
+        if expected_claimed:
+            assert outbox.status == "LEASED"
+            assert message.display_state == "AVAILABLE"
+        else:
+            assert outbox.status == "PENDING"
+            assert message.display_state == "QUEUED"
+
+
 def test_addr01_permanent_stop_suppression_precedes_safe_handoff_claim(
     postgres_engine: Engine,
 ) -> None:
