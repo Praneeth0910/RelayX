@@ -128,6 +128,12 @@ export function OperationsShell({ children }: Readonly<{ children: ReactNode }>)
             </Button>
           </form>
         ) : null}
+        {process.env.NEXT_PUBLIC_RELAYX_DEMO_MODE === "true" ? (
+          <div className="preview-ribbon" role="note">
+            <ShieldAlert size={14} aria-hidden="true" />
+            <span><strong>Local judge demo.</strong> Cases are synthetic and persisted in local PostgreSQL. Customer web chat is local only; TMS writes and external AI/provider calls are disabled.</span>
+          </div>
+        ) : null}
         {!isConnected ? (
           <div className="preview-ribbon" role="note">
             <ShieldAlert size={14} aria-hidden="true" />
