@@ -279,3 +279,38 @@ Exact PR #187 runs for that cleaned SHA:
 - [Aggregate #52075471736](https://github.com/Praneeth0910/RelayX/actions/runs/52075471736): IN PROGRESS; frontend and deployment/platform suites are correctly skipped for the docs-only diff.
 
 The final report verdict remains M3 **BLOCKED / NOT ACCEPTED**. A documentation PR and green docs-only workflow do not supply the missing product-path evidence.
+
+
+## 12. Additional HIGH acceptance blocker — current-main PostgreSQL suite still contains stale evaluation fake-dispatch test (QA-M3-10)
+
+**Exact baseline:** main `2172b8b564865d9591697c6b36cdb80ccc36a773`.
+
+### Source reproduction
+
+- Current main's `backend/tests/integration/test_m3_evaluation_customer_security.py::test_http_to_postgres_confirmed_reattempt_uses_only_test_fake_executor` starts at line 1479. It defines a fake executor returning `ActionStatus.ACCEPTED` / `provider_acknowledged=True`, injects it at `evaluation_executor_factory=lambda: fake_executor` (line 1592), then expects the confirmation route to return HTTP 200 and the fake Action to be completed (line 1639).
+- Current main's `DurableEvaluationActionDispatcher.simulate_pending_confirmation()` explicitly raises `ActionIntentError("read-only simulation cannot use the test fake executor")` when that executor is injected: [evaluation dispatcher](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/services/actions/evaluation_dispatcher.py#L217-L226).
+- The evaluation HTTP route deliberately maps that exception to HTTP 503 rather than bypassing the simulation guard: [evaluation route](https://github.com/Praneeth0910/RelayX/blob/2172b8b564865d9591697c6b36cdb80ccc36a773/backend/app/api/routes/evaluation.py#L1273-L1283).
+
+**Expected consequence:** the checked-in integration test expects HTTP 200, but the current production-safe simulation implementation returns HTTP 503 because the test constructs a forbidden fake-executor configuration. This is a failing test contract, not evidence that READ ONLY or the fake-executor guard should be weakened.
+
+### Exact CI evidence from this QA branch
+
+On QA report branch commit `03d31b85f5b8c86ef6c6e3422a864537fb1d56d3` (based on current main):
+- [P1 PostgreSQL 16 #52075471727](https://github.com/Praneeth0910/RelayX/actions/runs/52075471727): **808 passed, 4 failed, 3 warnings** on PostgreSQL 16.16. The only four failures are the same parameterized HTTP confirmation test for English, Hinglish, Hindi and Tamil. Each receives HTTP 503 and fails the stale HTTP 200 expectation at `test_m3_evaluation_customer_security.py:1639).
+- [P2 #52075471818](https://github.com/Praneeth0910/RelayX/actions/runs/52075471818): SUCCESS, **610 passed, 10 PostgreSQL-only skips** (plus the evaluation/pilot pack checks).
+- [P0 #52075471889](https://github.com/Praneeth0910/RelayX/actions/runs/52075471889): SUCCESS (Ubuntu + Windows).
+- [Aggregate #52075471736](https://github.com/Praneeth0910/RelayX/actions/runs/52075471736): FAIL closed due to P1.
+
+The report-only follow-up commit `fb035238d5667c03cf884c559f013da62eac5dfa` has fresh P0/P1/P2/aggregate runs; P0 #52075648061 passed, while P1 #52075648074 and P2 #52075648054 were still running and aggregate #52075648072 was queued at the last poll. No conclusion is transferred from `03d31b85` to `fb035238`.
+
+### Safe correction is already represented on SENTINEL's candidate
+
+SENTINEL PR #181 head `171b075e5da8e943206622636263d8e6eb8ffe95` replaces the incompatible test with `test_http_to_postgres_confirmed_reattempt_uses_read_only_simulation` (around line 1482 in that branch):
+- It does not inject `evaluation_executor_factory`.
+- It leaves the proposal PENDING and the customer session's `action_completed=False`.
+- It asserts the read-only simulation is completed and no Action, dispatch Outbox, Attempt or Permit is created.
+- Its exact-head PG16 run #52074437183 reported 822 passed, 0 failed.
+
+This is the correct direction. Do not fix main by weakening `simulate_pending_confirmation()`, enabling the fake executor, calling the action dispatcher, or treating a simulated confirmation as successful carrier work. Keep the positive fake-executor journey on the separate persistent customer-chat E2E path.
+
+**Required owner handoff:** FORGE should port the read-only HTTP-test correction to the canonical main candidate (coordinating with SENTINEL to avoid overlapping edits), add the stronger SQL READ ONLY / closed SIMULATED_ONLY receipt / provider_request_sent=false / no-fake-executor / localized-safe-response assertions, and rerun exact-head PG16 + aggregate checks. QA-REDTEAM reviewed and reproduced the stale contract; implementation remains outside QA path ownership.
