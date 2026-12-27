@@ -1,8 +1,8 @@
 # QA-REDTEAM — M3 customer STOP/API acceptance audit
 
-**Date:** 2026-12-27 (IST)  
-**Disposition:** **BLOCKED / NOT ACCEPTED**  
-**Scope:** Independent, read-only review of the M3 STOP-01..STOP-10 matrix, authenticated persistent customer-chat API, PostgreSQL locking/RLS evidence, durable OPT_OUT dispatch, and fake-executor journey.  
+**Date:** 2026-12-27 (IST)
+**Disposition:** **BLOCKED / NOT ACCEPTED**
+**Scope:** Independent, read-only review of the M3 STOP-01..STOP-10 matrix, authenticated persistent customer-chat API, PostgreSQL locking/RLS evidence, durable OPT_OUT dispatch, and fake-executor journey.
 **No external effects:** No customer traffic, production data access, live TMS/provider calls, deployment, worker/scheduler activation, source implementation edits, merge, or gate decision was performed by QA-REDTEAM.
 
 ## 1. Candidate and evidence boundary
@@ -231,4 +231,3 @@ I separately traced the current #181 dispatcher claim code to challenge whether 
 **No defect found in this specific branch:** `enqueue_action_intent` explicitly treats `ActionType.OPT_OUT` as bypassing the ordinary human-ownership and brand enqueue gates, while the claim-time customer-suppression guard is restricted to `REATTEMPT` and `ADDRESS_CORRECTION`. Therefore the suppression guard does not itself cancel an OPT_OUT Action. See [dispatcher enqueue exception](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L279-L286) and [claim-time suppression condition](https://github.com/Praneeth0910/RelayX/blob/9211fe8d2a5217a790adbaf6600168d05d2edae5/backend/app/services/actions/dispatcher.py#L664-L680).
 
 This source-level positive finding does not close QA-M3-02: a customer STOP → OPT_OUT Action → dispatcher → fake executor → internal timeline regression is still absent. The action remains subject to global/tenant/dry-run and applicable live-write controls; this audit did not enable or invoke them.
-
