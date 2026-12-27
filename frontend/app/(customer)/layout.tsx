@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CustomerShell } from "@/components/navigation/customer-shell";
 
 export const metadata: Metadata = {
-  title: "Delivery support chat",
+  title: { default: "Delivery support chat", template: "%s · RelayX" },
   description: "A clear customer conversation for delivery recovery preferences and updates.",
   openGraph: {
     title: "RelayX — Customer delivery support",
