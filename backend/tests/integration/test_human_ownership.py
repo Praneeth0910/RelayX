@@ -2770,7 +2770,10 @@ def test_stop_04_stop_first_blocks_later_outbound_send_claim(
 def test_stop_05_send_claim_first_remains_in_flight_after_stop(
     postgres_engine: Engine,
 ) -> None:
-    scenario = _seed_scenario(postgres_engine)
+    scenario = _seed_scenario(
+        postgres_engine,
+        conversation_status=ConversationStatus.ACTIVE.value,
+    )
     provider, _grant, exchanged = _exchange_customer_session(postgres_engine, scenario)
     context = provider.resolve_session(
         exchanged.cookie_value, now=datetime.now(UTC), touch_idle=False
