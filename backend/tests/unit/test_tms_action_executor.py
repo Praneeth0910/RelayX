@@ -256,10 +256,11 @@ def test_prepaid_ack_with_failed_link_storage_is_human_review_not_unknown() -> N
 
 def test_only_concrete_tms_action_executor_can_emit_provider_provenance() -> None:
     """Arbitrary fake callables cannot promote their result to TMS evidence."""
-    reviewed_adapter = make_executor(SimpleNamespace())
+    fake_writer_adapter = make_executor(SimpleNamespace())
 
     def fake_executor(_lease):
         return None
 
-    assert _is_trusted_tms_adapter(reviewed_adapter) is True
+    assert fake_writer_adapter.last_execution_used_tms_write_client is False
+    assert _is_trusted_tms_adapter(fake_writer_adapter) is False
     assert _is_trusted_tms_adapter(fake_executor) is False
