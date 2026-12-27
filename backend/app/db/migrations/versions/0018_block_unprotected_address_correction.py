@@ -57,10 +57,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """
-        DROP TRIGGER IF EXISTS relayx_customer_proposal_address_payload_guard
-            ON customer_proposals;
-        DROP FUNCTION IF EXISTS relayx_reject_unprotected_address_proposal();
-        """
+    raise RuntimeError(
+        "0018_addr_payload_block is intentionally irreversible: removing this guard "
+        "would re-enable clear-text ADDRESS_CORRECTION proposal writes"
     )
