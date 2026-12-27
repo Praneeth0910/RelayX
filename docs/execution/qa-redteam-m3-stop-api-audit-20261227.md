@@ -333,3 +333,70 @@ The four PG16 failures are exactly:
 All fail at `backend/tests/integration/test_m3_evaluation_customer_security.py:1639` because the route returns HTTP 503 `The evaluation simulation could not be completed safely.` rather than the stale expected 200. The read-only simulation deliberately rejects the test's injected fake executor. This is not a failed RLS/migration assertion and not an application-code regression in the read-only route; it is the checked-in integration test contradicting that route contract.
 
 **Owner handoff unchanged:** FORGE must correct the canonical evaluation test to assert the four-language read-only `SIMULATED_ONLY` behavior, without installing a fake executor or calling dispatch. Preserve the separate persistent customer-chat fake-executor E2E for dispatcher mechanics. Then rerun P1 PostgreSQL 16 and required aggregate on the corrected exact SHA. QA-REDTEAM has reproduced and recorded the defect; it has not edited implementation/test paths.
+
+
+## 14. Independent ADDR-01 adversarial preflight on FORGE branch (QA-REDTEAM / M7 PII boundary)
+
+**Reviewed source head:** `forge/addr01-preinterpreter-20261227` at `162e9d5156824ea7817f8f422818cc8d8459ac1e`, based on current main `2172b8b564865d9591697c6b36cdb80ccc36a773`, 23 commits ahead / 0 behind. No implementation PR was open at the time of this review. This is a bounded security preflight, **not M5/privacy approval** and not a substitute for PRIVACY-REVIEW's data-lifecycle decision.
+
+### Positive controls verified in source
+
+- `_new_inbound_message()` calls `contains_address_content()` before general redaction. A positive result or detector exception stores only `[ADDRESS_CONTENT_WITHHELD]`, `intent=ADDRESS_BLOCKED`, `pii_scrubbed=True`, and `body_ciphertext=None`.
+- The persistence claim path re-screens the persisted body, cancels unsupported non-null message intent values, and carries a server-derived `CustomerMessageSafetyClassification` in `CustomerTurnWorkClaim`.
+- The worker validates that ADDRESS_BLOCKED claims carry the fixed placeholder and returns a fixed human-handoff result before invoking `process_customer_turn()` or its injected interpreter.
+- `complete_customer_turn()` revalidates the classification, stored intent, fixed placeholder and absence of ciphertext against the committed claim.
+
+These controls are materially better than regex-only prompt scrubbing and should be retained.
+
+### HIGH — QA-ADDR-01: address detector still has ordinary Latin/English false negatives
+
+I independently replayed the current `address_safety.py` pattern set from blob `9afeb8f31eff0f753879f93782f8150bdac82a66` against synthetic text. The following address-shaped inputs return `False` from the detector and therefore do not reach the fixed-placeholder/bypass path:
+
+- `12 Krishna, Arakkonam`
+- `Near temple, Arakkonam`
+- `Opposite the government school, Arakkonam`
+- `Block B, Green Heights, Chennai`
+- `2nd floor, Green Enclave, Arakkonam`
+- `12, Lake View, Arakkonam`
+
+The detector presently relies on a finite set of lexical markers, explicit address-number constructions, or an unsupported script. Plain landmark/apartment/locality descriptions that contain no configured marker remain `CLEAR`. This means they continue through ordinary redaction and can potentially reach the worker/interpreter as free text.
+
+**Correction to the prior privacy note:** `Flat 12, Krishna Enclave, Arakkonam` does match the current `flat + number` pattern and returns `True`; it should not be listed as a false negative for this exact source blob. The six examples above are reproducible false negatives. The Telugu-script and Romanized Telugu canaries from #8114869400 return `True` under the current marker set.
+
+**Required:** add reviewer-authored property/landmark/locality/address-shape negative cases (not only labelled “address” phrases), plus boundary controls for non-address delivery text. Uncertainty must fail closed. If broad address parsing cannot be established locally, an approved safe escalation rule is preferable to sending uncertain free text to an interpreter.
+
+### HIGH — QA-ADDR-02: raw-text request hash is still persisted as an unkeyed content fingerprint
+
+The current branch still uses the unchanged `CustomerChatService._request_hash()` (blob `0f68a4f66cf5893b8242de6f5b4312f57a034240`): it serializes `conversation_id`, `language_hint` and the original `text`, then returns an unkeyed `hashlib.sha256(canonical).digest()`.
+
+The request hash is computed in the service before the persistence adapter performs address screening. `_add_message_idempotency()` (current branch blob `727a11579bdda5fd7e21971ea64444b14ba00ed0`) unconditionally persists `command.request_hash` to `CustomerMessageIdempotency.request_hash`. Therefore a message whose visible Message body becomes the fixed placeholder still leaves a deterministic, offline-guessable digest of the raw address-bearing request in the idempotency row.
+
+This digest is not the raw address and cannot be inverted in general; however, anyone who can read the row and knows the conversation ID can hash candidate texts offline and test for a match. It is sensitive residual content, not anonymization or cryptographic erasure.
+
+**Required:** make request conflict comparison use an approved purpose-separated, keyed/versioned request fingerprint (with documented rotation and replay retention), or another reviewed idempotency design that does not durably expose an offline-guessable raw-text digest. Add a PG16 regression proving raw canaries are absent from every stored field, including idempotency fingerprints under the approved model. Do not restore broad application-role DELETE as a workaround.
+
+### HIGH — QA-ADDR-03: current candidate has no PostgreSQL/API/worker acceptance test
+
+The branch diff adds `backend/tests/unit/test_address_safety.py` and modifies unit state-machine/worker tests, but it contains no new `backend/tests/integration/**` case traversing the actual authenticated persistent customer API, committed PostgreSQL claim, worker and completion transaction.
+
+The required M5/M7 proof remains:
+1. Authenticated `POST /api/v1/customer/conversation/messages` using synthetic grant/session/CSRF/origin and PostgreSQL 16.
+2. Verify the committed Message is fixed placeholder/classification only and no raw canary or raw-text request fingerprint is stored.
+3. Claim the accepted Outbox row with the committed lease/fencing token; confirm the classification in the claim DTO is server-derived and matches the persisted Message.
+4. Run the real `CustomerTurnWorker` with fail-fast interpreter and `complete_json` spies; both call counts must remain zero for every blocked canary.
+5. Verify the completion is a static handoff and contains no extraction, proposal, Action, TMS dispatch Outbox, Attempt, Permit, provider event, TMS timeline or actionable delivery event.
+6. Search every relevant persisted row and captured log/error/trace/evaluation output for each synthetic canary; assert no cross-tenant access and same-key replay creates no duplicate work.
+7. Include English and Hinglish/Roman Hindi, Hindi script, Tamil, Telugu script, Romanized Telugu and code-switched/unlabelled landmark/apartment forms, with positive and negative controls.
+
+### Exact-head workflow state at review
+
+For branch head `162e9d5156824ea7817f8f422818cc8d8459ac1e`:
+- [P0 #52076133903](https://github.com/Praneeth0910/RelayX/actions/runs/52076133903): PASS.
+- [P2 #52076133922](https://github.com/Praneeth0910/RelayX/actions/runs/52076133922): FAIL before tests on Ruff lint import ordering, four fixable `I001` violations in `backend/tests/unit/test_address_safety.py` and `backend/tests/unit/test_process_customer_turns.py`.
+- [P1 #52076133908](https://github.com/Praneeth0910/RelayX/actions/runs/52076133908): IN PROGRESS at last poll.
+- [Aggregate #52076133909](https://github.com/Praneeth0910/RelayX/actions/runs/52076133909): FAIL closed.
+- Frontend #52076133906: IN PROGRESS at last poll.
+
+The P2 result is a lint gate failure before the tests, not a test failure. The branch has no PR at this review. No exact-head PG16/API/worker acceptance pass is claimed.
+
+**Handoff:** FORGE owns detector/request-fingerprint/runtime corrections; SENTINEL owns PostgreSQL/API/worker integration tests and database/retention controls; PRIVACY-REVIEW retains M5 data-flow and lifecycle signoff. QA-REDTEAM independently reproduced the detector boundary and residual fingerprint concern. ADDR-01 remains **PARTIALLY IMPLEMENTED / NOT ACCEPTED**; M5 remains **HIGH PRIVACY HOLD**.
