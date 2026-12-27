@@ -765,7 +765,9 @@ def test_unknown_fake_executor_outcome_is_never_acknowledged_as_success(
         assert attempt_event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
         assert attempt_event.response_hash is None
         assert attempt_event.evidence_redacted["evidence_source"] == "UNVERIFIED_EXECUTOR"
-        assert attempt_event.evidence_redacted["result_status"] == ActionStatus.UNKNOWN_OUTCOME.value
+        assert (
+            attempt_event.evidence_redacted["result_status"] == ActionStatus.UNKNOWN_OUTCOME.value
+        )
         event_rows = list(
             db.scalars(
                 select(ShipmentTimelineEvent).where(
