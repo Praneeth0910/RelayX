@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { OperatorApiClient, type OperatorVerificationEvent } from "@/lib/ops/api-client";
 import { InMemoryOperatorAccessTokenProvider } from "@/lib/ops/session-memory";
 
@@ -27,22 +27,44 @@ export interface OperatorSessionContextValue {
   clearSession: () => void;
 }
 
+class OperatorCredentialGuard {
+  private currentToken: string | null = null;
+
+  set(token: string | null) {
+    this.currentToken = token;
+  }
+
+  matches(token: string): boolean {
+    return this.currentToken === token;
+  }
+
+  clearIfMatches(token: string): boolean {
+    if (this.currentToken !== token) return false;
+    this.currentToken = null;
+    return true;
+  }
+
+  clear() {
+    this.currentToken = null;
+  }
+}
+
 const OperatorSessionContext = createContext<OperatorSessionContextValue | null>(null);
 
 export function OperatorSessionProvider({ children }: Readonly<{ children: ReactNode }>) {
   const tokenProvider = useMemo(() => new InMemoryOperatorAccessTokenProvider(), []);
-  const activeTokenRef = useRef<string | null>(null);
+  const credentialGuard = useMemo(() => new OperatorCredentialGuard(), []);
   const [isLiveMode, setIsLiveMode] = useState(false);
   const [hasCredential, setHasCredential] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState<OperatorSessionVerificationStatus>("PREVIEW");
 
   const handleVerificationChange = useCallback(
     (token: string, event: OperatorVerificationEvent) => {
-      if (!token || activeTokenRef.current !== token) return;
+      if (!token || !credentialGuard.matches(token)) return;
 
       if (event === "REJECTED") {
+        if (!credentialGuard.clearIfMatches(token)) return;
         tokenProvider.clear();
-        activeTokenRef.current = null;
         setHasCredential(false);
         setVerificationStatus("REJECTED");
         // Keep live mode active. A rejected request must never switch to fixtures.
@@ -58,7 +80,7 @@ export function OperatorSessionProvider({ children }: Readonly<{ children: React
         return event;
       });
     },
-    [tokenProvider],
+    [tokenProvider, credentialGuard],
   );
 
   const client = useMemo(
@@ -69,22 +91,22 @@ export function OperatorSessionProvider({ children }: Readonly<{ children: React
   const setAccessToken = useCallback(
     (token: string | null) => {
       const trimmed = token?.trim() ?? "";
-      activeTokenRef.current = trimmed || null;
+      credentialGuard.set(trimmed || null);
       tokenProvider.setAccessToken(trimmed || null);
       setIsLiveMode(Boolean(trimmed));
       setHasCredential(Boolean(trimmed));
       setVerificationStatus(trimmed ? "PENDING" : "PREVIEW");
     },
-    [tokenProvider],
+    [tokenProvider, credentialGuard],
   );
 
   const clearSession = useCallback(() => {
-    activeTokenRef.current = null;
+    credentialGuard.clear();
     tokenProvider.clear();
     setIsLiveMode(false);
     setHasCredential(false);
     setVerificationStatus("PREVIEW");
-  }, [tokenProvider]);
+  }, [tokenProvider, credentialGuard]);
 
   const value = useMemo<OperatorSessionContextValue>(
     () => ({
