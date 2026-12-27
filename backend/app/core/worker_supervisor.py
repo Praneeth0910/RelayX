@@ -783,7 +783,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
 
 
 class OneShotWorkerSupervisor:
-    """Run one allowlisted child command, enforce a wall timeout, and record health."""
+    """Run one caller-supplied child command, enforce a timeout, and record health."""
 
     def __init__(self, config: SupervisorConfig) -> None:
         self._config = config
