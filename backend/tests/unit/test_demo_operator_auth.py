@@ -39,7 +39,6 @@ def demo_settings(**overrides: object) -> Settings:
     values.update(overrides)
     return Settings(**values)
 
-
 def test_demo_token_is_tenant_bound_short_lived_and_uses_closed_permissions() -> None:
     settings = demo_settings()
     token = issue_demo_operator_token(settings)
@@ -51,7 +50,6 @@ def test_demo_token_is_tenant_bound_short_lived_and_uses_closed_permissions() ->
     assert principal.permissions == DEMO_OPERATOR_PERMISSIONS
     assert principal.expires_at > datetime.now(UTC)
     assert principal.expires_at <= datetime.now(UTC) + timedelta(minutes=15)
-
 
 def test_demo_token_rejects_another_tenant_even_when_signed_with_the_demo_key() -> None:
     settings = demo_settings()
@@ -76,7 +74,6 @@ def test_demo_token_rejects_another_tenant_even_when_signed_with_the_demo_key() 
 
     with pytest.raises(InvalidOperatorToken):
         verify_operator_token(forged, settings)
-
 
 def test_demo_token_rejects_permission_expansion() -> None:
     settings = demo_settings()
@@ -105,7 +102,6 @@ def test_demo_token_rejects_permission_expansion() -> None:
     with pytest.raises(InvalidOperatorToken):
         verify_operator_token(forged, settings)
 
-
 def test_demo_token_expiry_and_discovery_headers_are_enforced() -> None:
     settings = demo_settings()
     expired = issue_demo_operator_token(settings, now=datetime.now(UTC) - timedelta(hours=1))
@@ -133,7 +129,6 @@ def test_demo_token_expiry_and_discovery_headers_are_enforced() -> None:
     with pytest.raises(InvalidOperatorToken):
         verify_operator_token(with_discovery_header, settings)
 
-
 def test_demo_mode_requires_local_app_customer_chat_and_tms_off() -> None:
     with pytest.raises(ValidationError, match="APP_ENV=local"):
         demo_settings(app_env="staging")
@@ -152,7 +147,6 @@ def test_demo_mode_requires_local_app_customer_chat_and_tms_off() -> None:
 
     with pytest.raises(ValidationError, match="OPERATOR_IDEMPOTENCY_HMAC_SECRET"):
         demo_settings(operator_idempotency_hmac_secret=None)
-
 
 def test_demo_mode_cannot_mix_with_external_oidc_configuration() -> None:
     with pytest.raises(ValidationError, match="not external OIDC"):
