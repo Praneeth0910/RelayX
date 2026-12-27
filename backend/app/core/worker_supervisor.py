@@ -417,8 +417,12 @@ if os.getppid() != expected_parent_pid:
 # the original group. Install an inherited seccomp filter before GO is released.
 machine = os.uname().machine.lower()
 if machine in ("x86_64", "amd64"):
-    blocked_syscalls = (109, 112, 272, 308)  # setpgid, setsid, unshare, setns
+    audit_arch = 0xC000003E  # AUDIT_ARCH_X86_64
+    base_syscalls = (109, 112, 272, 308)  # setpgid, setsid, unshare, setns
+    # x32 uses the x86_64 audit architecture plus __X32_SYSCALL_BIT.
+    blocked_syscalls = base_syscalls + tuple(0x40000000 | number for number in base_syscalls)
 elif machine in ("aarch64", "arm64"):
+    audit_arch = 0xC00000B7  # AUDIT_ARCH_AARCH64
     blocked_syscalls = (154, 157, 97, 268)
 else:
     raise RuntimeError("unsupported Linux architecture for process containment")
@@ -437,10 +441,17 @@ class SockFprog(ctypes.Structure):
         ("filters", ctypes.POINTER(SockFilter)),
     ]
 
-instructions = [SockFilter(0x20, 0, 0, 0)]  # BPF_LD | BPF_W | BPF_ABS: syscall number
+# Validate seccomp_data.arch before interpreting syscall numbers. This kills
+# compat ABIs rather than applying the native syscall table to another ABI.
+instructions = [
+    SockFilter(0x20, 0, 0, 4),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.arch
+    SockFilter(0x15, 1, 0, audit_arch),  # BPF_JEQ: skip KILL_PROCESS for supported ABI
+    SockFilter(0x06, 0, 0, 0x80000000),  # SECCOMP_RET_KILL_PROCESS on ABI mismatch
+    SockFilter(0x20, 0, 0, 0),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.nr
+]
 for syscall_number in blocked_syscalls:
-    instructions.append(SockFilter(0x15, 0, 1, syscall_number))  # JEQ; skip ERRNO if not equal
-    instructions.append(SockFilter(0x06, 0, 0, 0x00050000 | errno.EPERM))  # SECCOMP_RET_ERRNO
+    instructions.append(SockFilter(0x15, 0, 1, syscall_number))
+    instructions.append(SockFilter(0x06, 0, 0, 0x00050000 | errno.EPERM))
 instructions.append(SockFilter(0x06, 0, 0, 0x7FFF0000))  # SECCOMP_RET_ALLOW
 filter_array = (SockFilter * len(instructions))(*instructions)
 program = SockFprog(
