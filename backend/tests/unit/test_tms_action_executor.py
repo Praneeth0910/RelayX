@@ -307,3 +307,18 @@ def test_concrete_tms_client_with_mock_transport_is_not_trusted() -> None:
     assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
     # The provenance marker is one-shot and cannot be replayed for this result.
     assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
+
+
+def test_trusted_tms_provenance_is_bound_to_one_lease_result_and_consumed_once() -> None:
+    executor = make_executor(SimpleNamespace())
+    lease = make_lease(ActionType.REATTEMPT, PAYLOAD)
+    result = ActionExecutionResult(
+        status=ActionStatus.ACCEPTED,
+        provider_acknowledged=True,
+        response_hash=b"r" * 64,
+    )
+
+    executor._mark_trusted_tms_result(lease, result, trusted_writer_used=True)
+
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is True
+    assert _is_trusted_tms_adapter_execution(executor, lease, result) is False
