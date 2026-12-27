@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     operator_jwt_audience: str | None = None
     operator_jwt_algorithms: str = "RS256"
     operator_idempotency_hmac_secret: SecretStr | None = None
+    llm_enabled: bool = False
+    llm_addr01_accepted: bool = False
+    llm_provider_privacy_approved: bool = False
+    llm_provider: Literal["gemini", "groq"] | None = None
+    llm_model: str | None = None
+    llm_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
     demo_mode: bool = False
     demo_operator_token_secret: SecretStr | None = None
     demo_tenant_id: UUID | None = None
@@ -94,6 +102,46 @@ class Settings(BaseSettings):
             raise ValueError("OPERATOR_IDEMPOTENCY_HMAC_SECRET must contain at least 32 characters")
         return value
 
+    @field_validator("llm_provider", "llm_model", mode="before")
+    @classmethod
+    def normalize_optional_llm_settings(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip()
+            return normalized or None
+        return value
+
+    @field_validator("gemini_api_key", "groq_api_key", mode="before")
+    @classmethod
+    def normalize_optional_llm_secrets(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def validate_llm_configuration(self) -> "Settings":
+        """Require an explicit provider and provider-specific secret before any LLM call."""
+        if not self.llm_enabled:
+            return self
+        if self.app_env != "staging":
+            raise ValueError(
+                "LLM_ENABLED is allowed only in an explicitly approved staging environment"
+            )
+        if not self.llm_addr01_accepted:
+            raise ValueError("LLM_ADDR01_ACCEPTED=true is required before external LLM inference")
+        if not self.llm_provider_privacy_approved:
+            raise ValueError(
+                "LLM_PROVIDER_PRIVACY_APPROVED=true is required before external LLM inference"
+            )
+        if self.llm_provider is None:
+            raise ValueError("LLM_PROVIDER must be gemini or groq when LLM_ENABLED=true")
+        if self.llm_provider == "gemini" and self.gemini_api_key is None:
+            raise ValueError("GEMINI_API_KEY is required when Gemini is enabled")
+        if self.llm_provider == "groq" and self.groq_api_key is None:
+            raise ValueError("GROQ_API_KEY is required when Groq is enabled")
+        if self.llm_model is not None and len(self.llm_model) > 120:
+            raise ValueError("LLM_MODEL must be at most 120 characters")
+        return self
+
     @model_validator(mode="after")
     def validate_operator_auth_configuration(self) -> "Settings":
         if (
@@ -147,6 +195,8 @@ class Settings(BaseSettings):
 
         if self.app_env != "local":
             raise ValueError("DEMO_MODE is allowed only with APP_ENV=local")
+        if self.llm_enabled:
+            raise ValueError("DEMO_MODE must never enable external LLM provider calls")
         if not self.customer_chat_acceptance_enabled:
             raise ValueError("DEMO_MODE requires CUSTOMER_CHAT_ACCEPTANCE_ENABLED=true")
         if self.tms_writes_enabled or not self.tms_dry_run:

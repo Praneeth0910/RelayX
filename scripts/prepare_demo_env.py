@@ -62,6 +62,11 @@ def main() -> int:
         "DEMO_OPERATOR_TOKEN_SECRET": token_secret(),
         "DEMO_TENANT_ID": str(tenant_id),
         "ENABLE_EVAL_ENDPOINTS": "false",
+        # The synthetic judge profile never sends customer text to an external LLM.
+        "LLM_ENABLED": "false",
+        "LLM_PROVIDER": "",
+        "LLM_MODEL": "",
+        "LLM_TIMEOUT_SECONDS": "30",
         "CUSTOMER_CHAT_ACCEPTANCE_ENABLED": "true",
         "CUSTOMER_CHAT_ALLOWED_ORIGINS": '["http://localhost:3000"]',
         "RELAYX_CUSTOMER_CSRF_KEY": token_secret(),

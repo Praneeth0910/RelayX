@@ -180,3 +180,69 @@ def test_eval_endpoints_remain_disabled_in_production_like_environment() -> None
     )
 
     assert settings.enable_eval_endpoints is False
+
+
+def test_external_llm_is_disabled_by_default() -> None:
+    settings = Settings(
+        _env_file=None,
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+    )
+
+    assert settings.llm_enabled is False
+    assert settings.llm_addr01_accepted is False
+    assert settings.llm_provider_privacy_approved is False
+
+
+@pytest.mark.parametrize(
+    ("llm_addr01_accepted", "llm_provider_privacy_approved", "message"),
+    [
+        (False, True, "LLM_ADDR01_ACCEPTED"),
+        (True, False, "LLM_PROVIDER_PRIVACY_APPROVED"),
+    ],
+)
+def test_external_llm_requires_both_privacy_acceptance_gates(
+    llm_addr01_accepted: bool,
+    llm_provider_privacy_approved: bool,
+    message: str,
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Settings(
+            _env_file=None,
+            app_env="staging",
+            llm_enabled=True,
+            llm_addr01_accepted=llm_addr01_accepted,
+            llm_provider_privacy_approved=llm_provider_privacy_approved,
+            llm_provider="groq",
+            groq_api_key=SecretStr("synthetic-test-provider-key"),
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+        )
+
+
+def test_external_llm_accepts_explicit_staging_gates_and_provider() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="staging",
+        llm_enabled=True,
+        llm_addr01_accepted=True,
+        llm_provider_privacy_approved=True,
+        llm_provider="groq",
+        groq_api_key=SecretStr("synthetic-test-provider-key"),
+        auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+    )
+
+    assert settings.llm_enabled is True
+    assert settings.llm_provider == "groq"
+
+
+def test_external_llm_is_rejected_outside_staging() -> None:
+    with pytest.raises(ValidationError, match="only in an explicitly approved staging"):
+        Settings(
+            _env_file=None,
+            app_env="local",
+            llm_enabled=True,
+            llm_addr01_accepted=True,
+            llm_provider_privacy_approved=True,
+            llm_provider="gemini",
+            gemini_api_key=SecretStr("synthetic-test-provider-key"),
+            auth_jwt_secret=SecretStr("a-test-secret-that-is-longer-than-32-characters"),
+        )

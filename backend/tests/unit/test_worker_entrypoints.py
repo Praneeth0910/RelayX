@@ -145,3 +145,97 @@ def test_process_one_customer_turn_rejects_none_interpreter(monkeypatch) -> None
         )
 
     constructor.assert_not_called()
+
+
+def test_build_interpreter_is_provider_free_by_default(monkeypatch) -> None:
+    provider_loader = Mock()
+    monkeypatch.setattr(entrypoints, "import_module", provider_loader)
+    settings = SimpleNamespace(
+        llm_enabled=False,
+        llm_provider=None,
+        llm_model=None,
+        llm_timeout_seconds=30,
+        gemini_api_key=None,
+        groq_api_key=None,
+    )
+
+    interpreter = entrypoints.build_interpreter(settings)
+
+    assert interpreter._provider is None
+    provider_loader.assert_not_called()
+
+
+def test_build_interpreter_builds_selected_groq_provider(monkeypatch) -> None:
+    provider = Mock()
+    provider_module = SimpleNamespace(GroqProvider=provider)
+    provider_loader = Mock(return_value=provider_module)
+    monkeypatch.setattr(entrypoints, "import_module", provider_loader)
+    settings = SimpleNamespace(
+        llm_enabled=True,
+        llm_provider="groq",
+        llm_model="openai/gpt-oss-120b",
+        llm_timeout_seconds=45,
+        gemini_api_key=None,
+        groq_api_key=SimpleNamespace(get_secret_value=lambda: "test-groq-key"),
+    )
+
+    interpreter = entrypoints.build_interpreter(settings)
+
+    provider_loader.assert_called_once_with("app.integrations.llm.groq_provider")
+    provider.assert_called_once_with(
+        api_key="test-groq-key",
+        model="openai/gpt-oss-120b",
+        timeout_seconds=45,
+    )
+    assert interpreter._provider is provider.return_value
+
+
+def test_build_interpreter_rejects_missing_provider_credentials() -> None:
+    settings = SimpleNamespace(
+        llm_enabled=True,
+        llm_provider="gemini",
+        llm_model=None,
+        llm_timeout_seconds=30,
+        gemini_api_key=None,
+        groq_api_key=None,
+    )
+
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+        entrypoints.build_interpreter(settings)
+
+
+def test_configured_turn_entrypoint_uses_privacy_gated_interpreter_once(monkeypatch) -> None:
+    runtime = SimpleNamespace(persistence=object())
+    interpreter = Mock()
+    build = Mock(return_value=interpreter)
+    worker = Mock()
+    completion = object()
+    worker.run_once.return_value = completion
+    constructor = Mock(return_value=worker)
+    monkeypatch.setattr(entrypoints, "build_interpreter", build)
+    monkeypatch.setattr(entrypoints, "CustomerTurnWorker", constructor)
+    settings = Mock()
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+
+    result = entrypoints.process_one_customer_turn_with_configured_interpreter(
+        runtime,
+        tenant_id=tenant_id,
+        worker_id="staging-one-shot",
+        now=now,
+        settings=settings,
+        lease_seconds=45,
+    )
+
+    assert result is completion
+    build.assert_called_once_with(settings)
+    constructor.assert_called_once_with(
+        persistence=runtime.persistence,
+        interpreter=interpreter,
+        lease_seconds=45,
+    )
+    worker.run_once.assert_called_once_with(
+        tenant_id=tenant_id,
+        worker_id="staging-one-shot",
+        now=now,
+    )
