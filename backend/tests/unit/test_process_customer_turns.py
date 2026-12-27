@@ -5,10 +5,15 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from app.domain.customer_chat_contracts import CustomerTurnCompletion, CustomerTurnWorkClaim
+from app.domain.customer_chat_contracts import (
+    CustomerMessageSafetyClassification,
+    CustomerTurnCompletion,
+    CustomerTurnWorkClaim,
+)
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
 from app.integrations.llm.prompt_assets import PROMPT_VERSION
+from app.services.conversations.address_safety import ADDRESS_CONTENT_PLACEHOLDER
 from app.services.conversations.turn_processor import ConversationTurnResult
 from app.workers.process_customer_turns import CustomerTurnWorker, CustomerTurnWorkerError
 
@@ -256,3 +261,55 @@ def test_worker_rejects_missing_interpreter_injection() -> None:
             persistence=_Persistence(None),
             interpreter=None,  # type: ignore[arg-type]
         )
+
+
+def test_worker_bypasses_turn_processor_and_provider_for_address_blocked_claim() -> None:
+    claim = _claim(
+        customer_text_redacted=ADDRESS_CONTENT_PLACEHOLDER,
+        safety_classification=CustomerMessageSafetyClassification.ADDRESS_BLOCKED,
+        language_hint="ta",
+    )
+    provider = _Provider()
+    persistence = _Persistence(claim)
+    worker = CustomerTurnWorker(
+        persistence=persistence,
+        interpreter=ConversationInterpreter(provider),
+    )
+
+    completion = worker.run_once(
+        tenant_id=claim.tenant_id,
+        worker_id="turn-worker",
+        now=NOW,
+    )
+
+    assert completion is persistence.completion
+    assert provider.calls == 0
+    assert len(persistence.complete_calls) == 1
+    result = persistence.complete_calls[0]["result"]
+    assert result.extraction is None
+    assert result.interpreter_used is False
+    assert result.prompt_version is None
+    assert result.decision.kind.value == "ESCALATE_TO_HUMAN"
+    assert result.decision.next_status is ConversationStatus.HUMAN_QUEUE
+    assert result.decision.reply_template.value == "ADDRESS_BLOCKED_HANDOFF"
+    assert "முகவரி" in result.reply_text
+    assert ADDRESS_CONTENT_PLACEHOLDER not in result.reply_text
+
+
+def test_worker_rejects_blocked_classification_without_fixed_placeholder() -> None:
+    claim = _claim(
+        customer_text_redacted="12 Krishna Veedhi, Arakkonam",
+        safety_classification=CustomerMessageSafetyClassification.ADDRESS_BLOCKED,
+    )
+    provider = _Provider()
+    persistence = _Persistence(claim)
+    worker = CustomerTurnWorker(
+        persistence=persistence,
+        interpreter=ConversationInterpreter(provider),
+    )
+
+    with pytest.raises(CustomerTurnWorkerError, match="fixed safe placeholder"):
+        worker.run_once(tenant_id=claim.tenant_id, worker_id="turn-worker", now=NOW)
+
+    assert provider.calls == 0
+    assert persistence.complete_calls == []

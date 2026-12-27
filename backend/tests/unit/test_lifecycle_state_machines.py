@@ -22,6 +22,22 @@ def test_domain_action_statuses_match_database_contract() -> None:
     assert {status.value for status in ActionStatus} == set(ACTION_STATUSES)
 
 
+def test_address_safety_escalation_is_allowed_before_interpretation() -> None:
+    for status in (
+        ConversationStatus.NDR_RECEIVED,
+        ConversationStatus.CONTACT_PENDING,
+        ConversationStatus.ACTIVE,
+        ConversationStatus.REMINDER_SENT,
+        ConversationStatus.NEEDS_CLARIFICATION,
+        ConversationStatus.AWAITING_CONFIRMATION,
+        ConversationStatus.ACTION_PENDING,
+    ):
+        assert (
+            transition_conversation(status, ConversationStatus.HUMAN_QUEUE)
+            is ConversationStatus.HUMAN_QUEUE
+        )
+
+
 def test_customer_confirmation_path_reaches_action_pending() -> None:
     status = transition_conversation(
         ConversationStatus.NDR_RECEIVED, ConversationStatus.CONTACT_PENDING
