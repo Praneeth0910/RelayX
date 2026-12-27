@@ -89,7 +89,7 @@ describe("OperatorApiClient local HTTP contract", () => {
             cost_per_rescued_inr: null,
             request_id: "metrics-request",
           });
-        } else if (url === "/api/v1/ops/conversations/conversation-local?message_limit=20") {
+        } else if (url === "/api/v1/ops/conversations/conversation-local?message_limit=20&message_cursor=message-cursor") {
           sendJson(response, 200, {
             conversation: {
               id: "conversation-local",
@@ -125,7 +125,7 @@ describe("OperatorApiClient local HTTP contract", () => {
             actions_truncated: false,
             request_id: "detail-request",
           });
-        } else if (url === "/api/v1/ops/conversations/conversation-local/timeline?limit=10") {
+        } else if (url === "/api/v1/ops/conversations/conversation-local/timeline?limit=10&cursor=timeline-cursor") {
           sendJson(response, 200, {
             conversation_id: "conversation-local",
             progress_status: "CONTACTED",
@@ -190,8 +190,8 @@ describe("OperatorApiClient local HTTP contract", () => {
       cursor: "opaque-cursor",
     });
     await client.getMetrics();
-    await client.getConversationDetail("conversation-local", { messageLimit: 20 });
-    await client.getTimeline("conversation-local", { limit: 10 });
+    await client.getConversationDetail("conversation-local", { messageLimit: 20, messageCursor: "message-cursor" });
+    await client.getTimeline("conversation-local", { limit: 10, cursor: "timeline-cursor" });
     await client.takeover("conversation-local", "COMPLEX_CASE", "takeover-operation-key");
     await client.release("conversation-local", "OPERATOR_RELEASED", "release-operation-key");
 
@@ -199,8 +199,8 @@ describe("OperatorApiClient local HTTP contract", () => {
       ["GET", "/api/v1/ops/brands"],
       ["GET", "/api/v1/ops/conversations?status=HUMAN_QUEUE&owner=UNASSIGNED&query=CUSTOMER_NOT_REACHABLE&limit=25&cursor=opaque-cursor"],
       ["GET", "/api/v1/ops/metrics"],
-      ["GET", "/api/v1/ops/conversations/conversation-local?message_limit=20"],
-      ["GET", "/api/v1/ops/conversations/conversation-local/timeline?limit=10"],
+      ["GET", "/api/v1/ops/conversations/conversation-local?message_limit=20&message_cursor=message-cursor"],
+      ["GET", "/api/v1/ops/conversations/conversation-local/timeline?limit=10&cursor=timeline-cursor"],
       ["POST", "/api/v1/ops/conversations/conversation-local/takeover"],
       ["POST", "/api/v1/ops/conversations/conversation-local/release"],
     ]);
