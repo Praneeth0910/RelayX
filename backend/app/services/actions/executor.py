@@ -174,7 +174,9 @@ class TmsActionExecutor:
         with writer_context as writer:
             # A test double may implement the writer protocol but is not TMS
             # transport evidence. Only the concrete guarded client is trusted.
-            self._last_execution_used_tms_write_client.set(type(writer) is TmsWriteClient)
+            self._last_execution_used_tms_write_client.set(
+                type(writer) is TmsWriteClient and writer.uses_default_transport
+            )
             if lease.action_type is ActionType.REATTEMPT:
                 try:
                     request = ReattemptWriteRequest.model_validate(payload)
