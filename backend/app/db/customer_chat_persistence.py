@@ -55,6 +55,7 @@ from app.integrations.llm.redaction import redact_customer_text
 from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
+    ADDRESS_HANDOFF_MESSAGE_INTENT,
     contains_address_content,
 )
 from app.schemas.customer_chat import (
@@ -2238,6 +2239,29 @@ def claim_customer_outbound_message(
     if scope is None:
         return None
     conversation, shipment = scope
+
+    safe_address_handoff = (
+        session.scalar(
+            select(Message.id).where(
+                Message.tenant_id == tenant_id,
+                Message.id == message_id,
+                Message.intent == ADDRESS_HANDOFF_MESSAGE_INTENT,
+                Message.body_ciphertext.is_(None),
+                Message.pii_scrubbed.is_(True),
+                Message.body_redacted.is_not(None),
+            )
+        )
+        is not None
+    )
+    if (
+        (
+            conversation.status
+            in {ConversationStatus.HUMAN_QUEUE.value, ConversationStatus.HUMAN_ACTIVE.value}
+            or conversation.human_owner_id is not None
+        )
+        and not safe_address_handoff
+    ):
+        return None
 
     outbox = session.scalar(
         select(OutboxEvent)
