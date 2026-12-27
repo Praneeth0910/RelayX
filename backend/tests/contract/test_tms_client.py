@@ -363,6 +363,22 @@ def test_shipment_path_encodes_awb_and_omits_address_timeline_pii() -> None:
     assert "timeline" not in result.model_dump()
 
 
+def test_shipment_response_awb_must_match_requested_awb() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "awb": "AWB-OTHER-999",
+                "brand": "Test Brand",
+                "status": "NDR",
+            },
+        )
+
+    with _client(handler) as client:
+        with pytest.raises(TmsProtocolError, match="did not match the requested AWB"):
+            client.get_shipment("AWB-REQUESTED-123")
+
+
 def test_pincode_contract_is_typed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/pincodes/600001"
