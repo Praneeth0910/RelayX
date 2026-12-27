@@ -519,9 +519,9 @@ function ConversationWorkspace({ conversationId }: Readonly<{ conversationId: st
 
 export default function ConversationPage() {
   const params = useParams<{ id: string }>();
-  const { isConnected } = useOperatorSession();
+  const { isLiveMode } = useOperatorSession();
   const conversationId = typeof params.id === "string" ? params.id : "";
-  return isConnected ? (
+  return isLiveMode ? (
     <LiveConversationWorkspace key={`live-${conversationId}`} conversationId={conversationId} />
   ) : (
     <ConversationWorkspace key={conversationId} conversationId={conversationId} />
