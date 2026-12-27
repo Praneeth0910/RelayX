@@ -40,9 +40,7 @@ def downgrade() -> None:
         )
     ).first()
     if has_unverified_events is not None:
-        raise RuntimeError(
-            "cannot downgrade while EXECUTOR_RESULT_UNVERIFIED attempt events exist"
-        )
+        raise RuntimeError("cannot downgrade while EXECUTOR_RESULT_UNVERIFIED attempt events exist")
 
     op.drop_constraint(
         op.f("ck_action_attempt_events_event_type_valid"),
