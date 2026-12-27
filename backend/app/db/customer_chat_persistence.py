@@ -1610,6 +1610,7 @@ class PostgresCustomerChatPersistence:
                     claim.safety_classification
                     is CustomerMessageSafetyClassification.ADDRESS_BLOCKED
                 )
+                language_value = conversation.language or SupportedLanguage.ENGLISH.value
                 if address_blocked and not policy_suppressed:
                     conversation.current_intent = "ADDRESS_BLOCKED"
                     if claim.language_hint in {"en", "hi", "hinglish", "ta", "te"}:
@@ -1617,7 +1618,6 @@ class PostgresCustomerChatPersistence:
                     conversation.language = language_value
                 safe_fields: dict[str, str] = {}
                 confidence: Decimal | None = None
-                language_value = conversation.language or SupportedLanguage.ENGLISH.value
                 if extraction is not None:
                     language_value = extraction.language.value
                     confidence = Decimal(str(extraction.confidence))
