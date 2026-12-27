@@ -80,6 +80,14 @@ _ADDRESS_MARKER_PATTERNS = tuple(
         r"\b(?:flat|apt|apartment|block|tower|wing|building|floor|unit)\s+[a-z0-9-]+(?:\s*,\s*[a-z][a-z -]+){1,2}",
         r"\b\d+(?:st|nd|rd|th)\s+floor\b",
         r"\b(?:near|opposite|opp\.?|behind|beside|next\s+to)\s+(?:the\s+)?[a-z][a-z -]+,\s*[a-z][a-z -]+",
+        # Natural-language residence disclosures and place-relative delivery locations.
+        r"\b(?:i|we)\s+(?:live|stay|reside)\s+(?:in|at|near|opposite|behind|beside)\s+[a-z][a-z -]{2,50}(?:,\s*[a-z][a-z -]+|\s+in\s+[a-z][a-z -]+)?\b",
+        r"\bmy\s+(?:building|apartment|flat|residence|house|home)\s+(?:is|called)\s+[a-z][a-z -]{2,50}(?:,\s*[a-z][a-z -]+|\s+in\s+[a-z][a-z -]+)?\b",
+        r"^\s*(?:near|behind|beside|opposite|opp\.?)\s+(?:the\s+)?(?:temple|school|government\s+school|govt\s+school|church|mosque|hospital|bus\s+stand|railway\s+station|market|park|post\s+office)\s+(?:in\s+)?[a-z][a-z -]{2,40}\s*$",
+        r"^\s*(?:near|behind|beside|opposite|opp\.?|at)\s+[a-z][a-z -]{2,40}\s+(?:apartment|apartments|enclave|heights|residency|residences|villas?|towers?|colony|nagar|layout)\s*(?:,?\s+[a-z][a-z -]+)?\s*$",
+        r"^\s*[a-z][a-z -]{2,40}\s+(?:apartment|apartments|enclave|heights|residency|residences|villas?|towers?|colony|nagar|layout)(?:,\s*|\s+in\s+)[a-z][a-z -]+\s*$",
+        r"^\s*block\s+[a-z0-9]+\s+[a-z][a-z -]{2,35}\s+(?:heights|enclave|apartment|residency|nagar|colony)\s+[a-z][a-z -]+\s*$",
+        r"^\s*(?:first|second|third|fourth|\d+(?:st|nd|rd|th))\s+floor\s+in\s+[a-z][a-z -]{2,40}\s+(?:enclave|heights|apartments?|residency|residences)\s*$",
         r"^\s*#?\d{1,5}(?:[-/]\d{1,4})?\s+[a-z][a-z -]+,\s*[a-z][a-z -]+(?:\s*,\s*[a-z][a-z -]+)?\s*$",
         r"^\s*#?\d{1,5},\s*[a-z][a-z -]+,\s*[a-z][a-z -]+(?:\s*,\s*[a-z][a-z -]+)?\s*$",
         # Hinglish / Roman-Hindi house and locality markers.
