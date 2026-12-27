@@ -195,4 +195,3 @@ def test_deterministic_first_supports_strict_multilingual_reattempt_commands() -
         assert result.extraction.fields.reattempt_slot is expected_slot
         assert result.decision.kind is DecisionKind.AWAIT_CUSTOMER_CONFIRMATION
         assert result.decision.action_ready is False
-
