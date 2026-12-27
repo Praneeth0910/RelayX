@@ -52,6 +52,11 @@ from app.db.session import build_engine, set_tenant_context
 from app.domain.enums import ActionStatus, ActionType
 from app.integrations.llm.client import ConversationInterpreter
 from app.main import create_app
+from app.services.actions.dispatcher import (
+    ActionExecutionResult,
+    DispatchRecordStatus,
+)
+from app.services.actions.write_controls import WriteControlSnapshot
 from app.services.conversations.address_safety import (
     ADDRESS_BLOCKED_HANDOFF_MESSAGES,
     ADDRESS_BLOCKED_HANDOFF_REPLIES,
@@ -59,11 +64,6 @@ from app.services.conversations.address_safety import (
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
 )
-from app.services.actions.dispatcher import (
-    ActionExecutionResult,
-    DispatchRecordStatus,
-)
-from app.services.actions.write_controls import WriteControlSnapshot
 from app.workers import process_customer_turns as customer_turn_worker_module
 from app.workers.entrypoints import publish_customer_messages_once
 from app.workers.process_customer_turns import CustomerTurnWorker
@@ -998,14 +998,12 @@ def test_addr01_api_postgres_worker_blocks_canaries_before_interpreter(
             assert _tenant_model_rows(
                 session, ActionDispatchPermit, scenario.tenant_id
             ) == []
-            assert _tenant_model_rows(
+            completions = _tenant_model_rows(
                 session, CustomerTurnCompletionRecord, scenario.tenant_id
-            )[0].proposal_id is None
-            assert len(
-                _tenant_model_rows(
-                    session, CustomerTurnCompletionRecord, scenario.tenant_id
-                )
-            ) == 1
+            )
+            assert len(completions) == 1
+            assert completions[0].proposal_id is None
+            assert completions[0].reply_message_id == completion.reply_message_id
 
             outbox_rows = _tenant_model_rows(
                 session, OutboxEvent, scenario.tenant_id
