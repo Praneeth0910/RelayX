@@ -20,14 +20,15 @@ describe("CustomerApiClient", () => {
       }),
     );
     const client = new CustomerApiClient({ baseUrl: "https://api.relayx.test/", fetchImpl: fetchMock });
-    const result = await client.exchangeSession({ token: "one-time-tok" });
+    const token = "g".repeat(32);
+    const result = await client.exchangeSession({ token });
 
     expect(result.conversation_id).toBe("conv_123");
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.relayx.test/api/v1/customer/session/exchange",
       {
         method: "POST",
-        body: JSON.stringify({ token: "one-time-tok" }),
+        body: JSON.stringify({ token }),
         credentials: "include",
         headers: { "Content-Type": "application/json" },
       },
