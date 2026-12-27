@@ -463,6 +463,98 @@ def test_expired_permit_becomes_unknown_and_is_never_redispatched(
         assert claim_again.status is DispatchClaimStatus.EMPTY
 
 
+def test_expired_fake_executor_ack_stays_non_authoritative_after_recovery(
+    postgres_engine: Engine,
+    scenario: ActionScenario,
+    live_controls: WriteControlSnapshot,
+) -> None:
+    """A stale fake ACK cannot become provider acceptance through lease recovery."""
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        claim = claim_next_action(
+            session,
+            scenario.tenant_id,
+            worker_id="fake-expired-worker",
+            controls=live_controls,
+            global_writes_enabled=True,
+            dry_run=False,
+            lease_ttl=timedelta(seconds=1),
+            now=now,
+        )
+        lease = claim.lease
+        assert lease is not None
+
+    # This fake reports a positive ACK only after the lease has expired. The
+    # recorder must persist it as unverified, not as a provider result.
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        recorded = record_action_outcome(
+            session,
+            scenario.tenant_id,
+            lease,
+            ActionExecutionResult(
+                status=ActionStatus.ACCEPTED,
+                provider_acknowledged=True,
+                response_hash=b"f" * 64,
+                evidence_redacted={"provider_status": "REATTEMPT_SCHEDULED"},
+            ),
+            now=now + timedelta(seconds=2),
+        )
+        assert recorded is DispatchRecordStatus.STALE_RESULT
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        count = recover_expired_action_leases(
+            session,
+            scenario.tenant_id,
+            now=now + timedelta(seconds=3),
+        )
+        assert count == 1
+
+    with Session(postgres_engine) as session, session.begin():
+        set_tenant_context(session, scenario.tenant_id)
+        action = session.get(Action, scenario.action_id)
+        outbox = session.get(OutboxEvent, scenario.outbox_id)
+        assert action is not None
+        assert action.status == ActionStatus.HUMAN_REVIEW.value
+        assert action.confirmed_at is None
+        assert action.tms_response_redacted is None
+        assert outbox is not None and outbox.status == "PUBLISHED"
+
+        attempt_events = list(
+            session.scalars(
+                select(ActionAttemptEvent).where(
+                    ActionAttemptEvent.tenant_id == scenario.tenant_id,
+                )
+            ).all()
+        )
+        unverified_event = next(
+            event
+            for event in attempt_events
+            if event.event_type == "EXECUTOR_RESULT_UNVERIFIED"
+        )
+        assert unverified_event.response_hash is None
+        assert unverified_event.evidence_redacted == {
+            "evidence_source": "UNVERIFIED_EXECUTOR",
+            "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+            "result_status": ActionStatus.HUMAN_REVIEW.value,
+            "provider_acknowledged": False,
+            "definitive_rejection": False,
+        }
+
+        timeline = list(
+            session.scalars(
+                select(ShipmentTimelineEvent).where(
+                    ShipmentTimelineEvent.tenant_id == scenario.tenant_id,
+                    ShipmentTimelineEvent.action_id == scenario.action_id,
+                )
+            ).all()
+        )
+        assert not any(event.source == "TMS" for event in timeline)
+        assert not any(event.event_type == "REATTEMPT_ACCEPTED" for event in timeline)
+
+
 def test_stale_worker_result_is_appended_but_does_not_change_projection(
     postgres_engine: Engine,
     scenario: ActionScenario,
