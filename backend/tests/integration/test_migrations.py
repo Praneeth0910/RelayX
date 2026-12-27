@@ -105,7 +105,7 @@ def test_customer_proposal_schema_keeps_legacy_db_check_but_current_model_is_rea
 def test_address_proposal_guard_preserves_legacy_status_only_transition_without_exposing_rows(
     engine: Engine,
 ) -> None:
-    """Exercise the production trigger function with a synthetic legacy row, not customer data."""
+    """Function-level complement; real Alembic sequence coverage is below."""
     tenant_id, customer_id, conversation_id, shipment_id, message_id, proposal_id = (
         uuid4() for _ in range(6)
     )
@@ -178,7 +178,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
                 "SET payload_redacted = CAST(:payload AS jsonb) WHERE id = :id",
                 {
                     "id": proposal_id,
-                    "payload": __import__("json").dumps(
+                    "payload": json.dumps(
                         {**synthetic_payload, "line1": "TAMPERED"}
                     ),
                 },
@@ -191,7 +191,7 @@ def test_address_proposal_guard_preserves_legacy_status_only_transition_without_
             (
                 "UPDATE sentinel_legacy_proposal_fixture "
                 "SET customer_reference_id = :customer WHERE id = :id",
-                {"id": proposal_id, "customer": __import__("uuid").uuid4()},
+                {"id": proposal_id, "customer": uuid4()},
             ),
             (
                 """
