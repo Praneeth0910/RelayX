@@ -495,7 +495,7 @@ def main() -> int:
                     ready = response.status == 200
                 if ready:
                     break
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
                 time.sleep(2)
         if not ready:
             raise SmokeFailure("The local demo API did not become healthy.")
