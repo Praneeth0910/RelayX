@@ -53,10 +53,10 @@ from app.domain.customer_chat_contracts import (
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.redaction import redact_customer_text
 from app.services.conversations.address_safety import (
+    ADDRESS_BLOCKED_HANDOFF_REPLIES,
     ADDRESS_CONTENT_CLASSIFICATION,
     ADDRESS_CONTENT_PLACEHOLDER,
     ADDRESS_HANDOFF_MESSAGE_INTENT,
-    ADDRESS_BLOCKED_HANDOFF_REPLIES,
     contains_address_content,
 )
 from app.schemas.customer_chat import (
