@@ -29,6 +29,10 @@ function readBody(request: IncomingMessage): Promise<unknown> {
   });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "Content-Type": "application/json" });
   response.end(JSON.stringify(body));
@@ -94,7 +98,7 @@ describe("CustomerApiClient local HTTP contract", () => {
             break;
           case "/api/v1/customer/conversation/messages":
             sendJson(response, 202, {
-              message_id: "message-local",
+              message_id: isRecord(body) && body.text === "STOP" ? "stop-message-local" : "message-local",
               status: "QUEUED",
               request_id: "message-request",
             });
@@ -159,6 +163,10 @@ describe("CustomerApiClient local HTTP contract", () => {
       idempotencyKey: "proposal-operation-key",
       csrfToken: "local-csrf",
     });
+    await client.submitMessage(
+      { text: "STOP" },
+      { idempotencyKey: "stop-operation-key", csrfToken: "local-csrf" },
+    );
 
     expect(captured.map(({ method, url }) => [method, url])).toEqual([
       ["POST", "/api/v1/customer/session/exchange"],
@@ -167,6 +175,7 @@ describe("CustomerApiClient local HTTP contract", () => {
       ["POST", "/api/v1/customer/conversation/messages"],
       ["POST", "/api/v1/customer/conversation/messages/message-local/render-ack"],
       ["POST", "/api/v1/customer/conversation/proposals/proposal-local/confirm"],
+      ["POST", "/api/v1/customer/conversation/messages"],
     ]);
 
     const message = captured[3];
@@ -186,6 +195,11 @@ describe("CustomerApiClient local HTTP contract", () => {
     expect(confirmation.body).toEqual({});
     expect(confirmation.headers["idempotency-key"]).toBe("proposal-operation-key");
     expect(confirmation.headers["x-csrf-token"]).toBe("local-csrf");
+
+    const stop = captured[6];
+    expect(stop.body).toEqual({ text: "STOP" });
+    expect(stop.headers["idempotency-key"]).toBe("stop-operation-key");
+    expect(stop.headers["x-csrf-token"]).toBe("local-csrf");
 
     // The client requests browser-managed credentials on every call. This
     // Node harness verifies that fetch contract; browser cookie persistence is
