@@ -89,25 +89,52 @@ function isCustomerSessionResponse(value: unknown): value is CustomerSessionResp
 }
 
 function isCustomerConversationResponse(value: unknown): value is CustomerConversationResponse {
-  if (
-    !hasStringFields(value, ["request_id"]) ||
-    !isRecord(value.conversation) ||
-    typeof value.conversation.id !== "string" ||
-    typeof value.conversation.status !== "string" ||
-    typeof value.conversation.opted_out !== "boolean" ||
-    typeof value.conversation.started_at !== "string" ||
-    !Array.isArray(value.messages)
-  ) return false;
+  if (!hasStringFields(value, ["request_id"]) || !isRecord(value.conversation) || !Array.isArray(value.messages)) {
+    return false;
+  }
 
-  return value.messages.every((message) =>
+  const conversation = value.conversation;
+  const pendingPrompt = conversation.pending_prompt;
+  const pendingProposal = conversation.pending_proposal;
+  const validPrompt = pendingPrompt === undefined || pendingPrompt === null || (
+    isRecord(pendingPrompt) &&
+    pendingPrompt.kind === "REATTEMPT_SLOT" &&
+    typeof pendingPrompt.text === "string" &&
+    Array.isArray(pendingPrompt.allowed_values) &&
+    pendingPrompt.allowed_values.every((slot) => ["morning", "afternoon", "evening"].includes(String(slot)))
+  );
+  const validProposal = pendingProposal === undefined || pendingProposal === null || (
+    isRecord(pendingProposal) &&
+    typeof pendingProposal.proposal_id === "string" &&
+    pendingProposal.status === "PENDING" &&
+    typeof pendingProposal.expires_at === "string"
+  );
+  const validMessages = value.messages.every((message) =>
     isRecord(message) &&
     typeof message.id === "string" &&
     ["INBOUND", "OUTBOUND", "SYSTEM"].includes(String(message.direction)) &&
     (typeof message.text === "string" || message.text === null) &&
-    (typeof message.language === "string" || message.language === null) &&
+    (message.language === null || ["en", "hi", "hinglish", "ta"].includes(String(message.language))) &&
     typeof message.created_at === "string" &&
-    (message.display_state === undefined || typeof message.display_state === "string" || message.display_state === null) &&
+    (message.display_state === undefined || message.display_state === null ||
+      ["NOT_APPLICABLE", "QUEUED", "AVAILABLE", "DISPLAYED", "SUPPRESSED", "UNKNOWN_OUTCOME", "FAILED"].includes(String(message.display_state))) &&
     (message.displayed_at === undefined || typeof message.displayed_at === "string" || message.displayed_at === null)
+  );
+
+  return (
+    typeof conversation.id === "string" &&
+    ["NDR_RECEIVED", "CONTACT_PENDING", "ACTIVE", "REMINDER_SENT", "NEEDS_CLARIFICATION",
+      "AWAITING_CONFIRMATION", "ACTION_PENDING", "HUMAN_QUEUE", "HUMAN_ACTIVE",
+      "RESOLVED", "CLOSED_REFUSED", "OPTED_OUT"].includes(String(conversation.status)) &&
+    (conversation.language === null || ["en", "hi", "hinglish", "ta"].includes(String(conversation.language))) &&
+    (conversation.script === undefined || conversation.script === null ||
+      ["LATIN", "DEVANAGARI", "TAMIL", "MIXED", "UNKNOWN"].includes(String(conversation.script))) &&
+    typeof conversation.started_at === "string" &&
+    (typeof conversation.last_message_at === "string" || conversation.last_message_at === null) &&
+    typeof conversation.opted_out === "boolean" &&
+    validPrompt &&
+    validProposal &&
+    validMessages
   );
 }
 
