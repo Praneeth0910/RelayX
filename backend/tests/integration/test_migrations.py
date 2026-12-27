@@ -1,19 +1,34 @@
 """Database schema and migration invariants."""
 
+import importlib
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from app.core.config import get_settings
 from app.db.models import (
+    Action,
+    ActionAttempt,
+    ActionAttemptEvent,
+    Brand,
+    Conversation,
     ConversationOutcome,
     CustomerProposal,
     CustomerRenderAckIdempotency,
     CustomerSession,
     CustomerTurnCompletion,
     Message,
+    NdrEvent,
     OutboxEvent,
+    Shipment,
+    Tenant,
 )
-from app.db.session import build_engine
-from sqlalchemy import CheckConstraint, inspect, text
+from app.db.session import build_engine, set_tenant_context
+from sqlalchemy import CheckConstraint, inspect, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 
 @pytest.fixture(scope="module")
@@ -300,7 +315,7 @@ def test_phase3b_dispatch_runtime_columns_and_constraints_exist(engine: Engine) 
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0017_prop_addr_corr"
+    assert revision == "0018_unverified_exec_event"
 
 
 def test_operator_request_idempotency_privileges_and_commit_guard(engine: Engine) -> None:
@@ -813,3 +828,209 @@ def test_customer_action_key_versions_are_explicit_and_immutable(engine: Engine)
             )
         ).scalar_one()
     assert trigger_count == 1
+
+
+def test_unverified_attempt_event_insert_and_downgrade_fail_closed(engine: Engine) -> None:
+    """All allowed attempt events insert; downgrade refuses to discard the new evidence."""
+    tenant_id, brand_id, shipment_id, ndr_event_id, conversation_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    action_id, attempt_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    payload_hash = b"p" * 64
+    event_types = (
+        "RESPONSE_RECEIVED",
+        "TRANSPORT_ERROR",
+        "RECONCILIATION_STARTED",
+        "RECONCILIATION_RESULT",
+        "HUMAN_DISPOSITION",
+        "EXECUTOR_RESULT_UNVERIFIED",
+    )
+    migration = importlib.import_module("app.db.migrations.versions.0018_unverified_exec_event")
+    constraint_name = "ck_action_attempt_events_event_type_valid"
+    model_constraint = next(
+        item
+        for item in ActionAttemptEvent.__table__.constraints
+        if isinstance(item, CheckConstraint) and item.name == constraint_name
+    )
+    model_sql = str(model_constraint.sqltext)
+
+    with engine.connect() as connection:
+        outer_transaction = connection.begin()
+        try:
+            database_checks = {
+                item["name"]: item["sqltext"]
+                for item in inspect(connection).get_check_constraints("action_attempt_events")
+            }
+            database_sql = database_checks[constraint_name]
+            assert all(f"'{event_type}'" in model_sql for event_type in event_types)
+            assert all(f"'{event_type}'" in database_sql for event_type in event_types)
+            with Session(
+                bind=connection,
+                expire_on_commit=False,
+                join_transaction_mode="create_savepoint",
+            ) as session:
+                with session.begin():
+                    set_tenant_context(session, tenant_id)
+                    session.add(
+                        Tenant(
+                            id=tenant_id,
+                            name=f"migration-event-{tenant_id}",
+                            tms_secret_ref="secret://migration-test-placeholder",
+                            config={"tms_writes_enabled": True},
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        Brand(
+                            id=brand_id,
+                            tenant_id=tenant_id,
+                            name=f"migration-brand-{brand_id}",
+                            allowed_actions=["REATTEMPT"],
+                            supported_languages=["en"],
+                            config={},
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        Shipment(
+                            id=shipment_id,
+                            tenant_id=tenant_id,
+                            brand_id=brand_id,
+                            customer_reference_id=None,
+                            awb_ciphertext=b"encrypted-migration-awb",
+                            awb_lookup_hmac=b"h" * 64,
+                            tms_status="NDR",
+                            currency="INR",
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        NdrEvent(
+                            id=ndr_event_id,
+                            tenant_id=tenant_id,
+                            shipment_id=shipment_id,
+                            external_ndr_id=None,
+                            dedupe_fingerprint=b"d" * 64,
+                            fingerprint_key_version=1,
+                            reason_code="CUSTOMER_UNAVAILABLE",
+                            courier_remark_redacted=None,
+                            attempt_no=1,
+                            attempted_at=now,
+                            occurred_at=now,
+                            source="POLL",
+                            payload_hash=b"n" * 64,
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        Conversation(
+                            id=conversation_id,
+                            tenant_id=tenant_id,
+                            shipment_id=shipment_id,
+                            ndr_event_id=ndr_event_id,
+                            status="NDR_RECEIVED",
+                            reminder_count=0,
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        Action(
+                            id=action_id,
+                            tenant_id=tenant_id,
+                            shipment_id=shipment_id,
+                            conversation_id=conversation_id,
+                            action_type="REATTEMPT",
+                            idempotency_key=f"migration-event-{uuid4()}",
+                            idempotency_key_version=1,
+                            payload_hash=payload_hash,
+                            payload_key_version=1,
+                            payload_ciphertext=b"encrypted-migration-action",
+                            payload_key_ref="test-only:key-reference:v1",
+                            authorization_evidence_redacted={"source": "SENTINEL_MIGRATION_TEST"},
+                            authorized_by="synthetic-migration-test",
+                            authorized_at=now,
+                            policy_version="migration-test-v1",
+                            status="PENDING",
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        ActionAttempt(
+                            id=attempt_id,
+                            tenant_id=tenant_id,
+                            action_id=action_id,
+                            attempt_no=1,
+                            worker_id="sentinel-migration-test",
+                            fencing_token=1,
+                            payload_hash=payload_hash,
+                            started_at=now,
+                        )
+                    )
+                    session.flush()
+                    session.add_all(
+                        [
+                            ActionAttemptEvent(
+                                tenant_id=tenant_id,
+                                attempt_id=attempt_id,
+                                event_type=event_type,
+                                evidence_redacted=(
+                                    {
+                                        "evidence_source": "UNVERIFIED_EXECUTOR",
+                                        "reason_code": "EXECUTOR_RESULT_NOT_PROVIDER_VERIFIED",
+                                        "result_status": "HUMAN_REVIEW",
+                                        "provider_acknowledged": False,
+                                        "definitive_rejection": False,
+                                    }
+                                    if event_type == "EXECUTOR_RESULT_UNVERIFIED"
+                                    else {"migration_test": True}
+                                ),
+                            )
+                            for event_type in event_types
+                        ]
+                    )
+                    session.flush()
+
+                    inserted_types = tuple(
+                        session.scalars(
+                            select(ActionAttemptEvent.event_type)
+                            .where(
+                                ActionAttemptEvent.tenant_id == tenant_id,
+                                ActionAttemptEvent.attempt_id == attempt_id,
+                            )
+                            .order_by(ActionAttemptEvent.event_type)
+                        ).all()
+                    )
+                    assert set(inserted_types) == set(event_types)
+
+            migration_context = MigrationContext.configure(connection)
+            with Operations.context(migration_context):
+                with pytest.raises(
+                    RuntimeError,
+                    match="cannot downgrade while EXECUTOR_RESULT_UNVERIFIED attempt events exist",
+                ):
+                    migration.downgrade()
+
+            constraint_sql = connection.scalar(
+                text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    "WHERE conname = 'ck_action_attempt_events_event_type_valid' "
+                    "AND conrelid = 'action_attempt_events'::regclass"
+                )
+            )
+            assert constraint_sql is not None
+            assert "EXECUTOR_RESULT_UNVERIFIED" in constraint_sql
+            assert connection.scalar(
+                text(
+                    "SELECT COUNT(*) FROM action_attempt_events "
+                    "WHERE tenant_id = :tenant_id AND attempt_id = :attempt_id"
+                ),
+                {"tenant_id": tenant_id, "attempt_id": attempt_id},
+            ) == len(event_types)
+        finally:
+            if outer_transaction.is_active:
+                outer_transaction.rollback()
