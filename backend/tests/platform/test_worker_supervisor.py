@@ -94,13 +94,31 @@ def test_business_failure_classifications_remain_distinct(
         assert result.exit_code != 0
 
 
+def test_explicit_unknown_outcome_latches_lane_until_reconciliation(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("offline-probe", state))
+    result = supervisor.run(_child(_envelope("UNKNOWN_OUTCOME", 31)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    health = supervisor.health()
+    assert health.recovery_required is True
+    assert health.run_in_progress is False
+    assert health.last_unknown_outcome_run_id == result.run_id
+
+    marker = tmp_path / "must-not-replay-unknown"
+    blocked = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started')"))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
 def test_result_envelope_exit_code_mismatch_fails_closed(tmp_path: Path) -> None:
     supervisor = OneShotWorkerSupervisor(
         SupervisorConfig("offline-probe", tmp_path / "health.json")
     )
     result = supervisor.run(_child(_envelope("SUCCEEDED", 31)))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_INVALID_RESULT_ENVELOPE"
+    assert supervisor.health().recovery_required is True
 
 
 def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
@@ -108,8 +126,9 @@ def test_missing_result_envelope_is_not_success(tmp_path: Path) -> None:
         SupervisorConfig("offline-probe", tmp_path / "health.json")
     )
     result = supervisor.run(_child("print('not a result')"))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "INVALID_RESULT_ENVELOPE"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_INVALID_RESULT_ENVELOPE"
+    assert supervisor.health().recovery_required is True
 
 
 def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> None:
@@ -119,6 +138,7 @@ def test_child_start_failure_is_classified_without_success(tmp_path: Path) -> No
     result = supervisor.run([str(tmp_path / "missing-executable")])
     assert result.status is InvocationStatus.PROCESS_FAILURE
     assert result.reason_code == "CHILD_START_FAILED"
+    assert supervisor.health().recovery_required is False
 
 
 def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -> None:
@@ -134,11 +154,19 @@ def test_timeout_terminates_process_and_preserves_last_success(tmp_path: Path) -
     first = supervisor.run(_child(_envelope()))
     assert first.status is InvocationStatus.SUCCEEDED
     second = supervisor.run(_child("import time; time.sleep(5)"))
-    assert second.status is InvocationStatus.TIMED_OUT
-    assert second.exit_code == int(WorkerExitCode.TIMED_OUT)
+    assert second.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert second.exit_code == int(WorkerExitCode.UNKNOWN_OUTCOME)
+    assert second.reason_code == "OUTCOME_UNKNOWN_AFTER_INVOCATION_TIMEOUT"
     health = supervisor.health()
-    assert health.last_status is InvocationStatus.TIMED_OUT
+    assert health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert health.recovery_required is True
+    assert health.last_unknown_outcome_run_id == second.run_id
     assert health.last_success_at == first.finished_at
+    marker = tmp_path / "must-not-replay-timeout"
+    blocked = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started')"))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
 
 
 def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
@@ -153,6 +181,10 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
     assert content["supervisor_pid"] is None
     assert content["heartbeat_at"] is None
     assert content["heartbeat_stale_after_seconds"] == 5.0
+    assert content["run_in_progress"] is False
+    assert content["launch_committed"] is False
+    assert content["child_pid"] is None
+    assert content["process_group_id"] is None
     assert set(content) == {
         "schema_version",
         "lane",
@@ -166,6 +198,16 @@ def test_health_is_atomic_redacted_and_missing_or_corrupt_state_is_unhealthy(
         "last_status",
         "last_exit_code",
         "last_run_id",
+        "run_in_progress",
+        "launch_committed",
+        "child_pid",
+        "process_group_id",
+        "child_start_ticks",
+        "last_interrupted_run_id",
+        "last_interrupted_at",
+        "recovery_required",
+        "last_unknown_outcome_run_id",
+        "last_unknown_outcome_at",
     }
     state.write_text("{truncated", encoding="utf-8")
     health = read_worker_health(state, lane="offline-probe")
@@ -230,7 +272,8 @@ def test_health_checks_supervisor_pid_without_signalling_current_process(tmp_pat
         time.sleep(0.02)
     worker.join(timeout=3)
     assert observed is True
-    assert results[0].status is InvocationStatus.PROCESS_FAILURE
+    assert results[0].status is InvocationStatus.UNKNOWN_OUTCOME
+    assert supervisor.health().recovery_required is True
 
 
 def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Path) -> None:
@@ -259,8 +302,9 @@ def test_health_reports_live_supervisor_only_while_invocation_runs(tmp_path: Pat
         time.sleep(0.02)
     worker.join(timeout=3)
     assert observed_live is True
-    assert result_holder[0].status is InvocationStatus.PROCESS_FAILURE
+    assert result_holder[0].status is InvocationStatus.UNKNOWN_OUTCOME
     assert supervisor.health().supervisor_alive is False
+    assert supervisor.health().recovery_required is True
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX signal delivery is required")
@@ -301,11 +345,13 @@ def test_cli_sigterm_terminates_child_and_records_interrupted_state(tmp_path: Pa
 
     parent.send_signal(signal.SIGTERM)
     stdout, stderr = parent.communicate(timeout=5)
-    assert parent.returncode == int(WorkerExitCode.INTERRUPTED), (stdout, stderr)
+    assert parent.returncode == int(WorkerExitCode.UNKNOWN_OUTCOME), (stdout, stderr)
 
     final_health = read_worker_health(state, lane="signal-probe")
     assert final_health.supervisor_alive is False
-    assert final_health.last_status is InvocationStatus.INTERRUPTED
+    assert final_health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert final_health.recovery_required is True
+    assert final_health.last_unknown_outcome_run_id == health.last_run_id
     assert final_health.last_success_at is None
     time.sleep(1.7)
     assert marker.exists() is False
@@ -347,8 +393,9 @@ def test_stdout_overflow_fails_closed_and_is_bounded(tmp_path: Path) -> None:
     )
     started = time.monotonic()
     result = supervisor.run(_child(code))
-    assert result.status is InvocationStatus.PROCESS_FAILURE
-    assert result.reason_code == "STDOUT_LIMIT_EXCEEDED"
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "OUTCOME_UNKNOWN_AFTER_STDOUT_LIMIT_EXCEEDED"
+    assert supervisor.health().recovery_required is True
     assert time.monotonic() - started < 4
     assert MAX_STDOUT_BYTES == 64 * 1024
 
@@ -379,15 +426,13 @@ def test_leader_exit_with_sigterm_resistant_descendant_is_bounded(tmp_path: Path
     )
     started = time.monotonic()
     result = supervisor.run(_child(parent))
-    assert result.status in {
-        InvocationStatus.PROCESS_FAILURE,
-        InvocationStatus.TIMED_OUT,
-    }
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
     assert result.reason_code in {
-        "PROCESS_TREE_RETAINED_STDOUT",
-        "PROCESS_TREE_CLEANUP_FAILED",
-        "INVOCATION_TIMEOUT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_RETAINED_STDOUT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_CLEANUP_FAILED",
+        "OUTCOME_UNKNOWN_AFTER_INVOCATION_TIMEOUT",
     }
+    assert supervisor.health().recovery_required is True
     assert time.monotonic() - started < 4
     time.sleep(2.2)
     assert marker.exists() is False
@@ -401,7 +446,7 @@ def test_same_state_file_rejects_concurrent_invocation_before_child_start(
         SupervisorConfig(
             "offline-probe",
             state,
-            timeout_seconds=5,
+            timeout_seconds=15,
             heartbeat_interval_seconds=0.1,
             heartbeat_stale_after_seconds=1.0,
         )
@@ -427,7 +472,7 @@ def test_same_state_file_rejects_concurrent_invocation_before_child_start(
     assert second.status is InvocationStatus.PROCESS_FAILURE
     assert second.reason_code == "WORKER_ALREADY_RUNNING"
 
-    first.join(timeout=4)
+    first.join(timeout=18)
     assert not first.is_alive()
     assert first_result[0].status is InvocationStatus.SUCCEEDED
     assert marker.exists() is False
@@ -481,11 +526,12 @@ def test_success_is_rejected_when_redirected_descendant_survives(tmp_path: Path)
 
     result = supervisor.run(_child(parent))
 
-    assert result.status is InvocationStatus.PROCESS_FAILURE
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
     assert result.reason_code in {
-        "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT",
-        "PROCESS_TREE_CLEANUP_FAILED",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT",
+        "OUTCOME_UNKNOWN_AFTER_PROCESS_TREE_CLEANUP_FAILED",
     }
+    assert supervisor.health().recovery_required is True
     time.sleep(1.7)
     assert marker.exists() is False
 
@@ -557,4 +603,441 @@ def test_cross_process_same_state_lock_rejects_second_child_before_start(
     assert not first.is_alive()
     assert first_results[0].status is InvocationStatus.SUCCEEDED
     assert read_worker_health(state, lane="offline-probe").last_run_id == first_results[0].run_id
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux seccomp process-group containment required"
+)
+def test_linux_worker_cannot_escape_process_group_with_setpgid_or_setsid(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    command = chr(10).join(
+        [
+            "import json, os",
+            "from datetime import datetime, timezone",
+            "denied = 0",
+            "try:",
+            "    os.setpgid(0, 0)",
+            "except PermissionError:",
+            "    denied += 1",
+            "try:",
+            "    os.setsid()",
+            "except PermissionError:",
+            "    denied += 1",
+            "print(json.dumps({'status':'NO_WORK','operation_id':'seccomp-probe',"
+            "'completed_at':datetime.now(timezone.utc).isoformat(),"
+            "'processed_count':denied,'reason_code':'PROCESS_GROUP_SYSCALLS_DENIED'}))",
+            "raise SystemExit(0 if denied == 2 else 50)",
+        ]
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("seccomp-probe", state, timeout_seconds=5)
+    )
+    result = supervisor.run(_child(command))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "PROCESS_GROUP_SYSCALLS_DENIED"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp ABI validation required")
+def test_linux_seccomp_filter_checks_audit_arch_and_x32_syscall_bit() -> None:
+    from app.core.worker_supervisor import _POSIX_BOOTSTRAP_CODE
+
+    assert "audit_arch = 0xC000003E" in _POSIX_BOOTSTRAP_CODE
+    assert "audit_arch = 0xC00000B7" in _POSIX_BOOTSTRAP_CODE
+    assert "seccomp_data.arch" in _POSIX_BOOTSTRAP_CODE
+    assert "0x80000000" in _POSIX_BOOTSTRAP_CODE
+    assert "0x40000000 | number" in _POSIX_BOOTSTRAP_CODE
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux x32 seccomp syscall filter required")
+def test_linux_seccomp_denies_x32_setpgid_syscall(tmp_path: Path) -> None:
+    if os.uname().machine.lower() not in ("x86_64", "amd64"):
+        pytest.skip("x32 ABI is specific to x86_64")
+
+    state = tmp_path / "health.json"
+    command = chr(10).join(
+        [
+            "import ctypes, errno, json",
+            "from datetime import datetime, timezone",
+            "libc = ctypes.CDLL(None, use_errno=True)",
+            "libc.syscall.restype = ctypes.c_long",
+            "ctypes.set_errno(0)",
+            "result = libc.syscall(0x40000000 | 109, 0, 0)",
+            "denied = result == -1 and ctypes.get_errno() == errno.EPERM",
+            "print(json.dumps({'status':'NO_WORK','operation_id':'x32-seccomp-probe',"
+            "'completed_at':datetime.now(timezone.utc).isoformat(),"
+            "'processed_count':int(denied),'reason_code':'X32_SETPGID_DENIED'}))",
+            "raise SystemExit(0 if denied else 50)",
+        ]
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("x32-seccomp-probe", state, timeout_seconds=5)
+    )
+    result = supervisor.run(_child(command))
+    assert result.status is InvocationStatus.NO_WORK
+    assert result.reason_code == "X32_SETPGID_DENIED"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
+def test_cli_sigkill_parent_kills_worker_group_and_latches_unknown_outcome(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "grandchild-survived"
+    grandchild_ready = tmp_path / "grandchild-ready"
+    grandchild = (
+        "import os,signal,time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "escape_denied=False; "
+        "try: os.setpgid(0,0); "
+        "except PermissionError: escape_denied=True; "
+        "time.sleep(0.6); "
+        f"open({str(marker)!r}, 'w').write('alive:' + str(escape_denied))"
+    )
+    worker_code = (
+        "import subprocess,sys,time; "
+        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+        "stderr=subprocess.DEVNULL, close_fds=True); "
+        f"open({str(grandchild_ready)!r}, 'w').write('started'); "
+        "time.sleep(15)"
+    )
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.core.worker_supervisor",
+            "run-once",
+            "--lane",
+            "hard-kill-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "20",
+            "--terminate-grace-seconds",
+            "0.1",
+            "--",
+            sys.executable,
+            "-c",
+            worker_code,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5.0
+    health = read_worker_health(state, lane="hard-kill-probe")
+    while time.monotonic() < deadline and (not health.run_in_progress or health.child_pid is None):
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"supervisor exited before child identity: {stdout} {stderr}")
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="hard-kill-probe")
+    assert health.run_in_progress is True
+    assert health.launch_committed is True
+    assert health.child_pid is not None
+    assert health.process_group_id == health.child_pid
+    crashed_run_id = health.last_run_id
+    assert crashed_run_id is not None
+    ready_deadline = time.monotonic() + 5.0
+    while not grandchild_ready.exists() and time.monotonic() < ready_deadline:
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"worker exited before grandchild started: {stdout} {stderr}")
+        time.sleep(0.02)
+    assert grandchild_ready.exists() is True
+
+    parent.kill()
+    parent.wait(timeout=5.0)
+    # Wait beyond the descendant's write deadline: a missing marker now proves
+    # parent-death cleanup, not merely a later replacement cleanup.
+    time.sleep(0.9)
+    assert marker.exists() is False
+
+    replacement = OneShotWorkerSupervisor(
+        SupervisorConfig("hard-kill-probe", state, terminate_grace_seconds=0.1)
+    )
+    result = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_OUTCOME_UNKNOWN"
+    recovered = replacement.health()
+    assert recovered.run_in_progress is False
+    assert recovered.recovery_required is True
+    assert recovered.last_unknown_outcome_run_id == crashed_run_id
+    assert recovered.last_unknown_outcome_at is not None
+    assert recovered.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    blocked = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    time.sleep(1.2)
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PR_SET_PDEATHSIG containment required")
+def test_posix_bootstrap_eof_before_go_never_starts_command(tmp_path: Path) -> None:
+    from app.core.worker_supervisor import _POSIX_BOOTSTRAP_CODE
+
+    marker = tmp_path / "must-not-run"
+    command = [
+        sys.executable,
+        "-c",
+        f"open({str(marker)!r}, 'w').write('started')",
+    ]
+    bootstrap = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _POSIX_BOOTSTRAP_CODE,
+            json.dumps(command),
+            str(os.getpid()),
+            "0.1",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert bootstrap.stdin is not None
+    bootstrap.stdin.close()
+    bootstrap.stdin = None
+    stdout, _ = bootstrap.communicate(timeout=5.0)
+    assert bootstrap.returncode == int(WorkerExitCode.PROCESS_FAILURE)
+    assert stdout == b""
+    assert marker.exists() is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object kill-on-close contract")
+def test_windows_forced_parent_death_kills_worker_before_replacement(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    marker = tmp_path / "windows-child-survived"
+    child_code = f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').write('alive')"
+    parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "app.core.worker_supervisor",
+            "run-once",
+            "--lane",
+            "windows-hard-kill-probe",
+            "--state-file",
+            str(state),
+            "--timeout-seconds",
+            "20",
+            "--",
+            sys.executable,
+            "-c",
+            child_code,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5.0
+    health = read_worker_health(state, lane="windows-hard-kill-probe")
+    while time.monotonic() < deadline and (not health.run_in_progress or health.child_pid is None):
+        if parent.poll() is not None:
+            stdout, stderr = parent.communicate()
+            raise AssertionError(f"supervisor exited before child identity: {stdout} {stderr}")
+        time.sleep(0.02)
+        health = read_worker_health(state, lane="windows-hard-kill-probe")
+    assert health.run_in_progress is True
+    assert health.launch_committed is True
+    assert health.child_pid is not None
+    parent.kill()
+    parent.wait(timeout=5.0)
+    time.sleep(2.0)
+    assert marker.exists() is False
+
+    replacement = OneShotWorkerSupervisor(SupervisorConfig("windows-hard-kill-probe", state))
+    result = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_OUTCOME_UNKNOWN"
+    health_after_recovery = replacement.health()
+    assert health_after_recovery.recovery_required is True
+    assert health_after_recovery.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    blocked = replacement.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
+def test_legacy_inflight_state_without_child_identity_blocks_replacement(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    payload = {
+        "schema_version": 1,
+        "lane": "legacy-probe",
+        "supervisor_alive": True,
+        "supervisor_pid": 99999999,
+        "heartbeat_at": "2026-12-26T08:00:00+00:00",
+        "heartbeat_stale_after_seconds": 5.0,
+        "last_started_at": "2026-12-26T07:59:00+00:00",
+        "last_finished_at": None,
+        "last_success_at": None,
+        "last_status": None,
+        "last_exit_code": None,
+        "last_run_id": "legacy-run",
+    }
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    marker = tmp_path / "must-not-overlap"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("legacy-probe", state))
+    result = supervisor.run(_child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope()))
+    assert result.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert result.reason_code == "STALE_WORKER_CONTAINMENT_UNVERIFIED"
+    health = supervisor.health()
+    assert health.recovery_required is True
+    assert health.last_status is InvocationStatus.UNKNOWN_OUTCOME
+    assert health.last_unknown_outcome_run_id == "legacy-run"
+    blocked = supervisor.run(_child(_envelope("NO_WORK", 0)))
+    assert blocked.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert blocked.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    assert marker.exists() is False
+
+
+def test_pre_go_stale_state_is_interrupted_and_safe_to_retry(tmp_path: Path) -> None:
+    state = tmp_path / "health.json"
+    payload = {
+        "schema_version": 2,
+        "lane": "pre-go-probe",
+        "supervisor_alive": False,
+        "supervisor_pid": None,
+        "heartbeat_at": None,
+        "heartbeat_stale_after_seconds": 5.0,
+        "last_started_at": "2026-12-26T07:59:00+00:00",
+        "last_finished_at": None,
+        "last_success_at": None,
+        "last_status": None,
+        "last_exit_code": None,
+        "last_run_id": "pre-go-run",
+        "run_in_progress": True,
+        "launch_committed": False,
+        "child_pid": None,
+        "process_group_id": None,
+        "child_start_ticks": None,
+        "last_interrupted_run_id": None,
+        "last_interrupted_at": None,
+        "recovery_required": False,
+        "last_unknown_outcome_run_id": None,
+        "last_unknown_outcome_at": None,
+    }
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    marker = tmp_path / "replacement-started"
+    supervisor = OneShotWorkerSupervisor(SupervisorConfig("pre-go-probe", state))
+    result = supervisor.run(
+        _child(f"open({str(marker)!r}, 'w').write('started'); " + _envelope("NO_WORK", 0))
+    )
+    assert result.status is InvocationStatus.NO_WORK
+    assert marker.exists() is True
+    recovered = supervisor.health()
+    assert recovered.recovery_required is False
+    assert recovered.last_interrupted_run_id == "pre-go-run"
+    assert recovered.last_interrupted_at is not None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing-violation retry contract")
+def test_atomic_state_replace_retries_transient_windows_reader_lock(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    state = tmp_path / "health.json"
+    original_replace = supervisor_module.os.replace
+    attempts = []
+
+    def transient_replace(source: str, destination: str) -> None:
+        if len(attempts) < 2:
+            attempts.append((source, destination))
+            raise PermissionError("simulated transient Windows reader lock")
+        original_replace(source, destination)
+
+    monkeypatch.setattr(supervisor_module.os, "replace", transient_replace)
+    supervisor_module._atomic_write_json(
+        state,
+        {
+            "schema_version": 2,
+            "lane": "windows-atomic-probe",
+            "supervisor_alive": False,
+        },
+    )
+
+    assert len(attempts) == 2
+    assert json.loads(state.read_text(encoding="utf-8"))["lane"] == "windows-atomic-probe"
+    assert list(tmp_path.glob(".health.json.*.tmp")) == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process-group recovery required")
+def test_unknown_outcome_retries_cleanup_but_never_replays_business_command(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import app.core.worker_supervisor as supervisor_module
+
+    state = tmp_path / "health.json"
+    state.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "lane": "cleanup-probe",
+                "supervisor_alive": False,
+                "supervisor_pid": None,
+                "heartbeat_at": None,
+                "heartbeat_stale_after_seconds": 5.0,
+                "last_started_at": "2026-12-27T00:00:00+00:00",
+                "last_finished_at": None,
+                "last_success_at": None,
+                "last_status": None,
+                "last_exit_code": None,
+                "last_run_id": "uncertain-run",
+                "run_in_progress": True,
+                "launch_committed": True,
+                "child_pid": 23456,
+                "process_group_id": 23456,
+                "child_start_ticks": 123,
+                "last_interrupted_run_id": None,
+                "last_interrupted_at": None,
+                "recovery_required": False,
+                "last_unknown_outcome_run_id": None,
+                "last_unknown_outcome_at": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "_linux_process_identity",
+        lambda _pid: (23456, 123),
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "_terminate_stale_process_group",
+        lambda _pgid, _grace: False,
+    )
+    supervisor = OneShotWorkerSupervisor(
+        SupervisorConfig("cleanup-probe", state, terminate_grace_seconds=0.1)
+    )
+    marker = tmp_path / "must-not-start-during-unverified-cleanup"
+    command = _child(f"open({str(marker)!r}, 'w').write('started')")
+
+    first = supervisor.run(command)
+    assert first.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert first.reason_code == "STALE_WORKER_CONTAINMENT_UNVERIFIED"
+    first_health = supervisor.health()
+    assert first_health.recovery_required is True
+    assert first_health.run_in_progress is True
+    assert first_health.child_pid == 23456
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_terminate_stale_process_group",
+        lambda _pgid, _grace: True,
+    )
+    second = supervisor.run(command)
+    assert second.status is InvocationStatus.UNKNOWN_OUTCOME
+    assert second.reason_code == "WORKER_REQUIRES_RECONCILIATION"
+    second_health = supervisor.health()
+    assert second_health.recovery_required is True
+    assert second_health.run_in_progress is False
+    assert second_health.child_pid is None
+    assert second_health.last_unknown_outcome_run_id == "uncertain-run"
     assert marker.exists() is False

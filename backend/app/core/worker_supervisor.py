@@ -211,6 +211,16 @@ class WorkerHealth:
     last_run_id: str | None
     supervisor_pid: int | None = None
     heartbeat_at: datetime | None = None
+    run_in_progress: bool = False
+    launch_committed: bool = False
+    child_pid: int | None = None
+    process_group_id: int | None = None
+    child_start_ticks: int | None = None
+    last_interrupted_run_id: str | None = None
+    last_interrupted_at: datetime | None = None
+    recovery_required: bool = False
+    last_unknown_outcome_run_id: str | None = None
+    last_unknown_outcome_at: datetime | None = None
 
 
 def _utc_now() -> datetime:
@@ -221,36 +231,48 @@ class WorkerAlreadyRunningError(RuntimeError):
     """A different process already owns the lane's state-file lock."""
 
 
+_LANE_THREAD_LOCKS: dict[str, threading.Lock] = {}
+_LANE_THREAD_LOCKS_GUARD = threading.Lock()
+
+
 @contextmanager
 def _exclusive_state_lock(path: Path):
-    """Hold a cross-process, non-blocking lock for the complete invocation."""
+    """Hold in-process and cross-process non-blocking locks for one lane."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path = path.resolve()
-    lock_path = path.with_name(f"{path.name}.lock")
-    with lock_path.open("a+b") as handle:
-        if os.name == "nt":
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() == 0:
-                handle.write(b"x")
-                handle.flush()
-            handle.seek(0)
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                raise WorkerAlreadyRunningError from exc
-        else:
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as exc:
-                raise WorkerAlreadyRunningError from exc
-        try:
-            yield
-        finally:
+    lock_key = os.fspath(path)
+    with _LANE_THREAD_LOCKS_GUARD:
+        thread_lock = _LANE_THREAD_LOCKS.setdefault(lock_key, threading.Lock())
+    if not thread_lock.acquire(blocking=False):
+        raise WorkerAlreadyRunningError("another in-process invocation owns this worker lane")
+    try:
+        lock_path = path.with_name(f"{path.name}.lock")
+        with lock_path.open("a+b") as handle:
             if os.name == "nt":
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"x")
+                    handle.flush()
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    raise WorkerAlreadyRunningError from exc
             else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError as exc:
+                    raise WorkerAlreadyRunningError from exc
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        thread_lock.release()
 
 
 def _json_timestamp(value: datetime | None) -> str | None:
@@ -269,7 +291,20 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_name, path)
+        if os.name == "nt":
+            # Windows readers may briefly hold the destination without
+            # FILE_SHARE_DELETE while polling health. Retry only transient
+            # sharing/permission failures, with a bounded total wait.
+            for attempt in range(20):
+                try:
+                    os.replace(temporary_name, path)
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.01 * min(attempt + 1, 10))
+        else:
+            os.replace(temporary_name, path)
     except Exception:
         try:
             os.unlink(temporary_name)
@@ -351,6 +386,141 @@ except OSError:
     sys.stdout.flush()
     raise SystemExit(50)
 raise SystemExit(worker.wait())
+"""
+
+
+_POSIX_BOOTSTRAP_CODE = """\
+import ctypes
+import errno
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+command = json.loads(sys.argv[1])
+expected_parent_pid = int(sys.argv[2])
+terminate_grace_seconds = float(sys.argv[3])
+
+# Linux PR_SET_PDEATHSIG closes the hard-parent-death window. The parent PID
+# check covers the race where the supervisor dies immediately before prctl.
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
+    raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG) failed")
+if os.getppid() != expected_parent_pid:
+    os._exit(128 + signal.SIGTERM)
+
+# Keep all descendants in the supervisor's recorded process group. A process
+# can call setpgid(0, 0) without setsid(), which is enough to escape killpg on
+# the original group. Install an inherited seccomp filter before GO is released.
+machine = os.uname().machine.lower()
+if machine in ("x86_64", "amd64"):
+    audit_arch = 0xC000003E  # AUDIT_ARCH_X86_64
+    base_syscalls = (109, 112, 272, 308)  # setpgid, setsid, unshare, setns
+    # x32 uses the x86_64 audit architecture plus __X32_SYSCALL_BIT.
+    blocked_syscalls = base_syscalls + tuple(0x40000000 | number for number in base_syscalls)
+elif machine in ("aarch64", "arm64"):
+    audit_arch = 0xC00000B7  # AUDIT_ARCH_AARCH64
+    blocked_syscalls = (154, 157, 97, 268)
+else:
+    raise RuntimeError("unsupported Linux architecture for process containment")
+
+class SockFilter(ctypes.Structure):
+    _fields_ = [
+        ("code", ctypes.c_ushort),
+        ("jt", ctypes.c_ubyte),
+        ("jf", ctypes.c_ubyte),
+        ("k", ctypes.c_uint),
+    ]
+
+class SockFprog(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_ushort),
+        ("filters", ctypes.POINTER(SockFilter)),
+    ]
+
+# Validate seccomp_data.arch before interpreting syscall numbers. This kills
+# compat ABIs rather than applying the native syscall table to another ABI.
+instructions = [
+    SockFilter(0x20, 0, 0, 4),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.arch
+    SockFilter(0x15, 1, 0, audit_arch),  # BPF_JEQ: skip KILL_PROCESS for supported ABI
+    SockFilter(0x06, 0, 0, 0x80000000),  # SECCOMP_RET_KILL_PROCESS on ABI mismatch
+    SockFilter(0x20, 0, 0, 0),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.nr
+]
+for syscall_number in blocked_syscalls:
+    instructions.append(SockFilter(0x15, 0, 1, syscall_number))
+    instructions.append(SockFilter(0x06, 0, 0, 0x00050000 | errno.EPERM))
+instructions.append(SockFilter(0x06, 0, 0, 0x7FFF0000))  # SECCOMP_RET_ALLOW
+filter_array = (SockFilter * len(instructions))(*instructions)
+program = SockFprog(
+    len(instructions),
+    ctypes.cast(filter_array, ctypes.POINTER(SockFilter)),
+)
+libc.prctl.argtypes = [
+    ctypes.c_int,
+    ctypes.c_ulong,
+    ctypes.c_void_p,
+    ctypes.c_ulong,
+    ctypes.c_ulong,
+]
+libc.prctl.restype = ctypes.c_int
+if libc.prctl(38, 1, None, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+    raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
+if libc.prctl(22, 2, ctypes.byref(program), 0, 0) != 0:  # PR_SET_SECCOMP
+    raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) failed")
+
+worker = None
+
+def terminate_after_parent_loss(signum, _frame):
+    if worker is not None and worker.poll() is None:
+        try:
+            worker.send_signal(signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + terminate_grace_seconds
+    while worker is not None and worker.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    # The bootstrap is the process-group leader. Kill the entire trusted
+    # process group, including descendants that ignored SIGTERM or redirected
+    # stdio. Commands must not daemonize or call setsid().
+    try:
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+    except OSError:
+        pass
+    os._exit(128 + signum)
+
+signal.signal(signal.SIGTERM, terminate_after_parent_loss)
+
+# The supervisor persists the bootstrap PID/PGID before sending GO. EOF means
+# it died before releasing the command; in that case no business process starts.
+if sys.stdin.buffer.read(1) != b"G":
+    raise SystemExit(50)
+
+try:
+    worker = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=sys.stdout.buffer,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        shell=False,
+    )
+except OSError:
+    failure = {
+        "status": "PROCESS_FAILURE",
+        "operation_id": "worker-bootstrap",
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "processed_count": 0,
+        "reason_code": "CHILD_START_FAILED",
+    }
+    print(json.dumps(failure), flush=True)
+    raise SystemExit(50)
+
+while worker.poll() is None:
+    time.sleep(0.05)
+raise SystemExit(worker.returncode)
 """
 
 
@@ -516,8 +686,60 @@ def _pid_is_alive(pid: int) -> bool:
         return False
 
 
+def _linux_process_identity(pid: int) -> tuple[int, int] | None:
+    """Return (process_group_id, start_ticks) from /proc without signaling the PID."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        closing_paren = stat.rfind(")")
+        if closing_paren < 0:
+            return None
+        fields = stat[closing_paren + 2 :].split()
+        if len(fields) < 20:
+            return None
+        # Fields after the command start at field 3: pgrp is field 5,
+        # starttime is field 22.
+        return int(fields[2]), int(fields[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _process_group_id_exists(process_group_id: int) -> bool:
+    try:
+        os.killpg(process_group_id, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _terminate_stale_process_group(process_group_id: int, grace_seconds: float) -> bool:
+    """Reap a recorded orphaned process group before a replacement may start."""
+    try:
+        os.killpg(process_group_id, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        if not _process_group_id_exists(process_group_id):
+            return True
+        time.sleep(0.02)
+    if not _process_group_id_exists(process_group_id):
+        return True
+    try:
+        os.killpg(process_group_id, signal.SIGKILL)
+    except ProcessLookupError:
+        return True
+    deadline = time.monotonic() + _POST_KILL_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if not _process_group_id_exists(process_group_id):
+            return True
+        time.sleep(0.02)
+    return not _process_group_id_exists(process_group_id)
+
+
 def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
-    """Read a last-run record. Missing/invalid health never means healthy work."""
+    """Read durable process state. A missing or malformed record is never healthy."""
     if not isinstance(path, Path) or not isinstance(lane, str) or not lane.strip():
         raise ValueError("worker health path and lane are required")
     if not path.exists():
@@ -537,7 +759,8 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError
-        if data.get("schema_version") != 1 or data.get("lane") != lane:
+        schema_version = data.get("schema_version")
+        if schema_version not in {1, 2} or data.get("lane") != lane:
             raise ValueError
         last_status = InvocationStatus(data["last_status"]) if data.get("last_status") else None
 
@@ -550,15 +773,15 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
                 raise ValueError("worker health timestamps must be timezone-aware")
             return parsed.astimezone(UTC)
 
+        def optional_pid(key: str) -> int | None:
+            value = data.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return value
+            return None
+
         heartbeat_at = parse("heartbeat_at")
-        supervisor_pid = data.get("supervisor_pid")
-        pid_alive = (
-            _pid_is_alive(supervisor_pid)
-            if isinstance(supervisor_pid, int)
-            and not isinstance(supervisor_pid, bool)
-            and supervisor_pid > 0
-            else False
-        )
+        supervisor_pid = optional_pid("supervisor_pid")
+        pid_alive = _pid_is_alive(supervisor_pid) if supervisor_pid is not None else False
         stale_after = data.get("heartbeat_stale_after_seconds", 5.0)
         heartbeat_fresh = (
             isinstance(stale_after, (int, float))
@@ -566,9 +789,18 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
             and heartbeat_at is not None
             and 0 <= (_utc_now() - heartbeat_at).total_seconds() <= stale_after
         )
+        supervisor_alive = data.get("supervisor_alive") is True and pid_alive and heartbeat_fresh
+        run_in_progress = data.get("run_in_progress") is True
+        launch_committed = data.get("launch_committed") is True
+        recovery_required = data.get("recovery_required") is True
+        if schema_version == 1 and data.get("supervisor_alive") is True and not supervisor_alive:
+            # Legacy in-flight records have no child identity. Treat the old
+            # launch as possibly committed; recovery must fail closed.
+            run_in_progress = True
+            launch_committed = True
         return WorkerHealth(
             lane=lane,
-            supervisor_alive=data.get("supervisor_alive") is True and pid_alive and heartbeat_fresh,
+            supervisor_alive=supervisor_alive,
             last_started_at=parse("last_started_at"),
             last_finished_at=parse("last_finished_at"),
             last_success_at=parse("last_success_at"),
@@ -577,8 +809,23 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
                 int(data["last_exit_code"]) if data.get("last_exit_code") is not None else None
             ),
             last_run_id=data.get("last_run_id"),
-            supervisor_pid=supervisor_pid if isinstance(supervisor_pid, int) else None,
+            supervisor_pid=supervisor_pid,
             heartbeat_at=heartbeat_at,
+            run_in_progress=run_in_progress,
+            launch_committed=launch_committed,
+            child_pid=optional_pid("child_pid"),
+            process_group_id=optional_pid("process_group_id"),
+            child_start_ticks=(
+                int(data["child_start_ticks"])
+                if isinstance(data.get("child_start_ticks"), int)
+                and not isinstance(data.get("child_start_ticks"), bool)
+                else None
+            ),
+            last_interrupted_run_id=data.get("last_interrupted_run_id"),
+            last_interrupted_at=parse("last_interrupted_at"),
+            recovery_required=recovery_required,
+            last_unknown_outcome_run_id=data.get("last_unknown_outcome_run_id"),
+            last_unknown_outcome_at=parse("last_unknown_outcome_at"),
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
         return WorkerHealth(
@@ -596,7 +843,7 @@ def read_worker_health(path: Path, *, lane: str) -> WorkerHealth:
 
 
 class OneShotWorkerSupervisor:
-    """Run one allowlisted child command, enforce a wall timeout, and record health."""
+    """Run one caller-supplied child command, enforce a timeout, and record health."""
 
     def __init__(self, config: SupervisorConfig) -> None:
         self._config = config
@@ -609,6 +856,21 @@ class OneShotWorkerSupervisor:
         correlation = correlation_id or str(uuid4())
         if not isinstance(correlation, str) or not correlation.strip() or len(correlation) > 160:
             raise ValueError("worker correlation id is invalid")
+        if os.name != "nt" and sys.platform != "linux":
+            now = _utc_now()
+            return SupervisorResult(
+                lane=self._config.lane,
+                run_id=str(uuid4()),
+                status=InvocationStatus.PROCESS_FAILURE,
+                exit_code=int(WorkerExitCode.PROCESS_FAILURE),
+                started_at=now,
+                finished_at=now,
+                duration_ms=0,
+                child_pid=None,
+                child_return_code=None,
+                correlation_id=correlation,
+                reason_code="UNSUPPORTED_PARENT_DEATH_CONTAINMENT",
+            )
 
         try:
             with _exclusive_state_lock(self._config.state_file):
@@ -649,6 +911,74 @@ class OneShotWorkerSupervisor:
         run_id = str(uuid4())
         start_monotonic = time.monotonic()
         previous = read_worker_health(self._config.state_file, lane=self._config.lane)
+        if previous.recovery_required:
+            # A prior containment cleanup may itself have failed. Retry that
+            # cleanup while holding the lane lock, but never clear the business
+            # outcome latch or launch replacement work automatically.
+            if previous.run_in_progress and previous.launch_committed:
+                containment_gone = self._recover_stale_run(previous)
+                self._write_unknown_outcome_state(
+                    previous,
+                    containment_gone=containment_gone,
+                )
+            finished_at = _utc_now()
+            return SupervisorResult(
+                lane=self._config.lane,
+                run_id=str(uuid4()),
+                status=InvocationStatus.UNKNOWN_OUTCOME,
+                exit_code=int(WorkerExitCode.UNKNOWN_OUTCOME),
+                started_at=started_at,
+                finished_at=finished_at,
+                duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
+                child_pid=previous.child_pid,
+                child_return_code=None,
+                correlation_id=correlation,
+                reason_code="WORKER_REQUIRES_RECONCILIATION",
+            )
+        if previous.run_in_progress:
+            containment_gone = self._recover_stale_run(previous)
+            if previous.launch_committed:
+                # Process cleanup proves the old process tree is gone, but it cannot
+                # prove whether the business operation committed immediately before
+                # the supervisor crashed. Never automatically replay this run.
+                self._write_unknown_outcome_state(previous, containment_gone=containment_gone)
+                finished_at = _utc_now()
+                return SupervisorResult(
+                    lane=self._config.lane,
+                    run_id=str(uuid4()),
+                    status=InvocationStatus.UNKNOWN_OUTCOME,
+                    exit_code=int(WorkerExitCode.UNKNOWN_OUTCOME),
+                    started_at=started_at,
+                    finished_at=finished_at,
+                    duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
+                    child_pid=previous.child_pid,
+                    child_return_code=None,
+                    correlation_id=correlation,
+                    reason_code=(
+                        "STALE_WORKER_OUTCOME_UNKNOWN"
+                        if containment_gone
+                        else "STALE_WORKER_CONTAINMENT_UNVERIFIED"
+                    ),
+                )
+            if not containment_gone:
+                finished_at = _utc_now()
+                return SupervisorResult(
+                    lane=self._config.lane,
+                    run_id=str(uuid4()),
+                    status=InvocationStatus.PROCESS_FAILURE,
+                    exit_code=int(WorkerExitCode.PROCESS_FAILURE),
+                    started_at=started_at,
+                    finished_at=finished_at,
+                    duration_ms=max(0, int((time.monotonic() - start_monotonic) * 1000)),
+                    child_pid=previous.child_pid,
+                    child_return_code=None,
+                    correlation_id=correlation,
+                    reason_code="STALE_WORKER_CONTAINMENT_UNVERIFIED",
+                )
+            # The GO token was not committed, so the business command provably
+            # never started. This is the only crash case automatically retryable.
+            self._write_interrupted_state(previous)
+            previous = read_worker_health(self._config.state_file, lane=self._config.lane)
         pid = os.getpid()
         heartbeat_at = _utc_now()
         self._write_running_state(pid, started_at, previous, run_id, heartbeat_at)
@@ -662,6 +992,12 @@ class OneShotWorkerSupervisor:
         status: InvocationStatus | None = None
         reason_code: str | None = None
         child_return_code: int | None = None
+        launch_committed = False
+        containment_gone = True
+        child_pid: int | None = None
+        process_group_id: int | None = None
+        child_start_ticks: int | None = None
+        failure_stage = "PREPARE_ENVIRONMENT"
 
         try:
             inherited_environment = {
@@ -669,8 +1005,7 @@ class OneShotWorkerSupervisor:
                 for key, value in os.environ.items()
                 if key in self._config.environment_allowlist
             }
-            launch_command = list(command)
-            launch_stdin = subprocess.DEVNULL
+            launch_stdin = subprocess.PIPE
             if os.name == "nt":
                 # The bootstrap waits until it is inside the kill-on-close Job Object.
                 # Only then does it spawn the requested worker, which inherits Job membership.
@@ -680,8 +1015,17 @@ class OneShotWorkerSupervisor:
                     _WINDOWS_BOOTSTRAP_CODE,
                     json.dumps(list(command)),
                 ]
-                launch_stdin = subprocess.PIPE
+            else:
+                launch_command = [
+                    sys.executable,
+                    "-c",
+                    _POSIX_BOOTSTRAP_CODE,
+                    json.dumps(list(command)),
+                    str(pid),
+                    str(self._config.terminate_grace_seconds),
+                ]
             creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+            failure_stage = "BOOTSTRAP_LAUNCH"
             child = subprocess.Popen(
                 launch_command,
                 stdin=launch_stdin,
@@ -695,12 +1039,40 @@ class OneShotWorkerSupervisor:
                 start_new_session=(os.name != "nt"),
                 creationflags=creationflags,
             )
+            failure_stage = "PROCESS_TREE_CONTAINMENT_SETUP"
             job = _WindowsJob(child)
-            if os.name == "nt":
-                assert child.stdin is not None
-                child.stdin.write(b"G")
-                child.stdin.flush()
-                child.stdin.close()
+            containment_gone = False
+            child_pid = child.pid
+            process_group_id = None if os.name == "nt" else child.pid
+            child_start_ticks = None
+            if os.name != "nt":
+                identity = _linux_process_identity(child.pid)
+                if identity is None or identity[0] != child.pid:
+                    raise OSError("unable to persist Linux worker process identity")
+                child_start_ticks = identity[1]
+            failure_stage = "CONTAINMENT_STATE_PERSIST"
+            # Be conservative across an interrupted atomic state write: the GO
+            # token is not sent until identity is durable, but a failed write
+            # must never make a launched operation look safely retryable.
+            launch_committed = True
+            self._write_running_state(
+                pid,
+                started_at,
+                previous,
+                run_id,
+                _utc_now(),
+                child_pid=child_pid,
+                process_group_id=process_group_id,
+                child_start_ticks=child_start_ticks,
+                launch_committed=True,
+            )
+            # Do not release the business command until its containment identity
+            # is durable. EOF before GO is an explicit no-work bootstrap exit.
+            failure_stage = "BOOTSTRAP_GO_RELEASE"
+            assert child.stdin is not None
+            child.stdin.write(b"G")
+            child.stdin.flush()
+            child.stdin.close()
             assert child.stdout is not None
             reader = threading.Thread(
                 target=_capture_stdout,
@@ -709,6 +1081,7 @@ class OneShotWorkerSupervisor:
                 daemon=True,
             )
             reader.start()
+            failure_stage = "SUPERVISE_CHILD"
 
             deadline = start_monotonic + self._config.timeout_seconds
             while child.poll() is None:
@@ -723,7 +1096,17 @@ class OneShotWorkerSupervisor:
                     break
                 time.sleep(min(self._config.heartbeat_interval_seconds, remaining))
                 heartbeat_at = _utc_now()
-                self._write_running_state(pid, started_at, previous, run_id, heartbeat_at)
+                self._write_running_state(
+                    pid,
+                    started_at,
+                    previous,
+                    run_id,
+                    heartbeat_at,
+                    child_pid=child_pid,
+                    process_group_id=process_group_id,
+                    child_start_ticks=child_start_ticks,
+                    launch_committed=True,
+                )
 
             child_return_code = child.poll()
 
@@ -740,9 +1123,12 @@ class OneShotWorkerSupervisor:
                 elif self._contained_processes_remain(child, job):
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "PROCESS_TREE_REMAINS_AFTER_LEADER_EXIT"
+                else:
+                    containment_gone = True
 
             if status is not None:
                 cleanup_ok = self._terminate(child, job)
+                containment_gone = cleanup_ok
                 if not cleanup_ok:
                     status = InvocationStatus.PROCESS_FAILURE
                     reason_code = "PROCESS_TREE_CLEANUP_FAILED"
@@ -754,6 +1140,7 @@ class OneShotWorkerSupervisor:
 
         except KeyboardInterrupt:
             cleanup_ok = self._terminate(child, job) if child is not None else True
+            containment_gone = cleanup_ok
             child_return_code = child.poll() if child is not None else None
             if cleanup_ok:
                 status = InvocationStatus.INTERRUPTED
@@ -772,9 +1159,16 @@ class OneShotWorkerSupervisor:
                     cleanup_ok = False
             else:
                 cleanup_ok = self._terminate(child, job) if child is not None else True
+            containment_gone = cleanup_ok
             child_return_code = child.poll() if child is not None else None
             status = InvocationStatus.PROCESS_FAILURE
-            reason_code = "CHILD_START_FAILED" if cleanup_ok else "PROCESS_TREE_CLEANUP_FAILED"
+            reason_code = (
+                "CHILD_START_FAILED"
+                if cleanup_ok and failure_stage == "BOOTSTRAP_LAUNCH"
+                else f"SUPERVISOR_SETUP_FAILED_{failure_stage}"
+                if cleanup_ok
+                else "PROCESS_TREE_CLEANUP_FAILED"
+            )
         finally:
             if job is not None:
                 job.close()
@@ -790,6 +1184,25 @@ class OneShotWorkerSupervisor:
             status = InvocationStatus.PROCESS_FAILURE
             reason_code = "SUPERVISOR_DID_NOT_CLASSIFY_RESULT"
         finished_at = _utc_now()
+        # A launched command without a valid, definitive outcome is never
+        # automatically retryable. Process cleanup is containment, not proof
+        # that a business transaction did or did not commit.
+        if launch_committed and (
+            not containment_gone
+            or status
+            in {
+                InvocationStatus.TIMED_OUT,
+                InvocationStatus.INTERRUPTED,
+                InvocationStatus.UNKNOWN_OUTCOME,
+            }
+            or (status is InvocationStatus.PROCESS_FAILURE and reason_code != "CHILD_START_FAILED")
+        ):
+            if status is not InvocationStatus.UNKNOWN_OUTCOME:
+                prior_reason = reason_code or status.value
+                reason_code = f"OUTCOME_UNKNOWN_AFTER_{prior_reason}"[:160]
+            elif reason_code is None:
+                reason_code = "CHILD_REPORTED_UNKNOWN_OUTCOME"
+            status = InvocationStatus.UNKNOWN_OUTCOME
         result = SupervisorResult(
             lane=self._config.lane,
             run_id=run_id,
@@ -803,8 +1216,125 @@ class OneShotWorkerSupervisor:
             correlation_id=correlation,
             reason_code=reason_code,
         )
-        self._write_finished_state(result, previous)
+        self._write_finished_state(
+            result,
+            previous,
+            containment_gone=containment_gone,
+            launch_committed=launch_committed,
+            child_pid=child_pid,
+            process_group_id=process_group_id,
+            child_start_ticks=child_start_ticks,
+        )
         return result
+
+    def _recover_stale_run(self, previous: WorkerHealth) -> bool:
+        """Prove the previous containment unit is gone before replacement work."""
+        if not previous.run_in_progress:
+            return True
+        if previous.child_pid is None:
+            # A current-schema record that died before GO cannot have started the
+            # business command. A legacy record has no launch phase or PID and
+            # is marked launch_committed=True by read_worker_health.
+            return not previous.launch_committed and previous.process_group_id is None
+        if os.name == "nt":
+            # Job Object KILL_ON_JOB_CLOSE should terminate the bootstrap and all
+            # descendants when the supervisor process dies. Never launch a
+            # replacement while the recorded bootstrap PID is still live.
+            deadline = time.monotonic() + _POST_KILL_WAIT_SECONDS
+            while _pid_is_alive(previous.child_pid) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return not _pid_is_alive(previous.child_pid)
+        if sys.platform != "linux" or previous.process_group_id is None:
+            return False
+
+        process_group_id = previous.process_group_id
+        identity = _linux_process_identity(previous.child_pid)
+        if identity is not None:
+            if (
+                identity[0] != process_group_id
+                or previous.child_start_ticks is None
+                or identity[1] != previous.child_start_ticks
+            ):
+                # PID reuse or identity mismatch: do not signal an unrelated group.
+                return not _process_group_id_exists(process_group_id)
+        elif not _process_group_id_exists(process_group_id):
+            return True
+        # When the original leader has exited but descendants remain, the PGID
+        # remains reserved by that non-empty process group. Reap it before restart.
+        try:
+            return _terminate_stale_process_group(
+                process_group_id,
+                self._config.terminate_grace_seconds,
+            )
+        except OSError:
+            return False
+
+    def _write_interrupted_state(self, previous: WorkerHealth) -> None:
+        """Persist the recovered crash as an interrupted run before replacement."""
+        interrupted_at = _utc_now()
+        _atomic_write_json(
+            self._config.state_file,
+            {
+                "schema_version": 2,
+                "lane": self._config.lane,
+                "supervisor_alive": False,
+                "supervisor_pid": None,
+                "heartbeat_at": None,
+                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
+                "last_started_at": _json_timestamp(previous.last_started_at),
+                "last_finished_at": _json_timestamp(interrupted_at),
+                "last_success_at": _json_timestamp(previous.last_success_at),
+                "last_status": InvocationStatus.INTERRUPTED.value,
+                "last_exit_code": int(WorkerExitCode.INTERRUPTED),
+                "last_run_id": previous.last_run_id,
+                "run_in_progress": False,
+                "launch_committed": False,
+                "child_pid": None,
+                "process_group_id": None,
+                "child_start_ticks": None,
+                "last_interrupted_run_id": previous.last_run_id,
+                "last_interrupted_at": _json_timestamp(interrupted_at),
+                "recovery_required": False,
+                "last_unknown_outcome_run_id": previous.last_unknown_outcome_run_id,
+                "last_unknown_outcome_at": _json_timestamp(previous.last_unknown_outcome_at),
+            },
+        )
+
+    def _write_unknown_outcome_state(
+        self,
+        previous: WorkerHealth,
+        *,
+        containment_gone: bool,
+    ) -> None:
+        """Persist ambiguous business outcome and latch the lane for reconciliation."""
+        unknown_at = _utc_now()
+        _atomic_write_json(
+            self._config.state_file,
+            {
+                "schema_version": 2,
+                "lane": self._config.lane,
+                "supervisor_alive": False,
+                "supervisor_pid": None,
+                "heartbeat_at": None,
+                "heartbeat_stale_after_seconds": self._config.heartbeat_stale_after_seconds,
+                "last_started_at": _json_timestamp(previous.last_started_at),
+                "last_finished_at": _json_timestamp(unknown_at),
+                "last_success_at": _json_timestamp(previous.last_success_at),
+                "last_status": InvocationStatus.UNKNOWN_OUTCOME.value,
+                "last_exit_code": int(WorkerExitCode.UNKNOWN_OUTCOME),
+                "last_run_id": previous.last_run_id,
+                "run_in_progress": not containment_gone,
+                "launch_committed": True,
+                "child_pid": None if containment_gone else previous.child_pid,
+                "process_group_id": None if containment_gone else previous.process_group_id,
+                "child_start_ticks": None if containment_gone else previous.child_start_ticks,
+                "last_interrupted_run_id": previous.last_interrupted_run_id,
+                "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
+                "recovery_required": True,
+                "last_unknown_outcome_run_id": previous.last_run_id,
+                "last_unknown_outcome_at": _json_timestamp(unknown_at),
+            },
+        )
 
     def _write_running_state(
         self,
@@ -813,11 +1343,16 @@ class OneShotWorkerSupervisor:
         previous: WorkerHealth,
         run_id: str,
         heartbeat_at: datetime,
+        *,
+        child_pid: int | None = None,
+        process_group_id: int | None = None,
+        child_start_ticks: int | None = None,
+        launch_committed: bool = False,
     ) -> None:
         _atomic_write_json(
             self._config.state_file,
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "lane": self._config.lane,
                 "supervisor_alive": True,
                 "supervisor_pid": pid,
@@ -829,14 +1364,35 @@ class OneShotWorkerSupervisor:
                 "last_status": previous.last_status.value if previous.last_status else None,
                 "last_exit_code": previous.last_exit_code,
                 "last_run_id": run_id,
+                "run_in_progress": True,
+                "launch_committed": launch_committed,
+                "child_pid": child_pid,
+                "process_group_id": process_group_id,
+                "child_start_ticks": child_start_ticks,
+                "last_interrupted_run_id": previous.last_interrupted_run_id,
+                "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
+                "recovery_required": False,
+                "last_unknown_outcome_run_id": previous.last_unknown_outcome_run_id,
+                "last_unknown_outcome_at": _json_timestamp(previous.last_unknown_outcome_at),
             },
         )
 
-    def _write_finished_state(self, result: SupervisorResult, previous: WorkerHealth) -> None:
+    def _write_finished_state(
+        self,
+        result: SupervisorResult,
+        previous: WorkerHealth,
+        *,
+        containment_gone: bool,
+        launch_committed: bool,
+        child_pid: int | None,
+        process_group_id: int | None,
+        child_start_ticks: int | None,
+    ) -> None:
+        recovery_required = result.status is InvocationStatus.UNKNOWN_OUTCOME
         _atomic_write_json(
             self._config.state_file,
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "lane": self._config.lane,
                 "supervisor_alive": False,
                 "supervisor_pid": None,
@@ -852,6 +1408,24 @@ class OneShotWorkerSupervisor:
                 "last_status": result.status.value,
                 "last_exit_code": result.exit_code,
                 "last_run_id": result.run_id,
+                "run_in_progress": not containment_gone,
+                "launch_committed": (
+                    launch_committed if not containment_gone else recovery_required
+                ),
+                "child_pid": child_pid if not containment_gone else None,
+                "process_group_id": process_group_id if not containment_gone else None,
+                "child_start_ticks": child_start_ticks if not containment_gone else None,
+                "last_interrupted_run_id": previous.last_interrupted_run_id,
+                "last_interrupted_at": _json_timestamp(previous.last_interrupted_at),
+                "recovery_required": recovery_required,
+                "last_unknown_outcome_run_id": (
+                    result.run_id if recovery_required else previous.last_unknown_outcome_run_id
+                ),
+                "last_unknown_outcome_at": (
+                    _json_timestamp(result.finished_at)
+                    if recovery_required
+                    else _json_timestamp(previous.last_unknown_outcome_at)
+                ),
             },
         )
 
@@ -986,6 +1560,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "last_status": health.last_status.value if health.last_status else None,
                     "last_exit_code": health.last_exit_code,
                     "last_run_id": health.last_run_id,
+                    "run_in_progress": health.run_in_progress,
+                    "launch_committed": health.launch_committed,
+                    "child_pid": health.child_pid,
+                    "process_group_id": health.process_group_id,
+                    "last_interrupted_run_id": health.last_interrupted_run_id,
+                    "last_interrupted_at": _json_timestamp(health.last_interrupted_at),
+                    "recovery_required": health.recovery_required,
+                    "last_unknown_outcome_run_id": health.last_unknown_outcome_run_id,
+                    "last_unknown_outcome_at": _json_timestamp(health.last_unknown_outcome_at),
                 },
                 sort_keys=True,
                 separators=(",", ":"),
