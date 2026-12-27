@@ -90,7 +90,7 @@ def main() -> int:
 
     print("Created .env.demo and frontend/.env.local with distinct random local-only keys.")
     print("Secrets were not printed. The demo tenant ID is stable across reseeds.")
-    print("Next: docker compose --env-file .env.demo --profile demo up --build -d")
+    print("Next: docker compose --env-file .env.demo up --build -d api")
     return 0
 
 
