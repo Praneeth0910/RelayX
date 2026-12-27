@@ -745,7 +745,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             ondelete="RESTRICT",
         ),
         CheckConstraint(
-            "action_type IN ('REATTEMPT','ADDRESS_CORRECTION')",
+            "action_type = 'REATTEMPT'",
             name="action_type_proposal_allowlisted",
         ),
         CheckConstraint(
@@ -753,7 +753,6 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             name="status_valid",
         ),
         CheckConstraint(
-            "("
             "action_type = 'REATTEMPT' "
             "AND jsonb_typeof(payload_redacted) = 'object' "
             "AND (payload_redacted - 'date' - 'slot') = '{}'::jsonb "
@@ -761,22 +760,7 @@ class CustomerProposal(Base, UUIDPrimaryKey, CreatedAt):
             "AND jsonb_typeof(payload_redacted->'date') = 'string' "
             "AND jsonb_typeof(payload_redacted->'slot') = 'string' "
             "AND (payload_redacted->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
-            "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')"
-            ") OR ("
-            "action_type = 'ADDRESS_CORRECTION' "
-            "AND jsonb_typeof(payload_redacted) = 'object' "
-            "AND (payload_redacted - 'line1' - 'landmark' - 'city' - 'pincode') = '{}'::jsonb "
-            "AND payload_redacted ? 'line1' AND payload_redacted ? 'landmark' "
-            "AND payload_redacted ? 'city' AND payload_redacted ? 'pincode' "
-            "AND jsonb_typeof(payload_redacted->'line1') = 'string' "
-            "AND jsonb_typeof(payload_redacted->'landmark') = 'string' "
-            "AND jsonb_typeof(payload_redacted->'city') = 'string' "
-            "AND jsonb_typeof(payload_redacted->'pincode') = 'string' "
-            "AND length(btrim(payload_redacted->>'line1')) BETWEEN 1 AND 240 "
-            "AND length(btrim(payload_redacted->>'landmark')) BETWEEN 1 AND 240 "
-            "AND length(btrim(payload_redacted->>'city')) BETWEEN 1 AND 120 "
-            "AND (payload_redacted->>'pincode') ~ '^[0-9]{6}$'"
-            ")",
+            "AND (payload_redacted->>'slot') IN ('morning','afternoon','evening')",
             name="payload_allowlisted",
         ),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
