@@ -160,7 +160,7 @@ export default function QueuePage() {
         title="The queue."
         description={
           isConnected
-            ? "Tenant-scoped live delivery-exception cases loaded directly from GET /api/v1/ops/conversations."
+            ? "Live-mode requests use the tenant-scoped GET /api/v1/ops/conversations endpoint after the backend verifies the supplied bearer credential. API failures never fall back to preview fixtures."
             : "A scan-first workspace for synthetic delivery-exception cases. Filters and ownership controls are local preview interactions only."
         }
       />
