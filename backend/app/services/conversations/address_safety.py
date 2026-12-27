@@ -31,6 +31,12 @@ _ADDRESS_MARKER_PATTERNS = tuple(
         r"\b(?:house|flat|door|plot|apartment|building)\s*(?:no\.?|number|#)\s*[a-z0-9/-]+\b",
         r"\b(?:h\.?\s*no|d\.?\s*no|door\s*no|flat\s*no|plot\s*no)\s*[:#-]?\s*[a-z0-9/-]+\b",
         r"\b(?:house|flat|door|plot|apartment|building)\s+(?:no\.?\s*)?[0-9][a-z0-9/-]*\b",
+        # Address-shaped unit/locality strings often omit the word address.
+        r"\b(?:flat|apt|apartment|block|tower|wing|building|floor|unit)\s+[a-z0-9-]+(?:\s*,\s*[a-z][a-z -]+){1,2}",
+        r"\b\d+(?:st|nd|rd|th)\s+floor\b",
+        r"\b(?:near|opposite|opp\.?|behind|beside|next\s+to)\s+(?:the\s+)?[a-z][a-z -]+,\s*[a-z][a-z -]+",
+        r"^\s*#?\d{1,5}(?:[-/]\d{1,4})?\s+[a-z][a-z -]+,\s*[a-z][a-z -]+(?:\s*,\s*[a-z][a-z -]+)?\s*$",
+        r"^\s*#?\d{1,5},\s*[a-z][a-z -]+,\s*[a-z][a-z -]+(?:\s*,\s*[a-z][a-z -]+)?\s*$",
         # Hinglish / Roman-Hindi house and locality markers.
         r"\b(?:mera|mere|meri)\s+(?:ghar|makaan|makan|pata|address)\b",
         r"\bghar\s*(?:ka\s*)?(?:pata|no\.?|number)\b",
