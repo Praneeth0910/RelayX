@@ -20,7 +20,7 @@ const SOURCE_LABEL: Record<OperatorTimelineSource, string> = {
 };
 const SOURCE_TONE: Record<OperatorTimelineSource, "neutral" | "success" | "warning" | "danger" | "info"> = {
   TMS: "info",
-  RELAYX: "success",
+  RELAYX: "neutral",
   AUDIT: "neutral",
 };
 
