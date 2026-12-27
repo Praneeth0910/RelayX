@@ -11,7 +11,7 @@ import math
 from datetime import datetime
 from uuid import UUID
 
-from app.domain.conversation import NdrReasonCode, SupportedLanguage
+from app.domain.conversation import NdrReasonCode
 from app.domain.customer_chat_contracts import (
     CustomerMessageSafetyClassification,
     CustomerTurnCompletion,
@@ -20,14 +20,16 @@ from app.domain.customer_chat_contracts import (
 )
 from app.domain.enums import ActionType, ConversationStatus
 from app.integrations.llm.client import ConversationInterpreter
-from app.services.conversations.address_safety import ADDRESS_CONTENT_PLACEHOLDER
+from app.services.conversations.address_safety import (
+    ADDRESS_CONTENT_PLACEHOLDER,
+    address_blocked_handoff_message,
+)
 from app.services.conversations.engine import (
     ConversationContext,
     ConversationDecision,
     DecisionKind,
     ReplyTemplate,
 )
-from app.services.conversations.templates import render_reply
 from app.services.conversations.turn_processor import (
     ConversationTurnResult,
     process_customer_turn,
@@ -178,10 +180,6 @@ class CustomerTurnWorker:
     @staticmethod
     def _address_blocked_result(claim: CustomerTurnWorkClaim) -> ConversationTurnResult:
         """Build the fixed human-handoff response without entering the interpreter."""
-        try:
-            language = SupportedLanguage(claim.language_hint)
-        except (TypeError, ValueError):
-            language = SupportedLanguage.ENGLISH
         decision = ConversationDecision(
             kind=DecisionKind.ESCALATE_TO_HUMAN,
             reply_template=ReplyTemplate.ADDRESS_BLOCKED_HANDOFF,
@@ -192,7 +190,7 @@ class CustomerTurnWorker:
         return ConversationTurnResult(
             extraction=None,
             decision=decision,
-            reply_text=render_reply(decision.reply_template, language),
+            reply_text=address_blocked_handoff_message(claim.language_hint),
             redaction_replacements=0,
             interpreter_used=False,
             prompt_version=None,
