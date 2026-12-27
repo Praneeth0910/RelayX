@@ -15,11 +15,10 @@ from app.integrations.tms.write_client import TmsWriteAcknowledgement, TmsWriteC
 from app.services.actions.dispatcher import (
     ActionDispatchLease,
     ActionPreparationError,
-    _is_trusted_tms_adapter_execution_execution,
+    _is_trusted_tms_adapter_execution,
 )
 from app.services.actions.executor import TmsActionExecutor
 from app.services.actions.write_controls import WriteControlSnapshot
-from app.workers.process_outbox import _is_trusted_tms_adapter_execution
 from pydantic import SecretStr
 
 
