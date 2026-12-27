@@ -13,6 +13,13 @@ import unicodedata
 ADDRESS_CONTENT_PLACEHOLDER = "[ADDRESS_CONTENT_WITHHELD]"
 ADDRESS_CONTENT_CLASSIFICATION = "ADDRESS_BLOCKED"
 ADDRESS_HANDOFF_MESSAGE_INTENT = "ADDRESS_BLOCKED_HANDOFF"
+ADDRESS_BLOCKED_HANDOFF_MESSAGES = {
+    "en": "For your privacy, please do not share address details in this chat. Our support team will review your delivery safely.",
+    "hi": "आपकी गोपनीयता के लिए, कृपया इस चैट में पता साझा न करें। हमारी सहायता टीम आपकी डिलीवरी की सुरक्षित रूप से समीक्षा करेगी।",
+    "hinglish": "Aapki privacy ke liye please is chat mein address details share na karein. Hamari support team aapki delivery ko safely review karegi.",
+    "ta": "உங்கள் தனியுரிமைக்காக, இந்த உரையாடலில் முகவரி விவரங்களைப் பகிர வேண்டாம். எங்கள் ஆதரவுக் குழு உங்கள் டெலிவரியை பாதுகாப்பாக பரிசீலிக்கும்.",
+}
+ADDRESS_BLOCKED_HANDOFF_REPLIES = tuple(ADDRESS_BLOCKED_HANDOFF_MESSAGES.values())
 CLEAR_CONTENT_CLASSIFICATION = "CLEAR"
 
 _ADDRESS_MARKER_PATTERNS = tuple(
